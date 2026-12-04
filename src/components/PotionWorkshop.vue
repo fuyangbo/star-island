@@ -1,0 +1,369 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import {
+  checkFriendlyPair,
+  evaluateFractionSum,
+  evaluateSplitChoice
+} from '../engine/potionEngine';
+import type { PotionLevel, PotionToken } from '../types/game';
+import {
+  playCelebrationSound,
+  playMagicSound,
+  playSoftNudgeSound,
+  playTapSound
+} from '../utils/soundEngine';
+import ParentHintCard from './ParentHintCard.vue';
+
+const props = defineProps<{
+  level: PotionLevel;
+  levelIndex: number;
+  totalInGrade: number;
+  isCompleted: boolean;
+}>();
+
+const emit = defineEmits<{
+  back: [];
+  complete: [levelId: string, stars: number];
+  nextLevel: [];
+  openTeacherMode: [];
+}>();
+
+// Mode 1: pair-friendly
+const selectedTokenId = ref<string | null>(null);
+const matchedTokenIds = ref<string[]>([]);
+const fusedPairs = ref<string[]>([]);
+
+// Mode 2: split-shortcut
+const chosenSplitId = ref<string | null>(null);
+const splitBestUnlocked = ref(false);
+const chosenAnswer = ref<number | null>(null);
+
+// Mode 3: fraction-pie
+const selectedSliceIds = ref<string[]>([]);
+
+const feedbackText = ref('');
+const hasReportedComplete = ref(false);
+
+function resetLevel() {
+  selectedTokenId.value = null;
+  matchedTokenIds.value = [];
+  fusedPairs.value = [];
+  chosenSplitId.value = null;
+  splitBestUnlocked.value = false;
+  chosenAnswer.value = null;
+  selectedSliceIds.value = [];
+  hasReportedComplete.value = false;
+
+  if (props.level.mode === 'pair-friendly') {
+    const opWord = props.level.pairOperation === 'add' ? '加起来' : '乘起来';
+    feedbackText.value = `点选两瓶「${opWord}等于 ${props.level.targetPairValue}」的魔药，看看会发生什么！`;
+  } else if (props.level.mode === 'split-shortcut') {
+    feedbackText.value = '第 1 步：先挑一种最省力的拆拼方法，把难算的数变简单！';
+  } else {
+    feedbackText.value = '点击下面的蛋糕切片放进盘子，不多不少刚好凑满 100%！';
+  }
+}
+
+watch(
+  () => props.level.id,
+  () => resetLevel(),
+  { immediate: true }
+);
+
+const selectedSlices = computed<PotionToken[]>(() => {
+  const all = props.level.slices ?? [];
+  return all.filter((s) => selectedSliceIds.value.includes(s.id));
+});
+
+const fractionEval = computed(() =>
+  evaluateFractionSum(selectedSlices.value, props.level.targetTotal ?? 1)
+);
+
+const isSolved = computed(() => {
+  if (props.level.mode === 'pair-friendly') {
+    const total = props.level.tokens?.length ?? 0;
+    return total > 0 && matchedTokenIds.value.length === total;
+  }
+  if (props.level.mode === 'split-shortcut') {
+    return splitBestUnlocked.value && chosenAnswer.value === props.level.correctAnswer;
+  }
+  return fractionEval.value.isMatched;
+});
+
+watch(isSolved, (solved) => {
+  if (solved && !hasReportedComplete.value) {
+    hasReportedComplete.value = true;
+    playCelebrationSound();
+    emit('complete', props.level.id, props.level.stars);
+  }
+});
+
+function handleFlaskClick(token: PotionToken) {
+  if (matchedTokenIds.value.includes(token.id) || isSolved.value) return;
+
+  if (selectedTokenId.value === null) {
+    playTapSound();
+    selectedTokenId.value = token.id;
+    feedbackText.value = `已拿起「${token.label}」，再点一瓶它的好朋友吧！`;
+    return;
+  }
+
+  if (selectedTokenId.value === token.id) {
+    playTapSound();
+    selectedTokenId.value = null;
+    feedbackText.value = '放下啦，重新挑一瓶吧！';
+    return;
+  }
+
+  const first = (props.level.tokens ?? []).find((t) => t.id === selectedTokenId.value);
+  if (!first) {
+    selectedTokenId.value = null;
+    return;
+  }
+
+  const check = checkFriendlyPair(
+    first,
+    token,
+    props.level.targetPairValue ?? 100,
+    props.level.pairOperation ?? 'add'
+  );
+  feedbackText.value = check.message;
+
+  if (check.matched) {
+    playMagicSound();
+    const sym = props.level.pairOperation === 'add' ? '+' : '×';
+    matchedTokenIds.value = [...matchedTokenIds.value, first.id, token.id];
+    fusedPairs.value = [
+      ...fusedPairs.value,
+      `${first.label} ${sym} ${token.label} = ${props.level.targetPairValue}`
+    ];
+  } else {
+    playSoftNudgeSound();
+  }
+  selectedTokenId.value = null;
+}
+
+function handleSplitOption(optionId: string) {
+  const res = evaluateSplitChoice(props.level.splitOptions ?? [], optionId);
+  chosenSplitId.value = optionId;
+  feedbackText.value = res.feedback;
+  if (res.isBest) {
+    playMagicSound();
+    splitBestUnlocked.value = true;
+  } else {
+    playSoftNudgeSound();
+  }
+}
+
+function handleAnswerChoice(value: number) {
+  if (!splitBestUnlocked.value) return;
+  chosenAnswer.value = value;
+  if (value === props.level.correctAnswer) {
+    feedbackText.value = `太丝滑啦！用巧算拆解后一眼算出 ${value}，完全不用打草稿！`;
+  } else {
+    playSoftNudgeSound();
+    feedbackText.value = `再看一眼上面亮起来的金色积木块，把两块合起来试一次哦！`;
+  }
+}
+
+function toggleSlice(sliceId: string) {
+  if (isSolved.value) return;
+  playTapSound();
+  if (selectedSliceIds.value.includes(sliceId)) {
+    selectedSliceIds.value = selectedSliceIds.value.filter((id) => id !== sliceId);
+  } else {
+    selectedSliceIds.value = [...selectedSliceIds.value, sliceId];
+  }
+  feedbackText.value = fractionEval.value.message;
+}
+
+const pieGradient = computed(() => {
+  const slices = selectedSlices.value;
+  const total = props.level.targetTotal ?? 1;
+  if (slices.length === 0) {
+    return 'conic-gradient(#f3eadb 0% 100%)';
+  }
+  let cursor = 0;
+  const stops: string[] = [];
+  for (const s of slices) {
+    const next = Math.min(100, cursor + (s.value / total) * 100);
+    stops.push(`${s.color} ${cursor}% ${next}%`);
+    cursor = next;
+  }
+  if (cursor < 100) {
+    stops.push(`#f3eadb ${cursor}% 100%`);
+  }
+  return `conic-gradient(${stops.join(', ')})`;
+});
+</script>
+
+<template>
+  <section class="card stage-card">
+    <div class="stage-header">
+      <div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="pill-badge" style="padding: 5px 12px; font-size: 0.85rem;">
+            🧪 魔药拆拼台 · 第 {{ levelIndex + 1 }} / {{ totalInGrade }} 关
+          </span>
+          <span class="pill-badge star" style="padding: 5px 12px; font-size: 0.85rem;">
+            {{ isCompleted || isSolved ? '✅ 已点亮' : `⭐ +${level.stars} 颗星` }}
+          </span>
+        </div>
+        <h2 style="margin: 10px 0 0; font-size: 1.55rem; font-weight: 800;">
+          {{ level.title }}
+        </h2>
+        <p class="stage-story">{{ level.story }}</p>
+      </div>
+
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-soft" @click="resetLevel">↺ 重新调配</button>
+        <button type="button" class="btn btn-subtle" @click="emit('back')">← 返回工坊列表</button>
+      </div>
+    </div>
+
+    <!-- MODE 1: Friendly Pairs -->
+    <template v-if="level.mode === 'pair-friendly'">
+      <div v-if="fusedPairs.length > 0" class="palette-bar" style="background: #fffbeb;">
+        <strong>✨ 已融合金色魔药：</strong>
+        <span v-for="(pair, i) in fusedPairs" :key="i" class="token-pill">
+          🧪 {{ pair }}
+        </span>
+      </div>
+
+      <div class="potion-grid">
+        <button
+          v-for="token in level.tokens"
+          :key="token.id"
+          type="button"
+          class="potion-flask"
+          :class="{
+            selected: selectedTokenId === token.id,
+            matched: matchedTokenIds.includes(token.id)
+          }"
+          :style="{ borderTopColor: token.color, borderTopWidth: '6px' }"
+          :disabled="matchedTokenIds.includes(token.id)"
+          @click="handleFlaskClick(token)"
+        >
+          <span style="font-size: 1.35rem;" aria-hidden="true">
+            {{ matchedTokenIds.includes(token.id) ? '✨' : '🧪' }}
+          </span>
+          <span class="potion-value" :style="{ color: token.color }">{{ token.label }}</span>
+        </button>
+      </div>
+    </template>
+
+    <!-- MODE 2: Split Shortcut -->
+    <template v-else-if="level.mode === 'split-shortcut'">
+      <div class="split-expression">{{ level.expression }}</div>
+
+      <div>
+        <div style="font-weight: 800; margin-bottom: 10px; color: var(--ink-muted);">
+          第 1 步：选一种最轻松的拆拼魔法
+        </div>
+        <div class="split-options">
+          <button
+            v-for="opt in level.splitOptions"
+            :key="opt.id"
+            type="button"
+            class="split-option-btn"
+            :class="{
+              'chosen-best': chosenSplitId === opt.id && opt.isBest,
+              'chosen-other': chosenSplitId === opt.id && !opt.isBest
+            }"
+            @click="handleSplitOption(opt.id)"
+          >
+            <strong style="font-size: 1.04rem;">{{ opt.label }}</strong>
+            <div class="visual-blocks">
+              <span v-for="(blk, i) in opt.visualBlocks" :key="i" class="visual-block">
+                {{ blk }}
+              </span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div v-if="splitBestUnlocked" class="palette-bar" style="background: #ecfdf5;">
+        <strong>第 2 步：一秒点出最终得数 →</strong>
+        <button
+          v-for="choice in level.answerChoices"
+          :key="choice.value"
+          type="button"
+          class="weight-btn"
+          :class="{ 'btn-sage': chosenAnswer === choice.value && choice.value === level.correctAnswer }"
+          @click="handleAnswerChoice(choice.value)"
+        >
+          {{ choice.label }}
+        </button>
+      </div>
+    </template>
+
+    <!-- MODE 3: Fraction / Percentage Pie -->
+    <template v-else>
+      <div class="pie-layout">
+        <div class="pie-plate-wrap">
+          <div class="pie-meter" :style="{ background: pieGradient }">
+            <div class="pie-meter-inner">
+              <strong
+                style="font-size: 1.8rem;"
+                :style="{ color: fractionEval.status === 'over' ? '#be185d' : '#065f46' }"
+              >
+                {{ fractionEval.percent }}%
+              </strong>
+              <small style="color: var(--ink-muted); font-weight: 700;">目标 100%</small>
+            </div>
+          </div>
+          <span style="font-size: 0.9rem; color: var(--ink-muted); font-weight: 700;">
+            已选 {{ selectedSlices.length }} 块切片
+          </span>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="font-weight: 800; color: var(--ink-muted);">
+            点击蛋糕切片放上盘子（再点一次可以拿下来）：
+          </div>
+          <div class="potion-grid">
+            <button
+              v-for="slice in level.slices"
+              :key="slice.id"
+              type="button"
+              class="potion-flask"
+              :class="{ selected: selectedSliceIds.includes(slice.id) }"
+              :style="{ borderTopColor: slice.color, borderTopWidth: '6px' }"
+              @click="toggleSlice(slice.id)"
+            >
+              <span style="font-size: 1.3rem;" aria-hidden="true">🍰</span>
+              <span class="potion-value" :style="{ color: slice.color }">{{ slice.label }}</span>
+              <small style="color: var(--ink-muted);">
+                {{ selectedSliceIds.includes(slice.id) ? '已在盘中 ✓' : '点击放入' }}
+              </small>
+            </button>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- Zero-shame Live Feedback & Next Level -->
+    <div class="feedback-banner" :class="{ success: isSolved }" role="status" aria-live="polite">
+      <span>{{ isSolved ? '🎉 ' : '💬 ' }}{{ feedbackText }}</span>
+
+      <div v-if="isSolved" style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-berry" @click="emit('openTeacherMode')">
+          👩‍🏫 我来出题考家长
+        </button>
+        <button
+          v-if="levelIndex + 1 < totalInGrade"
+          type="button"
+          class="btn btn-primary"
+          @click="emit('nextLevel')"
+        >
+          下一关 →
+        </button>
+        <button v-else type="button" class="btn btn-sage" @click="emit('back')">
+          本年级全部完成！返回工坊 ✓
+        </button>
+      </div>
+    </div>
+
+    <ParentHintCard :guide="level.parentGuide" :solved="isSolved" />
+  </section>
+</template>

@@ -1,0 +1,406 @@
+import type {
+  ChineseReadingState,
+  GradeLevel,
+  StarIslandState,
+  SubjectLinks
+} from '../types/game';
+import { readSharedEyeCare, writeSharedEyeCare } from '../utils/eyeCareSync';
+
+export const STORAGE_KEY = 'star-island:v1';
+
+export const DEFAULT_SUBJECT_LINKS: SubjectLinks = {
+  chinese: '/?tab=chinese',
+  english: '/english/',
+  mathMistakes: '/math-paper/'
+};
+
+const LEGACY_HOSTS: Record<keyof SubjectLinks, string> = {
+  chinese: 'chinese.7niao.top',
+  english: 'english.7niao.top',
+  mathMistakes: 'math.7niao.top'
+};
+
+export function createDefaultChineseState(): ChineseReadingState {
+  return {
+    completedStoryIds: [],
+    storyNotes: {},
+    favoriteSentences: [],
+    readingDates: []
+  };
+}
+
+export function createDefaultState(): StarIslandState {
+  return {
+    version: 1,
+    childName: '小星星',
+    currentGrade: 4,
+    totalStars: 0,
+    completedLevels: {},
+    teacherRoundsCompleted: 0,
+    subjectLinks: { ...DEFAULT_SUBJECT_LINKS },
+    chinese: createDefaultChineseState(),
+    dailyPlayDates: [],
+    eyeCareMode: false,
+    soundEnabled: true
+  };
+}
+
+export function toggleEyeCareMode(state: StarIslandState): StarIslandState {
+  return {
+    ...state,
+    eyeCareMode: !state.eyeCareMode
+  };
+}
+
+export function toggleSoundEnabled(state: StarIslandState): StarIslandState {
+  return {
+    ...state,
+    soundEnabled: !state.soundEnabled
+  };
+}
+
+export function sanitizeSubjectUrl(input: string, fallback: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//') || trimmed.includes('\\')) {
+      return fallback;
+    }
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().replace(/\/$/, trimmed.endsWith('/') ? '/' : '');
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export const sanitizeHttpUrl = sanitizeSubjectUrl;
+
+export function migrateLegacySubjectUrl(url: string, key: keyof SubjectLinks): string {
+  const sanitized = sanitizeSubjectUrl(url, DEFAULT_SUBJECT_LINKS[key]);
+  if (sanitized.startsWith('/')) return sanitized;
+  try {
+    const parsed = new URL(sanitized);
+    if (parsed.hostname.toLowerCase() === LEGACY_HOSTS[key]) {
+      return DEFAULT_SUBJECT_LINKS[key];
+    }
+  } catch {
+    return DEFAULT_SUBJECT_LINKS[key];
+  }
+  return sanitized;
+}
+
+export function getLocalDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function recordLevelCompletion(
+  state: StarIslandState,
+  levelId: string,
+  stars: number,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const existing = state.completedLevels[levelId];
+  const earnedNow = existing ? 0 : Math.max(0, stars);
+  const nextDates = state.dailyPlayDates.includes(dateKey)
+    ? state.dailyPlayDates
+    : [...state.dailyPlayDates, dateKey];
+
+  return {
+    ...state,
+    totalStars: state.totalStars + earnedNow,
+    dailyPlayDates: nextDates,
+    completedLevels: {
+      ...state.completedLevels,
+      [levelId]: {
+        completedAt: existing?.completedAt ?? dateKey,
+        attempts: (existing?.attempts ?? 0) + 1,
+        starsEarned: existing?.starsEarned ?? earnedNow
+      }
+    }
+  };
+}
+
+export function recordTeacherRound(
+  state: StarIslandState,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const nextDates = state.dailyPlayDates.includes(dateKey)
+    ? state.dailyPlayDates
+    : [...state.dailyPlayDates, dateKey];
+
+  return {
+    ...state,
+    teacherRoundsCompleted: state.teacherRoundsCompleted + 1,
+    totalStars: state.totalStars + 3,
+    dailyPlayDates: nextDates
+  };
+}
+
+export function recordChineseStoryNote(
+  state: StarIslandState,
+  storyId: string,
+  note: string,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const cleanedId = storyId.trim();
+  const cleanedNote = note.trim().slice(0, 800);
+  if (!cleanedId || !cleanedNote) return state;
+
+  const alreadyCompleted = state.chinese.completedStoryIds.includes(cleanedId);
+  const earnedNow = alreadyCompleted ? 0 : 3;
+  const nextCompleted = alreadyCompleted
+    ? state.chinese.completedStoryIds
+    : [...state.chinese.completedStoryIds, cleanedId];
+  const nextReadingDates = state.chinese.readingDates.includes(dateKey)
+    ? state.chinese.readingDates
+    : [...state.chinese.readingDates, dateKey];
+  const nextDailyDates = state.dailyPlayDates.includes(dateKey)
+    ? state.dailyPlayDates
+    : [...state.dailyPlayDates, dateKey];
+
+  return {
+    ...state,
+    totalStars: state.totalStars + earnedNow,
+    dailyPlayDates: nextDailyDates,
+    chinese: {
+      ...state.chinese,
+      completedStoryIds: nextCompleted,
+      storyNotes: {
+        ...state.chinese.storyNotes,
+        [cleanedId]: cleanedNote
+      },
+      readingDates: nextReadingDates
+    }
+  };
+}
+
+export function toggleFavoriteSentence(state: StarIslandState, title: string): StarIslandState {
+  const cleaned = title.trim();
+  if (!cleaned) return state;
+  const exists = state.chinese.favoriteSentences.includes(cleaned);
+  const nextFavorites = exists
+    ? state.chinese.favoriteSentences.filter((item) => item !== cleaned)
+    : [...state.chinese.favoriteSentences, cleaned];
+
+  return {
+    ...state,
+    chinese: {
+      ...state.chinese,
+      favoriteSentences: nextFavorites
+    }
+  };
+}
+
+export function updateSubjectLinks(
+  state: StarIslandState,
+  links: Partial<SubjectLinks>
+): StarIslandState {
+  return {
+    ...state,
+    subjectLinks: {
+      chinese: migrateLegacySubjectUrl(
+        links.chinese ?? state.subjectLinks.chinese,
+        'chinese'
+      ),
+      english: migrateLegacySubjectUrl(
+        links.english ?? state.subjectLinks.english,
+        'english'
+      ),
+      mathMistakes: migrateLegacySubjectUrl(
+        links.mathMistakes ?? state.subjectLinks.mathMistakes,
+        'mathMistakes'
+      )
+    }
+  };
+}
+
+export function updateChildProfile(
+  state: StarIslandState,
+  patch: { childName?: string; currentGrade?: GradeLevel }
+): StarIslandState {
+  const cleanedName = patch.childName !== undefined ? patch.childName.trim().slice(0, 16) : state.childName;
+  return {
+    ...state,
+    childName: cleanedName || '小星星',
+    currentGrade: patch.currentGrade ?? state.currentGrade
+  };
+}
+
+export function exportStateJson(state: StarIslandState): string {
+  return JSON.stringify(state, null, 2);
+}
+
+function isGradeLevel(v: unknown): v is GradeLevel {
+  return v === 4 || v === 5 || v === 6;
+}
+
+function parseChineseState(raw: unknown): ChineseReadingState {
+  const fallback = createDefaultChineseState();
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Record<string, unknown>;
+  const completedStoryIds = Array.isArray(obj.completedStoryIds)
+    ? Array.from(new Set(obj.completedStoryIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
+    : [];
+  const favoriteSentences = Array.isArray(obj.favoriteSentences)
+    ? Array.from(new Set(obj.favoriteSentences.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
+    : [];
+  const readingDates = Array.isArray(obj.readingDates)
+    ? Array.from(new Set(obj.readingDates.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
+    : [];
+  const storyNotes: Record<string, string> = {};
+  if (obj.storyNotes && typeof obj.storyNotes === 'object') {
+    for (const [k, v] of Object.entries(obj.storyNotes as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        storyNotes[k] = v.trim().slice(0, 800);
+      }
+    }
+  }
+  return {
+    completedStoryIds,
+    storyNotes,
+    favoriteSentences,
+    readingDates
+  };
+}
+
+export function importStateJson(
+  raw: string
+): { ok: true; state: StarIslandState } | { ok: false; error: string } {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, error: '备份文件内容不是有效的 JSON 对象。' };
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (obj.version !== 1) {
+      return { ok: false, error: '备份版本不匹配，无法导入。' };
+    }
+    if (typeof obj.totalStars !== 'number' || !Number.isFinite(obj.totalStars) || obj.totalStars < 0) {
+      return { ok: false, error: '星星数量格式不正确。' };
+    }
+    if (!isGradeLevel(obj.currentGrade)) {
+      return { ok: false, error: '年级配置格式不正确（应为 4、5 或 6）。' };
+    }
+
+    const base = createDefaultState();
+    const rawLinks = (obj.subjectLinks && typeof obj.subjectLinks === 'object'
+      ? obj.subjectLinks
+      : {}) as Record<string, unknown>;
+
+    const completed: StarIslandState['completedLevels'] = {};
+    if (obj.completedLevels && typeof obj.completedLevels === 'object') {
+      for (const [k, v] of Object.entries(obj.completedLevels as Record<string, unknown>)) {
+        if (v && typeof v === 'object') {
+          const rec = v as Record<string, unknown>;
+          completed[k] = {
+            completedAt: typeof rec.completedAt === 'string' ? rec.completedAt : getLocalDateKey(),
+            attempts: typeof rec.attempts === 'number' && rec.attempts > 0 ? Math.floor(rec.attempts) : 1,
+            starsEarned: typeof rec.starsEarned === 'number' && rec.starsEarned >= 0 ? Math.floor(rec.starsEarned) : 0
+          };
+        }
+      }
+    }
+
+    const dailyPlayDates = Array.isArray(obj.dailyPlayDates)
+      ? obj.dailyPlayDates.filter((d): d is string => typeof d === 'string')
+      : [];
+
+    const restored: StarIslandState = {
+      version: 1,
+      childName:
+        typeof obj.childName === 'string' && obj.childName.trim()
+          ? obj.childName.trim().slice(0, 16)
+          : base.childName,
+      currentGrade: obj.currentGrade,
+      totalStars: Math.floor(obj.totalStars),
+      completedLevels: completed,
+      teacherRoundsCompleted:
+        typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
+          ? Math.floor(obj.teacherRoundsCompleted)
+          : 0,
+      subjectLinks: {
+        chinese: migrateLegacySubjectUrl(
+          typeof rawLinks.chinese === 'string' ? rawLinks.chinese : '',
+          'chinese'
+        ),
+        english: migrateLegacySubjectUrl(
+          typeof rawLinks.english === 'string' ? rawLinks.english : '',
+          'english'
+        ),
+        mathMistakes: migrateLegacySubjectUrl(
+          typeof rawLinks.mathMistakes === 'string' ? rawLinks.mathMistakes : '',
+          'mathMistakes'
+        )
+      },
+      chinese: parseChineseState(obj.chinese),
+      dailyPlayDates,
+      eyeCareMode: obj.eyeCareMode === true,
+      soundEnabled: obj.soundEnabled !== false
+    };
+
+    return { ok: true, state: restored };
+  } catch {
+    return { ok: false, error: '无法解析备份 JSON，请检查文件内容是否完整。' };
+  }
+}
+
+export function loadStateFromBrowser(): StarIslandState {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return createDefaultState();
+  }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const base = raw
+      ? (() => {
+          const res = importStateJson(raw);
+          return res.ok ? res.state : createDefaultState();
+        })()
+      : createDefaultState();
+
+    // 同步跨子模块共享的护眼状态
+    const sharedEyeCare = readSharedEyeCare();
+    if (sharedEyeCare !== null) {
+      base.eyeCareMode = sharedEyeCare;
+    }
+
+    // 若存在同源旧语文收藏键，平滑并入
+    if (base.chinese.favoriteSentences.length === 0) {
+      const legacyFavsRaw = window.localStorage.getItem('crg-favs');
+      if (legacyFavsRaw) {
+        try {
+          const parsedFavs = JSON.parse(legacyFavsRaw);
+          if (Array.isArray(parsedFavs)) {
+            base.chinese.favoriteSentences = Array.from(
+              new Set(parsedFavs.filter((x): x is string => typeof x === 'string' && x.trim().length > 0))
+            );
+          }
+        } catch {
+          // 忽略损坏的旧键
+        }
+      }
+    }
+
+    return base;
+  } catch {
+    return createDefaultState();
+  }
+}
+
+export function saveStateToBrowser(state: StarIslandState): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    writeSharedEyeCare(state.eyeCareMode);
+  } catch {
+    // 忽略隐私模式或配额异常，不打断游戏体验
+  }
+}

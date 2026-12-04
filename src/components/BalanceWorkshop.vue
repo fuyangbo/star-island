@@ -1,0 +1,446 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import {
+  applyEquationStep,
+  createEquationState,
+  evaluateBalance,
+  formatWeight
+} from '../engine/balanceEngine';
+import type { BalanceItem, BalanceLevel, BalanceStepOp, EquationState } from '../types/game';
+import { playCelebrationSound, playMagicSound, playTapSound } from '../utils/soundEngine';
+import ParentHintCard from './ParentHintCard.vue';
+
+const props = defineProps<{
+  level: BalanceLevel;
+  levelIndex: number;
+  totalInGrade: number;
+  isCompleted: boolean;
+}>();
+
+const emit = defineEmits<{
+  back: [];
+  complete: [levelId: string, stars: number];
+  nextLevel: [];
+  openTeacherMode: [];
+}>();
+
+interface PlacedItem extends BalanceItem {
+  uid: string;
+}
+
+const rightAdded = ref<PlacedItem[]>([]);
+const eqState = ref<EquationState | null>(null);
+const eqFeedback = ref('');
+const hasReportedComplete = ref(false);
+let uidCounter = 0;
+
+function initLevel(lv: BalanceLevel) {
+  rightAdded.value = [];
+  hasReportedComplete.value = false;
+  eqFeedback.value = '';
+
+  if (lv.mode === 'equation') {
+    const leftUnknownCount = lv.leftItems.filter((i) => i.isUnknown).length;
+    const leftConstant = lv.leftItems
+      .filter((i) => !i.isUnknown)
+      .reduce((s, i) => s + i.weight, 0);
+    const rightUnknownCount = lv.rightInitialItems.filter((i) => i.isUnknown).length;
+    const rightConstant = lv.rightInitialItems
+      .filter((i) => !i.isUnknown)
+      .reduce((s, i) => s + i.weight, 0);
+
+    eqState.value = createEquationState({
+      leftUnknownCount,
+      leftConstant,
+      rightUnknownCount,
+      rightConstant,
+      unknownValue: lv.unknownAnswer ?? 1
+    });
+    eqFeedback.value = '天平现在两边一样重！试试点击下面的按钮，让两边同步瘦身，只留下 1 个神秘袋 x！';
+  } else {
+    eqState.value = null;
+  }
+}
+
+watch(
+  () => props.level.id,
+  () => {
+    initLevel(props.level);
+  },
+  { immediate: true }
+);
+
+const allRightItems = computed<BalanceItem[]>(() => [
+  ...props.level.rightInitialItems,
+  ...rightAdded.value
+]);
+
+const evaluation = computed(() => {
+  if (props.level.mode === 'equation') {
+    return {
+      leftWeight: 0,
+      rightWeight: 0,
+      diff: 0,
+      tiltAngle: 0,
+      isBalanced: false,
+      message: eqFeedback.value
+    };
+  }
+  return evaluateBalance(props.level.leftItems, allRightItems.value);
+});
+
+const isEquationDone = computed(() => {
+  if (props.level.mode !== 'equation' || !eqState.value) return false;
+  return (
+    (eqState.value.leftUnknownCount === 1 &&
+      eqState.value.leftConstant === 0 &&
+      eqState.value.rightUnknownCount === 0) ||
+    (eqState.value.rightUnknownCount === 1 &&
+      eqState.value.rightConstant === 0 &&
+      eqState.value.leftUnknownCount === 0)
+  );
+});
+
+const isSolved = computed(() => {
+  if (props.level.mode === 'equation') return isEquationDone.value;
+  return evaluation.value.isBalanced;
+});
+
+watch(isSolved, (solved) => {
+  if (solved && !hasReportedComplete.value) {
+    hasReportedComplete.value = true;
+    playCelebrationSound();
+    emit('complete', props.level.id, props.level.stars);
+  }
+});
+
+function addWeight(item: BalanceItem) {
+  if (isSolved.value) return;
+  if (rightAdded.value.length >= 12) return;
+  playTapSound();
+  uidCounter += 1;
+  rightAdded.value = [...rightAdded.value, { ...item, uid: `${item.id}-${uidCounter}` }];
+}
+
+function removeWeight(uid: string) {
+  playTapSound();
+  rightAdded.value = rightAdded.value.filter((i) => i.uid !== uid);
+}
+
+function resetStage() {
+  initLevel(props.level);
+}
+
+function runEquationOp(op: BalanceStepOp) {
+  if (!eqState.value || isEquationDone.value) return;
+  playMagicSound();
+  const result = applyEquationStep(eqState.value, op);
+  eqState.value = result.state;
+  eqFeedback.value = result.feedback;
+}
+
+const leftEquationDisplay = computed(() => {
+  if (!eqState.value) return [];
+  const items: { key: string; emoji: string; label: string; isUnknown: boolean }[] = [];
+  for (let i = 0; i < eqState.value.leftUnknownCount; i++) {
+    items.push({ key: `lx-${i}`, emoji: '🎒', label: '神秘袋 x', isUnknown: true });
+  }
+  if (eqState.value.leftConstant > 0) {
+    items.push({
+      key: 'lc',
+      emoji: '🧱',
+      label: `${formatWeight(eqState.value.leftConstant)} 克`,
+      isUnknown: false
+    });
+  }
+  return items;
+});
+
+const rightEquationDisplay = computed(() => {
+  if (!eqState.value) return [];
+  const items: { key: string; emoji: string; label: string; isUnknown: boolean }[] = [];
+  for (let i = 0; i < eqState.value.rightUnknownCount; i++) {
+    items.push({ key: `rx-${i}`, emoji: '🎒', label: '神秘袋 x', isUnknown: true });
+  }
+  if (eqState.value.rightConstant > 0) {
+    items.push({
+      key: 'rc',
+      emoji: '🧱',
+      label: `${formatWeight(eqState.value.rightConstant)} 克`,
+      isUnknown: false
+    });
+  }
+  return items;
+});
+
+const leftWeightCaption = computed(() => {
+  if (props.level.mode === 'equation') return '天平守恒中';
+  if (props.level.mode === 'ratio') return `${props.level.leftItems.length} 勺蓝莓`;
+  const hasUnknown = props.level.leftItems.some((i) => i.isUnknown);
+  if (hasUnknown && !isSolved.value) return '神秘重量 ?';
+  return `${formatWeight(evaluation.value.leftWeight)} 克`;
+});
+
+const rightWeightCaption = computed(() => {
+  if (props.level.mode === 'equation') return '天平守恒中';
+  if (props.level.mode === 'ratio') {
+    const spoons = allRightItems.value.reduce((s, item) => s + Math.round(item.weight / 2), 0);
+    return `${spoons} 勺蜂蜜`;
+  }
+  return `${formatWeight(evaluation.value.rightWeight)} 克`;
+});
+
+const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evaluation.value.tiltAngle));
+</script>
+
+<template>
+  <section class="card stage-card">
+    <div class="stage-header">
+      <div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="pill-badge" style="padding: 5px 12px; font-size: 0.85rem;">
+            ⚖️ 魔法天平屋 · 第 {{ levelIndex + 1 }} / {{ totalInGrade }} 关
+          </span>
+          <span class="pill-badge star" style="padding: 5px 12px; font-size: 0.85rem;">
+            {{ isCompleted || isSolved ? '✅ 已点亮' : `⭐ +${level.stars} 颗星` }}
+          </span>
+        </div>
+        <h2 style="margin: 10px 0 0; font-size: 1.55rem; font-weight: 800;">
+          {{ level.title }}
+        </h2>
+        <p class="stage-story">{{ level.story }}</p>
+      </div>
+
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-soft" @click="resetStage">↺ 重摆这一关</button>
+        <button type="button" class="btn btn-subtle" @click="emit('back')">← 返回工坊列表</button>
+      </div>
+    </div>
+
+    <div v-if="level.clues && level.clues.length > 0" class="clue-board" aria-label="魔法线索卡">
+      <div v-for="(clue, idx) in level.clues" :key="idx" class="clue-item">
+        <div class="clue-eq">
+          <span>{{ clue.leftText }}</span>
+          <span style="color: var(--amber-deep);">=</span>
+          <span>{{ clue.rightText }}</span>
+        </div>
+        <span v-if="clue.note" class="clue-note">✨ {{ clue.note }}</span>
+      </div>
+    </div>
+
+    <div class="scale-arena">
+      <svg
+        class="scale-svg"
+        viewBox="0 0 640 245"
+        role="img"
+        :aria-label="isSolved ? '天平已经完全平衡' : '天平正在倾斜中'"
+      >
+        <!-- Base & Pillar -->
+        <defs>
+          <linearGradient id="pillarGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#f59e0b" />
+            <stop offset="100%" stop-color="#d97706" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="320" cy="224" rx="118" ry="14" fill="#f3dfc0" />
+        <rect x="242" y="206" width="156" height="20" rx="10" fill="url(#pillarGrad)" />
+        <rect x="308" y="64" width="24" height="148" rx="12" fill="url(#pillarGrad)" />
+
+        <!-- Tilting Beam & Gravity-Aligned Hanging Pans -->
+        <g class="scale-beam-group" :style="{ transform: `rotate(${tiltDegrees}deg)` }">
+          <rect x="108" y="61" width="424" height="14" rx="7" fill="#b45309" />
+          <circle cx="128" cy="68" r="8" fill="#fef3c7" stroke="#b45309" stroke-width="3" />
+          <circle cx="512" cy="68" r="8" fill="#fef3c7" stroke="#b45309" stroke-width="3" />
+
+          <!-- Left Pan hangs vertically by counter-rotating around its hook (128, 68) -->
+          <g class="scale-pan-left" :style="{ transform: `rotate(${-tiltDegrees}deg)` }">
+            <line x1="128" y1="74" x2="86" y2="152" stroke="#b45309" stroke-width="3" />
+            <line x1="128" y1="74" x2="170" y2="152" stroke="#b45309" stroke-width="3" />
+            <path d="M66 152 Q128 184 190 152 Z" fill="#fde68a" stroke="#d97706" stroke-width="3.5" />
+            <rect x="64" y="182" width="128" height="28" rx="14" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5" />
+            <text x="128" y="201" text-anchor="middle" font-size="14" font-weight="800" fill="#78350f">
+              左盘：{{ leftWeightCaption }}
+            </text>
+          </g>
+
+          <!-- Right Pan hangs vertically by counter-rotating around its hook (512, 68) -->
+          <g class="scale-pan-right" :style="{ transform: `rotate(${-tiltDegrees}deg)` }">
+            <line x1="512" y1="74" x2="470" y2="152" stroke="#b45309" stroke-width="3" />
+            <line x1="512" y1="74" x2="554" y2="152" stroke="#b45309" stroke-width="3" />
+            <path d="M450 152 Q512 184 574 152 Z" fill="#a7f3d0" stroke="#059669" stroke-width="3.5" />
+            <rect x="448" y="182" width="128" height="28" rx="14" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" />
+            <text x="512" y="201" text-anchor="middle" font-size="14" font-weight="800" fill="#065f46">
+              右盘：{{ rightWeightCaption }}
+            </text>
+          </g>
+        </g>
+
+        <!-- Center Balance Indicator sits cleanly on top of fulcrum -->
+        <circle
+          cx="320"
+          cy="68"
+          r="21"
+          :fill="isSolved ? '#10b981' : '#fffbeb'"
+          :stroke="isSolved ? '#059669' : '#d97706'"
+          stroke-width="5"
+        />
+        <text
+          x="320"
+          y="75"
+          text-anchor="middle"
+          font-size="18"
+          font-weight="800"
+          :fill="isSolved ? '#ffffff' : '#92400e'"
+        >
+          {{ isSolved ? '✓' : '=' }}
+        </text>
+      </svg>
+
+      <!-- Visual Contents of Left & Right Pans -->
+      <div class="pan-items-grid">
+        <div class="pan-box">
+          <div class="pan-box-head">
+            <span>⬅️ 左边托盘</span>
+            <span style="color: var(--amber-deep);">{{ leftWeightCaption }}</span>
+          </div>
+          <div v-if="level.mode === 'equation'" class="pan-tokens">
+            <span
+              v-for="item in leftEquationDisplay"
+              :key="item.key"
+              class="token-pill"
+              :class="{ unknown: item.isUnknown }"
+            >
+              <span>{{ item.emoji }}</span>
+              <span>{{ item.label }}</span>
+            </span>
+          </div>
+          <div v-else class="pan-tokens">
+            <span
+              v-for="item in level.leftItems"
+              :key="item.id"
+              class="token-pill"
+              :class="{ unknown: item.isUnknown && !isSolved }"
+            >
+              <span>{{ item.emoji }}</span>
+              <span>
+                {{
+                  item.isUnknown && !isSolved
+                    ? `${item.label} (${item.unknownSymbol ?? '?'})`
+                    : item.label
+                }}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <div class="pan-box">
+          <div class="pan-box-head">
+            <span>➡️ 右边托盘</span>
+            <span style="color: var(--sage-deep);">{{ rightWeightCaption }}</span>
+          </div>
+          <div v-if="level.mode === 'equation'" class="pan-tokens">
+            <span
+              v-for="item in rightEquationDisplay"
+              :key="item.key"
+              class="token-pill"
+              :class="{ unknown: item.isUnknown }"
+            >
+              <span>{{ item.emoji }}</span>
+              <span>{{ item.label }}</span>
+            </span>
+          </div>
+          <div v-else class="pan-tokens">
+            <span
+              v-for="item in level.rightInitialItems"
+              :key="item.id"
+              class="token-pill"
+            >
+              <span>{{ item.emoji }}</span>
+              <span>{{ item.label }}</span>
+            </span>
+            <button
+              v-for="item in rightAdded"
+              :key="item.uid"
+              type="button"
+              class="token-pill removable"
+              :title="'点击拿走 ' + item.label"
+              @click="removeWeight(item.uid)"
+            >
+              <span>{{ item.emoji }}</span>
+              <span>{{ item.label }}</span>
+              <span aria-hidden="true" style="opacity: 0.65;">×</span>
+            </button>
+            <span
+              v-if="level.rightInitialItems.length === 0 && rightAdded.length === 0"
+              style="color: var(--ink-muted); font-size: 0.92rem;"
+            >
+              空空如也～点击下面道具放上来吧！
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Controls: Equation Ops vs Weight Palette -->
+    <div v-if="level.mode === 'equation'" class="palette-bar">
+      <strong style="margin-right: 4px;">✨ 两边同步魔法操作：</strong>
+      <button
+        v-for="op in level.equationOps"
+        :key="op.id"
+        type="button"
+        class="weight-btn"
+        :disabled="isEquationDone"
+        @click="runEquationOp(op)"
+      >
+        🪄 {{ op.label }}
+      </button>
+    </div>
+
+    <div v-else class="palette-bar">
+      <strong style="margin-right: 4px;">🧰 点击放进右盘（点盘里道具可拿走）：</strong>
+      <button
+        v-for="item in level.palette"
+        :key="item.id"
+        type="button"
+        class="weight-btn"
+        :disabled="isSolved"
+        @click="addWeight(item)"
+      >
+        <span>{{ item.emoji }}</span>
+        <span>{{ item.label }}</span>
+      </button>
+    </div>
+
+    <!-- Zero-shame Live Feedback & Next Level -->
+    <div class="feedback-banner" :class="{ success: isSolved }" role="status" aria-live="polite">
+      <div>
+        <span>{{ isSolved ? '🎉 ' : '💬 ' }}{{ level.mode === 'equation' ? eqFeedback : evaluation.message }}</span>
+        <div
+          v-if="isSolved && level.unknownAnswer !== undefined"
+          style="margin-top: 4px; font-size: 0.94rem;"
+        >
+          真相揭晓：神秘答案正好是 <strong>{{ formatWeight(level.unknownAnswer) }}</strong>！
+        </div>
+      </div>
+
+      <div v-if="isSolved" style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-berry" @click="emit('openTeacherMode')">
+          👩‍🏫 我来出题考家长
+        </button>
+        <button
+          v-if="levelIndex + 1 < totalInGrade"
+          type="button"
+          class="btn btn-primary"
+          @click="emit('nextLevel')"
+        >
+          下一关 →
+        </button>
+        <button v-else type="button" class="btn btn-sage" @click="emit('back')">
+          本年级全部完成！返回工坊 ✓
+        </button>
+      </div>
+    </div>
+
+    <ParentHintCard :guide="level.parentGuide" :solved="isSolved" />
+  </section>
+</template>

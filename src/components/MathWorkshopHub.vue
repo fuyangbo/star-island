@@ -1,0 +1,517 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import {
+  BALANCE_LEVELS,
+  GEOMETRY_LEVELS,
+  GRADE_META,
+  LOGIC_LEVELS,
+  POTION_LEVELS
+} from '../data/levels';
+import type { GradeLevel, StarIslandState, WorkshopId } from '../types/game';
+import TabletIcons from './TabletIcons.vue';
+
+const props = defineProps<{
+  state: StarIslandState;
+  activeGrade: GradeLevel;
+}>();
+
+const emit = defineEmits<{
+  backHome: [];
+  selectGrade: [grade: GradeLevel];
+  openBalanceLevel: [levelId: string];
+  openPotionLevel: [levelId: string];
+  openGeometryLevel: [levelId: string];
+  openLogicLevel: [levelId: string];
+  openTeacherMode: [];
+  openReport: [];
+  openParentCorner: [];
+  toggleEyeCare: [];
+  toggleSound: [];
+}>();
+
+const activeDrawer = ref<WorkshopId>('balance');
+
+const balanceLevelsForGrade = computed(() =>
+  BALANCE_LEVELS.filter((l) => l.grade === props.activeGrade)
+);
+const potionLevelsForGrade = computed(() =>
+  POTION_LEVELS.filter((l) => l.grade === props.activeGrade)
+);
+const geometryLevelsForGrade = computed(() =>
+  GEOMETRY_LEVELS.filter((l) => l.grade === props.activeGrade)
+);
+const logicLevelsForGrade = computed(() =>
+  LOGIC_LEVELS.filter((l) => l.grade === props.activeGrade)
+);
+
+const balanceDoneCount = computed(
+  () => balanceLevelsForGrade.value.filter((l) => Boolean(props.state.completedLevels[l.id])).length
+);
+const potionDoneCount = computed(
+  () => potionLevelsForGrade.value.filter((l) => Boolean(props.state.completedLevels[l.id])).length
+);
+const geometryDoneCount = computed(
+  () => geometryLevelsForGrade.value.filter((l) => Boolean(props.state.completedLevels[l.id])).length
+);
+const logicDoneCount = computed(
+  () => logicLevelsForGrade.value.filter((l) => Boolean(props.state.completedLevels[l.id])).length
+);
+
+const nextBalanceLevel = computed(
+  () =>
+    balanceLevelsForGrade.value.find((l) => !props.state.completedLevels[l.id]) ??
+    balanceLevelsForGrade.value[0]
+);
+const nextPotionLevel = computed(
+  () =>
+    potionLevelsForGrade.value.find((l) => !props.state.completedLevels[l.id]) ??
+    potionLevelsForGrade.value[0]
+);
+const nextGeometryLevel = computed(
+  () =>
+    geometryLevelsForGrade.value.find((l) => !props.state.completedLevels[l.id]) ??
+    geometryLevelsForGrade.value[0]
+);
+const nextLogicLevel = computed(
+  () =>
+    logicLevelsForGrade.value.find((l) => !props.state.completedLevels[l.id]) ??
+    logicLevelsForGrade.value[0]
+);
+
+const gradeMeta = computed(() => GRADE_META[props.activeGrade]);
+
+const balanceFocus = computed(() =>
+  props.activeGrade === 4
+    ? '等量代换 · 和差倍'
+    : props.activeGrade === 5
+      ? '神秘袋 x 解方程'
+      : '比例天平 · 二元代换'
+);
+
+const potionFocus = computed(() =>
+  props.activeGrade === 4
+    ? '凑百巧算 · 拆数分配'
+    : props.activeGrade === 5
+      ? '小数凑整 · 分数拼饼'
+      : '百分数 · 折扣巧算'
+);
+
+const geometryFocus = computed(() =>
+  props.activeGrade === 4
+    ? '三角板拼角 · 平移割补'
+    : props.activeGrade === 5
+      ? '多边形面积动画推导'
+      : '阴影割补 · 正方体展开'
+);
+
+const logicFocus = computed(() =>
+  props.activeGrade === 4
+    ? '周期规律 · 泡茶烙饼'
+    : props.activeGrade === 5
+      ? '侦探推理 · 抢糖博弈'
+      : '日历周期 · 抢 20 必胜'
+);
+
+function getStarFilled(done: number, total: number): number {
+  if (done <= 0 || total <= 0) return 0;
+  const ratio = done / total;
+  if (ratio >= 0.99) return 3;
+  if (ratio >= 0.45) return 2;
+  return 1;
+}
+
+const balanceStars = computed(() =>
+  getStarFilled(balanceDoneCount.value, balanceLevelsForGrade.value.length)
+);
+const potionStars = computed(() =>
+  getStarFilled(potionDoneCount.value, potionLevelsForGrade.value.length)
+);
+const geometryStars = computed(() =>
+  getStarFilled(geometryDoneCount.value, geometryLevelsForGrade.value.length)
+);
+const logicStars = computed(() =>
+  getStarFilled(logicDoneCount.value, logicLevelsForGrade.value.length)
+);
+
+function cycleGrade() {
+  const order: GradeLevel[] = [4, 5, 6];
+  const next = order[(order.indexOf(props.activeGrade) + 1) % order.length] ?? 4;
+  emit('selectGrade', next);
+}
+
+const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: string }> = [
+  { grade: 4, short: '四年级', sub: '起步筑基', icon: '🌱' },
+  { grade: 5, short: '五年级', sub: '方程跃迁', icon: '🚀' },
+  { grade: 6, short: '六年级+', sub: '高阶建模', icon: '🌟' }
+];
+</script>
+
+<template>
+  <div class="os2-screen">
+    <!-- 参考图 2 顶部天蓝条：返回桌面 + 头像 + 年级主题胶囊 + 音效/护眼 + 双 3D 徽章按钮 -->
+    <header class="os2-topbar" aria-label="数学思维工坊顶部栏">
+      <div class="os2-topbar-left">
+        <button
+          type="button"
+          class="os2-back-btn"
+          aria-label="返回学习机桌面"
+          @click="emit('backHome')"
+        >
+          ←
+        </button>
+
+        <div class="os2-avatar-circle" aria-hidden="true">👧</div>
+
+        <button type="button" class="os2-course-pill" @click="cycleGrade">
+          <span>{{ gradeMeta.label }} · 4大思维工坊</span>
+          <span aria-hidden="true">▾</span>
+        </button>
+      </div>
+
+      <div class="os2-topbar-right">
+        <button
+          type="button"
+          class="os2-eye-mini"
+          :class="{ active: state.soundEnabled }"
+          :aria-pressed="state.soundEnabled"
+          aria-label="切换音效"
+          @click="emit('toggleSound')"
+        >
+          {{ state.soundEnabled ? '🔊' : '🔇' }}
+        </button>
+
+        <button
+          type="button"
+          class="os2-eye-mini"
+          :class="{ active: state.eyeCareMode }"
+          :aria-pressed="state.eyeCareMode"
+          @click="emit('toggleEyeCare')"
+        >
+          🌿 {{ state.eyeCareMode ? '护眼开' : '护眼' }}
+        </button>
+
+        <button type="button" class="os2-badge-pill pink" @click="emit('openTeacherMode')">
+          <span class="os2-badge-icon">
+            <TabletIcons name="badge-star" :size="34" />
+          </span>
+          <span>当小老师 ({{ state.teacherRoundsCompleted }}局)</span>
+        </button>
+
+        <button type="button" class="os2-badge-pill gold" @click="emit('openReport')">
+          <span class="os2-badge-icon">
+            <TabletIcons name="badge-parent" :size="34" />
+          </span>
+          <span>成长档案 · ⭐{{ state.totalStars }}</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 参考图 2 主体：左侧挂耳年级书签 + 右侧超大纯白圆角学习机画布 -->
+    <div class="os2-body-wrap">
+      <!-- 左侧外挂竖排书签（四年级 / 五年级 / 六年级+） -->
+      <aside class="os2-side-column" aria-label="切换年级难度">
+        <div class="os2-side-tabs" role="tablist" aria-label="四到六年级切换">
+          <button
+            v-for="item in SIDE_GRADES"
+            :key="item.grade"
+            type="button"
+            role="tab"
+            :aria-selected="activeGrade === item.grade"
+            class="os2-side-tab"
+            :class="{ active: activeGrade === item.grade }"
+            @click="emit('selectGrade', item.grade)"
+          >
+            <span class="os2-side-tab-icon" aria-hidden="true">{{ item.icon }}</span>
+            <strong>{{ item.short }}</strong>
+            <small>{{ item.grade === state.currentGrade ? '主修' : item.sub }}</small>
+          </button>
+        </div>
+
+        <svg class="os2-compass-deco" viewBox="0 0 80 110" fill="none" aria-hidden="true">
+          <circle cx="40" cy="24" r="9" stroke="#5aa5eb" stroke-width="3" opacity="0.45" />
+          <path d="M35 32 L18 96 M45 32 L62 96" stroke="#5aa5eb" stroke-width="3.5" stroke-linecap="round" opacity="0.4" />
+          <path d="M22 66 Q40 76 58 66" stroke="#5aa5eb" stroke-width="2.6" opacity="0.36" />
+          <circle cx="62" cy="96" r="14" stroke="#5aa5eb" stroke-width="2" stroke-dasharray="4 4" opacity="0.32" />
+        </svg>
+      </aside>
+
+      <!-- 右侧纯白超大圆角主体画布 -->
+      <main class="os2-sheet" aria-label="奇思数学思维四大工坊">
+        <!-- 四张柔和马卡龙渐变竖卡（全 4 座工坊均已完整上线！） -->
+        <section class="os2-four-cards">
+          <!-- 卡 1：冰透天蓝 · 魔法天平屋 -->
+          <article class="os2-pillar cyan compact">
+            <div class="os2-pillar-art">
+              <TabletIcons name="balance" :size="108" />
+            </div>
+
+            <h2 class="os2-pillar-title">魔法天平屋</h2>
+
+            <div class="os2-pillar-stats">
+              <p>
+                已通关：
+                <strong class="stat-cyan">{{ balanceDoneCount }}/{{ balanceLevelsForGrade.length }} 关</strong>
+              </p>
+              <p>{{ balanceFocus }}</p>
+              <div class="os2-stars-row" :aria-label="`已获得 ${balanceStars} 颗星`">
+                <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= balanceStars }">★</span>
+              </div>
+            </div>
+
+            <button
+              v-if="nextBalanceLevel"
+              type="button"
+              class="os2-chamfer-btn cyan"
+              @click="emit('openBalanceLevel', nextBalanceLevel.id)"
+            >
+              去玩天平
+            </button>
+          </article>
+
+          <!-- 卡 2：梦幻香芋紫 · 魔药拆拼台 -->
+          <article class="os2-pillar violet compact">
+            <div class="os2-pillar-art">
+              <TabletIcons name="potion" :size="108" />
+            </div>
+
+            <h2 class="os2-pillar-title">魔药拆拼台</h2>
+
+            <div class="os2-pillar-stats">
+              <p>
+                已通关：
+                <strong class="stat-violet">{{ potionDoneCount }}/{{ potionLevelsForGrade.length }} 关</strong>
+              </p>
+              <p>{{ potionFocus }}</p>
+              <div class="os2-stars-row" :aria-label="`已获得 ${potionStars} 颗星`">
+                <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= potionStars }">★</span>
+              </div>
+            </div>
+
+            <button
+              v-if="nextPotionLevel"
+              type="button"
+              class="os2-chamfer-btn violet"
+              @click="emit('openPotionLevel', nextPotionLevel.id)"
+            >
+              去调魔药
+            </button>
+          </article>
+
+          <!-- 卡 3：清新薄荷绿 · 空间割补屋 -->
+          <article class="os2-pillar mint compact">
+            <div class="os2-pillar-art">
+              <TabletIcons name="geometry" :size="108" />
+            </div>
+
+            <h2 class="os2-pillar-title">空间割补屋</h2>
+
+            <div class="os2-pillar-stats">
+              <p>
+                已通关：
+                <strong class="stat-mint">{{ geometryDoneCount }}/{{ geometryLevelsForGrade.length }} 关</strong>
+              </p>
+              <p>{{ geometryFocus }}</p>
+              <div class="os2-stars-row" :aria-label="`已获得 ${geometryStars} 颗星`">
+                <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= geometryStars }">★</span>
+              </div>
+            </div>
+
+            <button
+              v-if="nextGeometryLevel"
+              type="button"
+              class="os2-chamfer-btn mint"
+              @click="emit('openGeometryLevel', nextGeometryLevel.id)"
+            >
+              去玩割补
+            </button>
+          </article>
+
+          <!-- 卡 4：暖阳蜜桃橙 · 逻辑侦探社 -->
+          <article class="os2-pillar amber compact">
+            <div class="os2-pillar-art">
+              <TabletIcons name="logic" :size="108" />
+            </div>
+
+            <h2 class="os2-pillar-title">逻辑侦探社</h2>
+
+            <div class="os2-pillar-stats">
+              <p>
+                已通关：
+                <strong class="stat-amber">{{ logicDoneCount }}/{{ logicLevelsForGrade.length }} 关</strong>
+              </p>
+              <p>{{ logicFocus }}</p>
+              <div class="os2-stars-row" :aria-label="`已获得 ${logicStars} 颗星`">
+                <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= logicStars }">★</span>
+              </div>
+            </div>
+
+            <button
+              v-if="nextLogicLevel"
+              type="button"
+              class="os2-chamfer-btn amber"
+              @click="emit('openLogicLevel', nextLogicLevel.id)"
+            >
+              去破案
+            </button>
+          </article>
+        </section>
+
+        <!-- 底部紧凑四工坊选关条：直达 54 关任意一关 -->
+        <section class="os2-level-dock" aria-label="快捷选关条">
+          <div class="os2-level-dock-head">
+            <div class="os2-drawer-tabs" role="tablist" aria-label="切换工坊关卡列表">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="activeDrawer === 'balance'"
+                class="os2-drawer-tab"
+                :class="{ active: activeDrawer === 'balance' }"
+                @click="activeDrawer = 'balance'"
+              >
+                ⚖️ 天平 ({{ balanceLevelsForGrade.length }})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="activeDrawer === 'potion'"
+                class="os2-drawer-tab"
+                :class="{ active: activeDrawer === 'potion' }"
+                @click="activeDrawer = 'potion'"
+              >
+                🧪 魔药 ({{ potionLevelsForGrade.length }})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="activeDrawer === 'geometry'"
+                class="os2-drawer-tab"
+                :class="{ active: activeDrawer === 'geometry' }"
+                @click="activeDrawer = 'geometry'"
+              >
+                📐 空间 ({{ geometryLevelsForGrade.length }})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="activeDrawer === 'logic'"
+                class="os2-drawer-tab"
+                :class="{ active: activeDrawer === 'logic' }"
+                @click="activeDrawer = 'logic'"
+              >
+                🕵️ 逻辑 ({{ logicLevelsForGrade.length }})
+              </button>
+            </div>
+
+            <button type="button" class="os2-parent-mini-link" @click="emit('openParentCorner')">
+              🔒 家长角设置
+            </button>
+          </div>
+
+          <div
+            v-if="activeDrawer === 'balance'"
+            class="level-strip os2-strip"
+            role="region"
+            aria-label="魔法天平屋关卡列表"
+            tabindex="0"
+          >
+            <button
+              v-for="(lv, idx) in balanceLevelsForGrade"
+              :key="lv.id"
+              type="button"
+              class="level-chip"
+              :class="{
+                done: Boolean(state.completedLevels[lv.id]),
+                current: nextBalanceLevel?.id === lv.id && !state.completedLevels[lv.id]
+              }"
+              @click="emit('openBalanceLevel', lv.id)"
+            >
+              <span class="level-chip-top">
+                <span>第 {{ idx + 1 }} 关</span>
+                <span>{{ state.completedLevels[lv.id] ? '✅ 已通关' : `⭐+${lv.stars}` }}</span>
+              </span>
+              <span class="level-chip-name">{{ lv.title }}</span>
+            </button>
+          </div>
+
+          <div
+            v-else-if="activeDrawer === 'potion'"
+            class="level-strip os2-strip"
+            role="region"
+            aria-label="魔药拆拼台关卡列表"
+            tabindex="0"
+          >
+            <button
+              v-for="(lv, idx) in potionLevelsForGrade"
+              :key="lv.id"
+              type="button"
+              class="level-chip"
+              :class="{
+                done: Boolean(state.completedLevels[lv.id]),
+                current: nextPotionLevel?.id === lv.id && !state.completedLevels[lv.id]
+              }"
+              @click="emit('openPotionLevel', lv.id)"
+            >
+              <span class="level-chip-top">
+                <span>第 {{ idx + 1 }} 关</span>
+                <span>{{ state.completedLevels[lv.id] ? '✅ 已通关' : `⭐+${lv.stars}` }}</span>
+              </span>
+              <span class="level-chip-name">{{ lv.title }}</span>
+            </button>
+          </div>
+
+          <div
+            v-else-if="activeDrawer === 'geometry'"
+            class="level-strip os2-strip"
+            role="region"
+            aria-label="空间割补屋关卡列表"
+            tabindex="0"
+          >
+            <button
+              v-for="(lv, idx) in geometryLevelsForGrade"
+              :key="lv.id"
+              type="button"
+              class="level-chip"
+              :class="{
+                done: Boolean(state.completedLevels[lv.id]),
+                current: nextGeometryLevel?.id === lv.id && !state.completedLevels[lv.id]
+              }"
+              @click="emit('openGeometryLevel', lv.id)"
+            >
+              <span class="level-chip-top">
+                <span>第 {{ idx + 1 }} 关</span>
+                <span>{{ state.completedLevels[lv.id] ? '✅ 已通关' : `⭐+${lv.stars}` }}</span>
+              </span>
+              <span class="level-chip-name">{{ lv.title }}</span>
+            </button>
+          </div>
+
+          <div
+            v-else
+            class="level-strip os2-strip"
+            role="region"
+            aria-label="逻辑侦探社关卡列表"
+            tabindex="0"
+          >
+            <button
+              v-for="(lv, idx) in logicLevelsForGrade"
+              :key="lv.id"
+              type="button"
+              class="level-chip"
+              :class="{
+                done: Boolean(state.completedLevels[lv.id]),
+                current: nextLogicLevel?.id === lv.id && !state.completedLevels[lv.id]
+              }"
+              @click="emit('openLogicLevel', lv.id)"
+            >
+              <span class="level-chip-top">
+                <span>第 {{ idx + 1 }} 关</span>
+                <span>{{ state.completedLevels[lv.id] ? '✅ 已通关' : `⭐+${lv.stars}` }}</span>
+              </span>
+              <span class="level-chip-name">{{ lv.title }}</span>
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</template>
