@@ -1,59 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import argon2 from 'argon2';
-import { z } from 'zod';
 import { unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { deleteConfirmSchema } from '@math/shared';
+import { verifyPassword } from '../auth/password.js';
 import { id, owner, parse, lockPaper, type Authenticate } from './context.js';
 import { AppError } from './errors.js';
 import type { ImageStorage } from '../storage/images.js';
+
 export async function registerAccount(
   app: FastifyInstance,
   db: PrismaClient,
   auth: Authenticate,
   storage: ImageStorage,
 ) {
-  app.post(
-    '/api/auth/password',
-    { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
-    async (req, reply) => {
-      const p = await owner(req, auth);
-      const input = parse(
-        z
-          .object({
-            currentPassword: z.string().min(1).max(128),
-            newPassword: z.string().min(8).max(128),
-          })
-          .strict(),
-        req.body,
-      );
-      const user = await db.user.findUniqueOrThrow({ where: { id: p } });
-      if (
-        !(await storage.exclusive(() =>
-          argon2.verify(user.passwordHash, input.currentPassword),
-        ))
-      )
-        throw new AppError(403, '当前密码错误');
-      const passwordHash = await storage.exclusive(() =>
-        argon2.hash(input.newPassword, {
-          type: argon2.argon2id,
-          memoryCost: 19456,
-          timeCost: 2,
-          parallelism: 1,
-        }),
-      );
-      await db.$transaction([
-        db.user.update({
-          where: { id: p },
-          data: { passwordHash, updatedAt: new Date() },
-        }),
-        db.session.deleteMany({ where: { userId: p } }),
-      ]);
-      return reply
-        .clearCookie('math_session', { path: '/' })
-        .send({ ok: true });
-    },
-  );
   app.get('/api/data/export', async (req, reply) => {
     const p = await owner(req, auth);
     const children = await db.child.findMany({
@@ -92,18 +52,18 @@ export async function registerAccount(
     });
     const safe = children.map((c) => ({
       ...c,
-      papers_child_id: c.papers_child_id.map((p) => ({
-        ...p,
-        paper_pages_paper_id: p.paper_pages_paper_id.map(
+      papers_child_id: c.papers_child_id.map((paper) => ({
+        ...paper,
+        paper_pages_paper_id: paper.paper_pages_paper_id.map(
           ({ originalFilePath, processingFilePath, ...page }) => ({
             ...page,
-            originalUrl: `/api/papers/${p.id}/pages/${page.id}/image?original=1`,
-            previewUrl: `/api/papers/${p.id}/pages/${page.id}/image`,
+            originalUrl: `/api/papers/${paper.id}/pages/${page.id}/image?original=1`,
+            previewUrl: `/api/papers/${paper.id}/pages/${page.id}/image`,
             originalIncluded: !!originalFilePath,
             previewIncluded: !!processingFilePath,
           }),
         ),
-        questions_paper_id: p.questions_paper_id.map(
+        questions_paper_id: paper.questions_paper_id.map(
           ({ cleanQuestionPath, ...q }) => ({
             ...q,
             hasLegacyCleanImage: !!cleanQuestionPath,
@@ -124,62 +84,47 @@ export async function registerAccount(
         children: safe,
       });
   });
-  async function remove(
-    parentId: string,
-    kind: 'paper' | 'child',
-    target: string,
-    password: string,
-  ) {
-    const user = await db.user.findUniqueOrThrow({ where: { id: parentId } });
-    if (
-      !(await storage.exclusive(() =>
-        argon2.verify(user.passwordHash, password),
-      ))
-    )
+
+  app.delete('/api/papers/:id', async (req) => {
+    const p = await owner(req, auth);
+    const target = id(req);
+    const input = parse(deleteConfirmSchema, req.body);
+    const user = await db.user.findUniqueOrThrow({ where: { id: p } });
+    if (!(await verifyPassword(storage, user.passwordHash, input.password))) {
       throw new AppError(403, '密码错误');
+    }
+
     const files = await db.$transaction(async (tx) => {
       const papers = await tx.paper.findMany({
-        where:
-          kind === 'paper'
-            ? { id: target, childIdRef: { parentId } }
-            : { childId: target, childIdRef: { parentId } },
+        where: { id: target, childIdRef: { parentId: p } },
         include: { paper_pages_paper_id: true },
       });
-      if (kind === 'paper' && !papers.length)
-        throw new AppError(404, '试卷不存在');
-      if (
-        kind === 'child' &&
-        !(await tx.child.findFirst({ where: { id: target, parentId } }))
-      )
-        throw new AppError(404, '孩子不存在');
-      for (const p of papers) {
-        await lockPaper(tx, p.id);
-        if (['queued', 'processing'].includes(p.status))
+      if (!papers.length) throw new AppError(404, '试卷不存在');
+      for (const paper of papers) {
+        await lockPaper(tx, paper.id);
+        if (['queued', 'processing'].includes(paper.status)) {
           throw new AppError(409, '分析中暂不能删除，请先取消分析');
+        }
       }
-      const childIds = [...new Set(papers.map((p) => p.childId))];
+      const childIds = [...new Set(papers.map((paper) => paper.childId))];
       const qids = await tx.question.findMany({
-        where: { paperId: { in: papers.map((p) => p.id) } },
+        where: { paperId: { in: papers.map((paper) => paper.id) } },
         select: { id: true },
       });
       const jobs = await tx.printJob.findMany({
-        where:
-          kind === 'child'
-            ? { parentId, childId: target }
-            : {
-                parentId,
-                childId: { in: childIds },
-                questionIds: { hasSome: qids.map((q) => q.id) },
-              },
+        where: {
+          parentId: p,
+          childId: { in: childIds },
+          questionIds: { hasSome: qids.map((q) => q.id) },
+        },
       });
       await tx.printJob.deleteMany({
         where: { id: { in: jobs.map((j) => j.id) } },
       });
-      if (kind === 'paper') await tx.paper.delete({ where: { id: target } });
-      else await tx.child.delete({ where: { id: target } });
+      await tx.paper.delete({ where: { id: target } });
       return {
-        images: papers.flatMap((p) =>
-          p.paper_pages_paper_id.flatMap((pg) => [
+        images: papers.flatMap((paper) =>
+          paper.paper_pages_paper_id.flatMap((pg) => [
             pg.originalFilePath,
             ...(pg.processingFilePath ? [pg.processingFilePath] : []),
           ]),
@@ -191,6 +136,7 @@ export async function registerAccount(
         ),
       };
     });
+
     await storage.remove(...files.images);
     await Promise.all(
       files.prints.map((f) =>
@@ -200,22 +146,5 @@ export async function registerAccount(
       ),
     );
     return { ok: true };
-  }
-  for (const kind of ['paper', 'child'] as const)
-    app.delete(
-      `/api/${kind === 'paper' ? 'papers' : 'children'}/:id`,
-      async (req) => {
-        const p = await owner(req, auth);
-        const input = parse(
-          z
-            .object({
-              password: z.string().min(1).max(128),
-              confirm: z.literal('DELETE'),
-            })
-            .strict(),
-          req.body,
-        );
-        return remove(p, kind, id(req), input.password);
-      },
-    );
+  });
 }

@@ -8,11 +8,83 @@ export const loginSchema = z
     password: z.string().min(8).max(128),
   })
   .strict();
+
+export const profileSchema = z
+  .object({
+    nickname: z.string().trim().min(1).max(40),
+  })
+  .strict();
+
+export const passwordChangeSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: z.string().min(8).max(128),
+  })
+  .strict();
+
+export const familyPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+  })
+  .strict();
+
+export const invitePreviewSchema = z
+  .object({
+    token: z.string().trim().min(1).max(256),
+  })
+  .strict();
+
+export const inviteAcceptAuthedSchema = z
+  .object({
+    token: z.string().trim().min(1).max(256),
+  })
+  .strict();
+
+export const inviteAcceptRegisterSchema = z
+  .object({
+    token: z.string().trim().min(1).max(256),
+    email: z
+      .email()
+      .max(254)
+      .transform((v) => v.trim().toLowerCase()),
+    nickname: z.string().trim().min(1).max(40),
+    password: z.string().min(8).max(128),
+  })
+  .strict();
+
+export const inviteAcceptSchema = z.union([
+  inviteAcceptRegisterSchema,
+  inviteAcceptAuthedSchema,
+]);
+
 export const childSchema = z
   .object({
+    familyId: z.uuid().optional(),
     nickname: z.string().trim().min(1).max(40),
     grade: z.number().int().min(1).max(9),
     textbookVersion: z.string().trim().max(100).optional(),
+  })
+  .strict();
+
+export const childPatchSchema = z
+  .object({
+    nickname: z.string().trim().min(1).max(40).optional(),
+    grade: z.number().int().min(1).max(9).optional(),
+    textbookVersion: z.string().trim().max(100).nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.nickname !== undefined ||
+      v.grade !== undefined ||
+      v.textbookVersion !== undefined,
+    '请至少修改一项内容',
+  );
+
+export const deleteConfirmSchema = z
+  .object({
+    password: z.string().min(1).max(128),
+    confirm: z.literal('DELETE'),
   })
   .strict();
 export const reviewDecisionSchema = z.enum([
@@ -36,12 +108,77 @@ export const bboxSchema = z
   })
   .refine((b) => b.x1 < b.x2 && b.y1 < b.y2, '题框坐标无效');
 export const QUEUE_NAME = 'paper-analysis';
-export type Parent = { id: string; email: string };
-export type Child = {
+export const familyTransferOwnerSchema = z
+  .object({
+    userId: z.uuid().optional(),
+    targetUserId: z.uuid().optional(),
+  })
+  .strict()
+  .refine((v) => Boolean(v.targetUserId ?? v.userId), '请选择要转让的家庭成员');
+
+export type AuthUser = {
   id: string;
+  email: string;
+  nickname: string;
+  role: string;
+};
+
+export type FamilyMemberView = {
+  userId: string;
+  email: string;
+  nickname: string;
+  role: 'owner' | 'parent';
+  createdAt: string;
+};
+
+export type FamilyView = {
+  id: string;
+  name: string;
+  role: 'owner' | 'parent';
+  members: FamilyMemberView[];
+};
+
+export type UnifiedChild = {
+  id: string;
+  familyId: string;
   nickname: string;
   grade: number;
   textbookVersion: string | null;
+  englishProfile: Record<string, unknown>;
+  englishTasks: unknown[];
+};
+
+export type AuthMeResponse =
+  | {
+      authenticated: false;
+      user: null;
+      families: [];
+      children: [];
+      csrfToken: '';
+    }
+  | {
+      authenticated: true;
+      user: AuthUser;
+      families: FamilyView[];
+      children: UnifiedChild[];
+      csrfToken: string;
+    };
+
+export type Parent = {
+  id: string;
+  email: string;
+  nickname?: string;
+  role?: string;
+};
+
+export type Child = {
+  id: string;
+  familyId?: string;
+  nickname: string;
+  grade: number;
+  textbookVersion: string | null;
+  englishProfile?: Record<string, unknown>;
+  englishTasks?: unknown[];
 };
 // AI输出仅为暂存建议，正式错题必须有家长身份和确认时间。
 export function canCreateMistake(

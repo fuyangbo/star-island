@@ -78,11 +78,23 @@ try {
   const parent = await db.user.create({
     data: {
       email: 'integration@example.test',
+      nickname: '集成家长',
       passwordHash: await argon2.hash(password),
     },
   });
+  const family = await db.family.create({
+    data: { name: '集成测试家庭' },
+  });
+  await db.familyMember.create({
+    data: { familyId: family.id, userId: parent.id, role: 'owner' },
+  });
   const origin = 'http://127.0.0.1:5186';
-  app = await buildApp({ store: prismaStore(db), origin, secureCookie: true });
+  app = await buildApp({
+    store: prismaStore(db),
+    db,
+    origin,
+    secureCookie: true,
+  });
   const address = await app.listen({ host: '127.0.0.1', port: 0 });
   assert.equal((await fetch(address + '/api/health')).status, 200);
   console.log('PASS: real HTTP health endpoint on loopback');
@@ -93,23 +105,36 @@ try {
     payload: { email: parent.email, password },
   });
   assert.equal(login.statusCode, 200);
-  const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-  assert.match(String(login.headers['set-cookie']), /Secure/);
+  const setCookie = String(login.headers['set-cookie']);
+  const cookie = setCookie.split(';')[0]!;
+  assert.match(setCookie, /^__Host-star_session=/);
+  assert.match(setCookie, /Secure/);
+  assert.match(setCookie, /SameSite=Lax/);
+  assert.match(setCookie, /Max-Age=2592000/);
+  const csrfToken = login.json().csrfToken as string;
   assert.equal(await db.session.count(), 1);
   const child = await app.inject({
     method: 'POST',
     url: '/api/children',
-    headers: { origin, cookie },
+    headers: { origin, cookie, 'x-csrf-token': csrfToken },
     payload: { nickname: '真实数据库测试', grade: 4 },
   });
   assert.equal(child.statusCode, 201);
-  assert.equal((await db.child.findFirstOrThrow()).parentId, parent.id);
+  const savedChild = await db.child.findFirstOrThrow();
+  assert.equal(savedChild.parentId, parent.id);
+  assert.equal(savedChild.familyId, family.id);
   await app.close();
   await db.$disconnect();
   db = new PrismaClient({ datasourceUrl: databaseUrl });
-  app = await buildApp({ store: prismaStore(db), origin });
+  app = await buildApp({
+    store: prismaStore(db),
+    db,
+    origin,
+    secureCookie: true,
+  });
   const me = await app.inject({ url: '/api/auth/me', headers: { cookie } });
   assert.equal(me.statusCode, 200);
+  assert.equal(me.json().authenticated, true);
   assert.equal(me.json().user.id, parent.id);
   assert.equal(
     (await app.inject({ url: '/api/children', headers: { cookie } })).json()
@@ -122,14 +147,16 @@ try {
   const logout = await app.inject({
     method: 'POST',
     url: '/api/auth/logout',
-    headers: { origin, cookie },
+    headers: { origin, cookie, 'x-csrf-token': csrfToken },
   });
   assert.equal(logout.statusCode, 204);
   assert.equal(await db.session.count(), 0);
-  assert.equal(
-    (await app.inject({ url: '/api/auth/me', headers: { cookie } })).statusCode,
-    401,
-  );
+  const afterLogout = await app.inject({
+    url: '/api/auth/me',
+    headers: { cookie },
+  });
+  assert.equal(afterLogout.statusCode, 200);
+  assert.equal(afterLogout.json().authenticated, false);
   console.log('PASS: logout removes the persisted session');
 } finally {
   await app?.close();

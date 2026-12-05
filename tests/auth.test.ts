@@ -2,77 +2,157 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import argon2 from 'argon2';
 import { buildApp } from '../apps/api/src/app';
-import type { AuthStore } from '../apps/api/src/auth/store';
+import { newCsrfToken, type AuthStore } from '../apps/api/src/auth/store';
+
 const origin = 'http://127.0.0.1:5186';
-const parent = { id: randomUUID(), email: 'parent@example.test' };
-const other = { id: randomUUID(), email: 'other@example.test' };
+const parent = {
+  id: randomUUID(),
+  email: 'parent@example.test',
+  nickname: '爸爸',
+  role: 'parent',
+};
+const other = {
+  id: randomUUID(),
+  email: 'other@example.test',
+  nickname: '妈妈',
+  role: 'parent',
+};
 const password = 'test-only-password-123';
+
 let app: Awaited<ReturnType<typeof buildApp>>;
-let sessions: Map<string, { userId: string; expiresAt: Date }>;
-let children: {
-  id: string;
-  parentId: string;
-  nickname: string;
-  grade: number;
-  textbookVersion: string | null;
-}[];
+let hashes: Map<string, string>;
+let nicknames: Map<string, string>;
+let sessions: Map<
+  string,
+  { userId: string; csrfToken: string; expiresAt: Date }
+>;
+
 beforeEach(async () => {
   sessions = new Map();
-  children = [];
-  const hash = await argon2.hash(password);
+  const initialHash = await argon2.hash(password, {
+    type: argon2.argon2id,
+    memoryCost: 19456,
+    timeCost: 2,
+    parallelism: 1,
+  });
+  hashes = new Map([
+    [parent.id, initialHash],
+    [other.id, initialHash],
+  ]);
+  nicknames = new Map([
+    [parent.id, parent.nickname],
+    [other.id, other.nickname],
+  ]);
+
   const store: AuthStore = {
     findUser: async (email) => {
       const user = [parent, other].find((p) => p.email === email);
-      return user ? { ...user, passwordHash: hash } : null;
+      if (!user) return null;
+      return {
+        ...user,
+        nickname: nicknames.get(user.id) ?? user.nickname,
+        passwordHash: hashes.get(user.id)!,
+      };
     },
-    createSession: async (userId, tokenHash, expiresAt) => {
-      sessions.set(tokenHash, { userId, expiresAt });
+    findUserById: async (userId) => {
+      const user = [parent, other].find((p) => p.id === userId);
+      if (!user) return null;
+      return {
+        ...user,
+        nickname: nicknames.get(user.id) ?? user.nickname,
+        passwordHash: hashes.get(user.id)!,
+      };
+    },
+    createSession: async (
+      userId,
+      tokenHash,
+      expiresAt,
+      csrfToken = newCsrfToken(),
+    ) => {
+      sessions.set(tokenHash, { userId, csrfToken, expiresAt });
+      return { csrfToken };
     },
     getSession: async (tokenHash) => {
       const s = sessions.get(tokenHash);
       if (!s) return null;
+      const user = s.userId === parent.id ? parent : other;
       return {
-        user: s.userId === parent.id ? parent : other,
+        user: { ...user, nickname: nicknames.get(user.id) ?? user.nickname },
+        csrfToken: s.csrfToken,
         expiresAt: s.expiresAt,
       };
+    },
+    touchSession: async (tokenHash, expiresAt) => {
+      const s = sessions.get(tokenHash);
+      if (s) s.expiresAt = expiresAt;
     },
     deleteSession: async (key) => {
       sessions.delete(key);
     },
-    children: async (id) => children.filter((c) => c.parentId === id),
-    createChild: async (parentId, data) => {
-      const child = {
-        id: randomUUID(),
-        parentId,
-        ...data,
-        textbookVersion: data.textbookVersion ?? null,
-      };
-      children.push(child);
-      return child;
+    rotatePasswordSessions: async (
+      userId,
+      passwordHash,
+      tokenHash,
+      expiresAt,
+      csrfToken,
+    ) => {
+      hashes.set(userId, passwordHash);
+      for (const [k, v] of sessions.entries()) {
+        if (v.userId === userId) sessions.delete(k);
+      }
+      sessions.set(tokenHash, { userId, csrfToken, expiresAt });
     },
+    updateNickname: async (userId, nickname) => {
+      nicknames.set(userId, nickname);
+      const user = userId === parent.id ? parent : other;
+      return { ...user, nickname };
+    },
+    getMeData: async () => ({ families: [], children: [] }),
     health: async () => {},
   };
   app = await buildApp({ store, origin });
 });
+
 afterEach(async () => {
   await app.close();
 });
-const login = async (email = parent.email) =>
+
+const login = async (email = parent.email, pwd = password) =>
   app.inject({
     method: 'POST',
     url: '/api/auth/login',
     headers: { origin },
-    payload: { email, password },
+    payload: { email, password: pwd },
   });
+
 function cookie(response: Awaited<ReturnType<typeof login>>) {
   return String(response.headers['set-cookie']).split(';')[0]!;
 }
+
 describe('parent authentication', () => {
-  it('is healthy but protects private routes', async () => {
+  it('is healthy, returns 200 guest on /api/auth/me, and disables public registration', async () => {
     expect((await app.inject('/api/health')).statusCode).toBe(200);
-    expect((await app.inject('/api/auth/me')).statusCode).toBe(401);
-    expect((await app.inject('/api/children')).statusCode).toBe(401);
+    const guest = await app.inject('/api/auth/me');
+    expect(guest.statusCode).toBe(200);
+    expect(guest.json()).toEqual({
+      authenticated: false,
+      user: null,
+      families: [],
+      children: [],
+      csrfToken: '',
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/auth/register',
+          headers: { origin },
+          payload: { email: 'stranger@example.test', password },
+        })
+      ).statusCode,
+    ).toBe(404);
   });
+
   it('rejects invalid inputs and unknown users with generic errors', async () => {
     expect(
       (
@@ -88,33 +168,64 @@ describe('parent authentication', () => {
     expect(response.statusCode).toBe(401);
     expect(response.json()).toEqual({ message: '邮箱或密码错误' });
   });
-  it('stores hashed session tokens, uses private cookies and revokes logout', async () => {
+
+  it('stores hashed session tokens, uses 30d Lax cookies, enforces CSRF and revokes logout', async () => {
     const response = await login();
     expect(response.statusCode).toBe(200);
     const header = String(response.headers['set-cookie']);
+    expect(header).toContain('star_session=');
     expect(header).toContain('HttpOnly');
-    expect(header).toContain('SameSite=Strict');
+    expect(header).toContain('SameSite=Lax');
+    expect(header).toContain('Max-Age=2592000');
     expect(header).not.toContain('Secure');
+
     const key = cookie(response);
     expect([...sessions.keys()][0]).not.toEqual(key.split('=')[1]);
+
     const me = await app.inject({
       url: '/api/auth/me',
       headers: { cookie: key },
     });
-    expect(me.json()).toEqual({ user: parent });
+    expect(me.statusCode).toBe(200);
     expect(me.headers['cache-control']).toBe('no-store');
-    await app.inject({
+    const csrfToken = me.json().csrfToken as string;
+    expect(me.json()).toEqual({
+      authenticated: true,
+      user: parent,
+      families: [],
+      children: [],
+      csrfToken,
+    });
+
+    // Logout without CSRF token -> 403
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/auth/logout',
+          headers: { origin, cookie: key },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // Logout with valid CSRF token -> 204
+    const logout = await app.inject({
       method: 'POST',
       url: '/api/auth/logout',
-      headers: { origin, cookie: key },
+      headers: { origin, cookie: key, 'x-csrf-token': csrfToken },
     });
-    expect(
-      (await app.inject({ url: '/api/auth/me', headers: { cookie: key } }))
-        .statusCode,
-    ).toBe(401);
+    expect(logout.statusCode).toBe(204);
+
+    const afterLogout = await app.inject({
+      url: '/api/auth/me',
+      headers: { cookie: key },
+    });
+    expect(afterLogout.statusCode).toBe(200);
+    expect(afterLogout.json().authenticated).toBe(false);
   });
+
   it('rejects CSRF including missing Origin and cross-site forms', async () => {
-    for (const headers of [{}, { origin: 'https://attacker.test' }])
+    for (const headers of [{}, { origin: 'https://attacker.test' }]) {
       expect(
         (
           await app.inject({
@@ -125,73 +236,36 @@ describe('parent authentication', () => {
           })
         ).statusCode,
       ).toBe(403);
+    }
   });
+
   it('rejects expired and forged sessions', async () => {
     const response = await login();
     for (const session of sessions.values()) session.expiresAt = new Date(0);
-    expect(
-      (
-        await app.inject({
-          url: '/api/auth/me',
-          headers: { cookie: cookie(response) },
-        })
-      ).statusCode,
-    ).toBe(401);
-    expect(
-      (
-        await app.inject({
-          url: '/api/auth/me',
-          headers: { cookie: 'math_session=forged' },
-        })
-      ).statusCode,
-    ).toBe(401);
-  });
-  it('isolates children and refuses forged parentId', async () => {
-    const a = cookie(await login());
-    const b = cookie(await login(other.email));
-    const created = await app.inject({
-      method: 'POST',
-      url: '/api/children',
-      headers: { origin, cookie: a },
-      payload: { nickname: '小岛', grade: 4 },
+    const expired = await app.inject({
+      url: '/api/auth/me',
+      headers: { cookie: cookie(response) },
     });
-    expect(created.statusCode).toBe(201);
-    expect(
-      (
-        await app.inject({ url: '/api/children', headers: { cookie: a } })
-      ).json().children,
-    ).toHaveLength(1);
-    expect(
-      (
-        await app.inject({ url: '/api/children', headers: { cookie: b } })
-      ).json().children,
-    ).toHaveLength(0);
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/children',
-          headers: { origin, cookie: b },
-          payload: { nickname: '越权', grade: 4, parentId: parent.id },
-        })
-      ).statusCode,
-    ).toBe(400);
+    expect(expired.statusCode).toBe(200);
+    expect(expired.json().authenticated).toBe(false);
+
+    const forged = await app.inject({
+      url: '/api/auth/me',
+      headers: { cookie: 'star_session=forged' },
+    });
+    expect(forged.statusCode).toBe(200);
+    expect(forged.json().authenticated).toBe(false);
   });
+
   it('limits login attempts', async () => {
     for (let i = 0; i < 5; i++) await login('missing@example.test');
     expect((await login()).statusCode).toBe(429);
   });
+
   it('rejects wrong password and rotates existing session', async () => {
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/auth/login',
-          headers: { origin },
-          payload: { email: parent.email, password: 'a-wrong-password-123' },
-        })
-      ).statusCode,
-    ).toBe(401);
+    expect((await login(parent.email, 'a-wrong-password-123')).statusCode).toBe(
+      401,
+    );
     const first = cookie(await login());
     const rotated = await app.inject({
       method: 'POST',
@@ -200,9 +274,11 @@ describe('parent authentication', () => {
       payload: { email: parent.email, password },
     });
     expect(rotated.statusCode).toBe(200);
-    expect(
-      (await app.inject({ url: '/api/auth/me', headers: { cookie: first } }))
-        .statusCode,
-    ).toBe(401);
+    const oldMe = await app.inject({
+      url: '/api/auth/me',
+      headers: { cookie: first },
+    });
+    expect(oldMe.statusCode).toBe(200);
+    expect(oldMe.json().authenticated).toBe(false);
   });
 });

@@ -1,18 +1,43 @@
-import { registerEditing } from './modules/editing.js';
-import { registerReviews } from './modules/reviews.js';
-import { registerPrinting } from './modules/printing.js';
-import { registerAccount } from './modules/account.js';
-import { registerAnalysis, type Enqueue } from './modules/analysis.js';
-import Fastify from 'fastify';
+import { timingSafeEqual } from 'node:crypto';
+import Fastify, { type FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import { registerPaperRoutes } from './modules/papers.js';
-import { ImageStorage } from './storage/images.js';
-import { AppError } from './modules/errors.js';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
-import argon2 from 'argon2';
-import { loginSchema, childSchema } from '@math/shared';
-import { hashToken, newToken, type AuthStore } from './auth/store.js';
+import { loginSchema, passwordChangeSchema, profileSchema } from '@math/shared';
+import {
+  dummyPasswordHash,
+  hashPassword,
+  verifyPassword,
+} from './auth/password.js';
+import {
+  SESSION_MAX_AGE_SECONDS,
+  SESSION_RENEW_THRESHOLD_MS,
+  SESSION_TTL_MS,
+  hashToken,
+  newCsrfToken,
+  newToken,
+  type AuthStore,
+} from './auth/store.js';
+import { registerAccount } from './modules/account.js';
+import { registerAnalysis, type Enqueue } from './modules/analysis.js';
+import { registerChildren } from './modules/children.js';
+import {
+  parse,
+  requireAuth,
+  type AuthContext,
+  type AuthResolver,
+  type Authenticate,
+} from './modules/context.js';
+import { registerEditing } from './modules/editing.js';
+import { AppError } from './modules/errors.js';
+import {
+  registerFamilies,
+  type SessionCookieConfig,
+} from './modules/families.js';
+import { registerPaperRoutes } from './modules/papers.js';
+import { registerPrinting } from './modules/printing.js';
+import { registerReviews } from './modules/reviews.js';
+import { ImageStorage } from './storage/images.js';
 
 type Options = {
   enqueue?: Enqueue;
@@ -24,6 +49,20 @@ type Options = {
   logger?: boolean;
   redisHealth?: () => Promise<unknown>;
 };
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const SLIDE_SKIP_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/password',
+]);
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
+}
+
 export async function buildApp({
   store,
   enqueue,
@@ -40,62 +79,158 @@ export async function buildApp({
           redact: [
             'req.headers.cookie',
             'req.headers.authorization',
+            'req.headers["x-csrf-token"]',
             'req.body.password',
             'req.body.apiKey',
             'req.body.currentPassword',
             'req.body.newPassword',
-            'res.headers.set-cookie',
+            'req.body.token',
+            'res.headers["set-cookie"]',
           ],
         }
       : false,
-    bodyLimit: 65536,
-    trustProxy: false,
+    bodyLimit: 256 * 1024,
+    trustProxy: '127.0.0.1',
   });
+
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
+
+  const storage = new ImageStorage(
+    storageRoot ?? process.env.PRIVATE_STORAGE_PATH ?? './data/private',
+  );
+
   // Always verify an Argon2 hash, including an unknown user, to reduce account enumeration.
-  const dummyHash = await argon2.hash(newToken(), {
-    type: argon2.argon2id,
-    memoryCost: 19456,
-    timeCost: 2,
-    parallelism: 1,
-  });
-  const cookieOptions = {
+  const dummyHash = await dummyPasswordHash(newToken());
+
+  const cookieName = secureCookie ? '__Host-star_session' : 'star_session';
+  const cookieConfig: SessionCookieConfig = {
+    name: cookieName,
+    options: {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureCookie,
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    },
+  };
+  const clearCookieOptions = {
     path: '/',
     httpOnly: true,
-    sameSite: 'strict' as const,
+    sameSite: 'lax' as const,
     secure: secureCookie,
   };
-  const authenticate = async (token: string | undefined) => {
+
+  const requestAuthCache = new WeakMap<
+    FastifyRequest,
+    Promise<AuthContext | null>
+  >();
+
+  const resolveAuth = (req: FastifyRequest): Promise<AuthContext | null> => {
+    const cached = requestAuthCache.get(req);
+    if (cached) return cached;
+
+    const promise = (async (): Promise<AuthContext | null> => {
+      const rawToken = req.cookies[cookieName];
+      if (!rawToken) return null;
+      const sessionTokenHash = hashToken(rawToken);
+      const session = await store.getSession(sessionTokenHash);
+      if (!session) return null;
+      if (session.expiresAt.getTime() <= Date.now()) {
+        await store.deleteSession(sessionTokenHash);
+        return null;
+      }
+      return {
+        user: session.user,
+        sessionTokenHash,
+        csrfToken: session.csrfToken,
+        expiresAt: session.expiresAt,
+      };
+    })();
+
+    requestAuthCache.set(req, promise);
+    return promise;
+  };
+
+  const authResolver: AuthResolver = resolveAuth;
+
+  const authenticate: Authenticate = async (token) => {
     if (!token) return null;
-    const session = await store.getSession(hashToken(token));
+    const tokenHash = hashToken(token);
+    const session = await store.getSession(tokenHash);
     if (!session) return null;
     if (session.expiresAt.getTime() <= Date.now()) {
-      await store.deleteSession(hashToken(token));
+      await store.deleteSession(tokenHash);
       return null;
     }
     return session.user;
   };
+
   app.addHook('onRequest', async (req, reply) => {
-    if (
-      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
-      req.headers.origin !== origin
-    ) {
+    const mutating = !SAFE_METHODS.has(req.method);
+    if (mutating && req.headers.origin !== origin) {
       return reply
         .code(403)
         .send({ message: '请求来源无效，请从应用页面操作' });
     }
+
+    const pathname = req.url.split('?')[0] ?? req.url;
+    const authCtx = await resolveAuth(req);
+
+    if (mutating) {
+      const csrfExempt =
+        pathname === '/api/auth/login' ||
+        pathname === '/api/invites/preview' ||
+        (pathname === '/api/invites/accept' && !authCtx);
+      if (authCtx && !csrfExempt) {
+        const headerToken = req.headers['x-csrf-token'];
+        if (
+          typeof headerToken !== 'string' ||
+          !constantTimeEquals(headerToken, authCtx.csrfToken)
+        ) {
+          return reply
+            .code(403)
+            .send({ message: '安全令牌无效，请刷新页面后重试' });
+        }
+      }
+    }
+
+    if (
+      authCtx &&
+      !SLIDE_SKIP_PATHS.has(pathname) &&
+      authCtx.expiresAt.getTime() - Date.now() < SESSION_RENEW_THRESHOLD_MS
+    ) {
+      const newExpiresAt = new Date(Date.now() + SESSION_TTL_MS);
+      await store.touchSession(authCtx.sessionTokenHash, newExpiresAt);
+      authCtx.expiresAt = newExpiresAt;
+      const rawToken = req.cookies[cookieName];
+      if (rawToken) {
+        reply.setCookie(cookieName, rawToken, {
+          ...cookieConfig.options,
+          expires: newExpiresAt,
+        });
+      }
+    }
   });
+
+  app.addHook('onSend', async (req, reply) => {
+    if (req.url.startsWith('/api/')) {
+      reply.header('Cache-Control', 'no-store');
+    }
+  });
+
   app.setErrorHandler((error, req, reply) => {
-    if (error instanceof AppError)
+    if (error instanceof AppError) {
       return reply.code(error.statusCode).send({ message: error.message });
+    }
     const failure = error as { code?: string; statusCode?: number };
-    if (failure.code === 'P2002')
+    if (failure.code === 'P2002') {
       return reply
         .code(409)
         .send({ message: '重复提交或内容已更新，请刷新重试' });
+    }
     req.log.error({ code: failure.code }, 'request failed');
-    reply
+    return reply
       .code(
         failure.statusCode && failure.statusCode < 500
           ? failure.statusCode
@@ -108,11 +243,13 @@ export async function buildApp({
             : '请求失败，请稍后重试',
       });
   });
+
   app.get('/api/health', async () => ({
     status: 'ok',
-    service: 'math-api',
+    service: 'star-api',
     phase: db ? 2 : 1,
   }));
+
   app.get('/api/ready', async (_req, reply) => {
     try {
       await store.health();
@@ -122,73 +259,136 @@ export async function buildApp({
       return reply.code(503).send({ status: 'unavailable' });
     }
   });
+
+  app.get('/api/auth/me', async (req) => {
+    const authCtx = await resolveAuth(req);
+    if (!authCtx) {
+      return {
+        authenticated: false,
+        user: null,
+        families: [],
+        children: [],
+        csrfToken: '',
+      };
+    }
+    const { families, children } = await store.getMeData(authCtx.user.id);
+    return {
+      authenticated: true,
+      user: authCtx.user,
+      families,
+      children,
+      csrfToken: authCtx.csrfToken,
+    };
+  });
+
   app.post(
     '/api/auth/login',
     { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
     async (req, reply) => {
       const input = loginSchema.safeParse(req.body);
-      if (!input.success)
+      if (!input.success) {
         return reply.code(400).send({ message: '请输入有效邮箱和8–128位密码' });
+      }
       const user = await store.findUser(input.data.email);
-      const valid = await new ImageStorage('').exclusive(() =>
-        argon2.verify(user?.passwordHash ?? dummyHash, input.data.password),
+      const valid = await verifyPassword(
+        storage,
+        user?.passwordHash ?? dummyHash,
+        input.data.password,
       );
-      if (!user || !valid)
+      if (!user || !valid) {
         return reply.code(401).send({ message: '邮箱或密码错误' });
+      }
+
       const token = newToken();
-      const expiresAt = new Date(Date.now() + 7 * 86400000);
-      await store.createSession(user.id, hashToken(token), expiresAt);
-      const previous = req.cookies.math_session;
+      const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+      const { csrfToken } = await store.createSession(
+        user.id,
+        hashToken(token),
+        expiresAt,
+      );
+
+      const previous = req.cookies[cookieName];
       if (previous) await store.deleteSession(hashToken(previous));
-      reply
-        .header('Cache-Control', 'no-store')
-        .setCookie('math_session', token, {
-          ...cookieOptions,
-          expires: expiresAt,
-        });
-      return { user: { id: user.id, email: user.email } };
+
+      reply.setCookie(cookieName, token, {
+        ...cookieConfig.options,
+        expires: expiresAt,
+      });
+
+      return {
+        user: {
+          id: user.id,
+          email: user.email,
+          nickname: user.nickname,
+          role: user.role,
+        },
+        csrfToken,
+      };
     },
   );
-  app.get('/api/auth/me', async (req, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    const user = await authenticate(req.cookies.math_session);
-    return user ? { user } : reply.code(401).send({ message: '请先登录' });
-  });
+
   app.post('/api/auth/logout', async (req, reply) => {
-    if (req.cookies.math_session)
-      await store.deleteSession(hashToken(req.cookies.math_session));
-    return reply.clearCookie('math_session', cookieOptions).code(204).send();
+    const rawToken = req.cookies[cookieName];
+    if (rawToken) await store.deleteSession(hashToken(rawToken));
+    return reply.clearCookie(cookieName, clearCookieOptions).code(204).send();
   });
-  app.get('/api/children', async (req, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    const user = await authenticate(req.cookies.math_session);
-    if (!user) return reply.code(401).send({ message: '请先登录' });
-    return { children: await store.children(user.id) };
+
+  app.post(
+    '/api/auth/password',
+    { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const ctx = await requireAuth(req, authResolver);
+      const input = parse(passwordChangeSchema, req.body);
+      const user = await store.findUserById(ctx.user.id);
+      if (
+        !user ||
+        !(await verifyPassword(
+          storage,
+          user.passwordHash,
+          input.currentPassword,
+        ))
+      ) {
+        throw new AppError(403, '当前密码错误');
+      }
+
+      const passwordHash = await hashPassword(storage, input.newPassword);
+      const newSessionToken = newToken();
+      const newCsrf = newCsrfToken();
+      const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+
+      await store.rotatePasswordSessions(
+        ctx.user.id,
+        passwordHash,
+        hashToken(newSessionToken),
+        expiresAt,
+        newCsrf,
+      );
+
+      reply.setCookie(cookieName, newSessionToken, {
+        ...cookieConfig.options,
+        expires: expiresAt,
+      });
+      return { ok: true, csrfToken: newCsrf };
+    },
+  );
+
+  app.patch('/api/auth/profile', async (req) => {
+    const ctx = await requireAuth(req, authResolver);
+    const input = parse(profileSchema, req.body);
+    const user = await store.updateNickname(ctx.user.id, input.nickname);
+    return { user };
   });
-  app.post('/api/children', async (req, reply) => {
-    const user = await authenticate(req.cookies.math_session);
-    if (!user) return reply.code(401).send({ message: '请先登录' });
-    const input = childSchema.safeParse(req.body);
-    if (!input.success)
-      return reply.code(400).send({ message: '请填写昵称和1–9年级' });
-    return reply
-      .code(201)
-      .send({ child: await store.createChild(user.id, input.data) });
-  });
+
   if (db) {
-    const storage = new ImageStorage(
-      storageRoot ?? process.env.PRIVATE_STORAGE_PATH ?? './data/private',
-    );
+    await registerFamilies(app, db, authResolver, storage, cookieConfig);
+    await registerChildren(app, db, authResolver, storage);
     await registerPaperRoutes(app, db, authenticate, storage);
     await registerReviews(app, db, authenticate);
     await registerEditing(app, db, authenticate);
     await registerPrinting(app, db, authenticate, storage.root);
     await registerAccount(app, db, authenticate, storage);
     await registerAnalysis(app, db, authenticate, storage.root, enqueue);
-    app.addHook('onSend', async (req, reply) => {
-      if (req.url.startsWith('/api/'))
-        reply.header('Cache-Control', 'no-store');
-    });
   }
+
   return app;
 }
