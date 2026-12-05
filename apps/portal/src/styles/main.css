@@ -3832,6 +3832,21 @@ body.eye-care .cn-textarea {
   font-weight: 800;
 }
 
+.os1-sync-error-banner {
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: #fef2f2;
+  border: 1.5px solid rgba(239, 68, 68, 0.38);
+  color: #991b1b;
+  font-size: 0.9rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .os1-offline-chip {
   font-style: normal;
   padding: 2px 8px;

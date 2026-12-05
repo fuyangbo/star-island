@@ -32,6 +32,7 @@ const props = defineProps<{
   activeChildId: string;
   syncBusy?: boolean;
   dirtySync?: boolean;
+  syncError?: string;
 }>();
 
 const emit = defineEmits<{
@@ -40,8 +41,9 @@ const emit = defineEmits<{
   updateLinks: [links: SubjectLinks];
   importJson: [raw: string];
   resyncFromCloud: [];
+  retrySync: [];
   selectChild: [childId: string];
-  refreshAccount: [];
+  refreshAccount: [preferredChildId?: string];
   logout: [];
   openSubmodule: [href: string, label: string];
 }>();
@@ -218,8 +220,7 @@ async function handleAddChild() {
       grade: newChildGrade.value
     });
     newChildName.value = '';
-    emit('refreshAccount');
-    emit('selectChild', res.child.id);
+    emit('refreshAccount', res.child.id);
     statusNotice.value = `已新增孩子档案「${res.child.nickname}」。`;
   });
 }
@@ -383,6 +384,12 @@ const potionPercent = computed(() =>
       <div class="dialog-body">
         <p v-if="errorNotice" class="auth-error" role="alert">{{ errorNotice }}</p>
         <p v-if="statusNotice" class="fc-status-banner" role="status">{{ statusNotice }}</p>
+        <div v-if="syncError" class="os1-sync-error-banner" role="alert">
+          <span>⚠️ {{ syncError }}</span>
+          <button type="button" class="os2-parent-mini-link" @click="emit('retrySync')">
+            重试同步
+          </button>
+        </div>
 
         <!-- 1. 当前家长账号与家庭信息 -->
         <section class="setting-group">

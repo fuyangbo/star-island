@@ -48,6 +48,7 @@ import {
   readCachedSession,
   resolveBootMode,
   savePortalStateWithConflictFallback,
+  shouldMergeLocalPortalState,
   setDirtySync,
   writeActiveChildId,
   writeCachedSession,
@@ -65,6 +66,7 @@ import {
   type MathLiveSummary
 } from './utils/crossSubjectApi';
 import { setSoundEnabled } from './utils/soundEngine';
+import { writeSharedEyeCare } from './utils/eyeCareSync';
 
 type ViewRoute =
   | { name: 'portal' }
@@ -100,6 +102,8 @@ const cloudSyncedChildId = ref<string>('');
 const syncBusy = ref(false);
 const dirtySyncFlag = ref(isDirtySync());
 const offlineNotice = ref('');
+const syncErrorNotice = ref('');
+const pendingRetryChildId = ref('');
 
 const parentDialogOpen = ref(false);
 const englishSummary = ref<EnglishLiveSummary>({ status: 'guest' });
@@ -109,11 +113,36 @@ let suppressNextCloudSync = false;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 let offlineNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 
-function applyLocalStateSilently(nextState: StarIslandState) {
+function applyLocalStateSilently(
+  nextState: StarIslandState,
+  options: { persistToBrowser?: boolean } = {}
+) {
   suppressNextCloudSync = true;
   state.value = nextState;
   activeGrade.value = nextState.currentGrade;
-  saveStateToBrowser(nextState);
+  if (options.persistToBrowser !== false) {
+    saveStateToBrowser(nextState);
+  }
+}
+
+function removePortalBrowserState() {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // 忽略存储异常
+  }
+}
+
+function buildCleanStateForChild(child?: UnifiedChild | null): StarIslandState {
+  const fresh = createDefaultState();
+  fresh.eyeCareMode = state.value.eyeCareMode;
+  fresh.soundEnabled = state.value.soundEnabled;
+  if (child) {
+    fresh.childName = child.nickname.trim().slice(0, 16) || fresh.childName;
+    fresh.currentGrade = clampPortalGrade(child.grade);
+  }
+  return fresh;
 }
 
 function showOfflineNotice(msg: string) {
@@ -159,24 +188,73 @@ async function refreshSubjectSummaries(child: UnifiedChild | null, mode: BootMod
 
 async function hydrateChildPortalState(
   child: UnifiedChild,
-  preferMerge: boolean
-): Promise<void> {
+  preferMerge: boolean,
+  options: {
+    keepPreviousOnFail?: boolean;
+    userMeta?: { id: string; nickname: string };
+  } = {}
+): Promise<boolean> {
   syncBusy.value = true;
+  const owner = options.userMeta ?? authUser.value;
   try {
     const localSnapshot = loadStateFromBrowser();
+    const baseState = preferMerge ? localSnapshot : buildCleanStateForChild(child);
     const snapshot = preferMerge
       ? await mergePortalState(child.id, toPortalCloudState(localSnapshot))
       : await getPortalState(child.id);
     portalRevision.value = snapshot.revision;
     cloudSyncedChildId.value = child.id;
+    activeChildId.value = child.id;
+    writeActiveChildId(child.id);
+    if (owner) {
+      writeCachedSession({
+        userId: owner.id,
+        nickname: owner.nickname,
+        activeChildId: child.id,
+        childName: child.nickname
+      });
+    }
     setDirtySync(false);
     dirtySyncFlag.value = false;
-    const mergedState = applyPortalCloudState(localSnapshot, snapshot.state, child.nickname);
+    pendingRetryChildId.value = '';
+    syncErrorNotice.value = '';
+    const mergedState = applyPortalCloudState(baseState, snapshot.state, child.nickname);
     applyLocalStateSilently(mergedState);
+    return true;
   } catch {
-    cloudSyncedChildId.value = child.id;
-    setDirtySync(true);
-    dirtySyncFlag.value = true;
+    if (preferMerge) {
+      activeChildId.value = child.id;
+      cloudSyncedChildId.value = child.id;
+      writeActiveChildId(child.id);
+      if (owner) {
+        writeCachedSession({
+          userId: owner.id,
+          nickname: owner.nickname,
+          activeChildId: child.id,
+          childName: child.nickname
+        });
+      }
+      setDirtySync(true);
+      dirtySyncFlag.value = true;
+      pendingRetryChildId.value = child.id;
+      syncErrorNotice.value = `「${child.nickname}」的云端进度暂未同步，已保留本机进度并将在联网后重试。`;
+      return false;
+    }
+
+    pendingRetryChildId.value = child.id;
+    if (options.keepPreviousOnFail) {
+      syncErrorNotice.value = `未能切换到「${child.nickname}」（云端读取失败），当前仍保留原有孩子的学习进度，请检查网络后重试。`;
+      return false;
+    }
+
+    cloudSyncedChildId.value = '';
+    activeChildId.value = '';
+    portalRevision.value = 0;
+    setDirtySync(false);
+    dirtySyncFlag.value = false;
+    applyLocalStateSilently(buildCleanStateForChild(child), { persistToBrowser: false });
+    syncErrorNotice.value = `无法从云端加载「${child.nickname}」的学习进度，请检查网络后点击重试。`;
+    return false;
   } finally {
     syncBusy.value = false;
   }
@@ -241,28 +319,49 @@ async function runBootCheck() {
       me.children.find((c) => c.id === storedChildId) ?? me.children[0] ?? null;
 
     if (chosen) {
-      activeChildId.value = chosen.id;
-      writeActiveChildId(chosen.id);
-      const shouldMerge =
-        !cached || !cached.activeChildId || cached.activeChildId === chosen.id || isDirtySync();
-      writeCachedSession({
-        userId: me.user.id,
-        nickname: me.user.nickname,
-        activeChildId: chosen.id,
-        childName: chosen.nickname
+      const shouldMerge = shouldMergeLocalPortalState(cached, me.user.id, chosen.id);
+      const hydrated = await hydrateChildPortalState(chosen, shouldMerge, {
+        keepPreviousOnFail: false,
+        userMeta: me.user
       });
-      await hydrateChildPortalState(chosen, shouldMerge);
-    } else {
-      activeChildId.value = '';
-      cloudSyncedChildId.value = '';
-      portalRevision.value = 0;
-      writeCachedSession({
-        userId: me.user.id,
-        nickname: me.user.nickname,
-        activeChildId: '',
-        childName: state.value.childName
-      });
+      if (!hydrated && !shouldMerge && cached && cached.userId !== me.user.id) {
+        removePortalBrowserState();
+        writeActiveChildId('');
+        writeCachedSession({
+          userId: me.user.id,
+          nickname: me.user.nickname,
+          activeChildId: '',
+          childName: ''
+        });
+      }
+      if (
+        typeof window !== 'undefined' &&
+        initialEntry.initialTab &&
+        window.history?.replaceState
+      ) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      }
+      bootState.value = 'authenticated';
+      void refreshSubjectSummaries(hydrated || shouldMerge ? chosen : null, 'authenticated');
+      return;
     }
+
+    activeChildId.value = '';
+    cloudSyncedChildId.value = '';
+    portalRevision.value = 0;
+    pendingRetryChildId.value = '';
+    syncErrorNotice.value = '';
+    setDirtySync(false);
+    dirtySyncFlag.value = false;
+    writeActiveChildId('');
+    removePortalBrowserState();
+    applyLocalStateSilently(buildCleanStateForChild(null), { persistToBrowser: false });
+    writeCachedSession({
+      userId: me.user.id,
+      nickname: me.user.nickname,
+      activeChildId: '',
+      childName: ''
+    });
 
     if (
       typeof window !== 'undefined' &&
@@ -273,7 +372,7 @@ async function runBootCheck() {
     }
 
     bootState.value = 'authenticated';
-    void refreshSubjectSummaries(chosen, 'authenticated');
+    void refreshSubjectSummaries(null, 'authenticated');
   }
 }
 
@@ -300,22 +399,49 @@ async function flushPendingSyncNow(): Promise<void> {
 async function handleSelectChild(childId: string) {
   const chosen = childrenList.value.find((c) => c.id === childId);
   if (!chosen || chosen.id === activeChildId.value) return;
-  await flushPendingSyncNow();
-  activeChildId.value = chosen.id;
-  writeActiveChildId(chosen.id);
-  if (authUser.value) {
-    writeCachedSession({
-      userId: authUser.value.id,
-      nickname: authUser.value.nickname,
-      activeChildId: chosen.id,
-      childName: chosen.nickname
-    });
+  const hadPreviousChild = Boolean(activeChildId.value);
+  if (hadPreviousChild) {
+    await flushPendingSyncNow();
   }
-  await hydrateChildPortalState(chosen, false);
-  void refreshSubjectSummaries(chosen, 'authenticated');
+  const hydrated = await hydrateChildPortalState(chosen, false, {
+    keepPreviousOnFail: hadPreviousChild,
+    userMeta: authUser.value ?? undefined
+  });
+  if (hydrated) {
+    void refreshSubjectSummaries(chosen, 'authenticated');
+  }
 }
 
-async function handleRefreshAccount() {
+async function handleRetrySync() {
+  if (bootState.value !== 'authenticated') {
+    await runBootCheck();
+    return;
+  }
+  const targetId = pendingRetryChildId.value || activeChildId.value;
+  if (!targetId) {
+    await handleRefreshAccount();
+    return;
+  }
+  const target = childrenList.value.find((c) => c.id === targetId);
+  if (!target) {
+    await handleRefreshAccount();
+    return;
+  }
+  if (target.id === activeChildId.value) {
+    const preferMerge = dirtySyncFlag.value && cloudSyncedChildId.value === target.id;
+    const hydrated = await hydrateChildPortalState(target, preferMerge, {
+      keepPreviousOnFail: false,
+      userMeta: authUser.value ?? undefined
+    });
+    if (hydrated) {
+      void refreshSubjectSummaries(target, 'authenticated');
+    }
+    return;
+  }
+  await handleSelectChild(target.id);
+}
+
+async function handleRefreshAccount(preferredChildId?: string) {
   const meOutcome = await fetchAuthMe();
   if (!meOutcome.ok) return;
   if (!meOutcome.data.authenticated) {
@@ -323,34 +449,72 @@ async function handleRefreshAccount() {
     return;
   }
   const me = meOutcome.data;
-  authUser.value = me.user;
-  families.value = me.families;
-  childrenList.value = me.children;
+  const prevActiveId = activeChildId.value;
+  const prevActiveStillExists = Boolean(
+    prevActiveId && me.children.some((c) => c.id === prevActiveId)
+  );
   const chosen =
-    me.children.find((c) => c.id === activeChildId.value) ??
+    (preferredChildId ? me.children.find((c) => c.id === preferredChildId) : undefined) ??
+    (prevActiveStillExists ? me.children.find((c) => c.id === prevActiveId) : undefined) ??
     me.children.find((c) => c.id === readActiveChildId()) ??
     me.children[0] ??
     null;
 
-  if (chosen && chosen.id !== activeChildId.value) {
-    activeChildId.value = chosen.id;
-    writeActiveChildId(chosen.id);
-    await hydrateChildPortalState(chosen, false);
-  } else if (chosen) {
-    applyLocalStateSilently({
-      ...state.value,
-      childName: chosen.nickname.trim().slice(0, 16) || state.value.childName,
-      currentGrade: clampPortalGrade(chosen.grade)
-    });
+  if (chosen && chosen.id !== prevActiveId && prevActiveStillExists) {
+    await flushPendingSyncNow();
   }
-  if (chosen) {
+
+  authUser.value = me.user;
+  families.value = me.families;
+  childrenList.value = me.children;
+
+  if (!chosen) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = undefined;
+    activeChildId.value = '';
+    cloudSyncedChildId.value = '';
+    portalRevision.value = 0;
+    pendingRetryChildId.value = '';
+    syncErrorNotice.value = '';
+    setDirtySync(false);
+    dirtySyncFlag.value = false;
+    writeActiveChildId('');
+    removePortalBrowserState();
+    applyLocalStateSilently(buildCleanStateForChild(null), { persistToBrowser: false });
     writeCachedSession({
       userId: me.user.id,
       nickname: me.user.nickname,
-      activeChildId: chosen.id,
-      childName: chosen.nickname
+      activeChildId: '',
+      childName: ''
     });
+    void refreshSubjectSummaries(null, 'authenticated');
+    return;
   }
+
+  if (chosen.id !== prevActiveId) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = undefined;
+    const hydrated = await hydrateChildPortalState(chosen, false, {
+      keepPreviousOnFail: prevActiveStillExists,
+      userMeta: me.user
+    });
+    if (hydrated) {
+      void refreshSubjectSummaries(chosen, 'authenticated');
+    }
+    return;
+  }
+
+  applyLocalStateSilently({
+    ...state.value,
+    childName: chosen.nickname.trim().slice(0, 16) || state.value.childName,
+    currentGrade: clampPortalGrade(chosen.grade)
+  });
+  writeCachedSession({
+    userId: me.user.id,
+    nickname: me.user.nickname,
+    activeChildId: chosen.id,
+    childName: chosen.nickname
+  });
   void refreshSubjectSummaries(chosen, 'authenticated');
 }
 
@@ -370,6 +534,7 @@ async function handleLogout() {
   clearTimeout(syncDebounceTimer);
   syncDebounceTimer = undefined;
   parentDialogOpen.value = false;
+  bootState.value = 'loading';
   await logoutAndWipe();
   authUser.value = null;
   families.value = [];
@@ -377,12 +542,14 @@ async function handleLogout() {
   activeChildId.value = '';
   cloudSyncedChildId.value = '';
   portalRevision.value = 0;
+  pendingRetryChildId.value = '';
+  syncErrorNotice.value = '';
   dirtySyncFlag.value = false;
   offlineNoCache.value = false;
   route.value = { name: 'portal' };
   const fresh = createDefaultState();
   fresh.eyeCareMode = state.value.eyeCareMode;
-  applyLocalStateSilently(fresh);
+  applyLocalStateSilently(fresh, { persistToBrowser: false });
   englishSummary.value = { status: 'guest' };
   mathSummary.value = { status: 'guest' };
   bootState.value = 'guest';
@@ -417,11 +584,23 @@ onBeforeUnmount(() => {
 watch(
   state,
   (next) => {
-    saveStateToBrowser(next);
     setSoundEnabled(next.soundEnabled);
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('eye-care', next.eyeCareMode);
     }
+
+    const canPersistPortalState =
+      bootState.value === 'offline-cached' ||
+      (bootState.value === 'authenticated' && Boolean(activeChildId.value));
+    if (!canPersistPortalState) {
+      writeSharedEyeCare(next.eyeCareMode);
+      if (suppressNextCloudSync) {
+        suppressNextCloudSync = false;
+      }
+      return;
+    }
+
+    saveStateToBrowser(next);
 
     if (suppressNextCloudSync) {
       suppressNextCloudSync = false;
@@ -753,6 +932,7 @@ async function handleResyncFromCloud() {
       :math-summary="mathSummary"
       :boot-mode="bootState"
       :offline-message="offlineNotice"
+      :sync-error="syncErrorNotice"
       @select-grade="(g) => (activeGrade = g)"
       @enter-math-full="route = { name: 'math-hub' }"
       @open-balance-quick="openQuickBalance"
@@ -767,6 +947,7 @@ async function handleResyncFromCloud() {
       @save-chinese-note="handleSaveChineseNote"
       @toggle-chinese-favorite="handleToggleChineseFavorite"
       @retry-online="runBootCheck"
+      @retry-sync="handleRetrySync"
       @open-submodule="handleOpenSubmodule"
     />
 
@@ -867,11 +1048,13 @@ async function handleResyncFromCloud() {
       :active-child-id="activeChildId"
       :sync-busy="syncBusy"
       :dirty-sync="dirtySyncFlag"
+      :sync-error="syncErrorNotice"
       @close="parentDialogOpen = false"
       @update-profile="handleUpdateProfile"
       @update-links="handleUpdateLinks"
       @import-json="handleImportJson"
       @resync-from-cloud="handleResyncFromCloud"
+      @retry-sync="handleRetrySync"
       @select-child="handleSelectChild"
       @refresh-account="handleRefreshAccount"
       @logout="handleLogout"

@@ -24,6 +24,7 @@ const props = defineProps<{
   mathSummary: MathLiveSummary;
   bootMode?: BootMode;
   offlineMessage?: string;
+  syncError?: string;
 }>();
 
 const emit = defineEmits<{
@@ -42,6 +43,7 @@ const emit = defineEmits<{
   saveChineseNote: [payload: { storyId: string; note: string }];
   toggleChineseFavorite: [title: string];
   retryOnline: [];
+  retrySync: [];
   openSubmodule: [href: string, label: string];
 }>();
 
@@ -215,6 +217,13 @@ function getStarsLit(done: number, total: number): number {
       <span>☁️ 当前离线或服务维护中 · 语文与数学思维照常可用，联网后自动同步</span>
       <button type="button" class="os2-parent-mini-link" @click="emit('retryOnline')">
         尝试重连
+      </button>
+    </div>
+
+    <div v-if="syncError" class="os1-sync-error-banner" role="alert">
+      <span>⚠️ {{ syncError }}</span>
+      <button type="button" class="os2-parent-mini-link" @click="emit('retrySync')">
+        重试同步
       </button>
     </div>
 

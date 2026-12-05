@@ -10,6 +10,7 @@ import {
   sanitizeNextPath,
   savePortalStateWithConflictFallback,
   setCsrfToken,
+  shouldMergeLocalPortalState,
   writeCachedSession,
   type AuthMeFetchOutcome,
   type PortalCloudState
@@ -232,5 +233,64 @@ describe('authClient', () => {
     expect(result.revision).toBe(8);
     expect(result.state.totalStars).toBe(11);
     expect(result.mergedFromConflict).toBe(true);
+  });
+
+  it('test_shouldMergeLocalPortalState_blocks_cross_user_and_cross_child_merges', () => {
+    const cachedChildA = {
+      userId: 'user-a',
+      nickname: '爸爸',
+      activeChildId: 'child-a',
+      childName: '小米'
+    };
+    const cachedUserNoChild = {
+      userId: 'user-a',
+      nickname: '爸爸',
+      activeChildId: '',
+      childName: '小米'
+    };
+
+    // 首次登录（尚无 cachedSession）或同用户无/同孩子缓存时允许合并
+    expect(shouldMergeLocalPortalState(null, 'user-a', 'child-a')).toBe(true);
+    expect(shouldMergeLocalPortalState(cachedUserNoChild, 'user-a', 'child-a')).toBe(true);
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-a')).toBe(true);
+
+    // 跨用户或跨孩子时严格拒绝合并，防止污染目标孩子的云端档案
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-b', 'child-a')).toBe(false);
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-b', 'child-b')).toBe(false);
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-b')).toBe(false);
+    expect(shouldMergeLocalPortalState(cachedUserNoChild, 'user-b', 'child-b')).toBe(false);
+
+    // 缺少用户或目标孩子 ID 时拒绝合并
+    expect(shouldMergeLocalPortalState(null, '', 'child-a')).toBe(false);
+    expect(shouldMergeLocalPortalState(null, 'user-a', '')).toBe(false);
+  });
+
+  it('test_logoutAndWipe_clears_all_four_keys_even_when_offline', async () => {
+    const cached = {
+      userId: 'u1',
+      nickname: '爸爸',
+      activeChildId: 'c1',
+      childName: '小米'
+    };
+    const storage = createMemoryStorage({
+      [PORTAL_STORAGE_KEY]: '{"version":1,"totalStars":9}',
+      [DIRTY_SYNC_KEY]: '1',
+      [ACTIVE_CHILD_KEY]: 'c1',
+      'star-os:eyecare': '1'
+    });
+    writeCachedSession(cached, storage);
+
+    setCsrfToken('csrf-offline-logout');
+    const failingFetcher = vi.fn(async () => {
+      throw new Error('offline');
+    });
+
+    await logoutAndWipe(failingFetcher as unknown as typeof fetch, storage);
+
+    expect(storage.getItem(CACHED_SESSION_KEY)).toBeNull();
+    expect(storage.getItem(PORTAL_STORAGE_KEY)).toBeNull();
+    expect(storage.getItem(DIRTY_SYNC_KEY)).toBeNull();
+    expect(storage.getItem(ACTIVE_CHILD_KEY)).toBeNull();
+    expect(storage.getItem('star-os:eyecare')).toBe('1');
   });
 });

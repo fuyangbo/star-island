@@ -298,6 +298,23 @@ export function resolveBootMode(
   return 'guest';
 }
 
+export function shouldMergeLocalPortalState(
+  cachedSession: CachedSession | null,
+  currentUserId: string,
+  targetChildId: string
+): boolean {
+  if (!currentUserId || !targetChildId) {
+    return false;
+  }
+  if (!cachedSession) {
+    return true;
+  }
+  if (cachedSession.userId !== currentUserId) {
+    return false;
+  }
+  return !cachedSession.activeChildId || cachedSession.activeChildId === targetChildId;
+}
+
 async function apiFetch<T>(
   url: string,
   options: {
