@@ -36,6 +36,26 @@ function isSafeKey(key: string): boolean {
   return !UNSAFE_RECORD_KEYS.has(key);
 }
 
+function getOwnRecordValue<T>(
+  record: Record<string, T>,
+  key: string,
+): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function setSafeOwnProperty<T>(
+  record: Record<string, T>,
+  key: string,
+  value: T,
+): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 const safeKeySchema = z
   .string()
   .trim()
@@ -158,11 +178,11 @@ function cloneCompletedLevels(
   const out: Record<string, PortalLevelCompletion> = {};
   for (const [levelId, rec] of Object.entries(levels)) {
     if (!isSafeKey(levelId)) continue;
-    out[levelId] = {
+    setSafeOwnProperty(out, levelId, {
       completedAt: rec.completedAt,
       attempts: rec.attempts,
       starsEarned: rec.starsEarned,
-    };
+    });
   }
   return out;
 }
@@ -178,7 +198,7 @@ export function normalizePortalCloudState(
     if (!isSafeKey(storyId)) continue;
     const trimmed = note.trim();
     if (trimmed) {
-      storyNotes[storyId] = trimmed;
+      setSafeOwnProperty(storyNotes, storyId, trimmed);
     }
   }
 
@@ -215,19 +235,19 @@ export function mergePortalStates(
   ]);
   for (const levelId of levelIds) {
     if (!isSafeKey(levelId)) continue;
-    const c = cloud.completedLevels[levelId];
-    const i = incoming.completedLevels[levelId];
+    const c = getOwnRecordValue(cloud.completedLevels, levelId);
+    const i = getOwnRecordValue(incoming.completedLevels, levelId);
     if (c && i) {
-      mergedLevels[levelId] = {
+      setSafeOwnProperty(mergedLevels, levelId, {
         completedAt:
           c.completedAt <= i.completedAt ? c.completedAt : i.completedAt,
         attempts: Math.max(c.attempts, i.attempts),
         starsEarned: Math.max(c.starsEarned, i.starsEarned),
-      };
+      });
     } else if (c) {
-      mergedLevels[levelId] = { ...c };
+      setSafeOwnProperty(mergedLevels, levelId, { ...c });
     } else if (i) {
-      mergedLevels[levelId] = { ...i };
+      setSafeOwnProperty(mergedLevels, levelId, { ...i });
     }
   }
 
@@ -255,12 +275,16 @@ export function mergePortalStates(
   ]);
   for (const storyId of storyIds) {
     if (!isSafeKey(storyId)) continue;
-    const cloudNote = (cloud.chinese.storyNotes[storyId] ?? '').trim();
-    const incomingNote = (incoming.chinese.storyNotes[storyId] ?? '').trim();
+    const cloudNote = (
+      getOwnRecordValue(cloud.chinese.storyNotes, storyId) ?? ''
+    ).trim();
+    const incomingNote = (
+      getOwnRecordValue(incoming.chinese.storyNotes, storyId) ?? ''
+    ).trim();
     if (incomingNote) {
-      storyNotes[storyId] = incomingNote;
+      setSafeOwnProperty(storyNotes, storyId, incomingNote);
     } else if (cloudNote) {
-      storyNotes[storyId] = cloudNote;
+      setSafeOwnProperty(storyNotes, storyId, cloudNote);
     }
   }
 

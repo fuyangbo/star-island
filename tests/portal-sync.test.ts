@@ -576,29 +576,136 @@ describe('portal cloud state sync (/api/portal/*)', () => {
     );
     expect(badNoteSize.status).toBe(400);
 
-    // Raw JSON with __proto__ key rejected with 400
-    const protoRes = await app.inject({
-      method: 'PUT',
-      url: `/api/portal/children/${child.id}/state`,
-      headers: {
-        cookie: ownerSession.cookie,
-        origin,
-        'x-csrf-token': ownerSession.csrfToken,
-        'content-type': 'application/json',
-      },
-      payload: JSON.stringify({
-        baseRevision: 1,
-        state: {
-          ...createEmptyPortalState(4),
-          chinese: {
-            completedStoryIds: [],
-            storyNotes: JSON.parse('{"__proto__":"bad"}'),
-            favoriteSentences: [],
-            readingDates: [],
-          },
+    // Raw JSON with __proto__ / constructor / prototype keys rejected with 400
+    for (const dangerousKey of ['__proto__', 'constructor', 'prototype']) {
+      const dangerousNoteRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: ownerSession.cookie,
+          origin,
+          'x-csrf-token': ownerSession.csrfToken,
+          'content-type': 'application/json',
         },
-      }),
+        payload: JSON.stringify({
+          baseRevision: 1,
+          state: {
+            ...createEmptyPortalState(4),
+            chinese: {
+              completedStoryIds: [],
+              storyNotes: JSON.parse(`{"${dangerousKey}":"bad"}`),
+              favoriteSentences: [],
+              readingDates: [],
+            },
+          },
+        }),
+      });
+      expect(dangerousNoteRes.statusCode).toBe(400);
+
+      const dangerousLevelRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: ownerSession.cookie,
+          origin,
+          'x-csrf-token': ownerSession.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({
+          baseRevision: 1,
+          state: {
+            ...createEmptyPortalState(4),
+            completedLevels: JSON.parse(
+              `{"${dangerousKey}":{"completedAt":"2026-12-01","attempts":1,"starsEarned":3}}`,
+            ),
+          },
+        }),
+      });
+      expect(dangerousLevelRes.statusCode).toBe(400);
+    }
+
+    // Object.prototype property names like toString / valueOf / hasOwnProperty must work safely
+    const protoCloud = {
+      ...createEmptyPortalState(4),
+      totalStars: 2,
+      completedLevels: {
+        toString: {
+          completedAt: '2026-12-01',
+          attempts: 1,
+          starsEarned: 2,
+        },
+      },
+      chinese: {
+        completedStoryIds: [],
+        storyNotes: {
+          valueOf: '云端原型同名笔记',
+        },
+        favoriteSentences: [],
+        readingDates: [],
+      },
+    };
+    const protoIncoming = {
+      ...createEmptyPortalState(4),
+      totalStars: 3,
+      completedLevels: {
+        hasOwnProperty: {
+          completedAt: '2026-12-02',
+          attempts: 2,
+          starsEarned: 3,
+        },
+      },
+      chinese: {
+        completedStoryIds: [],
+        storyNotes: {
+          toString: '客户端原型同名笔记',
+        },
+        favoriteSentences: [],
+        readingDates: [],
+      },
+    };
+
+    const pureProtoMerged = mergePortalStates(protoCloud, protoIncoming);
+    expect(pureProtoMerged.totalStars).toBe(5);
+    expect(Object.hasOwn(pureProtoMerged.completedLevels, 'toString')).toBe(
+      true,
+    );
+    expect(
+      Object.hasOwn(pureProtoMerged.completedLevels, 'hasOwnProperty'),
+    ).toBe(true);
+    expect(pureProtoMerged.chinese.storyNotes).toEqual({
+      valueOf: '云端原型同名笔记',
+      toString: '客户端原型同名笔记',
     });
-    expect(protoRes.statusCode).toBe(400);
+
+    const protoPut = await authedJson<{ revision: number }>(
+      ownerSession,
+      'PUT',
+      `/api/portal/children/${child.id}/state`,
+      { baseRevision: 1, state: protoCloud },
+    );
+    expect(protoPut.status).toBe(200);
+
+    const protoMerge = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(ownerSession, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: protoIncoming,
+    });
+    expect(protoMerge.status).toBe(200);
+    expect(protoMerge.data.state.totalStars).toBe(5);
+    expect(protoMerge.data.state.completedLevels['toString']).toEqual({
+      completedAt: '2026-12-01',
+      attempts: 1,
+      starsEarned: 2,
+    });
+    expect(protoMerge.data.state.completedLevels['hasOwnProperty']).toEqual({
+      completedAt: '2026-12-02',
+      attempts: 2,
+      starsEarned: 3,
+    });
+    expect(protoMerge.data.state.chinese.storyNotes).toEqual({
+      valueOf: '云端原型同名笔记',
+      toString: '客户端原型同名笔记',
+    });
   });
 });
