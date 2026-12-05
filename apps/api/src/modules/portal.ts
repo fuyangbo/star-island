@@ -4,9 +4,11 @@ import { z } from 'zod';
 import {
   clampPortalGrade,
   createEmptyPortalState,
+  isSafeKey,
   mergePortalStates,
   normalizePortalCloudState,
   portalCloudStateSchema,
+  setSafeOwnProperty,
   type PortalCloudState,
   type PortalLevelCompletion,
 } from '../portal/merge.js';
@@ -64,17 +66,19 @@ function rowToPortalCloudState(
     : {};
   const completedLevels: Record<string, PortalLevelCompletion> = {};
   for (const [levelId, val] of Object.entries(rawLevels)) {
-    if (!isPlainObject(val)) continue;
+    if (!isSafeKey(levelId) || !isPlainObject(val)) continue;
     if (
       typeof val.completedAt === 'string' &&
       typeof val.attempts === 'number' &&
-      typeof val.starsEarned === 'number'
+      Number.isFinite(val.attempts) &&
+      typeof val.starsEarned === 'number' &&
+      Number.isFinite(val.starsEarned)
     ) {
-      completedLevels[levelId] = {
+      setSafeOwnProperty(completedLevels, levelId, {
         completedAt: val.completedAt,
         attempts: Math.max(0, Math.trunc(val.attempts)),
         starsEarned: Math.max(0, Math.trunc(val.starsEarned)),
-      };
+      });
     }
   }
 
@@ -84,8 +88,9 @@ function rowToPortalCloudState(
     : {};
   const storyNotes: Record<string, string> = {};
   for (const [storyId, note] of Object.entries(rawNotes)) {
+    if (!isSafeKey(storyId)) continue;
     if (typeof note === 'string' && note.trim()) {
-      storyNotes[storyId] = note.trim();
+      setSafeOwnProperty(storyNotes, storyId, note.trim());
     }
   }
 

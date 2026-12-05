@@ -543,7 +543,7 @@ export async function registerPaperRoutes(
       const familyIds = await getUserFamilyIds(tx, userId);
       const initial = await findAccessibleQuestion(tx, qid, familyIds);
       await accessiblePaper(tx, initial.paperId, familyIds, true);
-      const q = await tx.question.findUniqueOrThrow({ where: { id: qid } });
+      const q = await findAccessibleQuestion(tx, qid, familyIds);
       if (q.revision !== input.revision) {
         const m = await tx.mistake.findUnique({ where: { questionId: qid } });
         if (

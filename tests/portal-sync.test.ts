@@ -707,5 +707,48 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       valueOf: '云端原型同名笔记',
       toString: '客户端原型同名笔记',
     });
+
+    // Even if raw DB JSONB somehow contains unsafe prototype keys, rowToPortalCloudState filters them safely
+    await env.db.$executeRawUnsafe(
+      `UPDATE portal_states
+       SET completed_levels = completed_levels || '{"constructor":{"completedAt":"2026-12-03","attempts":1,"starsEarned":1},"prototype":{"completedAt":"2026-12-03","attempts":1,"starsEarned":1},"__proto__":{"completedAt":"2026-12-03","attempts":1,"starsEarned":1}}'::jsonb,
+           chinese_state = jsonb_set(
+             chinese_state,
+             '{storyNotes}',
+             (chinese_state->'storyNotes') || '{"constructor":"bad","prototype":"bad","__proto__":"bad"}'::jsonb
+           )
+       WHERE child_id = $1::uuid`,
+      child.id,
+    );
+
+    const sanitizedGet = await authedJson<{
+      state: PortalCloudState;
+    }>(ownerSession, 'GET', `/api/portal/children/${child.id}/state`);
+    expect(sanitizedGet.status).toBe(200);
+    expect(
+      Object.hasOwn(sanitizedGet.data.state.completedLevels, 'constructor'),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(sanitizedGet.data.state.completedLevels, 'prototype'),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(sanitizedGet.data.state.completedLevels, '__proto__'),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(sanitizedGet.data.state.completedLevels, 'toString'),
+    ).toBe(true);
+    expect(
+      Object.hasOwn(sanitizedGet.data.state.chinese.storyNotes, 'constructor'),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(sanitizedGet.data.state.chinese.storyNotes, 'prototype'),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(sanitizedGet.data.state.chinese.storyNotes, '__proto__'),
+    ).toBe(false);
+    expect(sanitizedGet.data.state.chinese.storyNotes).toEqual({
+      valueOf: '云端原型同名笔记',
+      toString: '客户端原型同名笔记',
+    });
   });
 });

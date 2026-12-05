@@ -381,18 +381,22 @@ async function flushPendingSyncNow(): Promise<void> {
   clearTimeout(syncDebounceTimer);
   syncDebounceTimer = undefined;
   if (bootState.value !== 'authenticated' || !activeChildId.value) return;
+  const targetChildId = activeChildId.value;
   try {
     const saved = await savePortalStateWithConflictFallback(
-      activeChildId.value,
+      targetChildId,
       portalRevision.value,
       toPortalCloudState(state.value)
     );
+    if (bootState.value !== 'authenticated' || activeChildId.value !== targetChildId) return;
     portalRevision.value = saved.revision;
     setDirtySync(false);
     dirtySyncFlag.value = false;
   } catch {
-    setDirtySync(true);
-    dirtySyncFlag.value = true;
+    if (bootState.value === 'authenticated' && activeChildId.value === targetChildId) {
+      setDirtySync(true);
+      dirtySyncFlag.value = true;
+    }
   }
 }
 
@@ -504,11 +508,13 @@ async function handleRefreshAccount(preferredChildId?: string) {
     return;
   }
 
-  applyLocalStateSilently({
-    ...state.value,
-    childName: chosen.nickname.trim().slice(0, 16) || state.value.childName,
-    currentGrade: clampPortalGrade(chosen.grade)
-  });
+  const nextChildName = chosen.nickname.trim().slice(0, 16) || state.value.childName;
+  if (nextChildName !== state.value.childName) {
+    applyLocalStateSilently({
+      ...state.value,
+      childName: nextChildName
+    });
+  }
   writeCachedSession({
     userId: me.user.id,
     nickname: me.user.nickname,
@@ -544,6 +550,7 @@ async function handleLogout() {
   portalRevision.value = 0;
   pendingRetryChildId.value = '';
   syncErrorNotice.value = '';
+  syncBusy.value = false;
   dirtySyncFlag.value = false;
   offlineNoCache.value = false;
   route.value = { name: 'portal' };
@@ -635,7 +642,7 @@ watch(
         toPortalCloudState(state.value)
       )
         .then((saved) => {
-          if (activeChildId.value !== targetChildId) return;
+          if (bootState.value !== 'authenticated' || activeChildId.value !== targetChildId) return;
           portalRevision.value = saved.revision;
           setDirtySync(false);
           dirtySyncFlag.value = false;
@@ -647,11 +654,15 @@ watch(
           }
         })
         .catch(() => {
-          setDirtySync(true);
-          dirtySyncFlag.value = true;
+          if (activeChildId.value === targetChildId && bootState.value === 'authenticated') {
+            setDirtySync(true);
+            dirtySyncFlag.value = true;
+          }
         })
         .finally(() => {
-          syncBusy.value = false;
+          if (activeChildId.value === targetChildId || bootState.value !== 'authenticated') {
+            syncBusy.value = false;
+          }
         });
     }, 800);
   },
@@ -828,37 +839,67 @@ function handleUpdateLinks(links: SubjectLinks) {
   state.value = updateSubjectLinks(state.value, links);
 }
 
-async function handleImportJson(raw: string) {
+async function handleImportJson(
+  raw: string
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
   const res = importStateJson(raw);
-  if (!res.ok) return;
+  if (!res.ok) {
+    return { ok: false, error: res.error };
+  }
 
-  if (bootState.value === 'authenticated' && activeChildId.value) {
+  if (bootState.value === 'authenticated') {
+    if (!activeChildId.value) {
+      return {
+        ok: false,
+        error: '当前尚未选择孩子档案，请先创建或选择孩子后再导入备份。'
+      };
+    }
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = undefined;
     syncBusy.value = true;
+    const targetChildId = activeChildId.value;
     try {
       const merged = await mergePortalState(
-        activeChildId.value,
+        targetChildId,
         toPortalCloudState(res.state)
       );
+      if (activeChildId.value !== targetChildId || bootState.value !== 'authenticated') {
+        return { ok: false, error: '当前账号或孩子档案已切换，请重试导入。' };
+      }
       portalRevision.value = merged.revision;
       setDirtySync(false);
       dirtySyncFlag.value = false;
-      const currentChild = childrenList.value.find((c) => c.id === activeChildId.value);
+      const currentChild = childrenList.value.find((c) => c.id === targetChildId);
       applyLocalStateSilently(
-        applyPortalCloudState(res.state, merged.state, currentChild?.nickname)
+        applyPortalCloudState(state.value, merged.state, currentChild?.nickname)
       );
-    } catch {
-      state.value = res.state;
-      activeGrade.value = res.state.currentGrade;
+      return {
+        ok: true,
+        message: '已成功导入备份并与云端记录无损合并，不会丢失已有通关和笔记！'
+      };
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? err.message : '请检查网络后重试';
+      return {
+        ok: false,
+        error: `备份导入失败：云端无损合并未完成（${detail}）。`
+      };
     } finally {
-      syncBusy.value = false;
+      if (activeChildId.value === targetChildId || bootState.value !== 'authenticated') {
+        syncBusy.value = false;
+      }
     }
-    return;
   }
 
-  state.value = res.state;
-  activeGrade.value = res.state.currentGrade;
+  if (bootState.value === 'offline-cached') {
+    state.value = res.state;
+    activeGrade.value = res.state.currentGrade;
+    return {
+      ok: true,
+      message: '已导入本机备份（联网后将自动与云端无损合并）。'
+    };
+  }
+
+  return { ok: false, error: '请先登录后再导入备份。' };
 }
 
 async function handleResyncFromCloud() {
@@ -1049,10 +1090,10 @@ async function handleResyncFromCloud() {
       :sync-busy="syncBusy"
       :dirty-sync="dirtySyncFlag"
       :sync-error="syncErrorNotice"
+      :import-backup="handleImportJson"
       @close="parentDialogOpen = false"
       @update-profile="handleUpdateProfile"
       @update-links="handleUpdateLinks"
-      @import-json="handleImportJson"
       @resync-from-cloud="handleResyncFromCloud"
       @retry-sync="handleRetrySync"
       @select-child="handleSelectChild"

@@ -33,13 +33,13 @@ const props = defineProps<{
   syncBusy?: boolean;
   dirtySync?: boolean;
   syncError?: string;
+  importBackup?: (raw: string) => Promise<{ ok: true; message: string } | { ok: false; error: string }>;
 }>();
 
 const emit = defineEmits<{
   close: [];
   updateProfile: [patch: { childName: string; currentGrade: GradeLevel }];
   updateLinks: [links: SubjectLinks];
-  importJson: [raw: string];
   resyncFromCloud: [];
   retrySync: [];
   selectChild: [childId: string];
@@ -335,21 +335,39 @@ function downloadBackup() {
   statusNotice.value = '已导出本机进度备份 JSON 文件。';
 }
 
-function onImportFileChange(event: Event) {
+function readFileAsText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('无法读取备份文件内容，请确认是有效的 JSON 文本文件。'));
+      }
+    };
+    reader.onerror = () => {
+      reject(new Error('读取备份文件失败，请重试。'));
+    };
+    reader.readAsText(file);
+  });
+}
+
+async function onImportFileChange(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    if (typeof reader.result === 'string') {
-      emit('importJson', reader.result);
-      statusNotice.value = isOffline.value
-        ? '已导入本机备份（联网后将自动与云端无损合并）。'
-        : '已触发与云端记录的无损合并，不会丢失已有通关和笔记！';
-    }
-  };
-  reader.readAsText(file);
   input.value = '';
+  await runAction(async () => {
+    const raw = await readFileAsText(file);
+    if (!props.importBackup) {
+      throw new Error('当前环境暂不支持导入备份。');
+    }
+    const res = await props.importBackup(raw);
+    if (!res.ok) {
+      throw new Error(res.error);
+    }
+    statusNotice.value = res.message;
+  });
 }
 
 const balanceDoneCount = computed(
@@ -407,7 +425,8 @@ const potionPercent = computed(() =>
           </div>
 
           <div v-if="user" class="fc-account-meta">
-            <span>登录邮箱：<strong>{{ user.email }}</strong></span>
+            <span v-if="user.email">登录邮箱：<strong>{{ user.email }}</strong></span>
+            <span v-else>账号状态：<strong>离线伴学模式 · 已缓存家庭账号</strong></span>
             <span>云同步状态：<strong>{{
               isOffline
                 ? dirtySync
@@ -495,13 +514,14 @@ const potionPercent = computed(() =>
 
           <div class="field-row">
             <label>思维工坊主修年级（随时可切换到五、六年级衔接）</label>
-            <div class="grade-tabs">
+            <div class="grade-tabs" role="group" aria-label="思维工坊主修年级">
               <button
                 v-for="g in ([4, 5, 6] as const)"
                 :key="g"
                 type="button"
                 class="grade-pill"
                 :class="{ active: gradeInput === g }"
+                :aria-pressed="gradeInput === g"
                 @click="gradeInput = g"
               >
                 <span>{{ GRADE_META[g].label }}</span>
@@ -792,7 +812,13 @@ const potionPercent = computed(() =>
             <button type="button" class="btn btn-soft" @click="downloadBackup">导出备份 JSON</button>
             <label class="btn btn-soft" style="cursor: pointer;">
               导入备份 JSON（无损合并）
-              <input type="file" accept="application/json" hidden @change="onImportFileChange" />
+              <input
+                type="file"
+                accept="application/json"
+                hidden
+                :disabled="busy || syncBusy"
+                @change="onImportFileChange"
+              />
             </label>
             <button
               v-if="!isOffline"

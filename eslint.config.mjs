@@ -5,10 +5,12 @@ export default ts.config(
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
+      'unified-dist/**',
       'test-results/**',
       'docs/reference/**',
       'release/**',
       '.local/**',
+      '.superpowers/**',
     ],
   },
   ...ts.configs.recommended,

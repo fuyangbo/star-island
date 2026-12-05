@@ -55,6 +55,10 @@ function accountSelected() {
   navigate(accountReturn.value);
 }
 
+function retryAccountConnection() {
+  void account.refresh().catch(() => {});
+}
+
 const activeQuiz = ref<string | null>(null);
 const quizAttempt = ref('');
 const activeGame = ref<GameId | null>(null);
@@ -357,8 +361,30 @@ onBeforeUnmount(() => {
         :step="activeQuiz ? 2 : page === 'review' ? 3 : activeTask === 'read' ? 1 : 0"
       />
 
+      <section
+        v-if="account.ready.value && account.serviceError.value && !account.authenticated.value"
+        class="panel"
+        role="alert"
+        style="max-width: 560px; margin: 28px auto; display: flex; flex-direction: column; gap: 16px;"
+      >
+        <h2>暂时无法连接英语云端档案</h2>
+        <p class="error-message" style="margin: 0;">{{ account.serviceError.value }}</p>
+        <p class="muted">可能正在短暂维护或当前网络断开，请检查网络后重试。</p>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center;">
+          <button
+            type="button"
+            class="button"
+            :disabled="account.loading.value"
+            @click="retryAccountConnection"
+          >
+            {{ account.loading.value ? '正在重连…' : '重新连接' }}
+          </button>
+          <a class="button secondary" href="/?tab=english">← 返回学习机桌面</a>
+        </div>
+      </section>
+
       <p
-        v-if="!account.ready.value || !account.authenticated.value || (account.child.value && !cloudReady && page !== 'parent')"
+        v-else-if="!account.ready.value || !account.authenticated.value || (account.child.value && !cloudReady && page !== 'parent')"
         class="empty-state"
         role="status"
       >

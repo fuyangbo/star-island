@@ -19,8 +19,7 @@ import { prismaStore } from '../apps/api/dist/auth/store.js';
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const unifiedDistDir = join(root, 'unified-dist');
 const screenshotDir =
-  process.env.E2E_SCREENSHOT_DIR ||
-  '/Users/fuyangbo/.gemini/antigravity-cli/brain/d62b7dca-fff3-4c01-bab4-d32c1334f92b/scratch/e2e-screenshots';
+  process.env.E2E_SCREENSHOT_DIR || join(root, '.local/e2e-screenshots');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

@@ -7,6 +7,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 const MIGRATE_SCRIPT = join(
@@ -708,5 +709,40 @@ describe('scripts/migrate-english-sqlite.mjs', () => {
     const row = await db.englishCompletion.findFirstOrThrow();
     expect(row.kind).toBe('listen');
     expect(row.childId).toBe(mismatchChild.id);
+  });
+
+  it('toValidDate rejects null, empty strings, booleans, non-finite numbers, and invalid Dates', async () => {
+    const mod = (await import(pathToFileURL(MIGRATE_SCRIPT).href)) as {
+      toValidDate: (ms: unknown, label: string) => Date;
+    };
+    const { toValidDate } = mod;
+
+    expect(toValidDate(0, 'epoch').getTime()).toBe(0);
+    expect(toValidDate(1733010000000, 'valid_ms').getTime()).toBe(
+      1733010000000,
+    );
+    expect(toValidDate('1733010000000', 'valid_str').getTime()).toBe(
+      1733010000000,
+    );
+
+    for (const bad of [
+      null,
+      undefined,
+      '',
+      '   ',
+      true,
+      false,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      1e20,
+      'not-a-timestamp',
+      [],
+      {},
+    ]) {
+      expect(() => toValidDate(bad, 'test_field')).toThrow(
+        /Invalid millisecond timestamp/,
+      );
+    }
   });
 });

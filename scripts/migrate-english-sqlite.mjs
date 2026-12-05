@@ -26,14 +26,31 @@ function toUuid(raw) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
-function toValidDate(ms, label) {
+export function toValidDate(ms, label) {
+  if (
+    ms === null ||
+    ms === undefined ||
+    typeof ms === 'boolean' ||
+    (typeof ms === 'string' && ms.trim() === '') ||
+    (typeof ms !== 'number' && typeof ms !== 'bigint' && typeof ms !== 'string')
+  ) {
+    throw new Error(
+      `Invalid millisecond timestamp for ${label}: ${String(ms)}`,
+    );
+  }
   const num = Number(ms);
   if (!Number.isFinite(num)) {
     throw new Error(
       `Invalid millisecond timestamp for ${label}: ${String(ms)}`,
     );
   }
-  return new Date(num);
+  const date = new Date(num);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(
+      `Invalid millisecond timestamp for ${label}: ${String(ms)}`,
+    );
+  }
+  return date;
 }
 
 function parseJsonField(raw, label) {

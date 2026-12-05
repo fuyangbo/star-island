@@ -32,7 +32,7 @@ export interface PortalCloudState {
 
 const UNSAFE_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function isSafeKey(key: string): boolean {
+export function isSafeKey(key: string): boolean {
   return !UNSAFE_RECORD_KEYS.has(key);
 }
 
@@ -43,7 +43,7 @@ function getOwnRecordValue<T>(
   return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-function setSafeOwnProperty<T>(
+export function setSafeOwnProperty<T>(
   record: Record<string, T>,
   key: string,
   value: T,
