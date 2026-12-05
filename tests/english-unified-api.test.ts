@@ -210,16 +210,34 @@ describe('unified english api routes under /api/english/*', () => {
       momPassword,
     );
 
-    // Public catalog routes
-    const curriculum = await app.inject({ url: '/api/english/curriculum' });
-    expect(curriculum.statusCode).toBe(200);
-    expect(curriculum.headers['cache-control']).toBe('no-store');
-    expect(curriculum.json().chapters).toHaveLength(16);
+    // Catalog routes require unified auth (401 when guest, 200 + no-store when authenticated)
+    const guestCurriculum = await app.inject({
+      url: '/api/english/curriculum',
+    });
+    expect(guestCurriculum.statusCode).toBe(401);
+    expect(guestCurriculum.headers['cache-control']).toBe('no-store');
 
-    const gamesCatalog = await app.inject({ url: '/api/english/games' });
-    expect(gamesCatalog.statusCode).toBe(200);
-    expect(gamesCatalog.json().games).toHaveLength(4);
-    expect(gamesCatalog.json().books.length).toBeGreaterThanOrEqual(18);
+    const guestGames = await app.inject({ url: '/api/english/games' });
+    expect(guestGames.statusCode).toBe(401);
+    expect(guestGames.headers['cache-control']).toBe('no-store');
+
+    const curriculum = await authedJson<{ chapters: unknown[] }>(
+      dad,
+      'GET',
+      '/api/english/curriculum',
+    );
+    expect(curriculum.status).toBe(200);
+    expect(curriculum.headers['cache-control']).toBe('no-store');
+    expect(curriculum.data.chapters).toHaveLength(16);
+
+    const gamesCatalog = await authedJson<{
+      games: unknown[];
+      books: unknown[];
+    }>(mom, 'GET', '/api/english/games');
+    expect(gamesCatalog.status).toBe(200);
+    expect(gamesCatalog.headers['cache-control']).toBe('no-store');
+    expect(gamesCatalog.data.games).toHaveLength(4);
+    expect(gamesCatalog.data.books.length).toBeGreaterThanOrEqual(18);
 
     // Create child via unified /api/children (starts with empty englishProfile / englishTasks)
     const childRes = await authedJson<{ child: { id: string } }>(
@@ -857,6 +875,160 @@ describe('unified english api routes under /api/english/*', () => {
     expect(listRes.status).toBe(200);
     expect(listRes.data).toHaveLength(1);
     expect(listRes.data[0]?.score).toBe(67);
+  });
+
+  it('test_english_quiz_submit_and_review_concurrent_lock_and_stale_version_409', async () => {
+    const { family } = await seedUserWithFamily(
+      'dad@example.test',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    const dad = await loginAs('dad@example.test', ownerPassword);
+    const mom = await inviteParentIntoFamily(
+      dad,
+      family.id,
+      'mom@example.test',
+      '妈妈',
+      momPassword,
+    );
+
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小米', grade: 4 },
+    );
+    const childId = childRes.data.child.id;
+    const base = `/api/english/children/${childId}`;
+
+    // Attempt 1: fail the shared comprehension question (guaranteed present on every 4a-u1-l3 quiz)
+    const a1Res = await authedJson<{ id: string; version: number }>(
+      dad,
+      'POST',
+      `${base}/quizzes`,
+      { lessonId: '4a-u1-l3', requestKey: 'concurrent-req-a1-0001' },
+    );
+    expect(a1Res.status).toBe(201);
+    const a1Row = await env.db.englishQuizAttempt.findUniqueOrThrow({
+      where: { id: a1Res.data.id },
+    });
+    const a1Questions = a1Row.questions as unknown as QuizQuestion[];
+    const a1Comp = a1Questions.find((q) => q.audio.kind === 'textbook')!;
+    const a1Choices = Object.fromEntries(
+      a1Questions.map((q) => [
+        q.id,
+        q.id === a1Comp.id
+          ? q.options.find((o) => o.id !== q.answer)!.id
+          : q.answer,
+      ]),
+    );
+    const a1Submit = await authedJson(
+      dad,
+      'POST',
+      `${base}/quizzes/${a1Res.data.id}/submit`,
+      { version: a1Res.data.version, choices: a1Choices },
+    );
+    expect(a1Submit.status).toBe(200);
+
+    const overview1 = await authedJson<{
+      pending: { key: string; sourceAttempt: string; version: number }[];
+    }>(mom, 'GET', `${base}/overview`);
+    const pendingComp = overview1.data.pending.find(
+      (p) => p.key === questionKey('4a-u1-l3', a1Comp),
+    )!;
+    expect(pendingComp.sourceAttempt).toBe(a1Res.data.id);
+    expect(pendingComp.version).toBe(0);
+
+    // Attempt 2: start a second quiz on the same lesson and fail the same comprehension question
+    const a2Res = await authedJson<{ id: string; version: number }>(
+      dad,
+      'POST',
+      `${base}/quizzes`,
+      { lessonId: '4a-u1-l3', requestKey: 'concurrent-req-a2-0001' },
+    );
+    expect(a2Res.status).toBe(201);
+    const a2Row = await env.db.englishQuizAttempt.findUniqueOrThrow({
+      where: { id: a2Res.data.id },
+    });
+    const a2Questions = a2Row.questions as unknown as QuizQuestion[];
+    const a2Comp = a2Questions.find((q) => q.audio.kind === 'textbook')!;
+    expect(questionKey('4a-u1-l3', a2Comp)).toBe(pendingComp.key);
+    const a2Choices = Object.fromEntries(
+      a2Questions.map((q) => [
+        q.id,
+        q.id === a2Comp.id
+          ? q.options.find((o) => o.id !== q.answer)!.id
+          : q.answer,
+      ]),
+    );
+
+    // Concurrently submit Attempt 2 while mom attempts to review Attempt 1's version=0
+    const [a2Submit, concurrentReview] = await Promise.all([
+      authedJson<{ submittedAt: number }>(
+        dad,
+        'POST',
+        `${base}/quizzes/${a2Res.data.id}/submit`,
+        { version: a2Res.data.version, choices: a2Choices },
+      ),
+      authedJson<{ stage: number }>(
+        mom,
+        'POST',
+        `${base}/reviews/${pendingComp.key}`,
+        {
+          choice: a1Comp.answer,
+          sourceAttempt: pendingComp.sourceAttempt,
+          version: pendingComp.version,
+        },
+      ),
+    ]);
+
+    expect(a2Submit.status).toBe(200);
+    expect([200, 409]).toContain(concurrentReview.status);
+
+    // Under monotonic child lock, the persisted review MUST reflect Attempt 2 reset (stage 0, sourceAttempt=A2)
+    const persisted = await env.db.englishQuestionReview.findUniqueOrThrow({
+      where: {
+        childId_questionKey: { childId, questionKey: pendingComp.key },
+      },
+    });
+    expect(persisted.sourceAttempt).toBe(a2Res.data.id);
+    expect(persisted.stage).toBe(0);
+    expect(persisted.version).toBeGreaterThanOrEqual(1);
+
+    // Stale A1 sourceAttempt or stale version=0 must always be rejected with 409
+    expect(
+      (
+        await authedJson(mom, 'POST', `${base}/reviews/${pendingComp.key}`, {
+          choice: a2Comp.answer,
+          sourceAttempt: a1Res.data.id,
+          version: 0,
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await authedJson(mom, 'POST', `${base}/reviews/${pendingComp.key}`, {
+          choice: a2Comp.answer,
+          sourceAttempt: a2Res.data.id,
+          version: 0,
+        })
+      ).status,
+    ).toBe(409);
+
+    // Reviewing with the current Attempt 2 sourceAttempt & version succeeds
+    const validReview = await authedJson<{ stage: number }>(
+      mom,
+      'POST',
+      `${base}/reviews/${pendingComp.key}`,
+      {
+        choice: a2Comp.answer,
+        sourceAttempt: a2Res.data.id,
+        version: persisted.version,
+      },
+    );
+    expect(validReview.status).toBe(200);
+    expect(validReview.data.stage).toBe(1);
   });
 
   it('test_english_textbook_4a_range_206_416_and_whitelist_security', async () => {

@@ -433,16 +433,22 @@ export async function registerEnglishRoutes(
     return { ctx, childId, access };
   }
 
-  app.get('/api/english/curriculum', async () => ({
-    textbook,
-    units,
-    chapters,
-  }));
+  app.get('/api/english/curriculum', async (req) => {
+    await requireAuth(req, auth);
+    return {
+      textbook,
+      units,
+      chapters,
+    };
+  });
 
-  app.get('/api/english/games', async () => ({
-    games: gameInfo,
-    books: gameBooks,
-  }));
+  app.get('/api/english/games', async (req) => {
+    await requireAuth(req, auth);
+    return {
+      games: gameInfo,
+      books: gameBooks,
+    };
+  });
 
   app.get('/api/english/children/:childId/state', async (req) => {
     const { access } = await requireChild(req);
@@ -768,6 +774,8 @@ export async function registerEnglishRoutes(
       const attemptId = id(req, 'attemptId');
 
       return db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM children WHERE id = ${childId}::uuid FOR UPDATE`;
+
         const exists = await tx.englishQuizAttempt.findFirst({
           where: { id: attemptId, familyId: access.familyId, childId },
           select: { id: true },
@@ -918,18 +926,21 @@ export async function registerEnglishRoutes(
           select: { version: true },
         });
         if (existingReview) {
+          if (existingReview.version !== item.version) {
+            throw new AppError(409, '另一台设备已更新复习记录，请重新加载。');
+          }
           const updated = await tx.englishQuestionReview.updateMany({
             where: {
               childId,
               questionKey: key,
-              version: existingReview.version,
+              version: item.version,
             },
             data: {
               sourceAttempt: item.sourceAttempt,
               stage,
               dueAt: new Date(dueAtMs),
               reviewedAt: new Date(nowMs),
-              version: existingReview.version + 1,
+              version: item.version + 1,
             },
           });
           if (updated.count !== 1) {
