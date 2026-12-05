@@ -1,0 +1,471 @@
+import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { chapters } from './curriculum.js';
+
+export interface QuizOption {
+  id: string;
+  text: string;
+}
+
+export interface QuizQuestion {
+  variant?: 'word' | 'meaning' | 'sentence' | 'comprehension';
+  id: string;
+  skill: '词汇听辨' | '整句听辨' | '课文理解';
+  prompt: string;
+  options: QuizOption[];
+  answer: string;
+  explanation: string;
+  page: number;
+  audio:
+    { kind: 'practice'; file: string } | { kind: 'textbook'; track: number };
+  source: string;
+}
+
+export interface QuizAttemptRow {
+  id: string;
+  familyId: string;
+  childId: string;
+  lessonId: string;
+  createdAt: Date;
+  submittedAt: Date | null;
+  version: number;
+  questions: unknown;
+  choices: unknown;
+  score: number | null;
+  requestKey: string | null;
+}
+
+export const REVIEW_INTERVAL_DAYS = [1, 1, 3, 7, 7] as const;
+
+export const chapterPages: Record<string, [number, number]> =
+  Object.fromEntries(
+    chapters.map((chapter, i) => [
+      chapter.id,
+      [
+        i < 8 ? 4 + i * 2 : 22 + (i - 8) * 2,
+        i < 8 ? 5 + i * 2 : 23 + (i - 8) * 2,
+      ],
+    ]),
+  );
+
+const comprehension: Record<
+  string,
+  {
+    track: number;
+    page: number;
+    prompt: string;
+    options: string[];
+    reason: string;
+  }
+> = {
+  '4a-u1-l1': {
+    track: 7,
+    page: 40,
+    prompt: 'Julie 建议午餐吃什么？',
+    options: ['烤汉堡', '比萨', '水果沙拉', '面条'],
+    reason:
+      '听力原文中 Julie 说 “Let’s grill hamburgers.”，grill hamburgers 是烤汉堡。',
+  },
+  '4a-u1-l2': {
+    track: 10,
+    page: 6,
+    prompt: '这段词汇录音主要介绍哪一类活动？',
+    options: ['滑雪、滑冰、轮滑等运动', '海洋动物', '衣服配饰', '食物'],
+    reason:
+      'CD 10 的六个词是 ski、snowboard、ice skate、in-line skate、skateboard、surf，都与运动有关。',
+  },
+  '4a-u1-l3': {
+    track: 14,
+    page: 8,
+    prompt: '故事中谁说自己不太擅长滑冰？',
+    options: ['Emma', 'Julie', 'Mike', 'Leo'],
+    reason:
+      '课文先介绍 Julie 很擅长滑冰；Emma 说自己不太擅长，Julie 表示可以帮助她。注意不要把两个人物弄反。',
+  },
+  '4a-u1-l4': {
+    track: 18,
+    page: 10,
+    prompt: '划独木舟时应该穿什么？',
+    options: ['救生衣', '太阳镜', '手套', '项链'],
+    reason:
+      '划独木舟的安全规则是 always wear a life jacket；helmet 对应滑雪或骑车等活动，不能混淆。',
+  },
+  '4a-u2-l1': {
+    track: 21,
+    page: 41,
+    prompt: '录音中毛毛虫之后会变成什么？',
+    options: ['蝴蝶', '蜜蜂', '熊猫', '大猩猩'],
+    reason:
+      '对话说 First, it’s a caterpillar. Then, it’s a butterfly. 注意 caterpillar（毛毛虫）与 butterfly（蝴蝶）的对应。',
+  },
+  '4a-u2-l2': {
+    track: 24,
+    page: 14,
+    prompt: '下面哪个动物没有出现在这段词汇录音中？',
+    options: ['panda', 'eel', 'seal', 'dolphin'],
+    reason:
+      'CD 24 介绍 eel、seal、dolphin、squid、whale、shark，没有 panda。题目问的是“没有出现”。',
+  },
+  '4a-u2-l3': {
+    track: 27,
+    page: 16,
+    prompt: 'Mike 和 Leo 最后给爸爸买了什么？',
+    options: ['帽子', '书', '手套', '手表'],
+    reason:
+      '故事后半段提到爸爸喜欢 caps，最后爸爸戴上帽子并说这是最好的帽子。注意题目问的是给爸爸的礼物。',
+  },
+  '4a-u2-l4': {
+    track: 31,
+    page: 18,
+    prompt: '课文中的 Komodo dragon 长多少？',
+    options: ['3 meters', '150 meters', '10 centimeters', '2 meters'],
+    reason:
+      '科莫多巨蜥长 3 meters，重 150 kilograms。听长度题时关注 long，不要把重量数字当成长度。',
+  },
+  '4a-u3-l1': {
+    track: 36,
+    page: 42,
+    prompt: 'Ann 说自己的头发是什么样的？',
+    options: ['棕色卷发', '金色直发', '红色短发', '灰色直发'],
+    reason:
+      'Ann 说 My hair is brown, and it’s curly, too. 注意区分她喜欢的杂志发型和她自己实际的发色、发型。',
+  },
+  '4a-u3-l2': {
+    track: 39,
+    page: 24,
+    prompt: '下面哪个词没有出现在配饰词汇录音中？',
+    options: ['helmet', 'watch', 'earrings', 'gloves'],
+    reason:
+      '配饰词汇包含 watch、necklace、earrings、sunglasses、gloves、belt，不包含 helmet（头盔）。',
+  },
+  '4a-u3-l3': {
+    track: 43,
+    page: 26,
+    prompt: 'Emma 和 Julie 在演出中扮演什么？',
+    options: ['树', '海豚', '运动员', '老师'],
+    reason:
+      '原课文中的两人穿着树的演出服。Emma 的演出服出了问题，Julie 让她共用自己的演出服。',
+  },
+  '4a-u3-l4': {
+    track: 47,
+    page: 28,
+    prompt: '课文中毛毛虫的形状和颜色像什么？',
+    options: ['树枝', '沙子', '贝壳', '水'],
+    reason:
+      '课文用 the same shape and color as the stick 描述毛毛虫的伪装；stick 是树枝。',
+  },
+  '4a-u4-l1': {
+    track: 50,
+    page: 43,
+    prompt: 'Carla 说是谁教她打高尔夫球？',
+    options: ['爸爸', '妈妈', 'Danny', 'Julie'],
+    reason:
+      'Carla 说 My dad teaches me every Saturday. 要听清是谁教她，而不是只记住运动名称。',
+  },
+  '4a-u4-l2': {
+    track: 53,
+    page: 32,
+    prompt: '下面哪个活动没有出现在本段词汇录音中？',
+    options: [
+      'surf',
+      'practice the piano',
+      'use the computer',
+      'help my parents',
+    ],
+    reason:
+      '本课活动包含练钢琴、用电脑、打电话、帮助父母、拜访朋友和做项目，没有 surf（冲浪）。',
+  },
+  '4a-u4-l3': {
+    track: 57,
+    page: 34,
+    prompt: '故事最后是谁接住了球？',
+    options: ['Danny', 'Mike', 'Danny 的姐姐', 'Mike 的妈妈'],
+    reason:
+      '原课文的最后一格说 Nice catch, Danny! Mike 借出了手套，接球的是 Danny。注意区分借出手套和接球这两个动作。',
+  },
+  '4a-u4-l4': {
+    track: 61,
+    page: 36,
+    prompt: '古罗马人用什么制作碗？',
+    options: ['clay', 'glass', 'metal', 'stone'],
+    reason:
+      '课文说 They used clay 来制作 bowls；glass 对应 cups，metal 对应 jewelry，stone 对应 homes。',
+  },
+};
+
+function shuffle<T>(input: T[]): T[] {
+  const result = [...input];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [result[i], result[j]] = [result[j]!, result[i]!];
+  }
+  return result;
+}
+
+/**
+ * Compute deterministic SHA-256 key identifying a quiz question across attempts for spaced review.
+ */
+export function questionKey(lessonId: string, q: QuizQuestion): string {
+  const audioId = q.audio.kind === 'practice' ? q.audio.file : q.audio.track;
+  const suffix = q.variant === 'meaning' ? ':meaning' : '';
+  return createHash('sha256')
+    .update(`${lessonId}:${q.skill}:${audioId}${suffix}`)
+    .digest('hex');
+}
+
+/**
+ * Generate the full 19-question bank for a 4A textbook lesson.
+ */
+export function buildQuestionBank(lessonId: string): QuizQuestion[] {
+  const chapter = chapters.find((entry) => entry.id === lessonId);
+  if (!chapter) throw new Error('Unknown lesson');
+  const page = chapterPages[lessonId]![0]!;
+  const questions: QuizQuestion[] = [];
+
+  for (const [index, target] of chapter.words.entries()) {
+    for (const variant of ['word', 'meaning'] as const) {
+      const distractorWords = shuffle(
+        chapter.words.filter((word) => word.en !== target.en),
+      ).slice(0, 3);
+      const texts = shuffle([target, ...distractorWords]).map((word) =>
+        variant === 'word' ? word.en : word.zh,
+      );
+      const options = texts.map((text) => ({ id: randomUUID(), text }));
+      const correctText = variant === 'word' ? target.en : target.zh;
+      questions.push({
+        id: randomUUID(),
+        variant,
+        skill: '词汇听辨',
+        prompt:
+          variant === 'word'
+            ? '听录音，选出听到的英文单词或短语。'
+            : '听录音，选出这个单词或短语的中文意思。',
+        options,
+        answer: options.find((o) => o.text === correctText)!.id,
+        explanation: `录音是 ${target.en}（${target.zh}）。${
+          variant === 'meaning'
+            ? '本题需要把声音和意思对应起来，而不只是辨认英文词形。'
+            : '注意听清完整词形，再联系中文意思。'
+        }`,
+        page,
+        audio: { kind: 'practice', file: `${chapter.id}-word-${index}.m4a` },
+        source: '本课主题词汇 · 自编练习 · 合成发音',
+      });
+    }
+  }
+
+  for (const level of ['easy', 'challenge'] as const) {
+    const sentences =
+      level === 'easy' ? chapter.easySentences : chapter.sentences;
+    sentences.forEach((sentence, index) => {
+      const pool = [
+        ...new Set([...chapter.easySentences, ...chapter.sentences]),
+      ].filter((v) => v !== sentence);
+      const options = shuffle([sentence, ...shuffle(pool).slice(0, 3)]).map(
+        (text) => ({ id: randomUUID(), text }),
+      );
+      questions.push({
+        id: randomUUID(),
+        variant: 'sentence',
+        skill: '整句听辨',
+        prompt: '听完整句子，选择与录音一致的一句。',
+        options,
+        answer: options.find((o) => o.text === sentence)!.id,
+        explanation: `录音完整句子是 “${sentence}”。先听清人物，再听动作和补充信息；不要只凭一个熟悉的词选择。`,
+        page,
+        audio: {
+          kind: 'practice',
+          file: `${chapter.id}-${level}-sentence-${index}.m4a`,
+        },
+        source: '本课句型自编练习 · 合成发音',
+      });
+    });
+  }
+
+  const c = comprehension[lessonId]!;
+  const options = shuffle(c.options).map((text) => ({
+    id: randomUUID(),
+    text,
+  }));
+  questions.push({
+    id: randomUUID(),
+    variant: 'comprehension',
+    skill: '课文理解',
+    prompt: c.prompt,
+    options,
+    answer: options.find((o) => o.text === c.options[0])!.id,
+    explanation: c.reason,
+    page: c.page,
+    audio: { kind: 'textbook', track: c.track },
+    source: `课本原录音 · CD ${c.track}`,
+  });
+
+  return questions;
+}
+
+/**
+ * Assemble a 6-question quiz rotating previously seen vocabulary/sentences while preserving comprehension.
+ */
+export function buildQuiz(
+  lessonId: string,
+  previous: QuizQuestion[] = [],
+  grade = 4,
+): QuizQuestion[] {
+  const bank = buildQuestionBank(lessonId);
+  const previousFiles = new Set(
+    previous
+      .filter((q) => q.skill === '词汇听辨' && q.audio.kind === 'practice')
+      .map((q) => (q.audio.kind === 'practice' ? q.audio.file : '')),
+  );
+  const words = bank.filter((q) => q.variant === 'word');
+  const fresh = shuffle(
+    words.filter(
+      (q) => q.audio.kind === 'practice' && !previousFiles.has(q.audio.file),
+    ),
+  );
+  const repeated = shuffle(
+    words.filter(
+      (q) => q.audio.kind === 'practice' && previousFiles.has(q.audio.file),
+    ),
+  );
+  const chosen = [...fresh, ...repeated].slice(0, 4);
+  const vocab = chosen.map((q, index) =>
+    index % 2 === 0
+      ? q
+      : bank.find(
+          (v) =>
+            v.variant === 'meaning' &&
+            v.audio.kind === 'practice' &&
+            q.audio.kind === 'practice' &&
+            v.audio.file === q.audio.file,
+        )!,
+  );
+  const previousSentences = new Set(
+    previous
+      .filter((q) => q.skill === '整句听辨')
+      .map((q) => (q.audio.kind === 'practice' ? q.audio.file : '')),
+  );
+  const sentences = bank.filter(
+    (q) =>
+      q.variant === 'sentence' &&
+      q.audio.kind === 'practice' &&
+      (grade > 2 || q.audio.file.includes('-easy-')) &&
+      !previousSentences.has(q.audio.file),
+  );
+  return [
+    ...vocab,
+    shuffle(sentences)[0]!,
+    bank.find((q) => q.variant === 'comprehension')!,
+  ];
+}
+
+/**
+ * Strip sensitive answer/explanation fields from questions for public/client responses.
+ */
+export function publicQuestionView(q: QuizQuestion) {
+  return {
+    id: q.id,
+    skill: q.skill,
+    prompt: q.prompt,
+    options: q.options,
+    page: q.page,
+    audio: q.audio,
+    source: q.source,
+  };
+}
+
+/**
+ * Project a quiz attempt row into its client API representation, hiding answers before submission.
+ */
+export function quizView(row: QuizAttemptRow) {
+  const questions = (
+    Array.isArray(row.questions) ? row.questions : []
+  ) as QuizQuestion[];
+  const choices = (
+    row.choices &&
+    typeof row.choices === 'object' &&
+    !Array.isArray(row.choices)
+      ? row.choices
+      : {}
+  ) as Record<string, string>;
+
+  const createdAt = row.createdAt.getTime();
+  const submittedAt = row.submittedAt ? row.submittedAt.getTime() : null;
+
+  const base = {
+    id: row.id,
+    lessonId: row.lessonId,
+    createdAt,
+    submittedAt,
+    version: row.version,
+    score: row.score,
+    choices,
+    total: questions.length,
+    questions: questions.map(publicQuestionView),
+  };
+
+  if (submittedAt === null) return base;
+
+  const details = questions.map((question) => ({
+    ...question,
+    selected: choices[question.id],
+    correct: choices[question.id] === question.answer,
+  }));
+
+  const skills = (['词汇听辨', '整句听辨', '课文理解'] as const).map(
+    (skill) => {
+      const relevant = details.filter((q) => q.skill === skill);
+      return {
+        skill,
+        total: relevant.length,
+        correct: relevant.filter((q) => q.correct).length,
+      };
+    },
+  );
+
+  const recommendations = skills
+    .filter((skill) => skill.correct < skill.total)
+    .map((skill) =>
+      skill.skill === '词汇听辨'
+        ? '先复习本课错题词汇：对比你的选项和录音词，听两遍再跟读。'
+        : skill.skill === '整句听辨'
+          ? '把整句分成“人物—动作—补充信息”，听完整再选择。'
+          : '重听对应课本 CD 并对照页码，圈出题目所问的人物、动作或数字。',
+    );
+
+  return {
+    ...base,
+    report: {
+      correct: details.filter((q) => q.correct).length,
+      details,
+      skills,
+      recommendations: recommendations.length
+        ? recommendations
+        : ['本次全部答对，可以隔一天再练一次，确认长期记忆。'],
+    },
+  };
+}
+
+/**
+ * Validate submitted choice map against a quiz's question and option IDs.
+ */
+export function validChoices(
+  questions: QuizQuestion[],
+  value: unknown,
+  complete = false,
+): value is Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  if (entries.length > questions.length) return false;
+  return (
+    (!complete || entries.length === questions.length) &&
+    entries.every(
+      ([qid, choice]) =>
+        typeof choice === 'string' &&
+        questions.some(
+          (question) =>
+            question.id === qid &&
+            question.options.some((option) => option.id === choice),
+        ),
+    )
+  );
+}

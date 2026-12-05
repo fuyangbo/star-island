@@ -1,0 +1,1070 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import argon2 from 'argon2';
+import { buildApp } from '../apps/api/src/app';
+import { prismaStore } from '../apps/api/src/auth/store';
+import { gameAnswers, gameIds } from '../apps/api/src/english/games';
+import { questionKey, type QuizQuestion } from '../apps/api/src/english/quiz';
+import { testDatabase } from './support/database';
+
+const origin = 'http://127.0.0.1:5186';
+const ownerPassword = 'owner-password-123';
+const momPassword = 'mom-password-456';
+const outsiderPassword = 'outsider-password-789';
+
+let env: Awaited<ReturnType<typeof testDatabase>>;
+let app: Awaited<ReturnType<typeof buildApp>>;
+let assetsRoot: string;
+let textbookPath: string;
+let textbookAudioPath: string;
+
+function cookiePair(res: { headers: Record<string, unknown> }) {
+  const raw = res.headers['set-cookie'];
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  return String(first).split(';')[0]!;
+}
+
+async function resetDb() {
+  await env.db.englishAuditEvent.deleteMany();
+  await env.db.englishQuestionReview.deleteMany();
+  await env.db.englishQuizAttempt.deleteMany();
+  await env.db.englishGameCompletion.deleteMany();
+  await env.db.englishLessonCompletion.deleteMany();
+  await env.db.englishCompletion.deleteMany();
+  await env.db.familyInvite.deleteMany();
+  await env.db.familyMember.deleteMany();
+  await env.db.printJob.deleteMany();
+  await env.db.paper.deleteMany();
+  await env.db.child.deleteMany();
+  await env.db.family.deleteMany();
+  await env.db.session.deleteMany();
+  await env.db.user.deleteMany();
+}
+
+async function seedUserWithFamily(
+  email: string,
+  nickname: string,
+  familyName: string,
+  rawPassword: string,
+) {
+  const passwordHash = await argon2.hash(rawPassword, {
+    type: argon2.argon2id,
+    memoryCost: 19456,
+    timeCost: 2,
+    parallelism: 1,
+  });
+  const user = await env.db.user.create({
+    data: { email, nickname, passwordHash },
+  });
+  const family = await env.db.family.create({
+    data: { name: familyName },
+  });
+  await env.db.familyMember.create({
+    data: { familyId: family.id, userId: user.id, role: 'owner' },
+  });
+  return { user, family };
+}
+
+async function loginAs(email: string, rawPassword: string) {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { origin },
+    payload: { email, password: rawPassword },
+  });
+  expect(res.statusCode).toBe(200);
+  const body = res.json() as { csrfToken: string };
+  return {
+    cookie: cookiePair(res),
+    csrfToken: body.csrfToken,
+  };
+}
+
+async function authedJson<T = Record<string, unknown>>(
+  session: { cookie: string; csrfToken: string },
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  url: string,
+  payload?: string | Record<string, unknown> | Buffer,
+) {
+  const headers: Record<string, string> = {
+    cookie: session.cookie,
+  };
+  if (method !== 'GET') {
+    headers.origin = origin;
+    headers['x-csrf-token'] = session.csrfToken;
+  }
+  const res = await app.inject({
+    method,
+    url,
+    headers,
+    ...(payload !== undefined ? { payload } : {}),
+  });
+  return {
+    status: res.statusCode,
+    headers: res.headers,
+    data: res.json() as T,
+    rawPayload: res.rawPayload,
+  };
+}
+
+async function inviteParentIntoFamily(
+  ownerSession: { cookie: string; csrfToken: string },
+  familyId: string,
+  email: string,
+  nickname: string,
+  rawPassword: string,
+) {
+  const invRes = await authedJson<{ token: string }>(
+    ownerSession,
+    'POST',
+    `/api/families/${familyId}/invites`,
+    {},
+  );
+  expect(invRes.status).toBe(201);
+
+  const acceptRes = await app.inject({
+    method: 'POST',
+    url: '/api/invites/accept',
+    headers: { origin },
+    payload: {
+      token: invRes.data.token,
+      email,
+      nickname,
+      password: rawPassword,
+    },
+  });
+  expect(acceptRes.statusCode).toBe(200);
+  const body = acceptRes.json() as { csrfToken: string };
+  return {
+    cookie: cookiePair(acceptRes),
+    csrfToken: body.csrfToken,
+  };
+}
+
+beforeAll(async () => {
+  env = await testDatabase();
+}, 30000);
+
+afterAll(async () => {
+  await env?.close();
+});
+
+beforeEach(async () => {
+  await resetDb();
+  assetsRoot = await mkdtemp('/tmp/english-assets-test-');
+  textbookPath = join(assetsRoot, 'textbook');
+  textbookAudioPath = join(assetsRoot, 'textbook-audio');
+  await mkdir(join(textbookPath, '4a', 'pages'), { recursive: true });
+  await mkdir(join(textbookAudioPath, '4a'), { recursive: true });
+
+  app = await buildApp({
+    store: prismaStore(env.db),
+    db: env.db,
+    storageRoot: join(env.root, 'private'),
+    englishAssets: {
+      textbookPath,
+      textbookAudioPath,
+    },
+    origin,
+  });
+});
+
+afterEach(async () => {
+  await app?.close();
+  if (assetsRoot) {
+    await rm(assetsRoot, { recursive: true, force: true });
+  }
+});
+
+describe('unified english api routes under /api/english/*', () => {
+  it('test_english_learning_plan_tasks_games_and_overview', async () => {
+    const { family } = await seedUserWithFamily(
+      'dad@example.test',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    await seedUserWithFamily(
+      'outsider@example.test',
+      '外人',
+      '外人家',
+      outsiderPassword,
+    );
+
+    const dad = await loginAs('dad@example.test', ownerPassword);
+    const outsider = await loginAs('outsider@example.test', outsiderPassword);
+    const mom = await inviteParentIntoFamily(
+      dad,
+      family.id,
+      'mom@example.test',
+      '妈妈',
+      momPassword,
+    );
+
+    // Public catalog routes
+    const curriculum = await app.inject({ url: '/api/english/curriculum' });
+    expect(curriculum.statusCode).toBe(200);
+    expect(curriculum.headers['cache-control']).toBe('no-store');
+    expect(curriculum.json().chapters).toHaveLength(16);
+
+    const gamesCatalog = await app.inject({ url: '/api/english/games' });
+    expect(gamesCatalog.statusCode).toBe(200);
+    expect(gamesCatalog.json().games).toHaveLength(4);
+    expect(gamesCatalog.json().books.length).toBeGreaterThanOrEqual(18);
+
+    // Create child via unified /api/children (starts with empty englishProfile / englishTasks)
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小米', grade: 4 },
+    );
+    expect(childRes.status).toBe(201);
+    const childId = childRes.data.child.id;
+    const base = `/api/english/children/${childId}`;
+
+    // Unauthenticated rejected with 401
+    expect((await app.inject({ url: `${base}/state` })).statusCode).toBe(401);
+
+    // Initial state normalizes default profile and 4 tasks
+    const initialState = await authedJson<{
+      child: { id: string; familyId: string; name: string };
+      profile: {
+        grade: number;
+        schoolTextbook: string;
+        readingSeries: string;
+        readingLevel: string;
+      };
+      tasks: { id: string; minutes: number; points: number }[];
+      totalStars: number;
+      serverDate: string;
+    }>(dad, 'GET', `${base}/state`);
+    expect(initialState.status).toBe(200);
+    expect(initialState.headers['cache-control']).toBe('no-store');
+    expect(initialState.data.child.id).toBe(childId);
+    expect(initialState.data.child.familyId).toBe(family.id);
+    expect(initialState.data.child.name).toBe('小米');
+    expect(initialState.data.profile.grade).toBe(4);
+    expect(initialState.data.profile.readingSeries).toBe('牛津阅读树');
+    expect(initialState.data.tasks).toHaveLength(4);
+    expect(initialState.data.totalStars).toBe(0);
+    expect(initialState.data.serverDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    // Invalid plan rejected with 400
+    const badPlan = await authedJson(dad, 'PUT', `${base}/plan`, {
+      profile: {
+        grade: 9,
+        schoolTextbook: '',
+        readingSeries: 'RAZ',
+        readingLevel: '',
+      },
+      tasks: initialState.data.tasks,
+    });
+    expect(badPlan.status).toBe(400);
+
+    // Valid plan persisted to PostgreSQL + audit event
+    const updatedTasks = initialState.data.tasks.map((t) =>
+      t.id === 'listen' ? { ...t, minutes: 10 } : t,
+    );
+    const planRes = await authedJson<{
+      profile: {
+        grade: number;
+        readingSeries: string;
+        readingLevel: string;
+        schoolLesson: string;
+      };
+      tasks: { id: string; minutes: number }[];
+    }>(dad, 'PUT', `${base}/plan`, {
+      profile: {
+        grade: 5,
+        schoolTextbook: 'WUCHANG SHIYAN 4A',
+        readingSeries: 'RAZ',
+        readingLevel: 'G',
+        schoolLesson: '4a-u1-l1',
+      },
+      tasks: updatedTasks,
+    });
+    expect(planRes.status).toBe(200);
+    expect(planRes.data.profile.grade).toBe(5);
+    expect(planRes.data.profile.readingSeries).toBe('RAZ');
+    expect(planRes.data.tasks.find((t) => t.id === 'listen')?.minutes).toBe(10);
+
+    const audits = await env.db.englishAuditEvent.findMany({
+      where: { familyId: family.id },
+    });
+    expect(audits.some((a) => a.action === 'plan-updated')).toBe(true);
+
+    // Chapter switch preserves other profile fields
+    expect(
+      (await authedJson(dad, 'POST', `${base}/chapter`, { lessonId: 'bad' }))
+        .status,
+    ).toBe(400);
+    const chapterRes = await authedJson<{
+      profile: {
+        schoolLesson: string;
+        schoolTextbook: string;
+        readingSeries: string;
+      };
+    }>(mom, 'POST', `${base}/chapter`, { lessonId: '4a-u1-l3' });
+    expect(chapterRes.status).toBe(200);
+    expect(chapterRes.data.profile.schoolLesson).toBe('4a-u1-l3');
+    expect(chapterRes.data.profile.schoolTextbook).toBe('WUCHANG SHIYAN 4A');
+    expect(chapterRes.data.profile.readingSeries).toBe('RAZ');
+
+    // Daily tasks + idempotency
+    const listenRes = await authedJson<{
+      totalStars: number;
+      lessonRecords: { lessonId: string; completed: string[] }[];
+    }>(dad, 'POST', `${base}/tasks/listen`, { bookId: '4a-u1-l3' });
+    expect(listenRes.status).toBe(200);
+    expect(listenRes.data.totalStars).toBe(10);
+    expect(listenRes.data.lessonRecords[0]?.completed).toEqual(['listen']);
+
+    const listenRepeat = await authedJson<{ totalStars: number }>(
+      dad,
+      'POST',
+      `${base}/tasks/listen`,
+      { bookId: '4a-u1-l3' },
+    );
+    expect(listenRepeat.data.totalStars).toBe(10);
+
+    expect(
+      (
+        await authedJson(dad, 'POST', `${base}/tasks/words`, {
+          expressions: '   ',
+          bookId: '4a-u1-l3',
+        })
+      ).status,
+    ).toBe(400);
+
+    const wordsRes = await authedJson<{
+      totalStars: number;
+      records: { completed: string[]; expressions: string }[];
+    }>(mom, 'POST', `${base}/tasks/words`, {
+      expressions: 'feel brave',
+      bookId: '4a-u1-l3',
+    });
+    expect(wordsRes.status).toBe(200);
+    expect(wordsRes.data.totalStars).toBe(20);
+    expect(wordsRes.data.records[0]?.expressions).toBe('feel brave');
+
+    // Games validation and daily single star reward across games
+    expect(
+      (
+        await authedJson(dad, 'POST', `${base}/games/listen-word`, {
+          bookId: 'garden',
+          level: 'easy',
+          answers: ['wrong'],
+        })
+      ).status,
+    ).toBe(400);
+
+    for (const gid of gameIds) {
+      const gameRes = await authedJson<{
+        totalStars: number;
+        gameRecords: { games: string[] }[];
+      }>(dad, 'POST', `${base}/games/${gid}`, {
+        bookId: 'garden',
+        level: 'easy',
+        answers: gameAnswers(gid, 'garden', 'easy')!,
+      });
+      expect(gameRes.status).toBe(200);
+      expect(gameRes.data.totalStars).toBe(30);
+    }
+
+    // Legacy import + validation + idempotency
+    expect(
+      (
+        await authedJson(dad, 'POST', `${base}/import`, {
+          records: [{ date: '2026-02-30', completed: ['read'] }],
+        })
+      ).status,
+    ).toBe(400);
+
+    const importRecords = [
+      { date: '2026-01-01', completed: ['listen', 'read'], expressions: '' },
+    ];
+    const import1 = await authedJson<{
+      imported: number;
+      skipped: number;
+      totalStars: number;
+    }>(dad, 'POST', `${base}/import`, { records: importRecords });
+    expect(import1.status).toBe(200);
+    expect(import1.data.imported).toBe(2);
+    expect(import1.data.skipped).toBe(0);
+    expect(import1.data.totalStars).toBe(50);
+
+    const import2 = await authedJson<{
+      imported: number;
+      skipped: number;
+      totalStars: number;
+    }>(dad, 'POST', `${base}/import`, { records: importRecords });
+    expect(import2.status).toBe(200);
+    expect(import2.data.imported).toBe(0);
+    expect(import2.data.skipped).toBe(2);
+    expect(import2.data.totalStars).toBe(50);
+
+    // Invited parent mom sees identical state & overview in PostgreSQL
+    const momState = await authedJson<{
+      totalStars: number;
+      gameRecords: { games: string[] }[];
+    }>(mom, 'GET', `${base}/state`);
+    expect(momState.status).toBe(200);
+    expect(momState.data.totalStars).toBe(50);
+    expect(momState.data.gameRecords[0]?.games).toHaveLength(4);
+
+    const momOverview = await authedJson<{
+      week: { tasks: number; quizzes: number; reviews: number };
+      lessons: { id: string; completed: string[] }[];
+    }>(mom, 'GET', `${base}/overview`);
+    expect(momOverview.status).toBe(200);
+    expect(momOverview.data.week.tasks).toBe(4);
+    expect(
+      momOverview.data.lessons.find((l) => l.id === '4a-u1-l3')?.completed,
+    ).toEqual(expect.arrayContaining(['listen', 'words']));
+
+    // Cross-family outsider is blocked with 403 on every child endpoint
+    expect((await authedJson(outsider, 'GET', `${base}/state`)).status).toBe(
+      403,
+    );
+    expect((await authedJson(outsider, 'GET', `${base}/overview`)).status).toBe(
+      403,
+    );
+    expect(
+      (
+        await authedJson(outsider, 'PUT', `${base}/plan`, {
+          profile: planRes.data.profile,
+          tasks: updatedTasks,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await authedJson(outsider, 'POST', `${base}/chapter`, {
+          lessonId: '4a-u1-l1',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await authedJson(outsider, 'POST', `${base}/tasks/read`, {
+          bookId: 'garden',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await authedJson(outsider, 'POST', `${base}/games/listen-word`, {
+          bookId: 'garden',
+          level: 'easy',
+          answers: gameAnswers('listen-word', 'garden', 'easy'),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await authedJson(outsider, 'POST', `${base}/import`, {
+          records: importRecords,
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it('test_english_quiz_idempotency_optimistic_lock_and_spaced_review', async () => {
+    const { family } = await seedUserWithFamily(
+      'dad@example.test',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    await seedUserWithFamily(
+      'outsider@example.test',
+      '外人',
+      '外人家',
+      outsiderPassword,
+    );
+
+    const dad = await loginAs('dad@example.test', ownerPassword);
+    const outsider = await loginAs('outsider@example.test', outsiderPassword);
+    const mom = await inviteParentIntoFamily(
+      dad,
+      family.id,
+      'mom@example.test',
+      '妈妈',
+      momPassword,
+    );
+
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小米', grade: 4 },
+    );
+    const childId = childRes.data.child.id;
+    const base = `/api/english/children/${childId}`;
+
+    // Start quiz with requestKey
+    const requestKey = 'quiz-req-key-00000001';
+    const start1 = await authedJson<{
+      id: string;
+      lessonId: string;
+      version: number;
+      score: number | null;
+      submittedAt: number | null;
+      questions: {
+        id: string;
+        options: { id: string; text: string }[];
+        answer?: string;
+        explanation?: string;
+      }[];
+      report?: unknown;
+    }>(dad, 'POST', `${base}/quizzes`, { lessonId: '4a-u1-l3', requestKey });
+    expect(start1.status).toBe(201);
+    const attempt = start1.data;
+    expect(attempt.questions).toHaveLength(6);
+    expect(attempt.score).toBeNull();
+    expect(attempt.submittedAt).toBeNull();
+    expect(attempt.report).toBeUndefined();
+    expect(attempt.version).toBe(0);
+    for (const q of attempt.questions) {
+      expect(q.answer).toBeUndefined();
+      expect(q.explanation).toBeUndefined();
+    }
+
+    // Idempotent replay returns same attempt
+    const replay = await authedJson<{ id: string }>(
+      dad,
+      'POST',
+      `${base}/quizzes`,
+      { lessonId: '4a-u1-l3', requestKey },
+    );
+    expect(replay.data.id).toBe(attempt.id);
+
+    // Same requestKey with different lessonId returns 409
+    const mismatchLesson = await authedJson(dad, 'POST', `${base}/quizzes`, {
+      lessonId: '4a-u1-l4',
+      requestKey,
+    });
+    expect(mismatchLesson.status).toBe(409);
+
+    // GET quiz detail hides answers before submit; outsider gets 403
+    expect(
+      (await authedJson(outsider, 'GET', `${base}/quizzes/${attempt.id}`))
+        .status,
+    ).toBe(403);
+    const detailBefore = await authedJson<{
+      questions: { answer?: string; explanation?: string }[];
+    }>(mom, 'GET', `${base}/quizzes/${attempt.id}`);
+    expect(detailBefore.status).toBe(200);
+    for (const q of detailBefore.data.questions) {
+      expect(q.answer).toBeUndefined();
+      expect(q.explanation).toBeUndefined();
+    }
+
+    // Incomplete submit returns 400
+    expect(
+      (
+        await authedJson(dad, 'POST', `${base}/quizzes/${attempt.id}/submit`, {
+          version: 0,
+          choices: {},
+        })
+      ).status,
+    ).toBe(400);
+
+    // Read ground-truth answers from PG to build 4 right + 2 wrong choices
+    const pgAttempt = await env.db.englishQuizAttempt.findUniqueOrThrow({
+      where: { id: attempt.id },
+    });
+    const snapshot = pgAttempt.questions as unknown as QuizQuestion[];
+    const choices = Object.fromEntries(
+      snapshot.map((q, idx) => [
+        q.id,
+        idx < 2 ? q.options.find((o) => o.id !== q.answer)!.id : q.answer,
+      ]),
+    );
+
+    // Invalid choice ID rejected with 400
+    expect(
+      (
+        await authedJson(dad, 'PUT', `${base}/quizzes/${attempt.id}/answers`, {
+          version: 0,
+          choices: { ...choices, [snapshot[0]!.id]: 'fabricated-option-id' },
+        })
+      ).status,
+    ).toBe(400);
+
+    // Valid draft save increments version
+    const saved = await authedJson<{
+      version: number;
+      report?: unknown;
+      questions: { answer?: string }[];
+    }>(dad, 'PUT', `${base}/quizzes/${attempt.id}/answers`, {
+      version: 0,
+      choices,
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.data.version).toBe(1);
+    expect(saved.data.report).toBeUndefined();
+    expect(saved.data.questions[0]?.answer).toBeUndefined();
+
+    // Stale version on draft save returns 409
+    const stalePut = await authedJson(
+      mom,
+      'PUT',
+      `${base}/quizzes/${attempt.id}/answers`,
+      { version: 0, choices },
+    );
+    expect(stalePut.status).toBe(409);
+
+    // Stale version on submit returns 409
+    expect(
+      (
+        await authedJson(dad, 'POST', `${base}/quizzes/${attempt.id}/submit`, {
+          version: 0,
+          choices,
+        })
+      ).status,
+    ).toBe(409);
+
+    // Submit with valid version grades on server (ignores client score)
+    const submitted = await authedJson<{
+      score: number;
+      submittedAt: number;
+      report: {
+        correct: number;
+        details: {
+          id: string;
+          answer: string;
+          explanation: string;
+          correct: boolean;
+        }[];
+      };
+    }>(dad, 'POST', `${base}/quizzes/${attempt.id}/submit`, {
+      version: 1,
+      choices,
+      score: 100,
+    });
+    expect(submitted.status).toBe(200);
+    expect(submitted.data.score).toBe(67);
+    expect(typeof submitted.data.submittedAt).toBe('number');
+    expect(submitted.data.report.correct).toBe(4);
+    expect(
+      submitted.data.report.details.filter((d) => !d.correct),
+    ).toHaveLength(2);
+    expect(submitted.data.report.details[0]?.answer).toBeTruthy();
+    expect(submitted.data.report.details[0]?.explanation).toBeTruthy();
+
+    // Draft save after submit returns 409
+    expect(
+      (
+        await authedJson(dad, 'PUT', `${base}/quizzes/${attempt.id}/answers`, {
+          version: 2,
+          choices,
+        })
+      ).status,
+    ).toBe(409);
+
+    // Re-submit is idempotent
+    expect(
+      (
+        await authedJson<{ score: number }>(
+          dad,
+          'POST',
+          `${base}/quizzes/${attempt.id}/submit`,
+          {},
+        )
+      ).data.score,
+    ).toBe(67);
+
+    // Wrong questions were upserted into english_question_reviews
+    const reviewRows = await env.db.englishQuestionReview.findMany({
+      where: { childId },
+    });
+    expect(reviewRows).toHaveLength(2);
+    expect(reviewRows.every((r) => r.stage === 0)).toBe(true);
+    expect(reviewRows.every((r) => r.sourceAttempt === attempt.id)).toBe(true);
+
+    // Overview lists 2 pending due questions without revealing answers
+    const overview1 = await authedJson<{
+      due: number;
+      week: { quizzes: number; reviews: number };
+      pending: {
+        key: string;
+        sourceAttempt: string;
+        stage: number;
+        dueAt: number;
+        version: number;
+        question: { id: string; answer?: string; explanation?: string };
+      }[];
+    }>(mom, 'GET', `${base}/overview`);
+    expect(overview1.status).toBe(200);
+    expect(overview1.data.pending).toHaveLength(2);
+    expect(overview1.data.due).toBe(2);
+    expect(overview1.data.week.quizzes).toBe(1);
+    expect(overview1.data.week.reviews).toBe(0);
+    expect(overview1.data.pending[0]?.question.answer).toBeUndefined();
+    expect(overview1.data.pending[0]?.question.explanation).toBeUndefined();
+
+    // Advance Ebbinghaus stages for item0: 0 -> 1 (+1d) -> 2 (+3d) -> 3 (+7d) -> 4 (mastered)
+    const item0 = overview1.data.pending[0]!;
+    const q0 = snapshot.find((q) => q.id === item0.question.id)!;
+    expect(item0.key).toBe(questionKey('4a-u1-l3', q0));
+
+    // Outsider blocked with 403
+    expect(
+      (
+        await authedJson(outsider, 'POST', `${base}/reviews/${item0.key}`, {
+          choice: q0.answer,
+          sourceAttempt: item0.sourceAttempt,
+          version: item0.version,
+        })
+      ).status,
+    ).toBe(403);
+
+    // Invalid option returns 400
+    expect(
+      (
+        await authedJson(dad, 'POST', `${base}/reviews/${item0.key}`, {
+          choice: 'invalid',
+          sourceAttempt: item0.sourceAttempt,
+          version: item0.version,
+        })
+      ).status,
+    ).toBe(400);
+
+    // Stage 0 -> 1 (+1 day)
+    const beforeStep1 = Date.now();
+    const rev1 = await authedJson<{
+      correct: boolean;
+      answer: string;
+      explanation: string;
+      stage: number;
+      dueAt: number;
+    }>(mom, 'POST', `${base}/reviews/${item0.key}`, {
+      choice: q0.answer,
+      sourceAttempt: item0.sourceAttempt,
+      version: item0.version,
+    });
+    expect(rev1.status).toBe(200);
+    expect(rev1.data.correct).toBe(true);
+    expect(rev1.data.answer).toBe(q0.answer);
+    expect(rev1.data.stage).toBe(1);
+    expect(rev1.data.dueAt).toBeGreaterThanOrEqual(
+      beforeStep1 + 86400000 - 1000,
+    );
+
+    // Stale version returns 409
+    expect(
+      (
+        await authedJson(dad, 'POST', `${base}/reviews/${item0.key}`, {
+          choice: q0.answer,
+          sourceAttempt: item0.sourceAttempt,
+          version: item0.version,
+        })
+      ).status,
+    ).toBe(409);
+
+    // Not yet due returns 409 even with updated version
+    expect(
+      (
+        await authedJson(dad, 'POST', `${base}/reviews/${item0.key}`, {
+          choice: q0.answer,
+          sourceAttempt: item0.sourceAttempt,
+          version: item0.version + 1,
+        })
+      ).status,
+    ).toBe(409);
+
+    // Simulate dueAt arriving for stages 2 (+3d), 3 (+7d), 4 (+7d)
+    for (const [expectedStage, expectedDays] of [
+      [2, 3],
+      [3, 7],
+      [4, 7],
+    ] as const) {
+      await env.db.englishQuestionReview.update({
+        where: {
+          childId_questionKey: { childId, questionKey: item0.key },
+        },
+        data: { dueAt: new Date(Date.now() - 1000) },
+      });
+      const current = (
+        await authedJson<{
+          pending: { key: string; version: number; stage: number }[];
+        }>(dad, 'GET', `${base}/overview`)
+      ).data.pending.find((p) => p.key === item0.key)!;
+      const before = Date.now();
+      const next = await authedJson<{ stage: number; dueAt: number }>(
+        dad,
+        'POST',
+        `${base}/reviews/${item0.key}`,
+        {
+          choice: q0.answer,
+          sourceAttempt: item0.sourceAttempt,
+          version: current.version,
+        },
+      );
+      expect(next.status).toBe(200);
+      expect(next.data.stage).toBe(expectedStage);
+      expect(next.data.dueAt).toBeGreaterThanOrEqual(
+        before + expectedDays * 86400000 - 1000,
+      );
+    }
+
+    // Wrong review resets stage to 0 (+1d) and stage-4 mastered item leaves pending
+    const overviewAfterMastery = await authedJson<{
+      due: number;
+      week: { reviews: number };
+      pending: {
+        key: string;
+        sourceAttempt: string;
+        version: number;
+        question: { id: string };
+      }[];
+    }>(dad, 'GET', `${base}/overview`);
+    expect(overviewAfterMastery.data.pending).toHaveLength(1);
+    expect(overviewAfterMastery.data.due).toBe(1);
+
+    const item1 = overviewAfterMastery.data.pending[0]!;
+    const q1 = snapshot.find((q) => q.id === item1.question.id)!;
+    const wrongChoice = q1.options.find((o) => o.id !== q1.answer)!.id;
+    const resetRev = await authedJson<{
+      correct: boolean;
+      stage: number;
+      dueAt: number;
+    }>(dad, 'POST', `${base}/reviews/${item1.key}`, {
+      choice: wrongChoice,
+      sourceAttempt: item1.sourceAttempt,
+      version: item1.version,
+    });
+    expect(resetRev.status).toBe(200);
+    expect(resetRev.data.correct).toBe(false);
+    expect(resetRev.data.stage).toBe(0);
+
+    const listRes = await authedJson<{ id: string; score: number }[]>(
+      dad,
+      'GET',
+      `${base}/quizzes?lessonId=4a-u1-l3`,
+    );
+    expect(listRes.status).toBe(200);
+    expect(listRes.data).toHaveLength(1);
+    expect(listRes.data[0]?.score).toBe(67);
+  });
+
+  it('test_english_textbook_4a_range_206_416_and_whitelist_security', async () => {
+    const { family } = await seedUserWithFamily(
+      'dad@example.test',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    await seedUserWithFamily(
+      'outsider@example.test',
+      '外人',
+      '外人家',
+      outsiderPassword,
+    );
+
+    const dad = await loginAs('dad@example.test', ownerPassword);
+    const outsider = await loginAs('outsider@example.test', outsiderPassword);
+    const mom = await inviteParentIntoFamily(
+      dad,
+      family.id,
+      'mom@example.test',
+      '妈妈',
+      momPassword,
+    );
+
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小米', grade: 4 },
+    );
+    const childId = childRes.data.child.id;
+
+    // Seed private 4A MP3 / JPG / PDF files and an outside symlink target
+    const mp3Bytes = Buffer.from(
+      Array.from({ length: 1000 }, (_, i) => i % 256),
+    );
+    const jpgBytes = Buffer.from(
+      Array.from({ length: 512 }, (_, i) => (i + 7) % 256),
+    );
+    const pdfBytes = Buffer.from(
+      Array.from({ length: 2048 }, (_, i) => (i + 13) % 256),
+    );
+    await writeFile(join(textbookAudioPath, '4a', 'track-6.mp3'), mp3Bytes);
+    await writeFile(join(textbookPath, '4a', 'pages', 'page-2.jpg'), jpgBytes);
+    await writeFile(join(textbookPath, '4a', 'book.pdf'), pdfBytes);
+
+    const outsideSecret = join(assetsRoot, 'secret.txt');
+    await writeFile(outsideSecret, Buffer.from('top-secret-outside-root'));
+    await symlink(outsideSecret, join(textbookAudioPath, '4a', 'track-10.mp3'));
+
+    const audioUrl = `/api/english/children/${childId}/textbook-audio/4a/6`;
+    const pageUrl = `/api/english/children/${childId}/textbook/4a/pages/2`;
+    const pdfUrl = `/api/english/children/${childId}/textbook/4a/pdf`;
+
+    // Unauthenticated requests get 401
+    expect((await app.inject({ url: audioUrl })).statusCode).toBe(401);
+    expect((await app.inject({ url: pageUrl })).statusCode).toBe(401);
+    expect((await app.inject({ url: pdfUrl })).statusCode).toBe(401);
+
+    // Cross-family outsider gets 403
+    expect(
+      (
+        await app.inject({
+          url: audioUrl,
+          headers: { cookie: outsider.cookie },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          url: pageUrl,
+          headers: { cookie: outsider.cookie },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          url: pdfUrl,
+          headers: { cookie: outsider.cookie },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // Full MP3 download
+    const fullAudio = await app.inject({
+      url: audioUrl,
+      headers: { cookie: dad.cookie },
+    });
+    expect(fullAudio.statusCode).toBe(200);
+    expect(fullAudio.headers['content-type']).toBe('audio/mpeg');
+    expect(fullAudio.headers['cache-control']).toBe('no-store');
+    expect(fullAudio.rawPayload).toEqual(mp3Bytes);
+
+    // Range: bytes=0-15 -> 206 + exact Content-Range + Cache-Control: no-store
+    const audioRange = await app.inject({
+      url: audioUrl,
+      headers: { cookie: mom.cookie, range: 'bytes=0-15' },
+    });
+    expect(audioRange.statusCode).toBe(206);
+    expect(audioRange.headers['content-range']).toBe('bytes 0-15/1000');
+    expect(audioRange.headers['cache-control']).toBe('no-store');
+    expect(audioRange.rawPayload).toEqual(mp3Bytes.subarray(0, 16));
+
+    // Out-of-range -> 416
+    const audioOutOfRange = await app.inject({
+      url: audioUrl,
+      headers: { cookie: dad.cookie, range: 'bytes=2000-' },
+    });
+    expect(audioOutOfRange.statusCode).toBe(416);
+    expect(audioOutOfRange.headers['content-range']).toBe('bytes */1000');
+    expect(audioOutOfRange.headers['cache-control']).toBe('no-store');
+
+    // Suffix & malformed Range
+    const audioSuffix = await app.inject({
+      url: audioUrl,
+      headers: { cookie: dad.cookie, range: 'bytes=-50' },
+    });
+    expect(audioSuffix.statusCode).toBe(206);
+    expect(audioSuffix.headers['content-range']).toBe('bytes 950-999/1000');
+    expect(audioSuffix.rawPayload).toEqual(mp3Bytes.subarray(950));
+
+    const audioMalformed = await app.inject({
+      url: audioUrl,
+      headers: { cookie: dad.cookie, range: 'bytes=abc' },
+    });
+    expect(audioMalformed.statusCode).toBe(416);
+    expect(audioMalformed.headers['cache-control']).toBe('no-store');
+
+    // Page image 206 + 416
+    const pageRange = await app.inject({
+      url: pageUrl,
+      headers: { cookie: dad.cookie, range: 'bytes=0-15' },
+    });
+    expect(pageRange.statusCode).toBe(206);
+    expect(pageRange.headers['content-type']).toBe('image/jpeg');
+    expect(pageRange.headers['content-range']).toBe('bytes 0-15/512');
+    expect(pageRange.headers['cache-control']).toBe('no-store');
+    expect(pageRange.rawPayload).toEqual(jpgBytes.subarray(0, 16));
+
+    const pageOutOfRange = await app.inject({
+      url: pageUrl,
+      headers: { cookie: dad.cookie, range: 'bytes=999-' },
+    });
+    expect(pageOutOfRange.statusCode).toBe(416);
+
+    // PDF 206 + 416
+    const pdfRange = await app.inject({
+      url: pdfUrl,
+      headers: { cookie: mom.cookie, range: 'bytes=0-15' },
+    });
+    expect(pdfRange.statusCode).toBe(206);
+    expect(pdfRange.headers['content-type']).toBe('application/pdf');
+    expect(pdfRange.headers['content-range']).toBe('bytes 0-15/2048');
+    expect(pdfRange.headers['cache-control']).toBe('no-store');
+    expect(pdfRange.rawPayload).toEqual(pdfBytes.subarray(0, 16));
+
+    const pdfOutOfRange = await app.inject({
+      url: pdfUrl,
+      headers: { cookie: dad.cookie, range: 'bytes=5000-' },
+    });
+    expect(pdfOutOfRange.statusCode).toBe(416);
+
+    // Invalid track/page whitelist & path traversal & symlink escape rejected with 400/404
+    const encodedTraversal = await app.inject({
+      url: `/api/english/children/${childId}/textbook-audio/4a/..%2Fetc%2Fpasswd`,
+      headers: { cookie: dad.cookie },
+    });
+    expect([400, 404]).toContain(encodedTraversal.statusCode);
+    expect(encodedTraversal.headers['cache-control']).toBe('no-store');
+
+    const rawTraversal = await app.inject({
+      url: `/api/english/children/${childId}/textbook-audio/4a/../etc/passwd`,
+      headers: { cookie: dad.cookie },
+    });
+    expect([400, 404]).toContain(rawTraversal.statusCode);
+
+    const unknownTrack = await app.inject({
+      url: `/api/english/children/${childId}/textbook-audio/4a/999`,
+      headers: { cookie: dad.cookie },
+    });
+    expect(unknownTrack.statusCode).toBe(404);
+
+    const symlinkEscape = await app.inject({
+      url: `/api/english/children/${childId}/textbook-audio/4a/10`,
+      headers: { cookie: dad.cookie },
+    });
+    expect(symlinkEscape.statusCode).toBe(404);
+
+    const invalidPageLow = await app.inject({
+      url: `/api/english/children/${childId}/textbook/4a/pages/1`,
+      headers: { cookie: dad.cookie },
+    });
+    expect(invalidPageLow.statusCode).toBe(404);
+
+    const invalidPageHigh = await app.inject({
+      url: `/api/english/children/${childId}/textbook/4a/pages/999`,
+      headers: { cookie: dad.cookie },
+    });
+    expect(invalidPageHigh.statusCode).toBe(404);
+
+    const encodedPageTraversal = await app.inject({
+      url: `/api/english/children/${childId}/textbook/4a/pages/..%2F..%2Fetc%2Fpasswd`,
+      headers: { cookie: dad.cookie },
+    });
+    expect([400, 404]).toContain(encodedPageTraversal.statusCode);
+  });
+});

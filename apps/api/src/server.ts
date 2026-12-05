@@ -31,6 +31,13 @@ const app = await buildApp({
   enqueue: queue.enqueue,
   store: prismaStore(db),
   db,
+  englishAssets: {
+    textbookPath:
+      process.env.TEXTBOOK_PATH ?? '/app/data/english-assets/textbook',
+    textbookAudioPath:
+      process.env.TEXTBOOK_AUDIO_PATH ??
+      '/app/data/english-assets/textbook-audio',
+  },
   origin,
   secureCookie,
   logger: true,

@@ -28,6 +28,10 @@ import {
   type AuthResolver,
 } from './modules/context.js';
 import { registerEditing } from './modules/editing.js';
+import {
+  registerEnglishRoutes,
+  type EnglishAssetsConfig,
+} from './modules/english.js';
 import { AppError } from './modules/errors.js';
 import {
   registerFamilies,
@@ -43,6 +47,7 @@ type Options = {
   store: AuthStore;
   db?: PrismaClient;
   storageRoot?: string;
+  englishAssets?: EnglishAssetsConfig;
   origin: string;
   secureCookie?: boolean;
   logger?: boolean;
@@ -67,6 +72,7 @@ export async function buildApp({
   enqueue,
   db,
   storageRoot,
+  englishAssets,
   origin,
   secureCookie = false,
   logger = false,
@@ -367,6 +373,13 @@ export async function buildApp({
   });
 
   if (db) {
+    const resolvedEnglishAssets: EnglishAssetsConfig = englishAssets ?? {
+      textbookPath:
+        process.env.TEXTBOOK_PATH ?? '/app/data/english-assets/textbook',
+      textbookAudioPath:
+        process.env.TEXTBOOK_AUDIO_PATH ??
+        '/app/data/english-assets/textbook-audio',
+    };
     await registerFamilies(app, db, authResolver, storage, cookieConfig);
     await registerChildren(app, db, authResolver, storage);
     await registerPaperRoutes(app, db, authResolver, storage);
@@ -375,6 +388,7 @@ export async function buildApp({
     await registerPrinting(app, db, authResolver, storage.root);
     await registerAccount(app, db, authResolver, storage);
     await registerAnalysis(app, db, authResolver, storage.root, enqueue);
+    await registerEnglishRoutes(app, db, authResolver, resolvedEnglishAssets);
   }
 
   return app;
