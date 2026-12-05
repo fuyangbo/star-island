@@ -66,6 +66,8 @@ services:
       MALLOC_ARENA_MAX: '2'
       MALLOC_TRIM_THRESHOLD_: '65536'
       UV_THREADPOOL_SIZE: '1'
+      TEXTBOOK_PATH: /app/data/english-assets/textbook
+      TEXTBOOK_AUDIO_PATH: /app/data/english-assets/textbook-audio
     env_file: /etc/math-growth/app.env
     mem_limit: 192m
     memswap_limit: 192m
@@ -75,7 +77,10 @@ services:
     cap_drop: ['ALL']
     security_opt: ['no-new-privileges:true']
     tmpfs: ['/tmp:size=16m,mode=1777']
-    volumes: ['.:/app:ro', '/var/lib/math-growth/private:/app/data/private:rw']
+    volumes:
+      - '.:/app:ro'
+      - '/var/lib/math-growth/private:/app/data/private:rw'
+      - '/var/lib/math-growth/english-assets:/app/data/english-assets:ro'
     ports: ['127.0.0.1:3016:3016']
     restart: 'no'
     depends_on:

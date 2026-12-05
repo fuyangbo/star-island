@@ -1,39 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-STAR_DIR="/Volumes/WorkDrive/付羊波/个人项目/star-island"
-ENGLISH_WEB_DIR="/Volumes/WorkDrive/付羊波/english-growth/apps/web"
-MATH_ROOT_DIR="/Volumes/WorkDrive/付羊波/math-growth"
-MATH_WEB_DIR="${MATH_ROOT_DIR}/apps/web"
-OUT_DIR="${STAR_DIR}/unified-dist"
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+OUT_DIR="${ROOT_DIR}/unified-dist"
 
-echo "==> [1/4] 校验并构建主学习机 (star-island)..."
-cd "${STAR_DIR}"
-pnpm typecheck
-pnpm vitest run
-pnpm build
+cd "${ROOT_DIR}"
 
-echo "==> [2/4] 校验并构建英语子模块 (/english/ + /english-api)..."
-cd "${ENGLISH_WEB_DIR}"
-pnpm typecheck
-pnpm test
-VITE_BASE_PATH=/english/ VITE_API_BASE=/english-api pnpm build
+echo "==> [0/4] 构建共享契约包 (@math/shared)..."
+pnpm --filter @math/shared build
 
-echo "==> [3/4] 校验并构建数学整卷错题子模块 (/math-paper/ + /math-api)..."
-cd "${MATH_ROOT_DIR}"
+echo "==> [1/4] 校验并构建主学习机 (@star/portal)..."
+pnpm --filter @star/portal typecheck
+pnpm --filter @star/portal test
+pnpm --filter @star/portal build
+
+echo "==> [2/4] 校验并构建英语子模块 (@star/english -> /english/ + /api)..."
+pnpm --filter @star/english typecheck
+pnpm --filter @star/english test
+VITE_BASE_PATH=/english/ VITE_API_BASE=/api pnpm --filter @star/english build
+
+echo "==> [3/4] 校验并构建数学整卷错题子模块 (@star/math-paper -> /math-paper/ + /api)..."
+pnpm --filter @star/math-paper typecheck
 pnpm vitest run tests/web-client-paths.test.ts
-pnpm --filter @math/web typecheck
-VITE_BASE_PATH=/math-paper/ VITE_API_BASE=/math-api pnpm --filter @math/web build
+VITE_BASE_PATH=/math-paper/ VITE_API_BASE=/api pnpm --filter @star/math-paper build
 
 echo "==> [4/4] 组装单一部署产物到 ${OUT_DIR}..."
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}/english" "${OUT_DIR}/math-paper"
-cp -R "${STAR_DIR}/dist/." "${OUT_DIR}/"
-cp -R "${ENGLISH_WEB_DIR}/dist/." "${OUT_DIR}/english/"
-cp -R "${MATH_WEB_DIR}/dist/." "${OUT_DIR}/math-paper/"
+cp -R "${ROOT_DIR}/apps/portal/dist/." "${OUT_DIR}/"
+cp -R "${ROOT_DIR}/apps/english/dist/." "${OUT_DIR}/english/"
+cp -R "${ROOT_DIR}/apps/math-paper/dist/." "${OUT_DIR}/math-paper/"
 
 # 清理 macOS 元数据垃圾文件（若存在）
-find "${OUT_DIR}" -name '._*' -o -name '.DS_Store' | xargs rm -f || true
+find "${OUT_DIR}" \( -name '._*' -o -name '.DS_Store' \) -delete
 
 # 完整性门控校验
 for required in \
