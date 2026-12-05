@@ -1089,4 +1089,162 @@ describe('unified auth, 30d sliding session, csrf, family & children', () => {
       await freshApp.close();
     }
   });
+
+  it('test_concurrent_transfer_owner_vs_remove_and_leave_preserves_single_owner', async () => {
+    const { user: dad, family } = await seedOwner(
+      'tx-dad@example.test',
+      '锁爸爸',
+      '并发家庭',
+    );
+    const momHash = await argon2.hash(password, {
+      type: argon2.argon2id,
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
+    });
+    const mom = await env.db.user.create({
+      data: {
+        email: 'tx-mom@example.test',
+        nickname: '锁妈妈',
+        passwordHash: momHash,
+      },
+    });
+    await env.db.familyMember.create({
+      data: { familyId: family.id, userId: mom.id, role: 'parent' },
+    });
+    const child = await env.db.child.create({
+      data: {
+        familyId: family.id,
+        parentId: mom.id,
+        nickname: '并发娃',
+        grade: 4,
+      },
+    });
+
+    const dadLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { origin },
+      payload: { email: dad.email, password },
+    });
+    const dadCookie = cookiePair(dadLogin);
+    const dadCsrf = dadLogin.json().csrfToken as string;
+
+    const momLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { origin },
+      payload: { email: mom.email, password },
+    });
+    const momCookie = cookiePair(momLogin);
+    const momCsrf = momLogin.json().csrfToken as string;
+
+    // 1. Deterministic READ COMMITTED race: hold lock during ownership transfer while remove & leave pass pre-tx checks and wait on FOR UPDATE.
+    let signalLocked!: () => void;
+    const lockedPromise = new Promise<void>((resolve) => {
+      signalLocked = resolve;
+    });
+    let releaseCommit!: () => void;
+    const commitGate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+
+    const transferTx = env.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT user_id FROM family_members WHERE family_id = ${family.id}::uuid ORDER BY user_id ASC FOR UPDATE`;
+      signalLocked();
+      await commitGate;
+      await tx.familyMember.update({
+        where: { familyId_userId: { familyId: family.id, userId: dad.id } },
+        data: { role: 'parent' },
+      });
+      await tx.familyMember.update({
+        where: { familyId_userId: { familyId: family.id, userId: mom.id } },
+        data: { role: 'owner' },
+      });
+    });
+
+    await lockedPromise;
+
+    const removePromise = app.inject({
+      method: 'POST',
+      url: `/api/families/${family.id}/members/${mom.id}/remove`,
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+    });
+    const leavePromise = app.inject({
+      method: 'POST',
+      url: `/api/families/${family.id}/leave`,
+      headers: { origin, cookie: momCookie, 'x-csrf-token': momCsrf },
+    });
+
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      const waiting = await env.db.$queryRaw<{ count: bigint }[]>`
+        SELECT count(*) AS count
+        FROM pg_stat_activity
+        WHERE state = 'active'
+          AND wait_event_type = 'Lock'
+          AND query LIKE '%family_members%'
+      `;
+      if (Number(waiting[0]?.count ?? 0) >= 2) break;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    releaseCommit();
+    const [, removeRes, leaveRes] = await Promise.all([
+      transferTx,
+      removePromise,
+      leavePromise,
+    ]);
+
+    expect(removeRes.statusCode).toBe(403);
+    expect(leaveRes.statusCode).toBe(409);
+
+    const membersAfterOverlap = await env.db.familyMember.findMany({
+      where: { familyId: family.id },
+      orderBy: { role: 'asc' },
+    });
+    expect(membersAfterOverlap.map((m) => [m.userId, m.role])).toEqual([
+      [mom.id, 'owner'],
+      [dad.id, 'parent'],
+    ]);
+    expect(
+      (await env.db.child.findUniqueOrThrow({ where: { id: child.id } }))
+        .parentId,
+    ).toBe(mom.id);
+
+    // 2. HTTP-level concurrent transfer-owner (mom -> dad) vs leave (dad): one succeeds, one fails cleanly, single owner preserved.
+    const [httpTransfer, httpLeave] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: `/api/families/${family.id}/transfer-owner`,
+        headers: { origin, cookie: momCookie, 'x-csrf-token': momCsrf },
+        payload: { userId: dad.id },
+      }),
+      app.inject({
+        method: 'POST',
+        url: `/api/families/${family.id}/leave`,
+        headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+      }),
+    ]);
+
+    const sortedCodes = [httpTransfer.statusCode, httpLeave.statusCode].sort();
+    expect(
+      (sortedCodes[0] === 200 && sortedCodes[1] === 409) ||
+        (sortedCodes[0] === 200 && sortedCodes[1] === 404),
+    ).toBe(true);
+
+    const owners = await env.db.familyMember.findMany({
+      where: { familyId: family.id, role: 'owner' },
+    });
+    expect(owners).toHaveLength(1);
+    const remainingMembers = await env.db.familyMember.findMany({
+      where: { familyId: family.id },
+    });
+    const liveChild = await env.db.child.findUniqueOrThrow({
+      where: { id: child.id },
+    });
+    expect(remainingMembers.some((m) => m.userId === liveChild.parentId)).toBe(
+      true,
+    );
+  });
 });

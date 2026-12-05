@@ -23,8 +23,13 @@ import {
   requireFamilyMember,
   requireFamilyOwner,
   type AuthResolver,
+  type DbClient,
 } from './context.js';
 import { AppError } from './errors.js';
+
+async function lockFamilyMembers(tx: DbClient, familyId: string) {
+  await tx.$queryRaw`SELECT user_id FROM family_members WHERE family_id = ${familyId}::uuid ORDER BY user_id ASC FOR UPDATE`;
+}
 
 export type SessionCookieConfig = {
   name: string;
@@ -316,12 +321,22 @@ export async function registerFamilies(
     }
 
     await db.$transaction(async (tx) => {
+      await lockFamilyMembers(tx, familyId);
+
+      const actor = await tx.familyMember.findUnique({
+        where: { familyId_userId: { familyId, userId: ctx.user.id } },
+        select: { role: true },
+      });
+      if (!actor || actor.role !== 'owner') {
+        throw new AppError(403, '仅家庭创建者可执行此操作');
+      }
+
       const target = await tx.familyMember.findUnique({
         where: { familyId_userId: { familyId, userId: targetUserId } },
         select: { role: true },
       });
       if (!target) throw new AppError(404, '家庭成员不存在');
-      if (target.role === 'owner') {
+      if (target.role !== 'parent') {
         throw new AppError(403, '不能移除家庭创建者');
       }
 
@@ -330,9 +345,12 @@ export async function registerFamilies(
         data: { parentId: ctx.user.id, updatedAt: new Date() },
       });
 
-      await tx.familyMember.delete({
-        where: { familyId_userId: { familyId, userId: targetUserId } },
+      const deleted = await tx.familyMember.deleteMany({
+        where: { familyId, userId: targetUserId, role: 'parent' },
       });
+      if (deleted.count !== 1) {
+        throw new AppError(409, '家庭成员状态已变更，请刷新重试');
+      }
     });
 
     return { ok: true };
@@ -347,12 +365,26 @@ export async function registerFamilies(
     }
 
     await db.$transaction(async (tx) => {
+      await lockFamilyMembers(tx, familyId);
+
+      const actor = await tx.familyMember.findUnique({
+        where: { familyId_userId: { familyId, userId: ctx.user.id } },
+        select: { role: true },
+      });
+      if (!actor) throw new AppError(403, '无权访问该家庭');
+      if (actor.role === 'owner') {
+        throw new AppError(
+          409,
+          '家庭创建者不能直接离开家庭，请先转让创建者权限',
+        );
+      }
+
       const ownerMember = await tx.familyMember.findFirst({
         where: { familyId, role: 'owner' },
         select: { userId: true },
       });
-      if (!ownerMember) {
-        throw new AppError(409, '未找到家庭创建者，无法退出');
+      if (!ownerMember || ownerMember.userId === ctx.user.id) {
+        throw new AppError(409, '未找到有效的其他家庭创建者，无法退出');
       }
 
       await tx.child.updateMany({
@@ -360,9 +392,12 @@ export async function registerFamilies(
         data: { parentId: ownerMember.userId, updatedAt: new Date() },
       });
 
-      await tx.familyMember.delete({
-        where: { familyId_userId: { familyId, userId: ctx.user.id } },
+      const deleted = await tx.familyMember.deleteMany({
+        where: { familyId, userId: ctx.user.id, role: 'parent' },
       });
+      if (deleted.count !== 1) {
+        throw new AppError(409, '家庭成员状态已变更，请刷新重试');
+      }
     });
 
     return { ok: true };
@@ -379,7 +414,7 @@ export async function registerFamilies(
     }
 
     await db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT user_id FROM family_members WHERE family_id = ${familyId}::uuid FOR UPDATE`;
+      await lockFamilyMembers(tx, familyId);
 
       const actor = await tx.familyMember.findUnique({
         where: { familyId_userId: { familyId, userId: ctx.user.id } },
