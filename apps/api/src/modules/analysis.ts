@@ -1,24 +1,42 @@
 import type { FastifyInstance } from 'fastify';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { id, owner, parse, lockPaper, type Authenticate } from './context.js';
+import {
+  getUserFamilyIds,
+  id,
+  lockPaper,
+  parse,
+  requireAuth,
+  requireFamilyOwner,
+  resolveUserFamilyId,
+  type AuthResolver,
+} from './context.js';
 import { AppError } from './errors.js';
 import { AiConfigs, aiConfigSchema } from '../analysis/config.js';
+
 export type Enqueue = (id: string) => Promise<void>;
+
 export async function registerAnalysis(
   app: FastifyInstance,
   db: PrismaClient,
-  auth: Authenticate,
+  auth: AuthResolver,
   root: string,
   enqueue?: Enqueue,
 ) {
   const configs = new AiConfigs(root);
-  app.get('/api/ai/settings', async (req) => {
-    const p = await owner(req, auth);
-    const c = await configs.read(p);
+
+  app.get('/api/math/ai/settings', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const q = parse(z.object({ familyId: z.uuid().optional() }), req.query);
+    const familyId = await resolveUserFamilyId(db, ctx.user.id, q.familyId);
+    const ownerMember = await db.familyMember.findFirst({
+      where: { familyId, role: 'owner' },
+      select: { userId: true },
+    });
+    const c = await configs.readForFamily(familyId, ownerMember?.userId);
     const runs = await db.analysisRun.findMany({
       where: {
-        paperIdRef: { childIdRef: { parentId: p } },
+        paperIdRef: { childIdRef: { familyId } },
         createdAt: {
           gte: new Date(new Date().toISOString().slice(0, 7) + '-01T00:00:00Z'),
         },
@@ -46,13 +64,19 @@ export async function registerAnalysis(
       },
     };
   });
-  app.put('/api/ai/settings', async (req) => {
-    const p = await owner(req, auth);
-    await configs.save(p, parse(aiConfigSchema, req.body));
+
+  app.put('/api/math/ai/settings', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const q = parse(z.object({ familyId: z.uuid().optional() }), req.query);
+    const familyId = await resolveUserFamilyId(db, ctx.user.id, q.familyId);
+    await requireFamilyOwner(db, ctx.user.id, familyId);
+    const input = parse(aiConfigSchema, req.body);
+    await configs.saveForFamily(familyId, input, ctx.user.id);
     return { ok: true };
   });
-  app.post('/api/papers/:id/analyze', async (req) => {
-    const p = await owner(req, auth);
+
+  app.post('/api/math/papers/:id/analyze', async (req) => {
+    const ctx = await requireAuth(req, auth);
     if (!enqueue) throw new AppError(503, '分析队列未启用，请使用手工录题');
     const input = parse(
       z
@@ -64,16 +88,54 @@ export async function registerAnalysis(
         .strict(),
       req.body,
     );
-    const config = await configs.read(p);
+    const paperId = id(req);
+    const familyIds = await getUserFamilyIds(db, ctx.user.id);
+    const targetPaper = familyIds.length
+      ? await db.paper.findFirst({
+          where: { id: paperId, childIdRef: { familyId: { in: familyIds } } },
+          select: {
+            id: true,
+            childIdRef: {
+              select: {
+                familyId: true,
+                parentId: true,
+                familyIdRef: {
+                  select: {
+                    members: {
+                      where: { role: 'owner' },
+                      select: { userId: true },
+                      take: 1,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        })
+      : null;
+    if (!targetPaper) throw new AppError(404, '试卷不存在');
+
+    const familyId = targetPaper.childIdRef.familyId;
+    const ownerUserId = targetPaper.childIdRef.familyIdRef.members[0]?.userId;
+    const config = await configs.readForFamily(
+      familyId,
+      ownerUserId ?? targetPaper.childIdRef.parentId,
+    );
     if (!config.enabled || !config.apiKey)
       throw new AppError(409, '请先在设置中配置并启用AI服务');
-    const paperId = id(req);
-    const requestKey = p + ':' + input.requestKey;
+
+    const requestKey = familyId + ':' + input.requestKey;
     const run = await db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id=${p}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM families WHERE id=${familyId}::uuid FOR UPDATE`;
       await lockPaper(tx, paperId);
+      const member = await tx.familyMember.findUnique({
+        where: { familyId_userId: { familyId, userId: ctx.user.id } },
+        select: { role: true },
+      });
+      if (!member) throw new AppError(404, '试卷不存在');
+
       const paper = await tx.paper.findFirst({
-        where: { id: paperId, childIdRef: { parentId: p } },
+        where: { id: paperId, childIdRef: { familyId } },
         include: { paper_pages_paper_id: true },
       });
       if (!paper) throw new AppError(404, '试卷不存在');
@@ -83,7 +145,7 @@ export async function registerAnalysis(
           throw new AppError(409, '请求标识已用于其他试卷');
         return old;
       }
-      if (['queued', 'processing'].includes(paper.status))
+      if (['queued', 'processing', 'analyzing'].includes(paper.status))
         throw new AppError(409, '试卷正在分析，请查看进度');
       if (!paper.paper_pages_paper_id.length)
         throw new AppError(409, '请先上传试卷');
@@ -95,7 +157,7 @@ export async function registerAnalysis(
       const day = new Date(now.toISOString().slice(0, 10) + 'T00:00:00Z');
       const runs = await tx.analysisRun.findMany({
         where: {
-          paperIdRef: { childIdRef: { parentId: p } },
+          paperIdRef: { childIdRef: { familyId } },
           createdAt: { gte: month },
         },
         select: { reservedUsd: true, createdAt: true },
@@ -163,12 +225,16 @@ export async function registerAnalysis(
       }
     return { id: run.id, state: run.state };
   });
-  app.get('/api/papers/:id/progress', async (req) => {
-    const p = await owner(req, auth);
-    const paper = await db.paper.findFirst({
-      where: { id: id(req), childIdRef: { parentId: p } },
-      include: { _count: { select: { paper_pages_paper_id: true } } },
-    });
+
+  app.get('/api/math/papers/:id/progress', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const familyIds = await getUserFamilyIds(db, ctx.user.id);
+    const paper = familyIds.length
+      ? await db.paper.findFirst({
+          where: { id: id(req), childIdRef: { familyId: { in: familyIds } } },
+          include: { _count: { select: { paper_pages_paper_id: true } } },
+        })
+      : null;
     if (!paper) throw new AppError(404, '试卷不存在');
     const run = await db.analysisRun.findFirst({
       where: { paperId: paper.id },
@@ -186,18 +252,23 @@ export async function registerAnalysis(
       pagesDone: Object.keys(result?.pages ?? {}).length,
       pagesTotal: paper._count.paper_pages_paper_id,
       coverageNotes: Object.values(result?.pages ?? {}).flatMap(
-        (p) => p.coverageNotes ?? [],
+        (item) => item.coverageNotes ?? [],
       ),
       reservedUsd: run?.reservedUsd,
     };
   });
-  app.post('/api/papers/:id/cancel-analysis', async (req) => {
-    const p = await owner(req, auth);
+
+  app.post('/api/math/papers/:id/cancel-analysis', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const paperId = id(req);
     return db.$transaction(async (tx) => {
-      await lockPaper(tx, id(req));
-      const paper = await tx.paper.findFirst({
-        where: { id: id(req), childIdRef: { parentId: p } },
-      });
+      await lockPaper(tx, paperId);
+      const familyIds = await getUserFamilyIds(tx, ctx.user.id);
+      const paper = familyIds.length
+        ? await tx.paper.findFirst({
+            where: { id: paperId, childIdRef: { familyId: { in: familyIds } } },
+          })
+        : null;
       if (!paper) throw new AppError(404, '试卷不存在');
       await tx.analysisRun.updateMany({
         where: { paperId: paper.id, state: { in: ['queued', 'running'] } },

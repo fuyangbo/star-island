@@ -16,17 +16,31 @@ import {
   type VisionProvider,
 } from '../apps/api/src/analysis/provider';
 import { AiConfigs } from '../apps/api/src/analysis/config';
+
 let env: Awaited<ReturnType<typeof testDatabase>>,
   app: Awaited<ReturnType<typeof buildApp>>,
   parentId: string,
+  familyId: string,
   childId: string,
   paperId: string,
   pageId: string,
   qid: string,
   mid: string;
-const origin = 'http://127.0.0.1:5186',
-  headers = { origin, cookie: 'math_session=owner-token' },
-  other = { origin, cookie: 'math_session=other-token' };
+
+const origin = 'http://127.0.0.1:5186';
+const ownerCsrf = 'a'.repeat(64);
+const otherCsrf = 'b'.repeat(64);
+const headers = {
+  origin,
+  cookie: 'star_session=owner-token',
+  'x-csrf-token': ownerCsrf,
+};
+const other = {
+  origin,
+  cookie: 'star_session=other-token',
+  'x-csrf-token': otherCsrf,
+};
+
 const queued: string[] = [];
 const base = {
   enabled: true,
@@ -67,6 +81,7 @@ const provider: VisionProvider = {
     };
   },
 };
+
 async function call(
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   url: string,
@@ -75,9 +90,11 @@ async function call(
 ) {
   return app.inject({ method, url, headers: h, payload });
 }
+
 async function detail() {
-  return (await call('GET', '/api/papers/' + paperId)).json();
+  return (await call('GET', '/api/math/papers/' + paperId)).json();
 }
+
 beforeAll(async () => {
   env = await testDatabase();
   const db = env.db;
@@ -92,20 +109,29 @@ beforeAll(async () => {
   const p2 = await db.user.create({
     data: { email: 'other@fixture.test', passwordHash: 'no-login' },
   });
-  for (const [id, token] of [
-    [parentId, 'owner-token'],
-    [p2.id, 'other-token'],
+  familyId = (await db.family.create({ data: { name: '合成测试家庭' } })).id;
+  const otherFamily = await db.family.create({ data: { name: '其他家庭' } });
+  await db.familyMember.createMany({
+    data: [
+      { familyId, userId: parentId, role: 'owner' },
+      { familyId: otherFamily.id, userId: p2.id, role: 'owner' },
+    ],
+  });
+  for (const [id, token, csrfToken] of [
+    [parentId, 'owner-token', ownerCsrf],
+    [p2.id, 'other-token', otherCsrf],
   ])
     await db.session.create({
       data: {
         userId: id!,
         tokenHash: hashToken(token!),
+        csrfToken: csrfToken!,
         expiresAt: new Date(Date.now() + 86400000),
       },
     });
   childId = (
     await db.child.create({
-      data: { parentId, nickname: '临时合成测试', grade: 4 },
+      data: { familyId, parentId, nickname: '临时合成测试', grade: 4 },
     })
   ).id;
   paperId = (await db.paper.create({ data: { childId, title: '合成验收卷' } }))
@@ -142,14 +168,16 @@ beforeAll(async () => {
     },
   });
 }, 30000);
+
 afterAll(async () => {
   await app?.close();
   await env?.close();
 });
+
 it('encrypts AI keys and enforces parent isolation and provider host restrictions', async () => {
   expect(
     (
-      await call('PUT', '/api/ai/settings', {
+      await call('PUT', '/api/math/ai/settings', {
         ...base,
         baseUrl: 'http://127.0.0.1',
       })
@@ -157,7 +185,7 @@ it('encrypts AI keys and enforces parent isolation and provider host restriction
   ).toBe(400);
   expect(
     (
-      await call('PUT', '/api/ai/settings', {
+      await call('PUT', '/api/math/ai/settings', {
         ...base,
         baseUrl: 'https://api.deepseek.com',
         model: 'deepseek-flash',
@@ -167,7 +195,7 @@ it('encrypts AI keys and enforces parent isolation and provider host restriction
   ).toBe(200);
   expect(
     (
-      await call('PUT', '/api/ai/settings', {
+      await call('PUT', '/api/math/ai/settings', {
         ...base,
         baseUrl: 'https://chatapi.weixin.qq.com/openai/v1',
         model: 'Deepseek-v4-flash',
@@ -175,28 +203,32 @@ it('encrypts AI keys and enforces parent isolation and provider host restriction
       })
     ).statusCode,
   ).toBe(200);
-  expect((await call('PUT', '/api/ai/settings', base)).statusCode).toBe(200);
+  expect((await call('PUT', '/api/math/ai/settings', base)).statusCode).toBe(
+    200,
+  );
   const raw = await readFile(
-    join(env.root, 'config', parentId + '.json'),
+    join(env.root, 'config', `family-${familyId}.json`),
     'utf8',
   );
   expect(raw).not.toContain(base.apiKey);
   expect(
     (await stat(join(env.root, 'config', 'master.key'))).mode & 0o777,
   ).toBe(0o600);
-  const c = await call('GET', '/api/ai/settings');
+  const c = await call('GET', '/api/math/ai/settings');
   expect(c.json().hasKey).toBe(true);
   expect(c.body).not.toContain(base.apiKey);
   expect(
-    (await call('GET', '/api/ai/settings', undefined, other)).json().hasKey,
+    (await call('GET', '/api/math/ai/settings', undefined, other)).json()
+      .hasKey,
   ).toBe(false);
 });
+
 it('redacts selected personal information only in cloud copies', async () => {
   expect(
     (
       await call(
         'PATCH',
-        `/api/papers/${paperId}/pages/${pageId}/redaction`,
+        `/api/math/papers/${paperId}/pages/${pageId}/redaction`,
         { revision: 0, masks: [{ x1: 0, y1: 0, x2: 0.1, y2: 0.05 }] },
         other,
       )
@@ -204,13 +236,18 @@ it('redacts selected personal information only in cloud copies', async () => {
   ).toBe(404);
   expect(
     (
-      await call('PATCH', `/api/papers/${paperId}/pages/${pageId}/redaction`, {
-        revision: 0,
-        masks: [{ x1: 0, y1: 0, x2: 0.1, y2: 0.05 }],
-      })
+      await call(
+        'PATCH',
+        `/api/math/papers/${paperId}/pages/${pageId}/redaction`,
+        {
+          revision: 0,
+          masks: [{ x1: 0, y1: 0, x2: 0.1, y2: 0.05 }],
+        },
+      )
     ).statusCode,
   ).toBe(200);
 });
+
 it('queues idempotently and keeps AI suggestions out of mistakes until parent confirms', async () => {
   const body = {
     requestKey: randomUUID(),
@@ -219,19 +256,19 @@ it('queues idempotently and keeps AI suggestions out of mistakes until parent co
   };
   expect(
     (
-      await call('POST', `/api/papers/${paperId}/analyze`, {
+      await call('POST', `/api/math/papers/${paperId}/analyze`, {
         ...body,
         consentCloud: false,
       })
     ).statusCode,
   ).toBe(400);
   expect(
-    (await call('POST', `/api/papers/${paperId}/analyze`, body, other))
+    (await call('POST', `/api/math/papers/${paperId}/analyze`, body, other))
       .statusCode,
-  ).toBe(409);
-  const a = await call('POST', `/api/papers/${paperId}/analyze`, body);
+  ).toBe(404);
+  const a = await call('POST', `/api/math/papers/${paperId}/analyze`, body);
   expect(a.statusCode).toBe(200);
-  const retry = await call('POST', `/api/papers/${paperId}/analyze`, body);
+  const retry = await call('POST', `/api/math/papers/${paperId}/analyze`, body);
   expect(retry.json().id).toBe(a.json().id);
   expect(await env.db.analysisRun.count()).toBe(1);
   await processRun(env.db, env.root, a.json().id, provider);
@@ -243,7 +280,7 @@ it('queues idempotently and keeps AI suggestions out of mistakes until parent co
   expect(pixel[0]).toBeLessThan(10);
   expect((await detail()).questions[0].reviewDecision).toBe('pending');
   qid = (await detail()).questions[0].id;
-  const review = await call('PATCH', `/api/questions/${qid}`, {
+  const review = await call('PATCH', `/api/math/questions/${qid}`, {
     revision: 0,
     reviewDecision: 'confirmed_wrong',
     stemText: '家长改题 12 + 8 = ?',
@@ -255,8 +292,9 @@ it('queues idempotently and keeps AI suggestions out of mistakes until parent co
     .id;
   expect(await env.db.reviewSchedule.count()).toBe(1);
 });
+
 it('AI reruns preserve parent text and decision, invalid output remains uncertain/fails closed', async () => {
-  const a = await call('POST', `/api/papers/${paperId}/analyze`, {
+  const a = await call('POST', `/api/math/papers/${paperId}/analyze`, {
     requestKey: randomUUID(),
     consentCloud: true,
     consentCost: true,
@@ -276,6 +314,7 @@ it('AI reruns preserve parent text and decision, invalid output remains uncertai
     }),
   ).toThrow();
 });
+
 it('reviews are parent checked, replay-safe and do not count helped work as mastery', async () => {
   const s = await env.db.reviewSchedule.findUniqueOrThrow({
     where: { mistakeId: mid },
@@ -288,12 +327,13 @@ it('reviews are parent checked, replay-safe and do not count helped work as mast
     notes: '独立完成',
   };
   expect(
-    (await call('POST', `/api/mistakes/${mid}/reviews`, body, other))
+    (await call('POST', `/api/math/mistakes/${mid}/reviews`, body, other))
       .statusCode,
   ).toBe(404);
   for (let i = 0; i < 2; i++)
     expect(
-      (await call('POST', `/api/mistakes/${mid}/reviews`, body)).statusCode,
+      (await call('POST', `/api/math/mistakes/${mid}/reviews`, body))
+        .statusCode,
     ).toBe(200);
   expect(await env.db.reviewEvent.count()).toBe(1);
   expect(
@@ -305,7 +345,7 @@ it('reviews are parent checked, replay-safe and do not count helped work as mast
   ).toBe(1);
   expect(
     (
-      await call('POST', `/api/mistakes/${mid}/reviews`, {
+      await call('POST', `/api/math/mistakes/${mid}/reviews`, {
         ...body,
         idempotencyKey: randomUUID(),
       })
@@ -320,7 +360,7 @@ it('reviews are parent checked, replay-safe and do not count helped work as mast
   });
   expect(
     (
-      await call('POST', `/api/mistakes/${mid}/reviews`, {
+      await call('POST', `/api/math/mistakes/${mid}/reviews`, {
         ...body,
         outcome: 'needed_help',
         idempotencyKey: randomUUID(),
@@ -341,6 +381,7 @@ it('reviews are parent checked, replay-safe and do not count helped work as mast
       .masteryState,
   ).toBe('learning');
 });
+
 it('blocks unverified printing, generates separate private PDFs after explicit clean approval', async () => {
   const payload = {
     childId,
@@ -348,7 +389,9 @@ it('blocks unverified printing, generates separate private PDFs after explicit c
     title: '数学练习测试',
     questionIds: [qid],
   };
-  expect((await call('POST', '/api/print-jobs', payload)).statusCode).toBe(409);
+  expect((await call('POST', '/api/math/print-jobs', payload)).statusCode).toBe(
+    409,
+  );
   const clean = {
     revision: 1,
     cleanStemText: '计算：12 + 8 =（    ）',
@@ -358,35 +401,44 @@ it('blocks unverified printing, generates separate private PDFs after explicit c
   };
   expect(
     (
-      await call('PATCH', `/api/questions/${qid}/clean`, {
+      await call('PATCH', `/api/math/questions/${qid}/clean`, {
         ...clean,
         confirmedNoOldAnswer: false,
       })
     ).statusCode,
   ).toBe(400);
   expect(
-    (await call('PATCH', `/api/questions/${qid}/clean`, clean, other))
+    (await call('PATCH', `/api/math/questions/${qid}/clean`, clean, other))
       .statusCode,
   ).toBe(404);
   expect(
-    (await call('PATCH', `/api/questions/${qid}/clean`, clean)).statusCode,
+    (await call('PATCH', `/api/math/questions/${qid}/clean`, clean)).statusCode,
   ).toBe(200);
-  const result = await call('POST', '/api/print-jobs', payload);
+  const result = await call('POST', '/api/math/print-jobs', payload);
   expect(result.statusCode, result.body).toBe(200);
   const job = result.json().id;
-  expect((await call('POST', '/api/print-jobs', payload)).json().id).toBe(job);
+  expect((await call('POST', '/api/math/print-jobs', payload)).json().id).toBe(
+    job,
+  );
   expect(
-    (await call('GET', `/api/print-jobs/${job}/worksheet`, undefined, other))
-      .statusCode,
+    (
+      await call(
+        'GET',
+        `/api/math/print-jobs/${job}/worksheet`,
+        undefined,
+        other,
+      )
+    ).statusCode,
   ).toBe(404);
-  const worksheet = await call('GET', `/api/print-jobs/${job}/worksheet`),
-    answers = await call('GET', `/api/print-jobs/${job}/answers`);
+  const worksheet = await call('GET', `/api/math/print-jobs/${job}/worksheet`),
+    answers = await call('GET', `/api/math/print-jobs/${job}/answers`);
   expect(worksheet.headers['content-type']).toContain('application/pdf');
   expect(worksheet.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
   expect(worksheet.headers['cache-control']).toBe('no-store');
   await writeFile('/tmp/math-v1-worksheet.pdf', worksheet.rawPayload);
   await writeFile('/tmp/math-v1-answers.pdf', answers.rawPayload);
 }, 30000);
+
 it('geometry changes invalidate clean approval; split/merge cannot bypass confirmed state', async () => {
   const q = await env.db.question.findUniqueOrThrow({ where: { id: qid } });
   const geometry = {
@@ -396,7 +448,7 @@ it('geometry changes invalidate clean approval; split/merge cannot bypass confir
     knowledgePoints: ['两位数加法'],
   };
   expect(
-    (await call('PATCH', `/api/questions/${qid}/geometry`, geometry))
+    (await call('PATCH', `/api/math/questions/${qid}/geometry`, geometry))
       .statusCode,
   ).toBe(200);
   expect(
@@ -405,19 +457,23 @@ it('geometry changes invalidate clean approval; split/merge cannot bypass confir
   ).toBe('blocked');
   expect(
     (
-      await call('DELETE', `/api/questions/${qid}`, {
+      await call('DELETE', `/api/math/questions/${qid}`, {
         revision: q.revision + 1,
         confirm: 'DELETE',
       })
     ).statusCode,
   ).toBe(409);
-  const manual = await call('POST', `/api/papers/${paperId}/questions/manual`, {
-    questionKey: randomUUID(),
-    pageId,
-    questionNo: '2',
-    boundingBox: { x1: 0.1, y1: 0.5, x2: 0.8, y2: 0.9 },
-    stemText: '两道子题',
-  });
+  const manual = await call(
+    'POST',
+    `/api/math/papers/${paperId}/questions/manual`,
+    {
+      questionKey: randomUUID(),
+      pageId,
+      questionNo: '2',
+      boundingBox: { x1: 0.1, y1: 0.5, x2: 0.8, y2: 0.9 },
+      stemText: '两道子题',
+    },
+  );
   const part = {
     questionNo: '2(1)',
     boundingBox: { x1: 0.1, y1: 0.5, x2: 0.8, y2: 0.7 },
@@ -426,7 +482,7 @@ it('geometry changes invalidate clean approval; split/merge cannot bypass confir
   };
   const split = await call(
     'POST',
-    `/api/questions/${manual.json().question.id}/split`,
+    `/api/math/questions/${manual.json().question.id}/split`,
     {
       revision: 0,
       parts: [
@@ -440,10 +496,14 @@ it('geometry changes invalidate clean approval; split/merge cannot bypass confir
     },
   );
   expect(split.statusCode, split.body).toBe(200);
-  const merge = await call('POST', `/api/papers/${paperId}/questions/merge`, {
-    questions: split.json().ids.map((id: string) => ({ id, revision: 0 })),
-    questionNo: '2',
-  });
+  const merge = await call(
+    'POST',
+    `/api/math/papers/${paperId}/questions/merge`,
+    {
+      questions: split.json().ids.map((id: string) => ({ id, revision: 0 })),
+      questionNo: '2',
+    },
+  );
   expect(merge.statusCode, merge.body).toBe(200);
   expect(
     (
@@ -453,31 +513,32 @@ it('geometry changes invalidate clean approval; split/merge cannot bypass confir
     ).reviewDecision,
   ).toBe('pending');
 });
+
 it('budget reservation limits submissions and cancellation prevents late results', async () => {
-  await new AiConfigs(env.root).save(parentId, {
+  await new AiConfigs(env.root).saveForFamily(familyId, {
     ...base,
     apiMode: 'responses',
     dailyBudget: 0.5,
-  } as Parameters<AiConfigs['save']>[1]);
+  } as Parameters<AiConfigs['saveForFamily']>[1]);
   expect(
     (
-      await call('POST', `/api/papers/${paperId}/analyze`, {
+      await call('POST', `/api/math/papers/${paperId}/analyze`, {
         requestKey: randomUUID(),
         consentCloud: true,
         consentCost: true,
       })
     ).statusCode,
   ).toBe(429);
-  await new AiConfigs(env.root).save(parentId, {
+  await new AiConfigs(env.root).saveForFamily(familyId, {
     ...base,
     apiMode: 'responses',
-  } as Parameters<AiConfigs['save']>[1]);
-  const run = await call('POST', `/api/papers/${paperId}/analyze`, {
+  } as Parameters<AiConfigs['saveForFamily']>[1]);
+  const run = await call('POST', `/api/math/papers/${paperId}/analyze`, {
     requestKey: randomUUID(),
     consentCloud: true,
     consentCost: true,
   });
-  await call('POST', `/api/papers/${paperId}/cancel-analysis`);
+  await call('POST', `/api/math/papers/${paperId}/cancel-analysis`);
   let calls = 0;
   await processRun(env.db, env.root, run.json().id, {
     analyzePage: async () => {
@@ -487,8 +548,9 @@ it('budget reservation limits submissions and cancellation prevents late results
   });
   expect(calls).toBe(0);
 });
+
 it('exports no credentials or private paths and rejects cross-family deletion', async () => {
-  const result = await call('GET', '/api/data/export');
+  const result = await call('GET', '/api/math/data/export');
   expect(result.statusCode).toBe(200);
   for (const forbidden of [
     'fixture-key-only',
@@ -500,7 +562,20 @@ it('exports no credentials or private paths and rejects cross-family deletion', 
     expect(result.body).not.toContain(forbidden);
   expect(
     (
-      await call('DELETE', `/api/papers/${paperId}`, {
+      await call(
+        'DELETE',
+        `/api/math/papers/${paperId}`,
+        {
+          password: 'fixture-password-123',
+          confirm: 'DELETE',
+        },
+        other,
+      )
+    ).statusCode,
+  ).toBe(404);
+  expect(
+    (
+      await call('DELETE', `/api/math/papers/${paperId}`, {
         password: 'wrong',
         confirm: 'DELETE',
       })
@@ -508,7 +583,7 @@ it('exports no credentials or private paths and rejects cross-family deletion', 
   ).toBe(403);
   expect(
     (
-      await call('DELETE', `/api/papers/${paperId}`, {
+      await call('DELETE', `/api/math/papers/${paperId}`, {
         password: 'fixture-password-123',
         confirm: 'DELETE',
       })
@@ -518,6 +593,7 @@ it('exports no credentials or private paths and rejects cross-family deletion', 
   expect(await env.db.mistake.count()).toBe(0);
   expect(await env.db.reviewEvent.count()).toBe(0);
 });
+
 it('serializes memory-intensive password verification with media work', async () => {
   const response = await new ImageStorage(env.root).exclusive(() =>
     call('POST', '/api/auth/login', {
@@ -527,6 +603,7 @@ it('serializes memory-intensive password verification with media work', async ()
   );
   expect(response.statusCode).toBe(429);
 });
+
 it('password change revokes persisted sessions and checks current password', async () => {
   expect(
     (
@@ -544,7 +621,10 @@ it('password change revokes persisted sessions and checks current password', asy
       })
     ).statusCode,
   ).toBe(200);
-  expect((await call('GET', '/api/auth/me')).statusCode).toBe(401);
+  const meAfter = await call('GET', '/api/auth/me');
+  expect(meAfter.statusCode).toBe(200);
+  expect(meAfter.json().authenticated).toBe(false);
+  expect((await call('GET', '/api/math/papers')).statusCode).toBe(401);
   expect(
     await argon2.verify(
       (await env.db.user.findUniqueOrThrow({ where: { id: parentId } }))
@@ -553,6 +633,7 @@ it('password change revokes persisted sessions and checks current password', asy
     ),
   ).toBe(true);
 });
+
 it('provider validates official response payloads and refuses invalid model output', async () => {
   let body: Record<string, unknown> = {};
   const transport: typeof fetch = async (_url, init) => {
@@ -592,8 +673,9 @@ it('provider validates official response payloads and refuses invalid model outp
   ).rejects.toThrow();
   expect(queued.length).toBeGreaterThan(0);
 });
+
 it('reports an empty whole-paper extraction and actually retries the images', async () => {
-  await new AiConfigs(env.root).save(parentId, base as never);
+  await new AiConfigs(env.root).saveForFamily(familyId, base as never);
   const p = await env.db.paper.create({
     data: {
       childId,

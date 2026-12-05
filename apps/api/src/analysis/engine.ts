@@ -37,7 +37,19 @@ export async function processRun(
     include: {
       paperIdRef: {
         include: {
-          childIdRef: true,
+          childIdRef: {
+            include: {
+              familyIdRef: {
+                include: {
+                  members: {
+                    where: { role: 'owner' },
+                    select: { userId: true },
+                    take: 1,
+                  },
+                },
+              },
+            },
+          },
           paper_pages_paper_id: { orderBy: { pageNo: 'asc' } },
         },
       },
@@ -59,8 +71,11 @@ export async function processRun(
     });
     return;
   }
-  const config = await new AiConfigs(root).read(
-    run.paperIdRef.childIdRef.parentId,
+  const child = run.paperIdRef.childIdRef;
+  const ownerUserId = child.familyIdRef.members[0]?.userId;
+  const config = await new AiConfigs(root).readForFamily(
+    child.familyId,
+    ownerUserId ?? child.parentId,
   );
   const cp = checkpoint(run.resultJson);
   const storage = new ImageStorage(root);

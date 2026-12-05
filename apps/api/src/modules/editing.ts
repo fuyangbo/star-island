@@ -4,40 +4,40 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { bboxSchema } from '@math/shared';
 import {
+  accessiblePaper,
+  findAccessibleQuestion,
+  getUserFamilyIds,
   id,
-  owner,
   parse,
-  ownQuestion,
-  lockPaper,
-  type Authenticate,
+  requireAuth,
+  type AuthResolver,
 } from './context.js';
 import { AppError } from './errors.js';
+
 const geometry = z.object({
   questionNo: z.string().trim().min(1).max(30),
   boundingBox: bboxSchema,
   knowledgePoints: z.array(z.string().trim().min(1).max(60)).max(10),
 });
+
 export async function registerEditing(
   app: FastifyInstance,
   db: PrismaClient,
-  auth: Authenticate,
+  auth: AuthResolver,
 ) {
   async function editable(
     tx: Prisma.TransactionClient,
     qid: string,
-    p: string,
+    userId: string,
   ) {
-    const initial = await ownQuestion(tx, qid, p);
-    await lockPaper(tx, initial.paperId);
-    const paper = await tx.paper.findUniqueOrThrow({
-      where: { id: initial.paperId },
-    });
-    if (['queued', 'processing'].includes(paper.status))
-      throw new AppError(409, '请先取消分析后编辑');
-    return ownQuestion(tx, qid, p);
+    const familyIds = await getUserFamilyIds(tx, userId);
+    const initial = await findAccessibleQuestion(tx, qid, familyIds);
+    await accessiblePaper(tx, initial.paperId, familyIds, true);
+    return findAccessibleQuestion(tx, qid, familyIds);
   }
-  app.patch('/api/papers/:id/pages/:pageId/redaction', async (req) => {
-    const p = await owner(req, auth);
+
+  app.patch('/api/math/papers/:id/pages/:pageId/redaction', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const input = parse(
       z
         .object({
@@ -47,16 +47,13 @@ export async function registerEditing(
         .strict(),
       req.body,
     );
+    const paperId = id(req);
+    const pageId = id(req, 'pageId');
     return db.$transaction(async (tx) => {
-      await lockPaper(tx, id(req));
-      const paper = await tx.paper.findFirst({
-        where: { id: id(req), childIdRef: { parentId: p } },
-      });
-      if (!paper) throw new AppError(404, '试卷不存在');
-      if (['queued', 'processing'].includes(paper.status))
-        throw new AppError(409, '请先取消分析');
+      const familyIds = await getUserFamilyIds(tx, ctx.user.id);
+      const paper = await accessiblePaper(tx, paperId, familyIds, true);
       const page = await tx.paperPage.findFirst({
-        where: { id: id(req, 'pageId'), paperId: paper.id },
+        where: { id: pageId, paperId: paper.id },
       });
       if (!page) throw new AppError(404, '页面不存在');
       if (page.revision !== input.revision)
@@ -68,14 +65,16 @@ export async function registerEditing(
       return { ok: true };
     });
   });
-  app.patch('/api/questions/:id/geometry', async (req) => {
-    const p = await owner(req, auth);
+
+  app.patch('/api/math/questions/:id/geometry', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const input = parse(
       geometry.extend({ revision: z.number().int().nonnegative() }).strict(),
       req.body,
     );
+    const qid = id(req);
     return db.$transaction(async (tx) => {
-      const q = await editable(tx, id(req), p);
+      const q = await editable(tx, qid, ctx.user.id);
       if (q.revision !== input.revision)
         throw new AppError(409, '题目已更新，请刷新');
       const { revision, ...data } = input;
@@ -93,7 +92,7 @@ export async function registerEditing(
       await tx.reviewAudit.create({
         data: {
           questionId: q.id,
-          actorUserId: p,
+          actorUserId: ctx.user.id,
           eventType: 'geometry_or_topics_changed',
           notes: '修改题号、题框或知识点；清洁题面需重新确认',
         },
@@ -105,8 +104,9 @@ export async function registerEditing(
       return { ok: true };
     });
   });
-  app.delete('/api/questions/:id', async (req) => {
-    const p = await owner(req, auth);
+
+  app.delete('/api/math/questions/:id', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const input = parse(
       z
         .object({
@@ -116,8 +116,9 @@ export async function registerEditing(
         .strict(),
       req.body,
     );
+    const qid = id(req);
     return db.$transaction(async (tx) => {
-      const q = await editable(tx, id(req), p);
+      const q = await editable(tx, qid, ctx.user.id);
       if (q.revision !== input.revision) throw new AppError(409, '题目已更新');
       if (
         q.reviewDecision === 'confirmed_wrong' ||
@@ -132,8 +133,9 @@ export async function registerEditing(
       return { ok: true };
     });
   });
-  app.post('/api/questions/:id/split', async (req) => {
-    const p = await owner(req, auth);
+
+  app.post('/api/math/questions/:id/split', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const input = parse(
       z
         .object({
@@ -148,8 +150,9 @@ export async function registerEditing(
         .strict(),
       req.body,
     );
+    const qid = id(req);
     return db.$transaction(async (tx) => {
-      const q = await editable(tx, id(req), p);
+      const q = await editable(tx, qid, ctx.user.id);
       if (q.revision !== input.revision) throw new AppError(409, '题目已更新');
       if (!['pending', 'skipped'].includes(q.reviewDecision))
         throw new AppError(409, '已确认题请先改为待定后再拆分');
@@ -178,7 +181,7 @@ export async function registerEditing(
         await tx.reviewAudit.create({
           data: {
             questionId: created.id,
-            actorUserId: p,
+            actorUserId: ctx.user.id,
             eventType: 'manual_split',
             notes: '拆分自 ' + q.id,
           },
@@ -192,8 +195,9 @@ export async function registerEditing(
       return { ids };
     });
   });
-  app.post('/api/papers/:id/questions/merge', async (req) => {
-    const p = await owner(req, auth);
+
+  app.post('/api/math/papers/:id/questions/merge', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const input = parse(
       z
         .object({
@@ -217,17 +221,10 @@ export async function registerEditing(
       new Set(input.questions.map((q) => q.id)).size !== input.questions.length
     )
       throw new AppError(400, '请勿重复选择');
+    const paperId = id(req);
     return db.$transaction(async (tx) => {
-      const paper = await tx.paper.findFirst({
-        where: { id: id(req), childIdRef: { parentId: p } },
-      });
-      if (!paper) throw new AppError(404, '试卷不存在');
-      await lockPaper(tx, paper.id);
-      const live = await tx.paper.findUniqueOrThrow({
-        where: { id: paper.id },
-      });
-      if (['queued', 'processing'].includes(live.status))
-        throw new AppError(409, '请先取消分析');
+      const familyIds = await getUserFamilyIds(tx, ctx.user.id);
+      const paper = await accessiblePaper(tx, paperId, familyIds, true);
       const qs = await tx.question.findMany({
         where: {
           id: { in: input.questions.map((q) => q.id) },
@@ -270,7 +267,7 @@ export async function registerEditing(
       await tx.reviewAudit.create({
         data: {
           questionId: newQ.id,
-          actorUserId: p,
+          actorUserId: ctx.user.id,
           eventType: 'manual_merge',
           notes: '合并自 ' + qs.map((q) => q.id).join(','),
         },

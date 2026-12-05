@@ -40,13 +40,12 @@ export class AiConfigs {
     }
     return readFile(path);
   }
-  async read(parentId: string): Promise<AiConfig> {
-    if (!z.uuid().safeParse(parentId).success) throw new Error('INVALID_OWNER');
+  private async readKey(fileKey: string): Promise<AiConfig | null> {
     const raw = await readFile(
-      resolve(this.dir(), parentId + '.json'),
+      resolve(this.dir(), fileKey + '.json'),
       'utf8',
     ).catch(() => null);
-    if (!raw) return { ...defaults };
+    if (!raw) return null;
     const saved = JSON.parse(raw);
     let apiKey = '';
     if (saved.secret) {
@@ -60,11 +59,15 @@ export class AiConfigs {
         decrypt.final(),
       ]).toString();
     }
-    return { ...saved.config, apiKey };
+    return { ...defaults, ...saved.config, apiKey };
   }
-  async save(parentId: string, value: AiConfig) {
+  private async saveKey(
+    fileKey: string,
+    value: AiConfig,
+    existingApiKey: string,
+  ): Promise<void> {
     const config = { ...value };
-    let apiKey = config.apiKey || (await this.read(parentId)).apiKey || '';
+    let apiKey = config.apiKey || existingApiKey || '';
     if (config.enabled && !apiKey) throw new AppError(400, '请填写API密钥');
     const url = new URL(config.baseUrl);
     const hosts = (
@@ -97,9 +100,53 @@ export class AiConfigs {
         .join('.');
     }
     apiKey = '';
-    const path = resolve(this.dir(), parentId + '.json');
+    const path = resolve(this.dir(), fileKey + '.json');
     const temp = path + '.' + randomBytes(5).toString('hex');
     await writeFile(temp, JSON.stringify({ config, secret }), { mode: 0o600 });
     await rename(temp, path);
+  }
+  async read(parentId: string): Promise<AiConfig> {
+    if (!z.uuid().safeParse(parentId).success) throw new Error('INVALID_OWNER');
+    return (await this.readKey(parentId)) ?? { ...defaults };
+  }
+  async save(parentId: string, value: AiConfig) {
+    if (!z.uuid().safeParse(parentId).success) throw new Error('INVALID_OWNER');
+    const existing = await this.read(parentId);
+    await this.saveKey(parentId, value, existing.apiKey ?? '');
+  }
+  /**
+   * Read family-scoped AI settings, falling back to a legacy owner file when absent.
+   */
+  async readForFamily(
+    familyId: string,
+    legacyOwnerId?: string,
+  ): Promise<AiConfig> {
+    if (!z.uuid().safeParse(familyId).success) {
+      throw new Error('INVALID_FAMILY');
+    }
+    const primary = await this.readKey(`family-${familyId}`);
+    if (primary) return primary;
+    if (legacyOwnerId) {
+      if (!z.uuid().safeParse(legacyOwnerId).success) {
+        throw new Error('INVALID_OWNER');
+      }
+      const legacy = await this.readKey(legacyOwnerId);
+      if (legacy) return legacy;
+    }
+    return { ...defaults };
+  }
+  /**
+   * Persist family-scoped AI settings to `family-<familyId>.json`, preserving existing or legacy API keys when omitted.
+   */
+  async saveForFamily(
+    familyId: string,
+    value: AiConfig,
+    legacyOwnerId?: string,
+  ): Promise<void> {
+    if (!z.uuid().safeParse(familyId).success) {
+      throw new Error('INVALID_FAMILY');
+    }
+    const existing = await this.readForFamily(familyId, legacyOwnerId);
+    await this.saveKey(`family-${familyId}`, value, existing.apiKey ?? '');
   }
 }

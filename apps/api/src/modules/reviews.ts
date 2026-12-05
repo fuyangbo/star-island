@@ -1,33 +1,51 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { id, owner, parse, lockPaper, type Authenticate } from './context.js';
+import {
+  getUserFamilyIds,
+  id,
+  lockPaper,
+  parse,
+  requireAuth,
+  type AuthResolver,
+} from './context.js';
 import { AppError } from './errors.js';
+
 const outcomes = z.enum([
   'independent_correct',
   'wrong',
   'needed_help',
   'skipped',
 ]);
+
 export async function registerReviews(
   app: FastifyInstance,
   db: PrismaClient,
-  auth: Authenticate,
+  auth: AuthResolver,
 ) {
-  const owned = (parentId: string) => ({
-    questionIdRef: { paperIdRef: { childIdRef: { parentId } } },
+  const familyOwned = (familyIds: string[]) => ({
+    questionIdRef: {
+      paperIdRef: { childIdRef: { familyId: { in: familyIds } } },
+    },
   });
-  app.get('/api/reviews/today', async (req) => {
-    const p = await owner(req, auth);
+
+  app.get('/api/math/reviews/today', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const q = parse(z.object({ childId: z.uuid().optional() }), req.query);
+    const familyIds = await getUserFamilyIds(db, ctx.user.id);
+    if (!familyIds.length) return { items: [] };
+
     const items = await db.reviewSchedule.findMany({
       where: {
         dueAt: { lte: new Date() },
         mistakeIdRef: {
-          ...owned(p),
+          ...familyOwned(familyIds),
           masteryState: { in: ['learning', 'reviewing'] },
           questionIdRef: {
-            paperIdRef: { childId: q.childId, childIdRef: { parentId: p } },
+            paperIdRef: {
+              childId: q.childId,
+              childIdRef: { familyId: { in: familyIds } },
+            },
           },
         },
       },
@@ -68,19 +86,23 @@ export async function registerReviews(
       })),
     };
   });
-  app.get('/api/mistakes/:id', async (req) => {
-    const p = await owner(req, auth);
-    const m = await db.mistake.findFirst({
-      where: { id: id(req), ...owned(p) },
-      include: {
-        questionIdRef: true,
-        review_schedules_mistake_id: true,
-        review_events_mistake_id: {
-          orderBy: { performedAt: 'desc' },
-          take: 100,
-        },
-      },
-    });
+
+  app.get('/api/math/mistakes/:id', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const familyIds = await getUserFamilyIds(db, ctx.user.id);
+    const m = familyIds.length
+      ? await db.mistake.findFirst({
+          where: { id: id(req), ...familyOwned(familyIds) },
+          include: {
+            questionIdRef: true,
+            review_schedules_mistake_id: true,
+            review_events_mistake_id: {
+              orderBy: { performedAt: 'desc' },
+              take: 100,
+            },
+          },
+        })
+      : null;
     if (!m) throw new AppError(404, '错题不存在');
     const q = m.questionIdRef;
     return {
@@ -102,8 +124,9 @@ export async function registerReviews(
       events: m.review_events_mistake_id,
     };
   });
-  app.post('/api/mistakes/:id/reviews', async (req) => {
-    const p = await owner(req, auth);
+
+  app.post('/api/math/mistakes/:id/reviews', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const input = parse(
       z
         .object({
@@ -118,10 +141,13 @@ export async function registerReviews(
     );
     const mid = id(req);
     return db.$transaction(async (tx) => {
-      const m = await tx.mistake.findFirst({
-        where: { id: mid, ...owned(p) },
-        include: { questionIdRef: true },
-      });
+      const familyIds = await getUserFamilyIds(tx, ctx.user.id);
+      const m = familyIds.length
+        ? await tx.mistake.findFirst({
+            where: { id: mid, ...familyOwned(familyIds) },
+            include: { questionIdRef: true },
+          })
+        : null;
       if (!m) throw new AppError(404, '错题不存在');
       await lockPaper(tx, m.questionIdRef.paperId);
       const prior = await tx.reviewEvent.findUnique({
@@ -130,7 +156,7 @@ export async function registerReviews(
       if (prior) {
         if (
           prior.mistakeId !== mid ||
-          prior.checkedBy !== p ||
+          prior.checkedBy !== ctx.user.id ||
           prior.outcome !== input.outcome ||
           prior.notes !== input.notes
         )
@@ -159,7 +185,7 @@ export async function registerReviews(
       await tx.reviewEvent.create({
         data: {
           mistakeId: mid,
-          checkedBy: p,
+          checkedBy: ctx.user.id,
           outcome: input.outcome,
           notes: input.notes,
           idempotencyKey: input.idempotencyKey,
@@ -191,8 +217,9 @@ export async function registerReviews(
       return { ok: true, replayed: false };
     });
   });
-  app.patch('/api/mistakes/:id/schedule', async (req) => {
-    const p = await owner(req, auth);
+
+  app.patch('/api/math/mistakes/:id/schedule', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const input = parse(
       z
         .object({ dueAt: z.iso.datetime(), paused: z.boolean().default(false) })
@@ -204,11 +231,15 @@ export async function registerReviews(
       new Date(input.dueAt).getTime() > Date.now() + 366 * 86400000
     )
       throw new AppError(400, '请选择未来一年内的复习时间');
+    const mid = id(req);
     return db.$transaction(async (tx) => {
-      const m = await tx.mistake.findFirst({
-        where: { id: id(req), ...owned(p) },
-        include: { questionIdRef: true },
-      });
+      const familyIds = await getUserFamilyIds(tx, ctx.user.id);
+      const m = familyIds.length
+        ? await tx.mistake.findFirst({
+            where: { id: mid, ...familyOwned(familyIds) },
+            include: { questionIdRef: true },
+          })
+        : null;
       if (!m) throw new AppError(404, '错题不存在');
       await lockPaper(tx, m.questionIdRef.paperId);
       await tx.reviewSchedule.update({

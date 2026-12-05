@@ -4,24 +4,38 @@ import { createReadStream } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
+  accessiblePaper,
+  findAccessibleQuestion,
+  getUserFamilyIds,
   id,
-  owner,
   parse,
-  ownQuestion,
-  lockPaper,
-  type Authenticate,
+  requireAuth,
+  requireChildAccess,
+  type AuthResolver,
 } from './context.js';
 import { AppError } from './errors.js';
 import { makePdfs } from '../storage/pdf.js';
 import { ImageStorage } from '../storage/images.js';
+
+function printJobUrls(jobId: string, status: string) {
+  return {
+    worksheetUrl:
+      status === 'ready' ? `/api/math/print-jobs/${jobId}/worksheet` : null,
+    answersUrl:
+      status === 'ready' ? `/api/math/print-jobs/${jobId}/answers` : null,
+  };
+}
+
 export async function registerPrinting(
   app: FastifyInstance,
   db: PrismaClient,
-  auth: Authenticate,
+  auth: AuthResolver,
   root: string,
 ) {
-  app.patch('/api/questions/:id/clean', async (req) => {
-    const p = await owner(req, auth);
+  const storage = new ImageStorage(root);
+
+  app.patch('/api/math/questions/:id/clean', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const qid = id(req);
     const input = parse(
       z
@@ -36,9 +50,10 @@ export async function registerPrinting(
       req.body,
     );
     return db.$transaction(async (tx) => {
-      const initial = await ownQuestion(tx, qid, p);
-      await lockPaper(tx, initial.paperId);
-      const q = await ownQuestion(tx, qid, p);
+      const familyIds = await getUserFamilyIds(tx, ctx.user.id);
+      const initial = await findAccessibleQuestion(tx, qid, familyIds);
+      await accessiblePaper(tx, initial.paperId, familyIds, true);
+      const q = await findAccessibleQuestion(tx, qid, familyIds);
       if (q.revision !== input.revision)
         throw new AppError(409, '题目已更新，请刷新');
       if (q.reviewDecision !== 'confirmed_wrong')
@@ -56,7 +71,7 @@ export async function registerPrinting(
       await tx.reviewAudit.create({
         data: {
           questionId: qid,
-          actorUserId: p,
+          actorUserId: ctx.user.id,
           eventType: 'clean_text_verified',
           notes: '家长确认独立重建题面完整且无旧答案；原卷未用于打印',
         },
@@ -64,8 +79,9 @@ export async function registerPrinting(
       return { ok: true };
     });
   });
-  app.post('/api/print-jobs', async (req) => {
-    const p = await owner(req, auth);
+
+  app.post('/api/math/print-jobs', async (req) => {
+    const ctx = await requireAuth(req, auth);
     const input = parse(
       z
         .object({
@@ -79,7 +95,12 @@ export async function registerPrinting(
     );
     if (new Set(input.questionIds).size !== input.questionIds.length)
       throw new AppError(400, '题目不可重复');
-    const requestKey = p + ':' + input.requestKey;
+    const { familyId } = await requireChildAccess(
+      db,
+      ctx.user.id,
+      input.childId,
+    );
+    const requestKey = familyId + ':' + input.requestKey;
     let job = await db.printJob.findUnique({ where: { requestKey } });
     if (job) {
       if (
@@ -88,19 +109,18 @@ export async function registerPrinting(
         JSON.stringify(job.questionIds) !== JSON.stringify(input.questionIds)
       )
         throw new AppError(409, '重复请求内容不一致');
-      return { id: job.id, status: job.status };
+      return {
+        id: job.id,
+        status: job.status,
+        ...printJobUrls(job.id, job.status),
+      };
     }
     const created = await db.$transaction(async (tx) => {
-      if (
-        !(await tx.child.findFirst({
-          where: { id: input.childId, parentId: p },
-        }))
-      )
-        throw new AppError(404, '孩子不存在');
+      await requireChildAccess(tx, ctx.user.id, input.childId);
       const qs = await tx.question.findMany({
         where: {
           id: { in: input.questionIds },
-          paperIdRef: { childId: input.childId, childIdRef: { parentId: p } },
+          paperIdRef: { childId: input.childId },
           reviewDecision: 'confirmed_wrong',
           printableStatus: 'ready',
         },
@@ -112,7 +132,7 @@ export async function registerPrinting(
         throw new AppError(409, '仅可选择家长确认的清洁题面与答案');
       const j = await tx.printJob.create({
         data: {
-          parentId: p,
+          parentId: ctx.user.id,
           childId: input.childId,
           requestKey,
           title: input.title,
@@ -123,12 +143,12 @@ export async function registerPrinting(
       });
       return {
         j,
-        qs: input.questionIds.map((id) => qs.find((q) => q.id === id)!),
+        qs: input.questionIds.map((qid) => qs.find((q) => q.id === qid)!),
       };
     });
     job = created.j;
     try {
-      const files = await new ImageStorage(root).exclusive(() =>
+      const files = await storage.exclusive(() =>
         makePdfs(resolve(root, 'prints'), job.id, input.title, created.qs),
       );
       await db.printJob.update({
@@ -139,7 +159,11 @@ export async function registerPrinting(
           answersPdfPath: files.answers,
         },
       });
-      return { id: job.id, status: 'ready' };
+      return {
+        id: job.id,
+        status: 'ready',
+        ...printJobUrls(job.id, 'ready'),
+      };
     } catch {
       await db.printJob.update({
         where: { id: job.id },
@@ -148,42 +172,68 @@ export async function registerPrinting(
       throw new AppError(503, '打印生成失败或正在生成其他卷，请重新生成');
     }
   });
-  app.get('/api/print-jobs', async (req) => {
-    const p = await owner(req, auth);
+
+  app.get('/api/math/print-jobs', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const q = parse(z.object({ childId: z.uuid().optional() }), req.query);
+    const familyIds = await getUserFamilyIds(db, ctx.user.id);
+    if (!familyIds.length) return { items: [] };
+    const rows = await db.printJob.findMany({
+      where: {
+        childId: q.childId,
+        childIdRef: { familyId: { in: familyIds } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        createdAt: true,
+        childId: true,
+        questionIds: true,
+      },
+    });
     return {
-      items: await db.printJob.findMany({
-        where: { parentId: p },
-        orderBy: { createdAt: 'desc' },
-        take: 30,
-        select: {
-          id: true,
-          title: true,
-          status: true,
-          createdAt: true,
-          childId: true,
-          questionIds: true,
-        },
-      }),
+      items: rows.map((item) => ({
+        ...item,
+        ...printJobUrls(item.id, item.status),
+      })),
     };
   });
-  app.get('/api/print-jobs/:id', async (req) => {
-    const p = await owner(req, auth);
-    const j = await db.printJob.findFirst({
-      where: { id: id(req), parentId: p },
-      select: { id: true, status: true, title: true, errorCode: true },
-    });
+
+  app.get('/api/math/print-jobs/:id', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const familyIds = await getUserFamilyIds(db, ctx.user.id);
+    const j = familyIds.length
+      ? await db.printJob.findFirst({
+          where: {
+            id: id(req),
+            childIdRef: { familyId: { in: familyIds } },
+          },
+          select: { id: true, status: true, title: true, errorCode: true },
+        })
+      : null;
     if (!j) throw new AppError(404, '打印记录不存在');
-    return j;
+    return { ...j, ...printJobUrls(j.id, j.status) };
   });
-  app.get('/api/print-jobs/:id/:kind', async (req, reply) => {
-    const p = await owner(req, auth);
+
+  app.get('/api/math/print-jobs/:id/:kind', async (req, reply) => {
+    const ctx = await requireAuth(req, auth);
     const kind = parse(
       z.enum(['worksheet', 'answers']),
       (req.params as { kind: string }).kind,
     );
-    const j = await db.printJob.findFirst({
-      where: { id: id(req), parentId: p, status: 'ready' },
-    });
+    const familyIds = await getUserFamilyIds(db, ctx.user.id);
+    const j = familyIds.length
+      ? await db.printJob.findFirst({
+          where: {
+            id: id(req),
+            childIdRef: { familyId: { in: familyIds } },
+            status: 'ready',
+          },
+        })
+      : null;
     if (!j) throw new AppError(404, '打印文件不存在');
     const name = kind === 'worksheet' ? j.worksheetPdfPath : j.answersPdfPath;
     if (!name || name !== `${j.id}-${kind}.pdf`)

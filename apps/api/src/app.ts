@@ -26,7 +26,6 @@ import {
   requireAuth,
   type AuthContext,
   type AuthResolver,
-  type Authenticate,
 } from './modules/context.js';
 import { registerEditing } from './modules/editing.js';
 import { AppError } from './modules/errors.js';
@@ -153,18 +152,6 @@ export async function buildApp({
   };
 
   const authResolver: AuthResolver = resolveAuth;
-
-  const authenticate: Authenticate = async (token) => {
-    if (!token) return null;
-    const tokenHash = hashToken(token);
-    const session = await store.getSession(tokenHash);
-    if (!session) return null;
-    if (session.expiresAt.getTime() <= Date.now()) {
-      await store.deleteSession(tokenHash);
-      return null;
-    }
-    return session.user;
-  };
 
   app.addHook('onRequest', async (req, reply) => {
     const mutating = !SAFE_METHODS.has(req.method);
@@ -382,12 +369,12 @@ export async function buildApp({
   if (db) {
     await registerFamilies(app, db, authResolver, storage, cookieConfig);
     await registerChildren(app, db, authResolver, storage);
-    await registerPaperRoutes(app, db, authenticate, storage);
-    await registerReviews(app, db, authenticate);
-    await registerEditing(app, db, authenticate);
-    await registerPrinting(app, db, authenticate, storage.root);
-    await registerAccount(app, db, authenticate, storage);
-    await registerAnalysis(app, db, authenticate, storage.root, enqueue);
+    await registerPaperRoutes(app, db, authResolver, storage);
+    await registerReviews(app, db, authResolver);
+    await registerEditing(app, db, authResolver);
+    await registerPrinting(app, db, authResolver, storage.root);
+    await registerAccount(app, db, authResolver, storage);
+    await registerAnalysis(app, db, authResolver, storage.root, enqueue);
   }
 
   return app;

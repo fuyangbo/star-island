@@ -1,7 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import { unlink } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
 import {
   childPatchSchema,
   childSchema,
@@ -22,16 +20,6 @@ import {
 import { AppError } from './errors.js';
 
 const ACTIVE_PAPER_STATUSES = ['queued', 'processing', 'analyzing'];
-
-/**
- * Safely delete a relative file path constrained under `rootDir`.
- */
-async function unlinkUnderRoot(rootDir: string, relativePath: string) {
-  const base = resolve(rootDir);
-  const target = resolve(base, relativePath);
-  if (!target.startsWith(base + sep)) return;
-  await unlink(target).catch(() => {});
-}
 
 /**
  * Register unified child profile routes across all families a parent belongs to.
@@ -194,12 +182,8 @@ export async function registerChildren(
 
     await storage.remove(...files.images);
     await Promise.all([
-      ...files.crops.map((cropPath) => unlinkUnderRoot(storage.root, cropPath)),
-      ...files.prints.map((pdfName) =>
-        /^[a-f0-9-]{36}-(worksheet|answers)\.pdf$/.test(pdfName)
-          ? unlink(resolve(storage.root, 'prints', pdfName)).catch(() => {})
-          : Promise.resolve(),
-      ),
+      storage.removeUnderRoot(...files.crops),
+      storage.removePrints(...files.prints),
     ]);
 
     return { ok: true };

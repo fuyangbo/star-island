@@ -10,31 +10,26 @@ import {
   paperPatchSchema,
   manualQuestionSchema,
   questionReviewSchema,
-  type Parent,
 } from '@math/shared';
+import {
+  accessiblePaper,
+  findAccessibleQuestion,
+  getUserFamilyIds,
+  id,
+  requireAuth,
+  requireChildAccess,
+  type AuthResolver,
+} from './context.js';
 import { AppError } from './errors.js';
 import { ImageStorage } from '../storage/images.js';
-type Tx = Prisma.TransactionClient;
+
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const p = schema.safeParse(value);
   if (!p.success)
     throw new AppError(400, '填写内容无效，请检查日期、题框和必填项');
   return p.data;
 }
-function id(req: FastifyRequest, name = 'id') {
-  return parse(z.uuid(), (req.params as Record<string, string>)[name]);
-}
-async function paper(db: Tx, paperId: string, parentId: string, lock = false) {
-  if (lock)
-    await db.$queryRaw`SELECT id FROM papers WHERE id=${paperId}::uuid FOR UPDATE`;
-  const p = await db.paper.findFirst({
-    where: { id: paperId, childIdRef: { parentId } },
-  });
-  if (!p) throw new AppError(404, '试卷不存在');
-  if (lock && ['queued', 'processing'].includes(p.status))
-    throw new AppError(409, '分析中请先取消任务后再编辑试卷');
-  return p;
-}
+
 const pageSelect = {
   id: true,
   pageNo: true,
@@ -46,6 +41,7 @@ const pageSelect = {
   qualityNotes: true,
   redactionMask: true,
 } as const;
+
 function summary(
   p: {
     id: string;
@@ -68,34 +64,32 @@ function summary(
     confirmedWrongCount: wrong,
   };
 }
+
 export async function registerPaperRoutes(
   app: FastifyInstance,
   db: PrismaClient,
-  authenticate: (token: string | undefined) => Promise<Parent | null>,
+  auth: AuthResolver,
   storage: ImageStorage,
 ) {
   await app.register(multipart, {
     limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 0, parts: 1 },
     throwFileSizeLimit: true,
   });
+
   app.addHook('onRequest', async (req, reply) => {
-    if (/^\/api\/(papers|questions|mistakes|overview)/.test(req.url))
+    if (req.url.startsWith('/api/math/')) {
       reply.header('Cache-Control', 'no-store');
+    }
   });
-  async function parent(req: FastifyRequest) {
-    const p = await authenticate(req.cookies.math_session);
-    if (!p) throw new AppError(401, '请先登录');
-    return p.id;
+
+  async function actor(req: FastifyRequest) {
+    return (await requireAuth(req, auth)).user.id;
   }
-  app.post('/api/papers', async (req) => {
-    const owner = await parent(req);
+
+  app.post('/api/math/papers', async (req) => {
+    const userId = await actor(req);
     const input = parse(paperSchema, req.body);
-    if (
-      !(await db.child.findFirst({
-        where: { id: input.childId, parentId: owner },
-      }))
-    )
-      throw new AppError(404, '孩子档案不存在');
+    await requireChildAccess(db, userId, input.childId);
     const { takenOn, ...data } = input;
     return {
       paper: await db.paper.upsert({
@@ -111,11 +105,17 @@ export async function registerPaperRoutes(
       }),
     };
   });
-  app.get('/api/papers', async (req) => {
-    const owner = await parent(req);
+
+  app.get('/api/math/papers', async (req) => {
+    const userId = await actor(req);
     const q = parse(z.object({ childId: z.uuid().optional() }), req.query);
+    const familyIds = await getUserFamilyIds(db, userId);
+    if (!familyIds.length) return { papers: [] };
     const list = await db.paper.findMany({
-      where: { childId: q.childId, childIdRef: { parentId: owner } },
+      where: {
+        childId: q.childId,
+        childIdRef: { familyId: { in: familyIds } },
+      },
       orderBy: { createdAt: 'desc' },
       take: 100,
       include: {
@@ -137,18 +137,21 @@ export async function registerPaperRoutes(
             createdAt: p.createdAt,
           },
           p._count.paper_pages_paper_id,
-          p.questions_paper_id.filter((q) => q.reviewDecision === 'pending')
-            .length,
           p.questions_paper_id.filter(
-            (q) => q.reviewDecision === 'confirmed_wrong',
+            (item) => item.reviewDecision === 'pending',
+          ).length,
+          p.questions_paper_id.filter(
+            (item) => item.reviewDecision === 'confirmed_wrong',
           ).length,
         ),
       ),
     };
   });
-  app.get('/api/papers/:id', async (req) => {
-    const owner = await parent(req);
-    const p = await paper(db, id(req), owner);
+
+  app.get('/api/math/papers/:id', async (req) => {
+    const userId = await actor(req);
+    const familyIds = await getUserFamilyIds(db, userId);
+    const p = await accessiblePaper(db, id(req), familyIds);
     const pages = await db.paperPage.findMany({
       where: { paperId: p.id },
       orderBy: { pageNo: 'asc' },
@@ -196,8 +199,8 @@ export async function registerPaperRoutes(
       ),
       pages: pages.map((page) => ({
         ...page,
-        imageUrl: `/api/papers/${p.id}/pages/${page.id}/image`,
-        originalUrl: `/api/papers/${p.id}/pages/${page.id}/image?original=1`,
+        imageUrl: `/api/math/papers/${p.id}/pages/${page.id}/image`,
+        originalUrl: `/api/math/papers/${p.id}/pages/${page.id}/image?original=1`,
       })),
       questions: questions.map(({ mistakes_question_id, ...q }) => ({
         ...q,
@@ -205,12 +208,14 @@ export async function registerPaperRoutes(
       })),
     };
   });
-  app.patch('/api/papers/:id', async (req) => {
-    const owner = await parent(req),
-      paperId = id(req),
-      input = parse(paperPatchSchema, req.body);
+
+  app.patch('/api/math/papers/:id', async (req) => {
+    const userId = await actor(req);
+    const paperId = id(req);
+    const input = parse(paperPatchSchema, req.body);
     return db.$transaction(async (tx) => {
-      const p = await paper(tx, paperId, owner, true);
+      const familyIds = await getUserFamilyIds(tx, userId);
+      const p = await accessiblePaper(tx, paperId, familyIds, true);
       if (p.revision !== input.revision)
         throw new AppError(409, '试卷已更新，请刷新后操作');
       const { revision, takenOn, ...data } = input;
@@ -226,13 +231,14 @@ export async function registerPaperRoutes(
       return { ok: true };
     });
   });
+
   app.post(
-    '/api/papers/:id/pages',
+    '/api/math/papers/:id/pages',
     { bodyLimit: 21 * 1024 * 1024 },
     async (req) => {
-      const owner = await parent(req),
-        paperId = id(req);
-      await paper(db, paperId, owner);
+      const userId = await actor(req);
+      const paperId = id(req);
+      await accessiblePaper(db, paperId, await getUserFamilyIds(db, userId));
       return storage.exclusive(async () => {
         const file = await req.file();
         if (!file) throw new AppError(400, '请选择图片');
@@ -251,7 +257,8 @@ export async function registerPaperRoutes(
         }
         try {
           return await db.$transaction(async (tx) => {
-            await paper(tx, paperId, owner, true);
+            const familyIds = await getUserFamilyIds(tx, userId);
+            await accessiblePaper(tx, paperId, familyIds, true);
             const existing = await tx.paperPage.findUnique({
               where: {
                 paperId_checksumSha256: {
@@ -298,11 +305,12 @@ export async function registerPaperRoutes(
       });
     },
   );
-  app.get('/api/papers/:id/pages/:pageId/image', async (req, reply) => {
-    const owner = await parent(req),
-      paperId = id(req),
-      pageId = id(req, 'pageId');
-    await paper(db, paperId, owner);
+
+  app.get('/api/math/papers/:id/pages/:pageId/image', async (req, reply) => {
+    const userId = await actor(req);
+    const paperId = id(req);
+    const pageId = id(req, 'pageId');
+    await accessiblePaper(db, paperId, await getUserFamilyIds(db, userId));
     const page = await db.paperPage.findFirst({
       where: { id: pageId, paperId },
     });
@@ -333,12 +341,11 @@ export async function registerPaperRoutes(
     );
     return reply.send(Buffer.from(data.base64, 'base64'));
   });
-  app.get('/api/questions/:id/image', async (req, reply) => {
-    const owner = await parent(req);
-    const q = await db.question.findFirst({
-      where: { id: id(req), paperIdRef: { childIdRef: { parentId: owner } } },
-    });
-    if (!q) throw new AppError(404, '题目不存在');
+
+  app.get('/api/math/questions/:id/image', async (req, reply) => {
+    const userId = await actor(req);
+    const familyIds = await getUserFamilyIds(db, userId);
+    const q = await findAccessibleQuestion(db, id(req), familyIds);
     const page = await db.paperPage.findUniqueOrThrow({
       where: { id: q.pageId },
     });
@@ -347,8 +354,8 @@ export async function registerPaperRoutes(
     const b = parse(bboxSchema, q.boundingBox);
     const width = page.rotation % 180 ? page.pixelHeight! : page.pixelWidth!;
     const height = page.rotation % 180 ? page.pixelWidth! : page.pixelHeight!;
-    const left = Math.min(width - 1, Math.floor(b.x1 * width)),
-      top = Math.min(height - 1, Math.floor(b.y1 * height));
+    const left = Math.min(width - 1, Math.floor(b.x1 * width));
+    const top = Math.min(height - 1, Math.floor(b.y1 * height));
     const data = await storage.exclusive(() =>
       compute<{ base64: string }>({
         op: 'crop',
@@ -367,9 +374,10 @@ export async function registerPaperRoutes(
       .header('X-Content-Type-Options', 'nosniff')
       .send(Buffer.from(data.base64, 'base64'));
   });
-  app.patch('/api/papers/:id/pages/order', async (req) => {
-    const owner = await parent(req),
-      paperId = id(req);
+
+  app.patch('/api/math/papers/:id/pages/order', async (req) => {
+    const userId = await actor(req);
+    const paperId = id(req);
     const input = parse(
       z
         .object({
@@ -380,7 +388,8 @@ export async function registerPaperRoutes(
       req.body,
     );
     return db.$transaction(async (tx) => {
-      const p = await paper(tx, paperId, owner, true);
+      const familyIds = await getUserFamilyIds(tx, userId);
+      const p = await accessiblePaper(tx, paperId, familyIds, true);
       if (p.revision !== input.revision)
         throw new AppError(409, '试卷已更新，请刷新后排序');
       const pages = await tx.paperPage.findMany({
@@ -390,7 +399,7 @@ export async function registerPaperRoutes(
       if (
         new Set(input.pageIds).size !== pages.length ||
         pages.length !== input.pageIds.length ||
-        pages.some((p) => !input.pageIds.includes(p.id))
+        pages.some((item) => !input.pageIds.includes(item.id))
       )
         throw new AppError(400, '必须提交本卷全部页面，不能重复');
       for (let i = 0; i < input.pageIds.length; i++)
@@ -410,10 +419,11 @@ export async function registerPaperRoutes(
       return { ok: true };
     });
   });
-  app.patch('/api/papers/:id/pages/:pageId', async (req) => {
-    const owner = await parent(req),
-      paperId = id(req),
-      pageId = id(req, 'pageId');
+
+  app.patch('/api/math/papers/:id/pages/:pageId', async (req) => {
+    const userId = await actor(req);
+    const paperId = id(req);
+    const pageId = id(req, 'pageId');
     const input = parse(
       z
         .object({
@@ -429,7 +439,8 @@ export async function registerPaperRoutes(
       req.body,
     );
     return db.$transaction(async (tx) => {
-      await paper(tx, paperId, owner, true);
+      const familyIds = await getUserFamilyIds(tx, userId);
+      await accessiblePaper(tx, paperId, familyIds, true);
       const page = await tx.paperPage.findFirst({
         where: { id: pageId, paperId },
       });
@@ -445,17 +456,19 @@ export async function registerPaperRoutes(
       return { ok: true };
     });
   });
-  app.delete('/api/papers/:id/pages/:pageId', async (req) => {
-    const owner = await parent(req),
-      paperId = id(req),
-      pageId = id(req, 'pageId');
+
+  app.delete('/api/math/papers/:id/pages/:pageId', async (req) => {
+    const userId = await actor(req);
+    const paperId = id(req);
+    const pageId = id(req, 'pageId');
     const input = parse(
       z.object({ revision: z.number().int().nonnegative() }).strict(),
       req.body,
     );
     let files: string[] = [];
     await db.$transaction(async (tx) => {
-      await paper(tx, paperId, owner, true);
+      const familyIds = await getUserFamilyIds(tx, userId);
+      await accessiblePaper(tx, paperId, familyIds, true);
       const page = await tx.paperPage.findFirst({
         where: { id: pageId, paperId },
       });
@@ -486,12 +499,14 @@ export async function registerPaperRoutes(
     await storage.remove(...files);
     return { ok: true };
   });
-  app.post('/api/papers/:id/questions/manual', async (req) => {
-    const owner = await parent(req),
-      paperId = id(req),
-      input = parse(manualQuestionSchema, req.body);
+
+  app.post('/api/math/papers/:id/questions/manual', async (req) => {
+    const userId = await actor(req);
+    const paperId = id(req);
+    const input = parse(manualQuestionSchema, req.body);
     return db.$transaction(async (tx) => {
-      await paper(tx, paperId, owner, true);
+      const familyIds = await getUserFamilyIds(tx, userId);
+      await accessiblePaper(tx, paperId, familyIds, true);
       if (
         !(await tx.paperPage.findFirst({
           where: { id: input.pageId, paperId },
@@ -519,16 +534,15 @@ export async function registerPaperRoutes(
       return { question };
     });
   });
-  app.patch('/api/questions/:id', async (req) => {
-    const owner = await parent(req),
-      qid = id(req),
-      input = parse(questionReviewSchema, req.body);
+
+  app.patch('/api/math/questions/:id', async (req) => {
+    const userId = await actor(req);
+    const qid = id(req);
+    const input = parse(questionReviewSchema, req.body);
     return db.$transaction(async (tx) => {
-      const initial = await tx.question.findFirst({
-        where: { id: qid, paperIdRef: { childIdRef: { parentId: owner } } },
-      });
-      if (!initial) throw new AppError(404, '题目不存在');
-      await paper(tx, initial.paperId, owner, true);
+      const familyIds = await getUserFamilyIds(tx, userId);
+      const initial = await findAccessibleQuestion(tx, qid, familyIds);
+      await accessiblePaper(tx, initial.paperId, familyIds, true);
       const q = await tx.question.findUniqueOrThrow({ where: { id: qid } });
       if (q.revision !== input.revision) {
         const m = await tx.mistake.findUnique({ where: { questionId: qid } });
@@ -543,7 +557,7 @@ export async function registerPaperRoutes(
           return { ok: true, replayed: true };
         throw new AppError(409, '题目已被修改，请刷新后核对');
       }
-      await tx.$queryRaw`SELECT set_config('app.parent_id',${owner},true)`;
+      await tx.$queryRaw`SELECT set_config('app.parent_id',${userId},true)`;
       if (input.reviewDecision !== 'confirmed_wrong')
         await tx.mistake.deleteMany({ where: { questionId: qid } });
       const confirmed = ['confirmed_wrong', 'confirmed_correct'].includes(
@@ -562,7 +576,7 @@ export async function registerPaperRoutes(
             : {}),
           stemText: input.stemText,
           parentNotes: input.parentNotes,
-          confirmedBy: confirmed ? owner : null,
+          confirmedBy: confirmed ? userId : null,
           confirmedAt: confirmed ? new Date() : null,
           revision: { increment: 1 },
           updatedAt: new Date(),
@@ -583,7 +597,7 @@ export async function registerPaperRoutes(
       await tx.reviewAudit.create({
         data: {
           questionId: qid,
-          actorUserId: owner,
+          actorUserId: userId,
           oldDecision: q.reviewDecision,
           newDecision: input.reviewDecision,
           eventType: 'parent_review',
@@ -597,11 +611,13 @@ export async function registerPaperRoutes(
       return { ok: true, replayed: false };
     });
   });
-  app.post('/api/papers/:id/complete-review', async (req) => {
-    const owner = await parent(req),
-      paperId = id(req);
+
+  app.post('/api/math/papers/:id/complete-review', async (req) => {
+    const userId = await actor(req);
+    const paperId = id(req);
     return db.$transaction(async (tx) => {
-      await paper(tx, paperId, owner, true);
+      const familyIds = await getUserFamilyIds(tx, userId);
+      await accessiblePaper(tx, paperId, familyIds, true);
       const count = await tx.question.count({ where: { paperId } });
       if (
         !count ||
@@ -617,8 +633,9 @@ export async function registerPaperRoutes(
       return { ok: true };
     });
   });
-  app.get('/api/mistakes', async (req) => {
-    const owner = await parent(req);
+
+  app.get('/api/math/mistakes', async (req) => {
+    const userId = await actor(req);
     const q = parse(
       z.object({
         childId: z.uuid().optional(),
@@ -631,11 +648,16 @@ export async function registerPaperRoutes(
       }),
       req.query,
     );
+    const familyIds = await getUserFamilyIds(db, userId);
+    if (!familyIds.length) return { total: 0, page: q.page, items: [] };
     const where: Prisma.MistakeWhereInput = {
       masteryState: q.state,
       errorReasons: q.reason ? { has: q.reason } : undefined,
       questionIdRef: {
-        paperIdRef: { childId: q.childId, childIdRef: { parentId: owner } },
+        paperIdRef: {
+          childId: q.childId,
+          childIdRef: { familyId: { in: familyIds } },
+        },
         stemText: q.search
           ? { contains: q.search, mode: 'insensitive' }
           : undefined,
@@ -678,7 +700,7 @@ export async function registerPaperRoutes(
         errorReasons: m.errorReasons,
         masteryState: m.masteryState,
         confirmedAt: m.confirmedAt,
-        imageUrl: `/api/questions/${m.questionId}/image`,
+        imageUrl: `/api/math/questions/${m.questionId}/image`,
         printableStatus: m.questionIdRef.printableStatus,
       })),
     };

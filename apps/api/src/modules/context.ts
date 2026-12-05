@@ -1,15 +1,11 @@
 import type { FastifyRequest } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import type { AuthUser, Parent, UnifiedChild } from '@math/shared';
+import type { AuthUser, UnifiedChild } from '@math/shared';
 import { childPublicSelect, toUnifiedChild } from '../auth/store.js';
 import { AppError } from './errors.js';
 
 export type DbClient = Prisma.TransactionClient | PrismaClient;
-
-export type Authenticate = (
-  token: string | undefined,
-) => Promise<Parent | null>;
 
 export type AuthContext = {
   user: AuthUser;
@@ -40,6 +36,42 @@ export async function requireAuth(
   const ctx = await auth(req);
   if (!ctx) throw new AppError(401, '请先登录');
   return ctx;
+}
+
+/**
+ * List all family IDs that the given user belongs to.
+ */
+export async function getUserFamilyIds(
+  db: DbClient,
+  userId: string,
+): Promise<string[]> {
+  const memberships = await db.familyMember.findMany({
+    where: { userId },
+    select: { familyId: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  return memberships.map((m) => m.familyId);
+}
+
+/**
+ * Resolve a target family ID for the user (validating membership when provided, or picking their primary family).
+ */
+export async function resolveUserFamilyId(
+  db: DbClient,
+  userId: string,
+  requestedFamilyId?: string,
+): Promise<string> {
+  if (requestedFamilyId) {
+    await requireFamilyMember(db, userId, requestedFamilyId);
+    return requestedFamilyId;
+  }
+  const first = await db.familyMember.findFirst({
+    where: { userId },
+    orderBy: { createdAt: 'asc' },
+    select: { familyId: true },
+  });
+  if (!first) throw new AppError(403, '您尚未加入任何家庭');
+  return first.familyId;
 }
 
 /**
@@ -97,20 +129,46 @@ export async function requireChildAccess(
   };
 }
 
-export async function owner(req: FastifyRequest, auth: Authenticate) {
-  const p = await auth(req.cookies.math_session);
-  if (!p) throw new AppError(401, '请先登录');
-  return p.id;
+/**
+ * Resolve a paper scoped to the user's families, optionally acquiring a FOR UPDATE lock and rejecting active analysis.
+ */
+export async function accessiblePaper(
+  db: DbClient,
+  paperId: string,
+  familyIds: string[],
+  lock = false,
+) {
+  if (lock) {
+    await lockPaper(db as Prisma.TransactionClient, paperId);
+  }
+  const p = familyIds.length
+    ? await db.paper.findFirst({
+        where: { id: paperId, childIdRef: { familyId: { in: familyIds } } },
+      })
+    : null;
+  if (!p) throw new AppError(404, '试卷不存在');
+  if (lock && ['queued', 'processing', 'analyzing'].includes(p.status)) {
+    throw new AppError(409, '分析中请先取消任务后再编辑试卷');
+  }
+  return p;
 }
 
-export async function ownQuestion(
-  db: Prisma.TransactionClient | PrismaClient,
-  qid: string,
-  parentId: string,
+/**
+ * Resolve a question scoped to the user's families.
+ */
+export async function findAccessibleQuestion(
+  db: DbClient,
+  questionId: string,
+  familyIds: string[],
 ) {
-  const q = await db.question.findFirst({
-    where: { id: qid, paperIdRef: { childIdRef: { parentId } } },
-  });
+  const q = familyIds.length
+    ? await db.question.findFirst({
+        where: {
+          id: questionId,
+          paperIdRef: { childIdRef: { familyId: { in: familyIds } } },
+        },
+      })
+    : null;
   if (!q) throw new AppError(404, '题目不存在');
   return q;
 }

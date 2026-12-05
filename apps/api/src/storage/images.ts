@@ -73,4 +73,29 @@ export class ImageStorage {
       keys.map((k) => unlink(resolve(this.root, k)).catch(() => {})),
     );
   }
+  /**
+   * Safely remove relative file paths constrained under `this.root`.
+   */
+  async removeUnderRoot(...relativePaths: string[]) {
+    const base = resolve(this.root);
+    await Promise.all(
+      relativePaths.map((relativePath) => {
+        const target = resolve(base, relativePath);
+        if (!target.startsWith(base + sep)) return Promise.resolve();
+        return unlink(target).catch(() => {});
+      }),
+    );
+  }
+  /**
+   * Remove generated print PDF files under `<root>/prints`.
+   */
+  async removePrints(...pdfNames: string[]) {
+    await Promise.all(
+      pdfNames.map((name) =>
+        /^[a-f0-9-]{36}-(worksheet|answers)\.pdf$/.test(name)
+          ? unlink(resolve(this.root, 'prints', name)).catch(() => {})
+          : Promise.resolve(),
+      ),
+    );
+  }
 }

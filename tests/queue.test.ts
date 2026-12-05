@@ -75,8 +75,17 @@ it('real Redis/BullMQ deduplicates jobs and commits only pending AI suggestions'
     const parent = await db.user.create({
       data: { email: 'queue@fixture.test', passwordHash: 'not-login' },
     });
+    const family = await db.family.create({ data: { name: '队列测试家庭' } });
+    await db.familyMember.create({
+      data: { familyId: family.id, userId: parent.id, role: 'owner' },
+    });
     const child = await db.child.create({
-      data: { parentId: parent.id, nickname: '队列合成样例', grade: 4 },
+      data: {
+        familyId: family.id,
+        parentId: parent.id,
+        nickname: '队列合成样例',
+        grade: 4,
+      },
     });
     const paper = await db.paper.create({
       data: {
@@ -106,7 +115,7 @@ it('real Redis/BullMQ deduplicates jobs and commits only pending AI suggestions'
         checksumSha256: 'b'.repeat(64),
       },
     });
-    await new AiConfigs(env.root).save(parent.id, {
+    await new AiConfigs(env.root).saveForFamily(family.id, {
       enabled: true,
       baseUrl: 'https://api.openai.com/v1',
       model: 'fixture',
