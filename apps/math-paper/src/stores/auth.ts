@@ -1,64 +1,149 @@
 import { defineStore } from 'pinia';
-import { ref, watch } from 'vue';
-import type { Parent, Child } from '@math/shared';
-import { request } from '../api/client';
+import { computed, ref, watch } from 'vue';
+import type {
+  AuthMeResponse,
+  AuthUser,
+  FamilyView,
+  UnifiedChild,
+} from '@math/shared';
+import { request, setCsrfToken } from '../api/client';
 
-const SHARED_MATH_AUTH_KEY = 'star-os:math-auth';
+export const ACTIVE_CHILD_KEY = 'star-os:active-child';
+export const CACHED_SESSION_KEY = 'star-os:cached-session';
+export const DIRTY_SYNC_KEY = 'star-os:dirty-sync';
+export const PORTAL_STORAGE_KEY = 'star-island:v1';
 
-function setMathAuthMarker(loggedIn: boolean) {
+function readActiveChildPref(): string {
   try {
-    if (loggedIn) {
-      localStorage.setItem(SHARED_MATH_AUTH_KEY, '1');
-    } else {
-      localStorage.removeItem(SHARED_MATH_AUTH_KEY);
+    return localStorage.getItem(ACTIVE_CHILD_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeActiveChildPref(childId: string) {
+  try {
+    if (childId) {
+      localStorage.setItem(ACTIVE_CHILD_KEY, childId);
     }
   } catch {
-    // ignore storage errors
+    // 忽略存储异常
+  }
+}
+
+function wipeSharedAuthCaches() {
+  for (const key of [
+    CACHED_SESSION_KEY,
+    PORTAL_STORAGE_KEY,
+    DIRTY_SYNC_KEY,
+    ACTIVE_CHILD_KEY,
+  ]) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // 忽略存储异常
+    }
+  }
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith('math-child-')) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // 忽略 sessionStorage 异常
   }
 }
 
 export const useAuth = defineStore('auth', () => {
-  const user = ref<Parent | null>(null);
-  const children = ref<Child[]>([]);
+  const user = ref<AuthUser | null>(null);
+  const families = ref<FamilyView[]>([]);
+  const children = ref<UnifiedChild[]>([]);
   const selectedId = ref('');
-  watch(selectedId, (id) => {
-    if (user.value) sessionStorage.setItem('math-child-' + user.value.id, id);
+  const loaded = ref(false);
+
+  const isFamilyOwner = computed(() => {
+    const activeChild = children.value.find((c) => c.id === selectedId.value);
+    const activeFamily = activeChild
+      ? families.value.find((f) => f.id === activeChild.familyId)
+      : families.value[0];
+    return activeFamily?.role === 'owner';
   });
-  async function load() {
-    try {
-      user.value = (await request<{ user: Parent }>('/auth/me')).user;
-      setMathAuthMarker(true);
-    } catch (error) {
-      setMathAuthMarker(false);
-      throw error;
+
+  watch(selectedId, (id) => {
+    if (id && children.value.some((c) => c.id === id)) {
+      writeActiveChildPref(id);
+    }
+  });
+
+  function syncSelectedChild(list: UnifiedChild[]) {
+    const stored = readActiveChildPref();
+    if (stored && list.some((c) => c.id === stored)) {
+      selectedId.value = stored;
+    } else if (!list.some((c) => c.id === selectedId.value)) {
+      selectedId.value = list[0]?.id ?? '';
+    }
+    if (selectedId.value) {
+      writeActiveChildPref(selectedId.value);
     }
   }
-  async function login(email: string, password: string) {
-    user.value = (
-      await request<{ user: Parent }>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email, password }),
-      })
-    ).user;
-    setMathAuthMarker(true);
+
+  async function load(): Promise<boolean> {
+    const me = await request<AuthMeResponse>('/auth/me');
+    if (!me.authenticated) {
+      setCsrfToken('');
+      user.value = null;
+      families.value = [];
+      children.value = [];
+      selectedId.value = '';
+      loaded.value = true;
+      return false;
+    }
+
+    setCsrfToken(me.csrfToken);
+    user.value = me.user;
+    families.value = me.families;
+    children.value = me.children;
+    syncSelectedChild(me.children);
+    loaded.value = true;
+    return true;
   }
+
   async function logout() {
-    await request('/auth/logout', { method: 'POST' });
-    setMathAuthMarker(false);
-    if (user.value) sessionStorage.removeItem('math-child-' + user.value.id);
-    user.value = null;
-    children.value = [];
-    selectedId.value = '';
+    try {
+      await request('/auth/logout', { method: 'POST' });
+    } catch {
+      // 忽略网络异常，依然执行彻底清缓存并回到前置登录页
+    } finally {
+      setCsrfToken('');
+      wipeSharedAuthCaches();
+      user.value = null;
+      families.value = [];
+      children.value = [];
+      selectedId.value = '';
+      loaded.value = false;
+      if (typeof window !== 'undefined') {
+        window.location.replace('/');
+      }
+    }
   }
+
   async function loadChildren() {
     children.value = (
-      await request<{ children: Child[] }>('/children')
+      await request<{ children: UnifiedChild[] }>('/children')
     ).children;
-    if (!selectedId.value && user.value)
-      selectedId.value =
-        sessionStorage.getItem('math-child-' + user.value.id) ?? '';
-    if (!children.value.some((c) => c.id === selectedId.value))
-      selectedId.value = children.value[0]?.id ?? '';
+    syncSelectedChild(children.value);
   }
-  return { user, children, selectedId, load, login, logout, loadChildren };
+
+  return {
+    user,
+    families,
+    children,
+    selectedId,
+    loaded,
+    isFamilyOwner,
+    load,
+    logout,
+    loadChildren,
+  };
 });

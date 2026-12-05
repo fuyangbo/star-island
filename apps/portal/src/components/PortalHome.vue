@@ -9,6 +9,7 @@ import {
 } from '../data/levels';
 import { getLocalDateKey } from '../store/progressStore';
 import type { GradeLevel, StarIslandState } from '../types/game';
+import type { BootMode } from '../utils/authClient';
 import type { EnglishLiveSummary, MathLiveSummary } from '../utils/crossSubjectApi';
 import ChineseStudio from './ChineseStudio.vue';
 import TabletIcons from './TabletIcons.vue';
@@ -21,6 +22,8 @@ const props = defineProps<{
   railTab: DesktopRailTab;
   englishSummary: EnglishLiveSummary;
   mathSummary: MathLiveSummary;
+  bootMode?: BootMode;
+  offlineMessage?: string;
 }>();
 
 const emit = defineEmits<{
@@ -38,6 +41,8 @@ const emit = defineEmits<{
   toggleSound: [];
   saveChineseNote: [payload: { storyId: string; note: string }];
   toggleChineseFavorite: [title: string];
+  retryOnline: [];
+  openSubmodule: [href: string, label: string];
 }>();
 
 const quoteIdx = ref(0);
@@ -192,7 +197,7 @@ function getStarsLit(done: number, total: number): number {
         <button
           type="button"
           class="os1-avatar-btn"
-          aria-label="打开家长角与孩子资料设置"
+          aria-label="打开家庭与账号中心"
           @click="emit('openParentCorner')"
         >
           <span class="os1-avatar-face" aria-hidden="true">👧</span>
@@ -200,6 +205,22 @@ function getStarsLit(done: number, total: number): number {
         </button>
       </div>
     </header>
+
+    <div
+      v-if="bootMode === 'offline-cached'"
+      class="os1-offline-banner"
+      role="status"
+      aria-live="polite"
+    >
+      <span>☁️ 当前离线或服务维护中 · 语文与数学思维照常可用，联网后自动同步</span>
+      <button type="button" class="os2-parent-mini-link" @click="emit('retryOnline')">
+        尝试重连
+      </button>
+    </div>
+
+    <div v-if="offlineMessage" class="os1-offline-toast" role="alert">
+      {{ offlineMessage }}
+    </div>
 
     <!-- 参考图 1 中央主舞台：左侧 5 栏交互 100% 统一（全部在右侧页内切换！） -->
     <main class="os1-stage" aria-label="学习机桌面主区域">
@@ -302,7 +323,11 @@ function getStarsLit(done: number, total: number): number {
               <span class="os1-plan-emblem orange" aria-hidden="true">📖</span>
             </button>
 
-            <a class="os1-plan-row" :href="state.subjectLinks.english">
+            <a
+              class="os1-plan-row"
+              :href="state.subjectLinks.english"
+              @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
+            >
               <div class="os1-plan-copy">
                 <strong class="os1-plan-time">10 分钟</strong>
                 <span class="os1-plan-name">
@@ -312,6 +337,9 @@ function getStarsLit(done: number, total: number): number {
                     class="os1-done-chip"
                   >
                     待巩固 {{ englishSummary.dueReviews }}
+                  </em>
+                  <em v-else-if="bootMode === 'offline-cached'" class="os1-offline-chip">
+                    恢复联网后可用
                   </em>
                 </span>
               </div>
@@ -467,9 +495,16 @@ function getStarsLit(done: number, total: number): number {
               <span class="os1-live-pill">待核对 {{ mathSummary.pendingPapers }} 份</span>
               <span class="os1-live-pill">今日到期复习 {{ mathSummary.dueReviews }} 题</span>
             </template>
+            <span v-else-if="bootMode === 'offline-cached'" class="os1-live-pill">
+              离线模式 · 恢复联网后可同步查看
+            </span>
             <span v-else class="os1-live-pill">拍卷上传 · 叠框核对 · 错题间隔复习 · 清洁 A4 打印</span>
           </div>
-          <a class="os2-parent-mini-link" :href="state.subjectLinks.mathMistakes">
+          <a
+            class="os2-parent-mini-link"
+            :href="state.subjectLinks.mathMistakes"
+            @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
+          >
             进入数学错题本 →
           </a>
         </div>
@@ -486,6 +521,7 @@ function getStarsLit(done: number, total: number): number {
             class="os2-chamfer-btn cyan"
             style="min-width: auto; padding: 9px 22px;"
             :href="state.subjectLinks.english"
+            @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
           >
             进入完整英语岛 →
           </a>
@@ -501,19 +537,27 @@ function getStarsLit(done: number, total: number): number {
               <span class="os1-live-pill">待巩固错题 {{ englishSummary.dueReviews }} 题</span>
             </template>
             <span v-else-if="englishSummary.status === 'loading'" class="os1-live-pill">
-              正在同步本机英语登录状态…
+              正在同步云端英语状态…
             </span>
             <span v-else class="os1-live-pill">
-              未登录账号 · 进入英语岛可登录后同步记录，或直接本机演示体验
+              当前离线 · 英语成长岛恢复联网后可用
             </span>
           </div>
-          <a class="os2-parent-mini-link" :href="joinSubjectHash(state.subjectLinks.english, '#/review')">
+          <a
+            class="os2-parent-mini-link"
+            :href="joinSubjectHash(state.subjectLinks.english, '#/review')"
+            @click.prevent="emit('openSubmodule', joinSubjectHash(state.subjectLinks.english, '#/review'), '英语错题巩固')"
+          >
             错题巩固 →
           </a>
         </div>
 
         <div class="os1-inline-three">
-          <a class="os2-pillar cyan compact" :href="joinSubjectHash(state.subjectLinks.english, '#/curriculum')">
+          <a
+            class="os2-pillar cyan compact"
+            :href="joinSubjectHash(state.subjectLinks.english, '#/curriculum')"
+            @click.prevent="emit('openSubmodule', joinSubjectHash(state.subjectLinks.english, '#/curriculum'), '4A 校内同步课本')"
+          >
             <div class="os2-pillar-art"><TabletIcons name="english" :size="96" /></div>
             <h3 class="os2-pillar-title">4A 校内同步课本</h3>
             <div class="os2-pillar-stats">
@@ -523,7 +567,11 @@ function getStarsLit(done: number, total: number): number {
             <span class="os2-chamfer-btn cyan">去听课本 →</span>
           </a>
 
-          <a class="os2-pillar violet compact" :href="joinSubjectHash(state.subjectLinks.english, '#/reading')">
+          <a
+            class="os2-pillar violet compact"
+            :href="joinSubjectHash(state.subjectLinks.english, '#/reading')"
+            @click.prevent="emit('openSubmodule', joinSubjectHash(state.subjectLinks.english, '#/reading'), '英语阅读书架')"
+          >
             <div class="os2-pillar-art"><TabletIcons name="report" :size="96" /></div>
             <h3 class="os2-pillar-title">英语阅读书架</h3>
             <div class="os2-pillar-stats">
@@ -533,7 +581,11 @@ function getStarsLit(done: number, total: number): number {
             <span class="os2-chamfer-btn violet">去看书架 →</span>
           </a>
 
-          <a class="os2-pillar amber compact" :href="joinSubjectHash(state.subjectLinks.english, '#/games')">
+          <a
+            class="os2-pillar amber compact"
+            :href="joinSubjectHash(state.subjectLinks.english, '#/games')"
+            @click.prevent="emit('openSubmodule', joinSubjectHash(state.subjectLinks.english, '#/games'), '英语游戏乐园')"
+          >
             <div class="os2-pillar-art"><TabletIcons name="logic" :size="96" /></div>
             <h3 class="os2-pillar-title">英语游戏乐园</h3>
             <div class="os2-pillar-stats">
@@ -555,11 +607,15 @@ function getStarsLit(done: number, total: number): number {
             </p>
           </div>
           <div class="os1-inline-actions">
-            <a class="os2-parent-mini-link" :href="state.subjectLinks.mathMistakes">
+            <a
+              class="os2-parent-mini-link"
+              :href="state.subjectLinks.mathMistakes"
+              @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
+            >
               📄 数学错题与打印 →
             </a>
             <button type="button" class="os2-parent-mini-link" @click="emit('openParentCorner')">
-              ⚙️ 家长角设置
+              ⚙️ 家庭与账号中心
             </button>
           </div>
         </div>
@@ -574,14 +630,18 @@ function getStarsLit(done: number, total: number): number {
               🎧 英语：{{
                 englishSummary.status === 'connected'
                   ? `${englishSummary.childName} · 近7天${englishSummary.weekTasks}任务 · 待巩固${englishSummary.dueReviews}题`
-                  : '未登录（点击英语页登录同步）'
+                  : englishSummary.status === 'loading'
+                    ? '正在同步…'
+                    : '离线模式 · 恢复联网后同步'
               }}
             </span>
             <span class="os1-live-pill">
               📄 数学错题：{{
                 mathSummary.status === 'connected'
                   ? `${mathSummary.childName} · 待核对${mathSummary.pendingPapers}份 · 到期复习${mathSummary.dueReviews}题`
-                  : '家长未登录（点击右上角进入）'
+                  : mathSummary.status === 'loading'
+                    ? '正在同步…'
+                    : '离线模式 · 恢复联网后同步'
               }}
             </span>
           </div>
@@ -665,7 +725,11 @@ function getStarsLit(done: number, total: number): number {
         <span class="os1-dock-label">语文阅读</span>
       </button>
 
-      <a class="os1-dock-item" :href="state.subjectLinks.english">
+      <a
+        class="os1-dock-item"
+        :href="state.subjectLinks.english"
+        @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
+      >
         <span class="os1-dock-tile coral">
           <TabletIcons name="dock-english" :size="46" />
         </span>

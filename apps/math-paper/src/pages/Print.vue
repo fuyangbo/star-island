@@ -28,11 +28,11 @@ let key = crypto.randomUUID();
 async function load() {
   try {
     const result = await request<{ items: Item[]; total: number }>(
-      '/mistakes?childId=' + auth.selectedId + '&page=' + page.value,
+      '/math/mistakes?childId=' + auth.selectedId + '&page=' + page.value,
     );
     items.value = result.items;
     total.value = result.total;
-    jobs.value = (await request<{ items: Job[] }>('/print-jobs')).items;
+    jobs.value = (await request<{ items: Job[] }>('/math/print-jobs')).items;
   } catch (e) {
     error.value = (e as Error).message;
   }
@@ -46,7 +46,9 @@ async function generate() {
   busy.value = true;
   error.value = '';
   try {
-    const job = await request<{ id: string; status: string }>('/print-jobs', {
+    const job = await request<{ id: string; status: string }>(
+      '/math/print-jobs',
+      {
       method: 'POST',
       body: JSON.stringify({
         childId: auth.selectedId,
@@ -169,12 +171,12 @@ function changed() {
           <p class="small">{{ new Date(job.createdAt).toLocaleString() }}</p>
           <div v-if="job.status === 'ready'" class="actions">
             <a
-              :href="apiUrl(`/print-jobs/${job.id}/worksheet`)"
+              :href="apiUrl(`/math/print-jobs/${job.id}/worksheet`)"
               target="_blank"
               rel="noopener"
               >孩子练习卷 PDF</a
             ><a
-              :href="apiUrl(`/print-jobs/${job.id}/answers`)"
+              :href="apiUrl(`/math/print-jobs/${job.id}/answers`)"
               target="_blank"
               rel="noopener"
               >家长答案 PDF</a

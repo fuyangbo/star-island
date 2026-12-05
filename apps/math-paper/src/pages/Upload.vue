@@ -57,7 +57,7 @@ async function save() {
   auth.selectedId = childId.value;
   if (!childId.value) throw new Error('请先在设置中创建孩子档案');
   if (!detail.value) {
-    const result = await request<{ paper: { id: string } }>('/papers', {
+    const result = await request<{ paper: { id: string } }>('/math/papers', {
       method: 'POST',
       body: JSON.stringify({
         ...metadata(),
@@ -72,7 +72,7 @@ async function save() {
         query: { draft: result.paper.id },
       });
   } else {
-    await request(`/papers/${detail.value.id}`, {
+    await request(`/math/papers/${detail.value.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ ...metadata(), revision: detail.value.revision }),
     });
@@ -139,7 +139,7 @@ async function analyze() {
   });
 }
 async function rotate(page: PaperPageView) {
-  await request(`/papers/${detail.value!.id}/pages/${page.id}`, {
+  await request(`/math/papers/${detail.value!.id}/pages/${page.id}`, {
     method: 'PATCH',
     body: JSON.stringify({
       revision: page.revision,
@@ -151,7 +151,7 @@ async function rotate(page: PaperPageView) {
 async function reorder(index: number, delta: number) {
   const ids = detail.value!.pages.map((p) => p.id);
   [ids[index], ids[index + delta]] = [ids[index + delta]!, ids[index]!];
-  await request(`/papers/${detail.value!.id}/pages/order`, {
+  await request(`/math/papers/${detail.value!.id}/pages/order`, {
     method: 'PATCH',
     body: JSON.stringify({ revision: detail.value!.revision, pageIds: ids }),
   });
@@ -159,7 +159,7 @@ async function reorder(index: number, delta: number) {
 }
 async function remove(page: PaperPageView) {
   if (!confirm('删除这一页？已有题目的页面不能删除。')) return;
-  await request(`/papers/${detail.value!.id}/pages/${page.id}`, {
+  await request(`/math/papers/${detail.value!.id}/pages/${page.id}`, {
     method: 'DELETE',
     body: JSON.stringify({ revision: page.revision }),
   });

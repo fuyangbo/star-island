@@ -4,6 +4,7 @@ import type {
   StarIslandState,
   SubjectLinks
 } from '../types/game';
+import type { PortalCloudState } from '../utils/authClient';
 import { readSharedEyeCare, writeSharedEyeCare } from '../utils/eyeCareSync';
 
 export const STORAGE_KEY = 'star-island:v1';
@@ -59,9 +60,20 @@ export function toggleSoundEnabled(state: StarIslandState): StarIslandState {
   };
 }
 
+function hasControlCharacters(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function sanitizeSubjectUrl(input: string, fallback: string): string {
+  if (!input || hasControlCharacters(input)) return fallback;
   const trimmed = input.trim();
-  if (!trimmed) return fallback;
+  if (!trimmed || hasControlCharacters(trimmed)) return fallback;
   if (trimmed.startsWith('/')) {
     if (trimmed.startsWith('//') || trimmed.includes('\\')) {
       return fallback;
@@ -403,4 +415,108 @@ export function saveStateToBrowser(state: StarIslandState): void {
   } catch {
     // 忽略隐私模式或配额异常，不打断游戏体验
   }
+}
+
+const UNSAFE_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function clampPortalGrade(grade?: number): GradeLevel {
+  if (typeof grade !== 'number' || !Number.isFinite(grade)) return 4;
+  const normalized = Math.trunc(grade);
+  if (normalized <= 4) return 4;
+  if (normalized >= 6) return 6;
+  return 5;
+}
+
+function dedupeValidDates(dates: readonly string[]): string[] {
+  const set = new Set<string>();
+  for (const item of dates) {
+    const trimmed = item.trim();
+    if (DATE_RE.test(trimmed)) set.add(trimmed);
+  }
+  return Array.from(set).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+export function toPortalCloudState(state: StarIslandState): PortalCloudState {
+  const completedLevels: PortalCloudState['completedLevels'] = {};
+  for (const [levelId, rec] of Object.entries(state.completedLevels)) {
+    const cleanId = levelId.trim().slice(0, 64);
+    if (!cleanId || UNSAFE_RECORD_KEYS.has(cleanId) || !rec) continue;
+    completedLevels[cleanId] = {
+      completedAt: (rec.completedAt || getLocalDateKey()).trim().slice(0, 40) || getLocalDateKey(),
+      attempts: Math.max(0, Math.min(100_000, Math.trunc(rec.attempts || 0))),
+      starsEarned: Math.max(0, Math.min(10, Math.trunc(rec.starsEarned || 0)))
+    };
+  }
+
+  const completedStoryIds = Array.from(
+    new Set(
+      state.chinese.completedStoryIds
+        .map((id) => id.trim().slice(0, 64))
+        .filter((id) => id.length > 0 && !UNSAFE_RECORD_KEYS.has(id))
+    )
+  ).slice(0, 200);
+
+  const storyNotes: Record<string, string> = {};
+  for (const [storyId, note] of Object.entries(state.chinese.storyNotes)) {
+    const cleanId = storyId.trim().slice(0, 64);
+    const cleanNote = typeof note === 'string' ? note.trim().slice(0, 1000) : '';
+    if (!cleanId || UNSAFE_RECORD_KEYS.has(cleanId) || !cleanNote) continue;
+    storyNotes[cleanId] = cleanNote;
+  }
+
+  const favoriteSentences = Array.from(
+    new Set(
+      state.chinese.favoriteSentences
+        .map((s) => s.trim().slice(0, 200))
+        .filter((s) => s.length > 0)
+    )
+  ).slice(0, 200);
+
+  return {
+    currentGrade: clampPortalGrade(state.currentGrade),
+    totalStars: Math.max(0, Math.min(1_000_000, Math.trunc(state.totalStars || 0))),
+    teacherRoundsCompleted: Math.max(
+      0,
+      Math.min(100_000, Math.trunc(state.teacherRoundsCompleted || 0))
+    ),
+    completedLevels,
+    chinese: {
+      completedStoryIds,
+      storyNotes,
+      favoriteSentences,
+      readingDates: dedupeValidDates(state.chinese.readingDates)
+    },
+    dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
+    preferences: {
+      soundEnabled: state.soundEnabled !== false,
+      eyeCareMode: state.eyeCareMode === true
+    }
+  };
+}
+
+export function applyPortalCloudState(
+  base: StarIslandState,
+  cloud: PortalCloudState,
+  childNickname?: string
+): StarIslandState {
+  const cleanedName = childNickname ? childNickname.trim().slice(0, 16) : '';
+  return {
+    ...base,
+    version: 1,
+    childName: cleanedName || base.childName,
+    currentGrade: clampPortalGrade(cloud.currentGrade),
+    totalStars: Math.max(0, Math.trunc(cloud.totalStars)),
+    teacherRoundsCompleted: Math.max(0, Math.trunc(cloud.teacherRoundsCompleted)),
+    completedLevels: { ...cloud.completedLevels },
+    chinese: {
+      completedStoryIds: [...cloud.chinese.completedStoryIds],
+      storyNotes: { ...cloud.chinese.storyNotes },
+      favoriteSentences: [...cloud.chinese.favoriteSentences],
+      readingDates: [...cloud.chinese.readingDates]
+    },
+    dailyPlayDates: [...cloud.dailyPlayDates],
+    soundEnabled: cloud.preferences.soundEnabled !== false,
+    eyeCareMode: cloud.preferences.eyeCareMode === true
+  };
 }

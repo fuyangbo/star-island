@@ -15,6 +15,7 @@ const props = defineProps<{
   state: StarIslandState;
   englishSummary?: EnglishLiveSummary;
   mathSummary?: MathLiveSummary;
+  offlineMode?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -23,6 +24,7 @@ const emit = defineEmits<{
   openParentCorner: [];
   toggleEyeCare: [];
   toggleSound: [];
+  openSubmodule: [href: string, label: string];
 }>();
 
 const totalLevels =
@@ -104,7 +106,11 @@ const gradeSummaries = computed(() =>
           🌿 {{ state.eyeCareMode ? '护眼开' : '护眼' }}
         </button>
 
-        <a class="os2-badge-pill pink" :href="state.subjectLinks.mathMistakes">
+        <a
+          class="os2-badge-pill pink"
+          :href="state.subjectLinks.mathMistakes"
+          @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
+        >
           <span class="os2-badge-icon">
             <TabletIcons name="badge-star" :size="34" />
           </span>
@@ -115,7 +121,7 @@ const gradeSummaries = computed(() =>
           <span class="os2-badge-icon">
             <TabletIcons name="badge-parent" :size="34" />
           </span>
-          <span>家长角设置</span>
+          <span>家庭与账号中心</span>
         </button>
       </div>
     </header>
@@ -137,6 +143,37 @@ const gradeSummaries = computed(() =>
         <div class="os2-metric-tile violet">
           <small>👩‍🏫 小老师出题局数</small>
           <strong>{{ state.teacherRoundsCompleted }} 次</strong>
+        </div>
+      </section>
+
+      <section class="os1-live-strip light" aria-label="语数外跨科云端同步摘要">
+        <div class="os1-live-pills">
+          <strong>🌐 语数外云端同步摘要</strong>
+          <span class="os1-live-pill">
+            📖 语文精读：已读 {{ state.chinese.completedStoryIds.length }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条
+          </span>
+          <span class="os1-live-pill">
+            🎧 英语成长岛：{{
+              englishSummary?.status === 'connected'
+                ? `${englishSummary.childName} · 近7天任务 ${englishSummary.weekTasks} 次 · 测验达标 ${englishSummary.masteredLessons} 课 · 待巩固 ${englishSummary.dueReviews} 题`
+                : englishSummary?.status === 'loading'
+                  ? '正在加载英语进度…'
+                  : offlineMode || englishSummary?.status === 'offline'
+                    ? '离线模式 · 恢复联网后可同步查看'
+                    : '未同步'
+            }}
+          </span>
+          <span class="os1-live-pill">
+            📄 数学整卷错题：{{
+              mathSummary?.status === 'connected'
+                ? `${mathSummary.childName} · 试卷 ${mathSummary.paperCount} 份 · 待核对 ${mathSummary.pendingPapers} 份 · 到期复习 ${mathSummary.dueReviews} 题`
+                : mathSummary?.status === 'loading'
+                  ? '正在加载数学进度…'
+                  : offlineMode || mathSummary?.status === 'offline'
+                    ? '离线模式 · 恢复联网后可同步查看'
+                    : '未同步'
+            }}
+          </span>
         </div>
       </section>
 
@@ -222,20 +259,28 @@ const gradeSummaries = computed(() =>
 
       <section class="os2-parent-strip">
         <div>
-          <strong>👨‍👩‍👧 家长管理工具箱</strong>
+          <strong>👨‍👩‍👧 家庭与账号中心</strong>
           <span>
-            语文阅读与数学思维 54 关全本地存储；如需进入站内英语成长岛、数学整卷错题与 A4 打印或备份本机进度，请点右侧。
+            语文与数学思维支持离线伴学并自动合并上云；英语成长岛、数学整卷错题与成员邀请请从右侧进入。
           </span>
         </div>
         <div class="os2-parent-strip-actions">
-          <a class="btn btn-sky" :href="state.subjectLinks.mathMistakes">
+          <a
+            class="btn btn-sky"
+            :href="state.subjectLinks.mathMistakes"
+            @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
+          >
             📄 数学错题与打印 →
           </a>
-          <a class="btn btn-soft" :href="state.subjectLinks.english">
+          <a
+            class="btn btn-soft"
+            :href="state.subjectLinks.english"
+            @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
+          >
             🎧 英语成长岛 →
           </a>
           <button type="button" class="btn btn-soft" @click="emit('openParentCorner')">
-            ⚙️ 家长角设置
+            ⚙️ 家庭与账号中心
           </button>
         </div>
       </section>

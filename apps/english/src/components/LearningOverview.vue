@@ -25,9 +25,9 @@ function audioReady(event:Event){const audio=event.target as HTMLAudioElement;au
 const lesson=computed(()=>data.value?.lessons.find(item=>item.id===props.lessonId));
 function start(kind:'listen'|'read'|'quiz'){if(!props.lessonId){window.location.hash='/curriculum?next='+kind;return;}if(kind==='quiz')emit('quiz',props.lessonId);else emit('study',kind,props.lessonId);}
 const date=(time:number)=>new Date(time).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'});
-async function load(){const id=account.child.value?.id;const version=++generation;data.value=null;result.value=null;selected.value='';error.value='';busy.value=false;if(!id)return;try{const value=await api<Overview>('/children/'+id+'/overview');if(version===generation)data.value=value;}catch(e){if(version===generation)error.value=e instanceof Error?e.message:'加载失败';}}
+async function load(){const id=account.child.value?.id;const version=++generation;data.value=null;result.value=null;selected.value='';error.value='';busy.value=false;if(!id)return;try{const value=await api<Overview>('/english/children/'+id+'/overview');if(version===generation)data.value=value;}catch(e){if(version===generation)error.value=e instanceof Error?e.message:'加载失败';}}
 watch(()=>account.child.value?.id,()=>void load(),{immediate:true});
-async function answer(){const item=current.value;const id=account.child.value?.id;if(!item||!id||!selected.value||busy.value)return;const version=generation;busy.value=true;error.value='';try{const value=await api<NonNullable<typeof result.value>>('/children/'+id+'/reviews/'+item.key,'POST',{choice:selected.value,sourceAttempt:item.sourceAttempt,version:item.version});if(version===generation){result.value=value;reviewed.value++;}}catch(e){if(version===generation)error.value=e instanceof Error?e.message:'保存失败';}finally{if(version===generation)busy.value=false;}}
+async function answer(){const item=current.value;const id=account.child.value?.id;if(!item||!id||!selected.value||busy.value)return;const version=generation;busy.value=true;error.value='';try{const value=await api<NonNullable<typeof result.value>>('/english/children/'+id+'/reviews/'+item.key,'POST',{choice:selected.value,sourceAttempt:item.sourceAttempt,version:item.version});if(version===generation){result.value=value;reviewed.value++;}}catch(e){if(version===generation)error.value=e instanceof Error?e.message:'保存失败';}finally{if(version===generation)busy.value=false;}}
 </script>
 <template>
 <section class="panel learning-overview" :class="{ 'route-overview': mode==='route' }">
@@ -39,7 +39,7 @@ async function answer(){const item=current.value;const id=account.child.value?.i
     <button @click="emit('review')"><span class="trail-art trail-review" aria-hidden="true"></span><strong>错题巩固 <small v-if="data?.due">{{ data.due }}</small></strong></button>
   </div>
   <p v-if="mode==='route' && !lessonId" class="trail-note">先选一个章节，开启今天的学习之旅。</p>
-  <p v-if="!account.child.value" class="muted">登录并选择孩子后，可保存测验、安排错题复习和查看学习报告。</p>
+  <p v-if="!account.child.value" class="muted">请先在学习机家庭中心添加或选择孩子档案，即可保存测验与错题。</p>
   <p v-else-if="!data && !error" role="status">正在加载学习记录…</p>
   <p v-if="error" role="alert" class="error-message">{{ error }} <button class="text-button" @click="load">重新加载</button></p>
   <template v-if="data">
@@ -50,7 +50,7 @@ async function answer(){const item=current.value;const id=account.child.value?.i
       <article v-if="current" :key="current.key" class="review-question">
         <p class="game-eyebrow">{{ data.lessons.find(l=>l.id===current?.lessonId)?.title }} · {{ current.question.skill }} · 课本第 {{ current.question.page }} 页</p>
         <h3>{{ current.question.prompt }}</h3>
-        <audio ref="reviewAudio" controls preload="metadata" aria-label="错题复习音频" :src="current.question.audio.kind==='practice'?assetUrl('/audio/games/'+current.question.audio.file):apiUrl('/children/'+account.child.value?.id+'/textbook-audio/4a/'+current.question.audio.track)" @error="audioError=true" @loadedmetadata="audioReady" />
+        <audio ref="reviewAudio" controls preload="metadata" aria-label="错题复习音频" :src="current.question.audio.kind==='practice'?assetUrl('/audio/games/'+current.question.audio.file):apiUrl('/english/children/'+account.child.value?.id+'/textbook-audio/4a/'+current.question.audio.track)" @error="audioError=true" @loadedmetadata="audioReady" />
         <p v-if="audioDuration && !audioError" class="footnote">录音 {{ audioDuration.toFixed(2) }} 秒 · 0.75 倍速{{ audioDuration<1?' · 不足一秒的短音频，播放器可能显示 0:00':'' }}</p>
         <p v-if="audioError" role="alert" class="error-message">录音暂时没加载成功，请检查网络后重试。<button class="text-button" @click="retryAudio">重新加载录音</button></p>
         <p class="footnote">{{ current.question.source }}</p>

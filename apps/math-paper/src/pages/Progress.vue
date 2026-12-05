@@ -34,7 +34,9 @@ const errorText = computed(() => {
 async function load() {
   clearTimeout(timer);
   try {
-    const next = await request<Progress>(`/papers/${route.params.id}/progress`);
+    const next = await request<Progress>(
+      `/math/papers/${route.params.id}/progress`,
+    );
     if (!alive) return;
     data.value = next;
     error.value = '';
@@ -82,7 +84,7 @@ async function cancel() {
   busy.value = true;
   error.value = '';
   try {
-    await request(`/papers/${route.params.id}/cancel-analysis`, {
+    await request(`/math/papers/${route.params.id}/cancel-analysis`, {
       method: 'POST',
     });
     returnToReview = false;

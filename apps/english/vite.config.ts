@@ -7,11 +7,7 @@ export default defineConfig({
   plugins: [vue(), tailwind()],
   server: {
     proxy: {
-      '/api': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000',
-      '/english-api': {
-        target: process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000',
-        rewrite: (path) => path.replace(/^\/english-api/, '/api'),
-      },
+      '/api': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3016',
     },
   },
 });

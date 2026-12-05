@@ -1,48 +1,64 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { apiUrl, request, rewriteExportJson } from '../api/client';
+import {
+  apiUrl,
+  redirectToPortalLogin,
+  request,
+  setCsrfToken,
+} from '../api/client';
 import { useAuth } from '../stores/auth';
-import { useRouter } from 'vue-router';
+
 const auth = useAuth(),
-  router = useRouter(),
   current = ref(''),
   next = ref(''),
   error = ref(''),
   message = ref(''),
   busy = ref(false);
+
 async function password() {
   busy.value = true;
   error.value = '';
+  message.value = '';
   try {
-    await request('/auth/password', {
-      method: 'POST',
-      body: JSON.stringify({
-        currentPassword: current.value,
-        newPassword: next.value,
-      }),
-    });
+    const res = await request<{ ok: boolean; csrfToken?: string }>(
+      '/auth/password',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: current.value,
+          newPassword: next.value,
+        }),
+      },
+    );
+    if (res.csrfToken) {
+      setCsrfToken(res.csrfToken);
+    }
     current.value = '';
     next.value = '';
-    await auth.logout();
-    await router.push('/login');
+    await auth.load();
+    message.value = '密码已修改，其他设备登录已自动退出';
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
     busy.value = false;
   }
 }
+
 async function deleteChild(id: string) {
+  if (!auth.isFamilyOwner) return;
   if (
     !confirm('永久删除这个孩子的全部试卷、错题、复习及关联打印文件？无法恢复。')
   )
     return;
-  const password = prompt('请输入当前登录密码确认删除：');
-  if (!password) return;
+  const pwd = prompt('请输入当前登录密码确认删除：');
+  if (!pwd) return;
   busy.value = true;
+  error.value = '';
+  message.value = '';
   try {
     await request('/children/' + id, {
       method: 'DELETE',
-      body: JSON.stringify({ password, confirm: 'DELETE' }),
+      body: JSON.stringify({ password: pwd, confirm: 'DELETE' }),
     });
     await auth.loadChildren();
     message.value = '孩子数据已删除';
@@ -52,17 +68,21 @@ async function deleteChild(id: string) {
     busy.value = false;
   }
 }
+
 async function exportData() {
   busy.value = true;
   error.value = '';
   try {
-    const response = await fetch(apiUrl('/data/export'), {
+    const response = await fetch(apiUrl('/math/data/export'), {
       credentials: 'same-origin',
     });
+    if (response.status === 401) {
+      redirectToPortalLogin();
+      return;
+    }
     if (!response.ok) throw new Error('导出失败，请重新登录后重试');
     const raw = await response.text();
-    const rewritten = rewriteExportJson(raw);
-    const blob = new Blob([rewritten], {
+    const blob = new Blob([raw], {
       type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -79,6 +99,7 @@ async function exportData() {
   }
 }
 </script>
+
 <template>
   <section class="editor-panel settings-card">
     <h2>账号与数据</h2>
@@ -102,7 +123,7 @@ async function exportData() {
         maxlength="128"
         required
       /><button :disabled="busy" class="primary-link settings-submit">
-        更改密码并重新登录
+        更改密码（其他设备将退出登录）
       </button>
     </form>
     <button
@@ -117,10 +138,10 @@ async function exportData() {
       包含试卷、审核和复习记录。原图通过导出中的私有链接单独下载；备份不包含密钥或密码。
     </p>
     <details
-      v-if="auth.children.length"
+      v-if="auth.isFamilyOwner && auth.children.length"
       class="settings-details settings-danger"
     >
-      <summary>删除孩子数据<span>永久删除，请谨慎操作</span></summary>
+      <summary>删除孩子数据<span>仅家庭创建者可操作，永久删除不可恢复</span></summary>
       <ul class="children-list settings-delete-list">
         <li v-for="c in auth.children" :key="c.id">
           <span>{{ c.nickname }}</span
@@ -130,5 +151,8 @@ async function exportData() {
         </li>
       </ul>
     </details>
+    <p v-else-if="auth.children.length" class="small">
+      仅家庭创建者可删除孩子档案；如需管理家庭成员或邀请，请前往学习机「家庭与账号中心」。
+    </p>
   </section>
 </template>

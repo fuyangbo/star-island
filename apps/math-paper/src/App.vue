@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { useAuth } from './stores/auth';
+
 const route = useRoute();
-const router = useRouter();
 const auth = useAuth();
 const loginPage = computed(() => route.path === '/login');
 const SHARED_EYECARE_KEY = 'star-os:eyecare';
 const eyeCare = ref(false);
+
 function toggleEyeCare() {
   eyeCare.value = !eyeCare.value;
   document.body.classList.toggle('eye-care', eyeCare.value);
@@ -18,6 +19,7 @@ function toggleEyeCare() {
     // ignore storage errors
   }
 }
+
 try {
   const savedEye =
     localStorage.getItem(SHARED_EYECARE_KEY) ??
@@ -29,6 +31,7 @@ try {
 } catch {
   // ignore storage errors
 }
+
 const links = [
   { path: '/', label: '首页' },
   { path: '/mistakes', label: '错题库' },
@@ -36,15 +39,12 @@ const links = [
   { path: '/print', label: '打印' },
   { path: '/settings', label: '设置' },
 ];
+
 async function logout() {
-  try {
-    await auth.logout();
-    await router.push('/login');
-  } catch {
-    alert('退出失败，请稍后重试');
-  }
+  await auth.logout();
 }
 </script>
+
 <template>
   <div :class="['app', { 'login-page': loginPage }]">
     <aside v-if="!loginPage" class="sidebar">
@@ -81,7 +81,7 @@ async function logout() {
         <RouterView />
       </main>
       <footer v-if="!loginPage" class="footnote">
-        家庭学习版 · V1 · AI 建议须由家长确认
+        家庭学习版 · 统一单点登录 · AI 建议须由家长确认
       </footer>
     </div>
     <nav v-if="!loginPage" class="bottom-nav" aria-label="移动端导航">

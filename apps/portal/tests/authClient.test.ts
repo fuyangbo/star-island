@@ -1,0 +1,236 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ACTIVE_CHILD_KEY,
+  CACHED_SESSION_KEY,
+  DIRTY_SYNC_KEY,
+  PORTAL_STORAGE_KEY,
+  logoutAndWipe,
+  readCachedSession,
+  resolveBootMode,
+  sanitizeNextPath,
+  savePortalStateWithConflictFallback,
+  setCsrfToken,
+  writeCachedSession,
+  type AuthMeFetchOutcome,
+  type PortalCloudState
+} from '../src/utils/authClient';
+
+function createMemoryStorage(initial: Record<string, string> = {}) {
+  const map = new Map<string, string>(Object.entries(initial));
+  return {
+    map,
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+    removeItem: (key: string) => {
+      map.delete(key);
+    }
+  };
+}
+
+function samplePortalCloudState(overrides: Partial<PortalCloudState> = {}): PortalCloudState {
+  return {
+    currentGrade: 4,
+    totalStars: 5,
+    teacherRoundsCompleted: 1,
+    completedLevels: {
+      'bal-g4-1': { completedAt: '2026-12-04', attempts: 1, starsEarned: 2 }
+    },
+    chinese: {
+      completedStoryIds: ['walking-tree'],
+      storyNotes: { 'walking-tree': '小鹿很有爱心' },
+      favoriteSentences: ['春天的校园'],
+      readingDates: ['2026-12-04']
+    },
+    dailyPlayDates: ['2026-12-04'],
+    preferences: {
+      soundEnabled: true,
+      eyeCareMode: false
+    },
+    ...overrides
+  };
+}
+
+describe('authClient', () => {
+  it('test_sanitizeNextPath_allows_submodules_and_blocks_open_redirects', () => {
+    expect(sanitizeNextPath('/english/')).toBe('/english/');
+    expect(sanitizeNextPath('/english')).toBe('/english');
+    expect(sanitizeNextPath('/english/#/lesson/4a-u1')).toBe('/english/#/lesson/4a-u1');
+    expect(sanitizeNextPath('/math-paper/')).toBe('/math-paper/');
+    expect(sanitizeNextPath('/math-paper')).toBe('/math-paper');
+    expect(sanitizeNextPath('/math-paper/mistakes')).toBe('/math-paper/mistakes');
+    expect(sanitizeNextPath('/math-paper/#/reviews/today')).toBe('/math-paper/#/reviews/today');
+
+    expect(sanitizeNextPath('//evil.example')).toBeNull();
+    expect(sanitizeNextPath('https://evil.example')).toBeNull();
+    expect(sanitizeNextPath('http://evil.example/english/')).toBeNull();
+    expect(sanitizeNextPath('/\tevil.example')).toBeNull();
+    expect(sanitizeNextPath('/english/\nevil')).toBeNull();
+    expect(sanitizeNextPath('/english/\x00evil')).toBeNull();
+    expect(sanitizeNextPath('/\\evil.example')).toBeNull();
+    expect(sanitizeNextPath('/english/../')).toBeNull();
+    expect(sanitizeNextPath('/english-evil/')).toBeNull();
+    expect(sanitizeNextPath('javascript:alert(1)')).toBeNull();
+    expect(sanitizeNextPath('/')).toBeNull();
+    expect(sanitizeNextPath('')).toBeNull();
+    expect(sanitizeNextPath(null)).toBeNull();
+  });
+
+  it('test_resolveBootMode_offline_fallback_and_logout_wipe', async () => {
+    const cached = {
+      userId: 'u1',
+      nickname: '爸爸',
+      activeChildId: 'c1',
+      childName: '小米'
+    };
+
+    const guestOutcome: AuthMeFetchOutcome = {
+      ok: true,
+      status: 200,
+      data: {
+        authenticated: false,
+        user: null,
+        families: [],
+        children: [],
+        csrfToken: ''
+      }
+    };
+    expect(resolveBootMode(guestOutcome, cached)).toBe('guest');
+    expect(resolveBootMode(guestOutcome, null)).toBe('guest');
+
+    const authedOutcome: AuthMeFetchOutcome = {
+      ok: true,
+      status: 200,
+      data: {
+        authenticated: true,
+        user: { id: 'u1', email: 'dad@example.com', nickname: '爸爸', role: 'parent' },
+        families: [{ id: 'f1', name: '小米家', role: 'owner', members: [] }],
+        children: [
+          {
+            id: 'c1',
+            familyId: 'f1',
+            nickname: '小米',
+            grade: 4,
+            textbookVersion: null,
+            englishProfile: {},
+            englishTasks: []
+          }
+        ],
+        csrfToken: 'csrf-123'
+      }
+    };
+    expect(resolveBootMode(authedOutcome, null)).toBe('authenticated');
+
+    const networkErrorOutcome: AuthMeFetchOutcome = {
+      ok: false,
+      status: 0,
+      networkError: true,
+      message: 'Network error'
+    };
+    expect(resolveBootMode(networkErrorOutcome, cached)).toBe('offline-cached');
+    expect(resolveBootMode(networkErrorOutcome, null)).toBe('guest');
+
+    for (const status of [502, 503, 504]) {
+      const gatewayOutcome: AuthMeFetchOutcome = { ok: false, status };
+      expect(resolveBootMode(gatewayOutcome, cached)).toBe('offline-cached');
+      expect(resolveBootMode(gatewayOutcome, null)).toBe('guest');
+    }
+
+    const storage = createMemoryStorage({
+      [PORTAL_STORAGE_KEY]: '{"version":1}',
+      [DIRTY_SYNC_KEY]: '1',
+      [ACTIVE_CHILD_KEY]: 'c1',
+      'star-os:eyecare': '1'
+    });
+    writeCachedSession(cached, storage);
+    expect(readCachedSession(storage)).toEqual(cached);
+
+    setCsrfToken('csrf-logout-test');
+    const fetcher = vi.fn(async () => new Response(null, { status: 204 }));
+    await logoutAndWipe(fetcher as unknown as typeof fetch, storage);
+
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: expect.objectContaining({
+          'X-CSRF-Token': 'csrf-logout-test'
+        })
+      })
+    );
+    expect(storage.getItem(CACHED_SESSION_KEY)).toBeNull();
+    expect(storage.getItem(PORTAL_STORAGE_KEY)).toBeNull();
+    expect(storage.getItem(DIRTY_SYNC_KEY)).toBeNull();
+    expect(storage.getItem(ACTIVE_CHILD_KEY)).toBeNull();
+    expect(storage.getItem('star-os:eyecare')).toBe('1');
+    expect(resolveBootMode(networkErrorOutcome, readCachedSession(storage))).toBe('guest');
+  });
+
+  it('test_put_409_triggers_merge_fallback', async () => {
+    setCsrfToken('csrf-sync-1');
+    const localState = samplePortalCloudState({ totalStars: 8 });
+    const mergedState = samplePortalCloudState({
+      totalStars: 11,
+      chinese: {
+        completedStoryIds: ['walking-tree', 'moon-boat'],
+        storyNotes: { 'walking-tree': '小鹿很有爱心' },
+        favoriteSentences: ['春天的校园'],
+        readingDates: ['2026-12-04', '2026-12-05']
+      }
+    });
+
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/portal/children/c1/state' && init?.method === 'PUT') {
+        return new Response(
+          JSON.stringify({
+            message: '云端进度已更新，请合并后重试',
+            state: mergedState,
+            revision: 7
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === '/api/portal/children/c1/merge' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            state: mergedState,
+            revision: 8,
+            updatedAt: '2026-12-05T00:00:00.000Z'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const result = await savePortalStateWithConflictFallback(
+      'c1',
+      5,
+      localState,
+      fetcher as unknown as typeof fetch
+    );
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenNthCalledWith(
+      1,
+      '/api/portal/children/c1/state',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-sync-1' })
+      })
+    );
+    expect(fetcher).toHaveBeenNthCalledWith(
+      2,
+      '/api/portal/children/c1/merge',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-sync-1' })
+      })
+    );
+    expect(result.revision).toBe(8);
+    expect(result.state.totalStars).toBe(11);
+    expect(result.mergedFromConflict).toBe(true);
+  });
+});

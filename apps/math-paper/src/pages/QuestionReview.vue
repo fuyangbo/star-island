@@ -91,7 +91,7 @@ async function action(fn: () => Promise<void>) {
 async function save(next = false) {
   await action(async () => {
     if (!question.value) return;
-    await request(`/questions/${question.value.id}`, {
+    await request(`/math/questions/${question.value.id}`, {
       method: 'PATCH',
       body: JSON.stringify({
         revision: question.value.revision,
@@ -118,7 +118,7 @@ async function save(next = false) {
 async function geometry() {
   await action(async () => {
     if (!question.value || !box.value) return;
-    await request(`/questions/${question.value.id}/geometry`, {
+    await request(`/math/questions/${question.value.id}/geometry`, {
       method: 'PATCH',
       body: JSON.stringify({
         revision: question.value.revision,
@@ -137,7 +137,7 @@ async function geometry() {
 async function clean() {
   await action(async () => {
     if (!question.value) return;
-    await request(`/questions/${question.value.id}/clean`, {
+    await request(`/math/questions/${question.value.id}/clean`, {
       method: 'PATCH',
       body: JSON.stringify({
         revision: question.value.revision,
@@ -155,7 +155,7 @@ async function remove() {
   if (!question.value || !confirm('删除这道题？已确认的题请先改为待定或忽略。'))
     return;
   await action(async () => {
-    await request(`/questions/${question.value!.id}`, {
+    await request(`/math/questions/${question.value!.id}`, {
       method: 'DELETE',
       body: JSON.stringify({
         revision: question.value!.revision,
@@ -177,7 +177,7 @@ async function split() {
     const q = question.value!,
       b = q.boundingBox,
       mid = (b.y1 + b.y2) / 2;
-    await request(`/questions/${q.id}/split`, {
+    await request(`/math/questions/${q.id}/split`, {
       method: 'POST',
       body: JSON.stringify({
         revision: q.revision,

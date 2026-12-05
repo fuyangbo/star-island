@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { buildApiUrl, buildAssetUrl, rewriteAppLink } from './paths';
+import { buildApiUrl, buildAssetUrl, normalizeBase } from './paths';
 
-describe('english web sub-path helpers', () => {
-  it('builds API URLs for root and sub-path deployments without double /api prefixes', () => {
+describe('english web unified /api and sub-path helpers', () => {
+  it('builds unified /api/* URLs without duplicating /api prefixes', () => {
     expect(buildApiUrl('/auth/me', '/api')).toBe('/api/auth/me');
-    expect(buildApiUrl('/auth/me', '/english-api')).toBe('/english-api/auth/me');
-    expect(buildApiUrl('/auth/me', '/english-api/')).toBe('/english-api/auth/me');
-    expect(buildApiUrl('/api/children/c1/textbook/4a', '/english-api')).toBe(
-      '/english-api/children/c1/textbook/4a'
+    expect(buildApiUrl('/auth/me', '/api/')).toBe('/api/auth/me');
+    expect(buildApiUrl('/english/children/c1/state', '/api')).toBe(
+      '/api/english/children/c1/state'
     );
-    expect(buildApiUrl('/english-api/children/c1/textbook/4a', '/english-api')).toBe(
-      '/english-api/children/c1/textbook/4a'
+    expect(buildApiUrl('/api/english/children/c1/textbook/4a/pages/2', '/api')).toBe(
+      '/api/english/children/c1/textbook/4a/pages/2'
+    );
+    expect(buildApiUrl('/api/english/children/c1/textbook-audio/4a/1', '/api')).toBe(
+      '/api/english/children/c1/textbook-audio/4a/1'
     );
   });
 
   it('builds static asset URLs for / and /english/ bases without duplicating prefix', () => {
+    expect(normalizeBase('/english')).toBe('/english/');
     expect(buildAssetUrl('/audio/garden-follow.m4a', '/')).toBe('/audio/garden-follow.m4a');
     expect(buildAssetUrl('/audio/garden-follow.m4a', '/english/')).toBe(
       '/english/audio/garden-follow.m4a'
@@ -24,21 +27,6 @@ describe('english web sub-path helpers', () => {
     );
     expect(buildAssetUrl('/english/audio/garden-follow.m4a', '/english/')).toBe(
       '/english/audio/garden-follow.m4a'
-    );
-  });
-
-  it('rewrites backend invite and child-binding links into the mounted sub-path idempotently', () => {
-    expect(rewriteAppLink('https://star.7niao.top/#/bind?code=123', '/english/')).toBe(
-      'https://star.7niao.top/english/#/bind?code=123'
-    );
-    expect(rewriteAppLink('https://star.7niao.top/#/invite?token=xyz', '/english/')).toBe(
-      'https://star.7niao.top/english/#/invite?token=xyz'
-    );
-    expect(rewriteAppLink('https://star.7niao.top/english/#/bind?code=123', '/english/')).toBe(
-      'https://star.7niao.top/english/#/bind?code=123'
-    );
-    expect(rewriteAppLink('https://english.7niao.top/#/bind?code=123', '/')).toBe(
-      'https://english.7niao.top/#/bind?code=123'
     );
   });
 });

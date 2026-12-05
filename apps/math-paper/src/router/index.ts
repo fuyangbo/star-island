@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
+import { redirectToPortalLogin } from '../api/client';
 import { useAuth } from '../stores/auth';
 import Login from '../pages/Login.vue';
 import Home from '../pages/Home.vue';
@@ -11,6 +12,7 @@ import Reviews from '../pages/Reviews.vue';
 import Print from '../pages/Print.vue';
 import MistakeDetail from '../pages/MistakeDetail.vue';
 import Settings from '../pages/Settings.vue';
+
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
@@ -21,7 +23,7 @@ export const router = createRouter({
       component: Upload,
       meta: {
         title: '上传试卷',
-        description: '支持已批改、未批改及混合试卷。整卷上传将在下一阶段开放。',
+        description: '支持已批改、未批改及混合试卷。',
       },
     },
     {
@@ -29,7 +31,7 @@ export const router = createRouter({
       component: Progress,
       meta: {
         title: '分析进度',
-        description: '本阶段尚未接入识别任务，不会调用云端 AI。',
+        description: '查看整卷自动识别进度。',
       },
     },
     {
@@ -37,8 +39,7 @@ export const router = createRouter({
       component: PaperReview,
       meta: {
         title: '整卷核对',
-        description:
-          '家长可逐题确认，并检查整卷是否漏题。审核流程将在后续阶段开放。',
+        description: '家长可逐题确认，并检查整卷是否漏题。',
       },
     },
     {
@@ -54,8 +55,7 @@ export const router = createRouter({
       component: Mistakes,
       meta: {
         title: '错题库',
-        description:
-          '只有家长确认为错的题目才会进入这里。错题管理将在后续阶段开放。',
+        description: '只有家长确认为错的题目才会进入这里。',
       },
     },
     {
@@ -71,8 +71,7 @@ export const router = createRouter({
       component: Reviews,
       meta: {
         title: '今日复习',
-        description:
-          '先由孩子独立作答，再由家长核验。复习安排将在后续阶段开放。',
+        description: '先由孩子独立作答，再由家长核验。',
       },
     },
     {
@@ -81,21 +80,39 @@ export const router = createRouter({
       meta: {
         title: 'A4 打印',
         description:
-          '只打印经过确认的清洁题面，孩子练习卷与家长答案页分别生成。打印将在后续阶段开放。',
+          '只打印经过确认的清洁题面，孩子练习卷与家长答案页分别生成。',
       },
     },
     { path: '/settings', component: Settings },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });
+
 router.beforeEach(async (to) => {
-  if (to.path === '/login') return true;
+  if (to.path === '/login') {
+    if (typeof window !== 'undefined') {
+      window.location.replace('/');
+    }
+    return false;
+  }
+
   const auth = useAuth();
-  if (!auth.user) {
+  if (!auth.loaded || !auth.user) {
+    const basePath =
+      typeof window !== 'undefined'
+        ? window.location.pathname + window.location.search
+        : '/math-paper/';
+    const targetNext =
+      to.fullPath && to.fullPath !== '/' ? `${basePath}#${to.fullPath}` : basePath;
     try {
-      await auth.load();
+      const ok = await auth.load();
+      if (!ok) {
+        redirectToPortalLogin(targetNext);
+        return false;
+      }
     } catch {
-      return '/login';
+      redirectToPortalLogin(targetNext);
+      return false;
     }
   }
   return true;

@@ -10,7 +10,7 @@ const track = ref(0); const rate = ref('0.75'); const continuous = ref(false); c
 const tracksExpanded=ref(false);
 const player = ref<HTMLAudioElement>(); const error = ref('');
 const current = computed(() => section.value?.tracks[track.value]);
-const url = computed(() => account.child.value && current.value ? apiUrl('/children/' + encodeURIComponent(account.child.value.id) + '/textbook-audio/4a/' + current.value.number) : '');
+const url = computed(() => account.child.value && current.value ? apiUrl('/english/children/' + encodeURIComponent(account.child.value.id) + '/textbook-audio/4a/' + current.value.number) : '');
 function pauseOtherAudio() { document.querySelectorAll('audio').forEach(audio => { if (audio !== player.value) audio.pause(); }); }
 function applyRate() { if (player.value) player.value.playbackRate = Number(rate.value); }
 async function play() {
@@ -29,7 +29,7 @@ onBeforeUnmount(() => { player.value?.pause(); });
 <template>
   <section v-if="section" class="textbook-audio" aria-label="课本音频播放器">
     <h3>课本音频 · {{ section.title }}</h3><p class="footnote">来自你提供的录音文件，按课本 CD 编号关联。请对照书本听读；这些音轨暂不显示逐词高亮。</p>
-    <div v-if="!account.child.value" class="account-notice">登录并选择孩子后，即可播放课本音频。<a href="#/parent">登录 / 注册</a></div>
+    <div v-if="!account.child.value" class="account-notice">请先在学习机家庭中心选择孩子档案，即可播放课本音频。<a href="/">前往家庭中心</a></div>
     <template v-else>
       <div class="textbook-now"><strong>CD {{ current?.number }} · {{ current?.part }} · {{ current?.label }}</strong><span>课本第 {{ current?.page }} 页</span></div>
       <audio ref="player" :src="url" controls preload="metadata" aria-label="课本原音频" @play="pauseOtherAudio" @loadedmetadata="applyRate" @ended="ended" @error="error = '课本音频加载失败，请检查登录和网络，或重新选择音轨。'" />

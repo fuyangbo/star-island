@@ -3,11 +3,35 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BALANCE_LEVELS, GRADE_META, POTION_LEVELS } from '../data/levels';
 import { DEFAULT_SUBJECT_LINKS, exportStateJson } from '../store/progressStore';
 import type { GradeLevel, StarIslandState, SubjectLinks } from '../types/game';
+import {
+  changePassword,
+  createChild,
+  createFamilyInvite,
+  deleteChild,
+  leaveFamily,
+  removeFamilyMember,
+  renameFamily,
+  revokeFamilyInvites,
+  transferFamilyOwner,
+  updateChild,
+  updateProfile,
+  type AuthUser,
+  type BootMode,
+  type FamilyInfo,
+  type UnifiedChild
+} from '../utils/authClient';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 
 const props = defineProps<{
   open: boolean;
   state: StarIslandState;
+  bootMode: BootMode;
+  user: AuthUser | null;
+  families: FamilyInfo[];
+  childrenList: UnifiedChild[];
+  activeChildId: string;
+  syncBusy?: boolean;
+  dirtySync?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -15,7 +39,11 @@ const emit = defineEmits<{
   updateProfile: [patch: { childName: string; currentGrade: GradeLevel }];
   updateLinks: [links: SubjectLinks];
   importJson: [raw: string];
-  resetProgress: [];
+  resyncFromCloud: [];
+  selectChild: [childId: string];
+  refreshAccount: [];
+  logout: [];
+  openSubmodule: [href: string, label: string];
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
@@ -24,9 +52,47 @@ const gradeInput = ref<GradeLevel>(props.state.currentGrade);
 const chineseUrl = ref(props.state.subjectLinks.chinese);
 const englishUrl = ref(props.state.subjectLinks.english);
 const mathMistakesUrl = ref(props.state.subjectLinks.mathMistakes);
+
+const parentNicknameInput = ref(props.user?.nickname ?? '');
+const familyNameInput = ref('');
+const newChildName = ref('');
+const newChildGrade = ref(4);
+const currentPasswordInput = ref('');
+const newPasswordInput = ref('');
+
+const deleteChildPassword = ref('');
+const deleteChildConfirm = ref('');
+const confirmLeaveFamily = ref(false);
+const pendingMemberAction = ref<{
+  userId: string;
+  nickname: string;
+  action: 'remove' | 'transfer';
+} | null>(null);
+
+const inviteLink = ref('');
+const busy = ref(false);
 const statusNotice = ref('');
-const confirmReset = ref(false);
+const errorNotice = ref('');
 let cleanupFallback: (() => void) | null = null;
+
+const isOffline = computed(() => props.bootMode !== 'authenticated');
+
+const activeChild = computed(
+  () =>
+    props.childrenList.find((c) => c.id === props.activeChildId) ??
+    props.childrenList[0] ??
+    null
+);
+
+const activeFamily = computed(() => {
+  if (activeChild.value) {
+    const matched = props.families.find((f) => f.id === activeChild.value!.familyId);
+    if (matched) return matched;
+  }
+  return props.families[0] ?? null;
+});
+
+const isFamilyOwner = computed(() => activeFamily.value?.role === 'owner');
 
 watch(
   () => props.state,
@@ -41,13 +107,26 @@ watch(
 );
 
 watch(
+  () => [props.user, activeFamily.value] as const,
+  ([u, fam]) => {
+    parentNicknameInput.value = u?.nickname ?? '';
+    familyNameInput.value = fam?.name ?? '';
+  },
+  { immediate: true }
+);
+
+watch(
   () => props.open,
   (isOpen) => {
     const el = dialogRef.value;
     if (!el) return;
     if (isOpen && !el.open) {
       statusNotice.value = '';
-      confirmReset.value = false;
+      errorNotice.value = '';
+      confirmLeaveFamily.value = false;
+      pendingMemberAction.value = null;
+      deleteChildPassword.value = '';
+      deleteChildConfirm.value = '';
       el.showModal();
     } else if (!isOpen && el.open) {
       el.close();
@@ -75,17 +154,164 @@ function handleNativeClose() {
   emit('close');
 }
 
-function saveSettings() {
+async function runAction(work: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  statusNotice.value = '';
+  errorNotice.value = '';
+  try {
+    await work();
+  } catch (err) {
+    errorNotice.value = err instanceof Error ? err.message : '操作未能完成，请稍后重试';
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function saveParentNickname() {
+  if (isOffline.value || !parentNicknameInput.value.trim()) return;
+  await runAction(async () => {
+    await updateProfile(parentNicknameInput.value);
+    emit('refreshAccount');
+    statusNotice.value = '家长称呼已更新。';
+  });
+}
+
+async function saveFamilyName() {
+  if (isOffline.value || !activeFamily.value || !isFamilyOwner.value || !familyNameInput.value.trim()) {
+    return;
+  }
+  await runAction(async () => {
+    await renameFamily(activeFamily.value!.id, familyNameInput.value);
+    emit('refreshAccount');
+    statusNotice.value = '家庭名称已更新。';
+  });
+}
+
+async function saveChildSettings() {
+  const cleanedName = childNameInput.value.trim();
   emit('updateProfile', {
-    childName: childNameInput.value,
+    childName: cleanedName || props.state.childName,
     currentGrade: gradeInput.value
   });
+
+  if (!isOffline.value && activeChild.value && cleanedName) {
+    await runAction(async () => {
+      await updateChild(activeChild.value!.id, {
+        nickname: cleanedName,
+        grade: gradeInput.value
+      });
+      emit('refreshAccount');
+      statusNotice.value = '孩子档案与年级设置已同步到云端！';
+    });
+  } else {
+    statusNotice.value = '已更新本机年级与孩子设置！';
+  }
+}
+
+async function handleAddChild() {
+  if (isOffline.value || !newChildName.value.trim()) return;
+  await runAction(async () => {
+    const res = await createChild({
+      ...(activeFamily.value ? { familyId: activeFamily.value.id } : {}),
+      nickname: newChildName.value,
+      grade: newChildGrade.value
+    });
+    newChildName.value = '';
+    emit('refreshAccount');
+    emit('selectChild', res.child.id);
+    statusNotice.value = `已新增孩子档案「${res.child.nickname}」。`;
+  });
+}
+
+async function handleDeleteActiveChild() {
+  if (isOffline.value || !isFamilyOwner.value || !activeChild.value) return;
+  if (deleteChildConfirm.value !== 'DELETE') {
+    errorNotice.value = '请在确认框中输入大写的 DELETE 以确认删除';
+    return;
+  }
+  await runAction(async () => {
+    const targetName = activeChild.value!.nickname;
+    await deleteChild(activeChild.value!.id, deleteChildPassword.value);
+    deleteChildPassword.value = '';
+    deleteChildConfirm.value = '';
+    emit('refreshAccount');
+    statusNotice.value = `已永久删除孩子档案「${targetName}」及全科云端数据。`;
+  });
+}
+
+async function handleGenerateInvite() {
+  if (isOffline.value || !activeFamily.value || !isFamilyOwner.value) return;
+  await runAction(async () => {
+    const res = await createFamilyInvite(activeFamily.value!.id);
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    inviteLink.value = `${origin}/#/invite?token=${encodeURIComponent(res.token)}`;
+    statusNotice.value = '已生成 24 小时一次性邀请链接，请复制后分享给另一位家长。';
+  });
+}
+
+async function handleRevokeInvites() {
+  if (isOffline.value || !activeFamily.value || !isFamilyOwner.value) return;
+  await runAction(async () => {
+    const res = await revokeFamilyInvites(activeFamily.value!.id);
+    inviteLink.value = '';
+    statusNotice.value = `已撤销 ${res.revokedCount} 条未使用的邀请链接。`;
+  });
+}
+
+async function copyInviteLink() {
+  if (!inviteLink.value) return;
+  try {
+    await navigator.clipboard.writeText(inviteLink.value);
+    statusNotice.value = '邀请链接已复制到剪贴板。';
+  } catch {
+    statusNotice.value = '请手动选中上方邀请链接复制。';
+  }
+}
+
+async function executeMemberAction() {
+  if (isOffline.value || !activeFamily.value || !pendingMemberAction.value) return;
+  const target = pendingMemberAction.value;
+  await runAction(async () => {
+    if (target.action === 'remove') {
+      await removeFamilyMember(activeFamily.value!.id, target.userId);
+      statusNotice.value = `已将「${target.nickname}」移出当前家庭。`;
+    } else {
+      await transferFamilyOwner(activeFamily.value!.id, target.userId);
+      statusNotice.value = `已将家庭创建者权限转让给「${target.nickname}」。`;
+    }
+    pendingMemberAction.value = null;
+    emit('refreshAccount');
+  });
+}
+
+async function handleLeaveFamily() {
+  if (isOffline.value || !activeFamily.value || isFamilyOwner.value) return;
+  await runAction(async () => {
+    await leaveFamily(activeFamily.value!.id);
+    confirmLeaveFamily.value = false;
+    emit('refreshAccount');
+    statusNotice.value = '已退出当前家庭。';
+  });
+}
+
+async function handleChangePassword() {
+  if (isOffline.value) return;
+  await runAction(async () => {
+    await changePassword(currentPasswordInput.value, newPasswordInput.value);
+    currentPasswordInput.value = '';
+    newPasswordInput.value = '';
+    statusNotice.value = '密码已修改，其他设备上的会话已自动失效。';
+  });
+}
+
+function saveLinks() {
   emit('updateLinks', {
     chinese: chineseUrl.value,
     english: englishUrl.value,
     mathMistakes: mathMistakesUrl.value
   });
-  statusNotice.value = '已保存设置！';
+  statusNotice.value = '已保存站内模块入口路径。';
 }
 
 function resetDefaultLinks() {
@@ -105,7 +331,7 @@ function downloadBackup() {
   a.download = `star-island-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  statusNotice.value = '已导出本机进度备份文件。';
+  statusNotice.value = '已导出本机进度备份 JSON 文件。';
 }
 
 function onImportFileChange(event: Event) {
@@ -116,7 +342,9 @@ function onImportFileChange(event: Event) {
   reader.onload = () => {
     if (typeof reader.result === 'string') {
       emit('importJson', reader.result);
-      statusNotice.value = '已尝试导入备份，请查看上方星星和年级数据。';
+      statusNotice.value = isOffline.value
+        ? '已导入本机备份（联网后将自动与云端无损合并）。'
+        : '已触发与云端记录的无损合并，不会丢失已有通关和笔记！';
     }
   };
   reader.readAsText(file);
@@ -146,41 +374,120 @@ const potionPercent = computed(() =>
   >
     <div class="dialog-panel">
       <div class="dialog-head">
-        <h1 id="parent-corner-title">⚙️ 家长角 · 成长管理与入口配置</h1>
+        <h1 id="parent-corner-title">⚙️ 家庭与账号中心</h1>
         <form method="dialog">
           <button type="submit" class="btn btn-subtle" autofocus>关闭</button>
         </form>
       </div>
 
       <div class="dialog-body">
+        <p v-if="errorNotice" class="auth-error" role="alert">{{ errorNotice }}</p>
+        <p v-if="statusNotice" class="fc-status-banner" role="status">{{ statusNotice }}</p>
+
+        <!-- 1. 当前家长账号与家庭信息 -->
         <section class="setting-group">
-          <h2>📄 数学试卷与错题打印库（家长专用入口）</h2>
-          <p style="margin: 0; color: var(--ink-muted); font-size: 0.94rem; line-height: 1.55;">
-            为了避免孩子一进数学就看到试卷错题产生抗拒，这里把家长整卷审核与错题复习入口单独收在家长角。
-          </p>
-          <div>
-            <a class="btn btn-primary" :href="state.subjectLinks.mathMistakes">
-              进入数学整卷错题与 A4 打印 →
-            </a>
+          <div class="fc-group-head">
+            <h2>👨‍👩‍👧 家长账号与家庭信息</h2>
+            <span class="pill-badge" :class="isOffline ? '' : 'star'">
+              {{
+                isOffline
+                  ? '离线伴学模式'
+                  : isFamilyOwner
+                    ? '家庭创建者 (Owner)'
+                    : '家庭家长'
+              }}
+            </span>
           </div>
+
+          <div v-if="user" class="fc-account-meta">
+            <span>登录邮箱：<strong>{{ user.email }}</strong></span>
+            <span>云同步状态：<strong>{{
+              isOffline
+                ? dirtySync
+                  ? '待联网自动合并'
+                  : '离线本地运行'
+                : syncBusy
+                  ? '正在同步…'
+                  : '已实时同步'
+            }}</strong></span>
+          </div>
+
+          <form v-if="!isOffline" class="fc-inline-form" @submit.prevent="saveParentNickname">
+            <div class="field-row" style="flex: 1; min-width: 180px;">
+              <label for="parent-nickname-input">家长称呼</label>
+              <input
+                id="parent-nickname-input"
+                v-model="parentNicknameInput"
+                class="text-input"
+                type="text"
+                maxlength="40"
+                required
+                placeholder="如：爸爸 / 妈妈"
+              />
+            </div>
+            <button type="submit" class="btn btn-soft" :disabled="busy">保存称呼</button>
+          </form>
+
+          <form
+            v-if="!isOffline && activeFamily && isFamilyOwner"
+            class="fc-inline-form"
+            @submit.prevent="saveFamilyName"
+          >
+            <div class="field-row" style="flex: 1; min-width: 180px;">
+              <label for="family-name-input">家庭名称</label>
+              <input
+                id="family-name-input"
+                v-model="familyNameInput"
+                class="text-input"
+                type="text"
+                maxlength="40"
+                required
+                placeholder="如：小米家"
+              />
+            </div>
+            <button type="submit" class="btn btn-soft" :disabled="busy">修改家庭名</button>
+          </form>
+          <p v-else-if="activeFamily" style="margin: 0; font-size: 0.9rem; color: var(--ink-muted);">
+            当前家庭：<strong>{{ activeFamily.name }}</strong>
+          </p>
         </section>
 
+        <!-- 2. 孩子切换与档案管理 -->
         <section class="setting-group">
-          <h2>👧 孩子档案与向上兼容年级</h2>
+          <h2>👧 孩子档案切换与主修年级</h2>
+
+          <div v-if="childrenList.length" class="fc-child-switcher" role="group" aria-label="切换当前孩子">
+            <button
+              v-for="c in childrenList"
+              :key="c.id"
+              type="button"
+              class="choice-btn"
+              :class="{ active: c.id === activeChildId }"
+              :aria-pressed="c.id === activeChildId"
+              :disabled="busy || isOffline"
+              @click="emit('selectChild', c.id)"
+            >
+              {{ c.nickname }}（{{ c.grade }}年级）
+            </button>
+          </div>
+          <p v-if="isOffline" style="margin: 0; font-size: 0.85rem; color: var(--ink-muted);">
+            离线模式下仅显示当前缓存的孩子进度，恢复联网后可切换其他孩子。
+          </p>
+
           <div class="field-row">
-            <label for="child-name-input">孩子昵称</label>
+            <label for="child-name-input">当前孩子昵称</label>
             <input
               id="child-name-input"
               v-model="childNameInput"
               class="text-input"
               type="text"
               maxlength="16"
-              placeholder="比如：小星星"
+              placeholder="比如：小米"
             />
           </div>
 
           <div class="field-row">
-            <label>当前主修年级（随时可切换到五、六年级体验或提前衔接）</label>
+            <label>思维工坊主修年级（随时可切换到五、六年级衔接）</label>
             <div class="grade-tabs">
               <button
                 v-for="g in ([4, 5, 6] as const)"
@@ -195,11 +502,197 @@ const potionPercent = computed(() =>
               </button>
             </div>
           </div>
+
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-sage" :disabled="busy" @click="saveChildSettings">
+              保存孩子档案设置
+            </button>
+          </div>
+
+          <details v-if="!isOffline" class="fc-subdetails">
+            <summary>➕ 添加新的孩子档案</summary>
+            <form class="fc-inline-form" style="margin-top: 10px;" @submit.prevent="handleAddChild">
+              <div class="field-row" style="flex: 1; min-width: 150px;">
+                <label for="new-child-name">新孩子昵称</label>
+                <input
+                  id="new-child-name"
+                  v-model="newChildName"
+                  class="text-input"
+                  type="text"
+                  maxlength="40"
+                  required
+                  placeholder="填写昵称"
+                />
+              </div>
+              <div class="field-row" style="width: 120px;">
+                <label for="new-child-grade">年级</label>
+                <select id="new-child-grade" v-model.number="newChildGrade" class="text-input">
+                  <option v-for="n in 9" :key="n" :value="n">{{ n }} 年级</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-soft" :disabled="busy">创建档案</button>
+            </form>
+          </details>
+
+          <details v-if="!isOffline && isFamilyOwner && activeChild" class="fc-subdetails fc-danger-zone">
+            <summary>⚠️ 删除孩子档案（仅家庭创建者）</summary>
+            <form class="fc-danger-form" @submit.prevent="handleDeleteActiveChild">
+              <p style="margin: 0; font-size: 0.88rem; color: #991b1b;">
+                将永久删除「<strong>{{ activeChild.nickname }}</strong>」的全部语文笔记、数学思维通关、英语测验及数学试卷/错题记录，且无法恢复。
+              </p>
+              <div class="field-row">
+                <label for="delete-child-pwd">请输入您的登录密码确认</label>
+                <input
+                  id="delete-child-pwd"
+                  v-model="deleteChildPassword"
+                  class="text-input"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                />
+              </div>
+              <div class="field-row">
+                <label for="delete-child-confirm">请输入 DELETE 确认删除</label>
+                <input
+                  id="delete-child-confirm"
+                  v-model="deleteChildConfirm"
+                  class="text-input"
+                  type="text"
+                  autocomplete="off"
+                  required
+                  placeholder="DELETE"
+                />
+              </div>
+              <button type="submit" class="btn btn-berry" :disabled="busy">
+                永久删除「{{ activeChild.nickname }}」全部数据
+              </button>
+            </form>
+          </details>
         </section>
 
+        <!-- 3. 家庭成员与邀请管理 -->
+        <section v-if="!isOffline && activeFamily" class="setting-group">
+          <h2>💌 家庭成员与邀请管理</h2>
+          <ul class="fc-member-list">
+            <li v-for="m in activeFamily.members" :key="m.userId" class="fc-member-row">
+              <div>
+                <strong>{{ m.nickname }}</strong>
+                <small>{{ m.email }} · {{ m.role === 'owner' ? '家庭创建者' : '家长' }}</small>
+              </div>
+              <div
+                v-if="isFamilyOwner && m.userId !== user?.id"
+                class="fc-member-actions"
+              >
+                <button
+                  type="button"
+                  class="btn btn-subtle"
+                  :disabled="busy"
+                  @click="pendingMemberAction = { userId: m.userId, nickname: m.nickname, action: 'transfer' }"
+                >
+                  转让创建者
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-subtle"
+                  :disabled="busy"
+                  @click="pendingMemberAction = { userId: m.userId, nickname: m.nickname, action: 'remove' }"
+                >
+                  移出家庭
+                </button>
+              </div>
+            </li>
+          </ul>
+
+          <div v-if="pendingMemberAction" class="fc-confirm-box" role="alert">
+            <p style="margin: 0;">
+              确定要{{
+                pendingMemberAction.action === 'remove'
+                  ? `将「${pendingMemberAction.nickname}」移出家庭`
+                  : `把家庭创建者权限转让给「${pendingMemberAction.nickname}」`
+              }}吗？
+            </p>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-berry" :disabled="busy" @click="executeMemberAction">
+                确认执行
+              </button>
+              <button type="button" class="btn btn-soft" :disabled="busy" @click="pendingMemberAction = null">
+                取消
+              </button>
+            </div>
+          </div>
+
+          <template v-if="isFamilyOwner">
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-sky" :disabled="busy" @click="handleGenerateInvite">
+                邀请另一位家长（24h 链接）
+              </button>
+              <button type="button" class="btn btn-soft" :disabled="busy" @click="handleRevokeInvites">
+                撤销未使用邀请
+              </button>
+            </div>
+            <div v-if="inviteLink" class="fc-invite-link-box">
+              <label for="invite-share-url">一次性家庭邀请链接（24 小时内有效）</label>
+              <div class="fc-inline-form">
+                <input
+                  id="invite-share-url"
+                  :value="inviteLink"
+                  class="text-input"
+                  type="text"
+                  readonly
+                />
+                <button type="button" class="btn btn-soft" @click="copyInviteLink">复制链接</button>
+              </div>
+            </div>
+          </template>
+
+          <div v-else>
+            <button
+              v-if="!confirmLeaveFamily"
+              type="button"
+              class="btn btn-subtle"
+              :disabled="busy"
+              @click="confirmLeaveFamily = true"
+            >
+              退出当前家庭
+            </button>
+            <div v-else class="fc-confirm-box" role="alert">
+              <p style="margin: 0;">退出后将不再共享该家庭的孩子学习记录，确定退出吗？</p>
+              <div style="display: flex; gap: 8px;">
+                <button type="button" class="btn btn-berry" :disabled="busy" @click="handleLeaveFamily">
+                  确认退出家庭
+                </button>
+                <button type="button" class="btn btn-soft" :disabled="busy" @click="confirmLeaveFamily = false">
+                  取消
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 跨学科快捷入口与思维进度 -->
         <section class="setting-group">
-          <h2>📊 奇思数学思维进展（全年级汇总）</h2>
-          <div style="display: flex; flex-direction: column; gap: 10px;">
+          <h2>📄 学科工作台与思维进展</h2>
+          <p style="margin: 0; color: var(--ink-muted); font-size: 0.9rem; line-height: 1.55;">
+            全科已使用统一家庭账号登录，无需二次输入密码。
+          </p>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <a
+              class="btn btn-primary"
+              :href="state.subjectLinks.mathMistakes"
+              @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
+            >
+              进入数学整卷错题与 A4 打印 →
+            </a>
+            <a
+              class="btn btn-soft"
+              :href="state.subjectLinks.english"
+              @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
+            >
+              进入英语成长岛 →
+            </a>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 6px;">
             <div>
               <div style="display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px;">
                 <span>⚖️ 魔法天平屋（等量 · 代换 · 方程 · 比例）</span>
@@ -220,62 +713,101 @@ const potionPercent = computed(() =>
               </div>
             </div>
 
-            <div style="font-size: 0.94rem; color: var(--ink-muted);">
+            <div style="font-size: 0.92rem; color: var(--ink-muted);">
               👩‍🏫 亲子「女儿当小老师」已完成 <strong>{{ state.teacherRoundsCompleted }}</strong> 次 · 累计收获
               <strong>{{ state.totalStars }}</strong> 颗星星
             </div>
           </div>
+
+          <details class="fc-subdetails">
+            <summary>🔗 站内学科入口路径配置</summary>
+            <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+              <div class="field-row">
+                <label for="url-english">英语成长岛入口路径</label>
+                <input id="url-english" v-model="englishUrl" class="text-input" type="text" placeholder="/english/" />
+              </div>
+              <div class="field-row">
+                <label for="url-math">家长数学错题库入口路径</label>
+                <input id="url-math" v-model="mathMistakesUrl" class="text-input" type="text" placeholder="/math-paper/" />
+              </div>
+              <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-soft" @click="saveLinks">保存路径</button>
+                <button type="button" class="btn btn-subtle" @click="resetDefaultLinks">恢复默认路径</button>
+              </div>
+            </div>
+          </details>
         </section>
 
-        <section class="setting-group">
-          <h2>🔗 站内学科模块入口路径</h2>
-          <p style="margin: 0; color: var(--ink-muted); font-size: 0.9rem;">
-            语文已原生内置在学习机左侧「语文」栏；英语与数学整卷错题已统一挂载在同一域名下。
-          </p>
-          <div class="field-row">
-            <label for="url-english">英语成长岛入口路径</label>
-            <input id="url-english" v-model="englishUrl" class="text-input" type="text" placeholder="/english/" />
-          </div>
-          <div class="field-row">
-            <label for="url-math">家长数学错题库入口路径</label>
-            <input id="url-math" v-model="mathMistakesUrl" class="text-input" type="text" placeholder="/math-paper/" />
-          </div>
-
-          <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-            <button type="button" class="btn btn-sage" @click="saveSettings">保存所有设置</button>
-            <button type="button" class="btn btn-soft" @click="resetDefaultLinks">恢复默认路径</button>
-            <span v-if="statusNotice" style="color: var(--sage-deep); font-weight: 700; font-size: 0.92rem;">
-              {{ statusNotice }}
-            </span>
-          </div>
+        <!-- 5. 修改密码 -->
+        <section v-if="!isOffline" class="setting-group">
+          <details class="fc-subdetails" style="border-top: none; padding-top: 0;">
+            <summary>🔑 修改登录密码（修改后其他设备将重新登录）</summary>
+            <form
+              style="display: flex; flex-direction: column; gap: 10px; margin-top: 12px;"
+              @submit.prevent="handleChangePassword"
+            >
+              <div class="field-row">
+                <label for="fc-current-pwd">当前密码</label>
+                <input
+                  id="fc-current-pwd"
+                  v-model="currentPasswordInput"
+                  class="text-input"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                />
+              </div>
+              <div class="field-row">
+                <label for="fc-new-pwd">新密码（8–128 位）</label>
+                <input
+                  id="fc-new-pwd"
+                  v-model="newPasswordInput"
+                  class="text-input"
+                  type="password"
+                  autocomplete="new-password"
+                  minlength="8"
+                  maxlength="128"
+                  required
+                />
+              </div>
+              <button type="submit" class="btn btn-soft" :disabled="busy">确认修改密码</button>
+            </form>
+          </details>
         </section>
 
+        <!-- 6. 云端同步与无损备份恢复 -->
         <section class="setting-group">
-          <h2>💾 本机存档备份与恢复（0 服务器内存占用）</h2>
-          <p style="margin: 0; color: var(--ink-muted); font-size: 0.9rem;">
-            进度直接保存在当前 iPad 浏览器里，离线也能玩；换设备前可导出 JSON 备份。
+          <h2>☁️ 云端同步与 JSON 备份恢复</h2>
+          <p style="margin: 0; color: var(--ink-muted); font-size: 0.9rem; line-height: 1.55;">
+            导入 JSON 备份时<strong>与云端记录无损合并，不会丢失已有通关和笔记</strong>；若需以云端为准，可使用「从云端重新同步」。
           </p>
           <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
             <button type="button" class="btn btn-soft" @click="downloadBackup">导出备份 JSON</button>
             <label class="btn btn-soft" style="cursor: pointer;">
-              导入备份 JSON
+              导入备份 JSON（无损合并）
               <input type="file" accept="application/json" hidden @change="onImportFileChange" />
             </label>
             <button
-              v-if="!confirmReset"
+              v-if="!isOffline"
               type="button"
               class="btn btn-subtle"
-              @click="confirmReset = true"
+              :disabled="busy || syncBusy"
+              @click="emit('resyncFromCloud'); statusNotice = '已从云端重新拉取当前孩子的最新记录。'"
             >
-              清空本机进度
+              从云端重新同步
             </button>
-            <button
-              v-else
-              type="button"
-              class="btn btn-berry"
-              @click="emit('resetProgress'); confirmReset = false; statusNotice = '本机进度已重置。'"
-            >
-              再次点击确认清空
+          </div>
+        </section>
+
+        <!-- 7. 退出登录（彻底清缓存） -->
+        <section class="setting-group">
+          <h2>🚪 退出登录</h2>
+          <p style="margin: 0; color: var(--ink-muted); font-size: 0.88rem; line-height: 1.55;">
+            退出登录会立即清除本机的离线登录缓存与学习档案副本（含语数外当前选中孩子），公共或借用设备上请务必退出。
+          </p>
+          <div>
+            <button type="button" class="btn btn-berry" :disabled="busy" @click="emit('logout')">
+              退出当前账号
             </button>
           </div>
         </section>

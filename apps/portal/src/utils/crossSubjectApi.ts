@@ -1,6 +1,5 @@
 import type { DesktopRailTab } from '../components/PortalHome.vue';
-
-export const SHARED_MATH_AUTH_KEY = 'star-os:math-auth';
+import { sanitizeNextPath, type BootMode } from './authClient';
 
 export type EnglishLiveSummary =
   | { status: 'loading' }
@@ -8,7 +7,7 @@ export type EnglishLiveSummary =
   | { status: 'offline' }
   | {
       status: 'connected';
-      role: 'parent' | 'child';
+      role: 'parent';
       childName: string;
       weekTasks: number;
       weekQuizzes: number;
@@ -28,111 +27,83 @@ export type MathLiveSummary =
       dueReviews: number;
     };
 
-type MinimalReadRemoveStorage = Pick<Storage, 'getItem' | 'removeItem'>;
-
 const VALID_TABS = new Set<DesktopRailTab>(['ai', 'chinese', 'math', 'english', 'report']);
+
+export function parseInviteTokenFromHash(hash: string): string {
+  const cleanHash = hash.trim();
+  const match = /^#\/invite(?:\?(.*))?$/i.exec(cleanHash);
+  if (!match) return '';
+  const query = match[1] ?? '';
+  return new URLSearchParams(query).get('token')?.trim() ?? '';
+}
 
 export function resolveEntryAction(
   search: string,
   hash: string
-): { redirectTo?: string; initialTab?: DesktopRailTab } {
-  const cleanHash = hash.trim();
-  if (/^#\/(?:bind|invite)(?:\?|$)/i.test(cleanHash)) {
-    return { redirectTo: '/english/' + cleanHash };
-  }
+): { inviteToken?: string; initialTab?: DesktopRailTab; nextPath?: string } {
+  const inviteToken = parseInviteTokenFromHash(hash);
   const params = new URLSearchParams(search);
   const tab = params.get('tab');
-  if (tab && VALID_TABS.has(tab as DesktopRailTab)) {
-    return { initialTab: tab as DesktopRailTab };
-  }
-  return {};
+  const nextPath = sanitizeNextPath(params.get('next'));
+
+  return {
+    ...(inviteToken ? { inviteToken } : {}),
+    ...(tab && VALID_TABS.has(tab as DesktopRailTab)
+      ? { initialTab: tab as DesktopRailTab }
+      : {}),
+    ...(nextPath ? { nextPath } : {})
+  };
 }
 
 async function fetchJsonWithTimeout(
   url: string,
   fetcher: typeof fetch,
-  timeoutMs = 3000
+  timeoutMs = 4000
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     return await fetcher(url, {
       method: 'GET',
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
-      signal: controller.signal
+      signal: controller?.signal
     });
   } finally {
-    clearTimeout(timer);
-  }
-}
-
-function readLocalPref(key: string): string {
-  try {
-    return typeof window !== 'undefined' && window.localStorage
-      ? window.localStorage.getItem(key) ?? ''
-      : '';
-  } catch {
-    return '';
+    if (timer) clearTimeout(timer);
   }
 }
 
 export async function fetchEnglishSummary(
+  childId: string | null,
+  childName: string,
+  bootMode: BootMode,
   fetcher: typeof fetch = fetch
 ): Promise<EnglishLiveSummary> {
-  try {
-    const meRes = await fetchJsonWithTimeout('/english-api/auth/me', fetcher);
-    if (!meRes.ok) return { status: 'offline' };
-    const me = (await meRes.json()) as {
-      kind?: 'guest' | 'parent' | 'child';
-      user?: { id: string; nickname?: string } | null;
-      families?: { id: string; name: string }[];
-      child?: { id: string; name: string } | null;
+  if (bootMode === 'guest') return { status: 'guest' };
+  if (bootMode === 'offline-cached') return { status: 'offline' };
+  if (!childId) {
+    return {
+      status: 'connected',
+      role: 'parent',
+      childName: childName || '暂无孩子档案',
+      weekTasks: 0,
+      weekQuizzes: 0,
+      dueReviews: 0,
+      masteredLessons: 0
     };
-    if (!me || me.kind === 'guest') return { status: 'guest' };
+  }
 
-    let activeChild: { id: string; name: string } | null = null;
-    if (me.kind === 'child' && me.child) {
-      activeChild = me.child;
-    } else if (me.kind === 'parent' && me.user && me.families?.length) {
-      const preferredFamily = readLocalPref('island-family:' + me.user.id);
-      const familyId =
-        me.families.find((f) => f.id === preferredFamily)?.id ?? me.families[0]!.id;
-      const famRes = await fetchJsonWithTimeout(`/english-api/families/${familyId}`, fetcher);
-      if (famRes.ok) {
-        const fam = (await famRes.json()) as { children?: { id: string; name: string }[] };
-        const preferredChild = readLocalPref('island-child:' + familyId);
-        activeChild =
-          fam.children?.find((c) => c.id === preferredChild) ?? fam.children?.[0] ?? null;
-      }
-    }
-
-    if (!activeChild) {
-      return {
-        status: 'connected',
-        role: me.kind === 'child' ? 'child' : 'parent',
-        childName: me.user?.nickname || '已登录家长',
-        weekTasks: 0,
-        weekQuizzes: 0,
-        dueReviews: 0,
-        masteredLessons: 0
-      };
-    }
-
+  try {
     const ovRes = await fetchJsonWithTimeout(
-      `/english-api/children/${encodeURIComponent(activeChild.id)}/overview`,
+      `/api/english/children/${encodeURIComponent(childId)}/overview`,
       fetcher
     );
+    if (ovRes.status === 401 || ovRes.status === 403) {
+      return { status: 'guest' };
+    }
     if (!ovRes.ok) {
-      return {
-        status: 'connected',
-        role: me.kind === 'child' ? 'child' : 'parent',
-        childName: activeChild.name,
-        weekTasks: 0,
-        weekQuizzes: 0,
-        dueReviews: 0,
-        masteredLessons: 0
-      };
+      return { status: 'offline' };
     }
 
     const ov = (await ovRes.json()) as {
@@ -146,8 +117,8 @@ export async function fetchEnglishSummary(
 
     return {
       status: 'connected',
-      role: me.kind === 'child' ? 'child' : 'parent',
-      childName: activeChild.name,
+      role: 'parent',
+      childName: childName || '当前孩子',
       weekTasks: ov.week?.tasks ?? 0,
       weekQuizzes: ov.week?.quizzes ?? 0,
       dueReviews: ov.due ?? 0,
@@ -159,54 +130,46 @@ export async function fetchEnglishSummary(
 }
 
 export async function fetchMathSummary(
-  fetcher: typeof fetch = fetch,
-  storage?: MinimalReadRemoveStorage
+  childId: string | null,
+  childName: string,
+  bootMode: BootMode,
+  fetcher: typeof fetch = fetch
 ): Promise<MathLiveSummary> {
-  const store =
-    storage ??
-    (typeof window !== 'undefined' && window.localStorage ? window.localStorage : null);
-  let hasMarker = false;
-  try {
-    hasMarker = store?.getItem(SHARED_MATH_AUTH_KEY) === '1';
-  } catch {
-    hasMarker = false;
-  }
-
-  // 无登录标记时零网络请求，防止未登录用户打开主桌面产生 401 控制台报错
-  if (!hasMarker) {
-    return { status: 'guest' };
+  if (bootMode === 'guest') return { status: 'guest' };
+  if (bootMode === 'offline-cached') return { status: 'offline' };
+  if (!childId) {
+    return {
+      status: 'connected',
+      childName: childName || '暂无孩子档案',
+      paperCount: 0,
+      pendingPapers: 0,
+      dueReviews: 0
+    };
   }
 
   try {
-    const meRes = await fetchJsonWithTimeout('/math-api/auth/me', fetcher);
-    if (meRes.status === 401 || meRes.status === 403) {
-      try {
-        store?.removeItem(SHARED_MATH_AUTH_KEY);
-      } catch {
-        // ignore storage errors
-      }
-      return { status: 'guest' };
-    }
-    if (!meRes.ok) return { status: 'offline' };
-
-    const childrenRes = await fetchJsonWithTimeout('/math-api/children', fetcher);
-    const childrenData = childrenRes.ok
-      ? ((await childrenRes.json()) as { children?: { id: string; nickname: string }[] })
-      : { children: [] };
-    const child = childrenData.children?.[0];
-    const query = child ? `?childId=${encodeURIComponent(child.id)}` : '';
-
+    const query = `?childId=${encodeURIComponent(childId)}`;
     const [papersRes, reviewsRes] = await Promise.all([
-      fetchJsonWithTimeout(`/math-api/papers${query}`, fetcher),
-      fetchJsonWithTimeout(`/math-api/reviews/today${query}`, fetcher)
+      fetchJsonWithTimeout(`/api/math/papers${query}`, fetcher),
+      fetchJsonWithTimeout(`/api/math/reviews/today${query}`, fetcher)
     ]);
 
-    const papersData = papersRes.ok
-      ? ((await papersRes.json()) as { papers?: { pendingCount?: number }[] })
-      : { papers: [] };
-    const reviewsData = reviewsRes.ok
-      ? ((await reviewsRes.json()) as { items?: unknown[] })
-      : { items: [] };
+    if (
+      papersRes.status === 401 ||
+      papersRes.status === 403 ||
+      reviewsRes.status === 401 ||
+      reviewsRes.status === 403
+    ) {
+      return { status: 'guest' };
+    }
+    if (!papersRes.ok || !reviewsRes.ok) {
+      return { status: 'offline' };
+    }
+
+    const papersData = (await papersRes.json()) as {
+      papers?: { pendingCount?: number }[];
+    };
+    const reviewsData = (await reviewsRes.json()) as { items?: unknown[] };
 
     const papers = Array.isArray(papersData.papers) ? papersData.papers : [];
     const pendingPapers = papers.filter((p) => (p.pendingCount ?? 0) > 0).length;
@@ -214,7 +177,7 @@ export async function fetchMathSummary(
 
     return {
       status: 'connected',
-      childName: child?.nickname || '家长账号',
+      childName: childName || '当前孩子',
       paperCount: papers.length,
       pendingPapers,
       dueReviews

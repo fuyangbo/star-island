@@ -25,7 +25,7 @@ async function load() {
   try {
     items.value = (
       await request<{ items: Item[] }>(
-        '/reviews/today' +
+        '/math/reviews/today' +
           (auth.selectedId ? '?childId=' + auth.selectedId : ''),
       )
     ).items;
@@ -44,7 +44,7 @@ async function record(item: Item, outcome: string) {
   error.value = '';
   if (!keys.has(item.id)) keys.set(item.id, crypto.randomUUID());
   try {
-    await request(`/mistakes/${item.id}/reviews`, {
+    await request(`/math/mistakes/${item.id}/reviews`, {
       method: 'POST',
       body: JSON.stringify({
         outcome,
@@ -68,7 +68,7 @@ async function rest() {
   busy.value = true;
   try {
     for (const item of items.value)
-      await request(`/mistakes/${item.id}/schedule`, {
+      await request(`/math/mistakes/${item.id}/schedule`, {
         method: 'PATCH',
         body: JSON.stringify({
           dueAt: new Date(Date.now() + 86400000).toISOString(),
@@ -117,7 +117,7 @@ async function rest() {
         ><img
           v-if="shown.includes(item.id)"
           class="mistake-crop"
-          :src="apiUrl(`/questions/${item.questionId}/image`)"
+          :src="apiUrl(`/math/questions/${item.questionId}/image`)"
           alt="原题参考，可能含旧答案" /></template
       ><label :for="'note-' + item.id">本次备注</label
       ><textarea

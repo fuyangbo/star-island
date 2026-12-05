@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyPortalCloudState,
   createDefaultState,
   exportStateJson,
   importStateJson,
@@ -10,6 +11,7 @@ import {
   toggleEyeCareMode,
   toggleFavoriteSentence,
   toggleSoundEnabled,
+  toPortalCloudState,
   updateSubjectLinks
 } from '../src/store/progressStore';
 import {
@@ -79,6 +81,9 @@ describe('progressStore', () => {
     expect(sanitizeSubjectUrl('https://cn.example.com/', '/fallback')).toBe('https://cn.example.com/');
     expect(sanitizeSubjectUrl('//evil.example/phish', '/fallback')).toBe('/fallback');
     expect(sanitizeSubjectUrl('/\\evil.example', '/fallback')).toBe('/fallback');
+    expect(sanitizeSubjectUrl('/\tevil.example', '/fallback')).toBe('/fallback');
+    expect(sanitizeSubjectUrl('/english/\nevil', '/fallback')).toBe('/fallback');
+    expect(sanitizeSubjectUrl('https://cn.example.com/\x00', '/fallback')).toBe('/fallback');
     expect(sanitizeSubjectUrl('javascript:alert(1)', '/fallback')).toBe('/fallback');
 
     const s0 = createDefaultState();
@@ -168,5 +173,40 @@ describe('progressStore', () => {
     writeSharedEyeCare(true, mockStorage);
     expect(mem.get(SHARED_EYECARE_KEY)).toBe('1');
     expect(readSharedEyeCare([], mockStorage)).toBe(true);
+  });
+
+  it('roundtrips star-island state with portal_states cloud payload safely', () => {
+    const base = toggleFavoriteSentence(
+      recordChineseStoryNote(
+        recordLevelCompletion(createDefaultState(), 'bal-g4-1', 3, '2026-12-04'),
+        'walking-tree',
+        '  很喜欢这棵会走路的树  ',
+        '2026-12-04'
+      ),
+      '春天的校园'
+    );
+    const cloud = toPortalCloudState(base);
+    expect(cloud).toEqual({
+      currentGrade: 4,
+      totalStars: 6,
+      teacherRoundsCompleted: 0,
+      completedLevels: {
+        'bal-g4-1': { completedAt: '2026-12-04', attempts: 1, starsEarned: 3 }
+      },
+      chinese: {
+        completedStoryIds: ['walking-tree'],
+        storyNotes: { 'walking-tree': '很喜欢这棵会走路的树' },
+        favoriteSentences: ['春天的校园'],
+        readingDates: ['2026-12-04']
+      },
+      dailyPlayDates: ['2026-12-04'],
+      preferences: { soundEnabled: true, eyeCareMode: false }
+    });
+
+    const restored = applyPortalCloudState(createDefaultState(), cloud, '小米');
+    expect(restored.childName).toBe('小米');
+    expect(restored.totalStars).toBe(6);
+    expect(restored.chinese.storyNotes['walking-tree']).toBe('很喜欢这棵会走路的树');
+    expect(restored.chinese.favoriteSentences).toEqual(['春天的校园']);
   });
 });

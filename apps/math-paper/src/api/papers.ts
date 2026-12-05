@@ -2,7 +2,7 @@ import type { PaperDetail, PaperSummary, MistakeView } from '@math/shared';
 import { apiUrl, request } from './client';
 
 export async function getPaper(id: string): Promise<PaperDetail> {
-  const detail = await request<PaperDetail>(`/papers/${id}`);
+  const detail = await request<PaperDetail>(`/math/papers/${id}`);
   return {
     ...detail,
     pages: detail.pages.map((page) => ({
@@ -15,7 +15,7 @@ export async function getPaper(id: string): Promise<PaperDetail> {
 
 export const listPapers = (childId?: string) =>
   request<{ papers: PaperSummary[] }>(
-    `/papers${childId ? '?childId=' + childId : ''}`,
+    `/math/papers${childId ? '?childId=' + childId : ''}`,
   );
 
 export async function getMistakes(query: URLSearchParams) {
@@ -23,7 +23,7 @@ export async function getMistakes(query: URLSearchParams) {
     total: number;
     page: number;
     items: MistakeView[];
-  }>(`/mistakes?${query}`);
+  }>(`/math/mistakes?${query}`);
   return {
     ...result,
     items: result.items.map((item) => ({
@@ -36,7 +36,7 @@ export async function getMistakes(query: URLSearchParams) {
 export async function uploadPage(paperId: string, file: File) {
   const data = new FormData();
   data.append('file', file);
-  return request<{ duplicate: boolean }>(`/papers/${paperId}/pages`, {
+  return request<{ duplicate: boolean }>(`/math/papers/${paperId}/pages`, {
     method: 'POST',
     body: data,
   });

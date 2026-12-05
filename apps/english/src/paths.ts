@@ -4,12 +4,18 @@ export function normalizeBase(base: string): string {
   return withLead.endsWith('/') ? withLead : withLead + '/';
 }
 
-export const API_BASE = ((import.meta.env?.VITE_API_BASE as string | undefined) || '/api').replace(
+const metaEnv = (
+  import.meta as ImportMeta & {
+    env?: Record<string, string | undefined>;
+  }
+).env;
+
+export const API_BASE = ((metaEnv?.VITE_API_BASE as string | undefined) || '/api').replace(
   /\/+$/,
   ''
 );
 
-export const APP_BASE = normalizeBase((import.meta.env?.BASE_URL as string | undefined) || '/');
+export const APP_BASE = normalizeBase((metaEnv?.BASE_URL as string | undefined) || '/');
 
 export function buildApiUrl(path: string, apiBase: string = API_BASE): string {
   const cleanBase = (apiBase || '/api').replace(/\/+$/, '');
@@ -41,23 +47,4 @@ export function buildAssetUrl(path: string, baseUrl: string = APP_BASE): string 
 
 export function assetUrl(path: string): string {
   return buildAssetUrl(path, APP_BASE);
-}
-
-export function rewriteAppLink(link: string, baseUrl: string = APP_BASE): string {
-  const cleanBase = normalizeBase(baseUrl);
-  if (cleanBase === '/') return link;
-  try {
-    const parsed = new URL(link);
-    if (parsed.pathname === '/' || parsed.pathname === '') {
-      parsed.pathname = cleanBase;
-      return parsed.toString();
-    }
-    if (!parsed.pathname.startsWith(cleanBase)) {
-      parsed.pathname = cleanBase + parsed.pathname.replace(/^\/+/, '');
-      return parsed.toString();
-    }
-    return parsed.toString();
-  } catch {
-    return link;
-  }
 }

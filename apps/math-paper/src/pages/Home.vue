@@ -14,7 +14,7 @@ async function loadPapers() {
     papers.value = (await listPapers(auth.selectedId || undefined)).papers;
     due.value = (
       await request<{ items: unknown[] }>(
-        '/reviews/today' +
+        '/math/reviews/today' +
           (auth.selectedId ? '?childId=' + auth.selectedId : ''),
       )
     ).items.length;

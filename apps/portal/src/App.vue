@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import AuthGate from './components/AuthGate.vue';
 import BalanceWorkshop from './components/BalanceWorkshop.vue';
 import GeometryWorkshop from './components/GeometryWorkshop.vue';
 import GrowthReportView from './components/GrowthReportView.vue';
@@ -8,6 +9,7 @@ import MathWorkshopHub from './components/MathWorkshopHub.vue';
 import ParentCornerDialog from './components/ParentCornerDialog.vue';
 import PortalHome, { type DesktopRailTab } from './components/PortalHome.vue';
 import PotionWorkshop from './components/PotionWorkshop.vue';
+import TabletIcons from './components/TabletIcons.vue';
 import TabletTopBar from './components/TabletTopBar.vue';
 import TeacherMode from './components/TeacherMode.vue';
 import {
@@ -17,23 +19,47 @@ import {
   POTION_LEVELS
 } from './data/levels';
 import {
+  applyPortalCloudState,
+  clampPortalGrade,
   createDefaultState,
   importStateJson,
   loadStateFromBrowser,
   recordChineseStoryNote,
   recordLevelCompletion,
   recordTeacherRound,
+  sanitizeSubjectUrl,
   saveStateToBrowser,
+  STORAGE_KEY,
   toggleEyeCareMode,
   toggleFavoriteSentence,
   toggleSoundEnabled,
+  toPortalCloudState,
   updateChildProfile,
   updateSubjectLinks
 } from './store/progressStore';
 import type { GradeLevel, StarIslandState, SubjectLinks } from './types/game';
 import {
+  fetchAuthMe,
+  getPortalState,
+  isDirtySync,
+  logoutAndWipe,
+  mergePortalState,
+  readActiveChildId,
+  readCachedSession,
+  resolveBootMode,
+  savePortalStateWithConflictFallback,
+  setDirtySync,
+  writeActiveChildId,
+  writeCachedSession,
+  type AuthUser,
+  type BootMode,
+  type FamilyInfo,
+  type UnifiedChild
+} from './utils/authClient';
+import {
   fetchEnglishSummary,
   fetchMathSummary,
+  parseInviteTokenFromHash,
   resolveEntryAction,
   type EnglishLiveSummary,
   type MathLiveSummary
@@ -54,48 +80,337 @@ const state = ref<StarIslandState>(loadStateFromBrowser());
 const activeGrade = ref<GradeLevel>(state.value.currentGrade);
 const route = ref<ViewRoute>({ name: 'portal' });
 
-function checkHashRedirect() {
-  if (typeof window === 'undefined') return false;
-  const action = resolveEntryAction(window.location.search, window.location.hash);
-  if (action.redirectTo) {
-    window.location.replace(action.redirectTo);
-    return true;
-  }
-  return false;
-}
-
-const entryAction =
+const initialEntry =
   typeof window !== 'undefined'
     ? resolveEntryAction(window.location.search, window.location.hash)
     : {};
 
-if (entryAction.redirectTo && typeof window !== 'undefined') {
-  window.location.replace(entryAction.redirectTo);
+const desktopTab = ref<DesktopRailTab>(initialEntry.initialTab ?? 'ai');
+const inviteToken = ref<string>(initialEntry.inviteToken ?? '');
+const pendingNextPath = ref<string | null>(initialEntry.nextPath ?? null);
+
+const bootState = ref<'loading' | BootMode>('loading');
+const offlineNoCache = ref(false);
+const authUser = ref<AuthUser | null>(null);
+const families = ref<FamilyInfo[]>([]);
+const childrenList = ref<UnifiedChild[]>([]);
+const activeChildId = ref<string>('');
+const portalRevision = ref<number>(0);
+const cloudSyncedChildId = ref<string>('');
+const syncBusy = ref(false);
+const dirtySyncFlag = ref(isDirtySync());
+const offlineNotice = ref('');
+
+const parentDialogOpen = ref(false);
+const englishSummary = ref<EnglishLiveSummary>({ status: 'guest' });
+const mathSummary = ref<MathLiveSummary>({ status: 'guest' });
+
+let suppressNextCloudSync = false;
+let syncDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+let offlineNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function applyLocalStateSilently(nextState: StarIslandState) {
+  suppressNextCloudSync = true;
+  state.value = nextState;
+  activeGrade.value = nextState.currentGrade;
+  saveStateToBrowser(nextState);
 }
 
-const desktopTab = ref<DesktopRailTab>(entryAction.initialTab ?? 'ai');
-const parentDialogOpen = ref(false);
-const englishSummary = ref<EnglishLiveSummary>({ status: 'loading' });
-const mathSummary = ref<MathLiveSummary>({ status: 'loading' });
+function showOfflineNotice(msg: string) {
+  offlineNotice.value = msg;
+  clearTimeout(offlineNoticeTimer);
+  offlineNoticeTimer = setTimeout(() => {
+    offlineNotice.value = '';
+  }, 4200);
+}
+
+function handleHashChange() {
+  if (typeof window === 'undefined') return;
+  inviteToken.value = parseInviteTokenFromHash(window.location.hash);
+}
+
+function clearInviteHash() {
+  inviteToken.value = '';
+  if (typeof window !== 'undefined' && window.history?.replaceState) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+}
+
+async function refreshSubjectSummaries(child: UnifiedChild | null, mode: BootMode) {
+  if (mode === 'guest') {
+    englishSummary.value = { status: 'guest' };
+    mathSummary.value = { status: 'guest' };
+    return;
+  }
+  if (mode === 'offline-cached') {
+    englishSummary.value = { status: 'offline' };
+    mathSummary.value = { status: 'offline' };
+    return;
+  }
+  englishSummary.value = { status: 'loading' };
+  mathSummary.value = { status: 'loading' };
+  const [eng, math] = await Promise.all([
+    fetchEnglishSummary(child?.id ?? null, child?.nickname ?? '', 'authenticated'),
+    fetchMathSummary(child?.id ?? null, child?.nickname ?? '', 'authenticated')
+  ]);
+  englishSummary.value = eng;
+  mathSummary.value = math;
+}
+
+async function hydrateChildPortalState(
+  child: UnifiedChild,
+  preferMerge: boolean
+): Promise<void> {
+  syncBusy.value = true;
+  try {
+    const localSnapshot = loadStateFromBrowser();
+    const snapshot = preferMerge
+      ? await mergePortalState(child.id, toPortalCloudState(localSnapshot))
+      : await getPortalState(child.id);
+    portalRevision.value = snapshot.revision;
+    cloudSyncedChildId.value = child.id;
+    setDirtySync(false);
+    dirtySyncFlag.value = false;
+    const mergedState = applyPortalCloudState(localSnapshot, snapshot.state, child.nickname);
+    applyLocalStateSilently(mergedState);
+  } catch {
+    cloudSyncedChildId.value = child.id;
+    setDirtySync(true);
+    dirtySyncFlag.value = true;
+  } finally {
+    syncBusy.value = false;
+  }
+}
+
+async function runBootCheck() {
+  bootState.value = 'loading';
+  offlineNoCache.value = false;
+
+  const cached = readCachedSession();
+  const meOutcome = await fetchAuthMe();
+  const mode = resolveBootMode(meOutcome, cached);
+
+  if (mode === 'guest') {
+    authUser.value = null;
+    families.value = [];
+    childrenList.value = [];
+    activeChildId.value = '';
+    cloudSyncedChildId.value = '';
+    portalRevision.value = 0;
+    offlineNoCache.value = !meOutcome.ok;
+    bootState.value = 'guest';
+    await refreshSubjectSummaries(null, 'guest');
+    return;
+  }
+
+  if (mode === 'offline-cached' && cached) {
+    authUser.value = {
+      id: cached.userId,
+      email: '',
+      nickname: cached.nickname,
+      role: 'parent'
+    };
+    families.value = [];
+    childrenList.value = [];
+    activeChildId.value = cached.activeChildId;
+    cloudSyncedChildId.value = '';
+    const local = loadStateFromBrowser();
+    if (cached.childName && local.childName === '小星星') {
+      applyLocalStateSilently({ ...local, childName: cached.childName });
+    } else {
+      activeGrade.value = local.currentGrade;
+    }
+    bootState.value = 'offline-cached';
+    await refreshSubjectSummaries(null, 'offline-cached');
+    return;
+  }
+
+  if (meOutcome.ok && meOutcome.data.authenticated) {
+    if (!inviteToken.value && pendingNextPath.value && typeof window !== 'undefined') {
+      window.location.replace(pendingNextPath.value);
+      return;
+    }
+
+    const me = meOutcome.data;
+    authUser.value = me.user;
+    families.value = me.families;
+    childrenList.value = me.children;
+
+    const storedChildId = readActiveChildId();
+    const chosen =
+      me.children.find((c) => c.id === storedChildId) ?? me.children[0] ?? null;
+
+    if (chosen) {
+      activeChildId.value = chosen.id;
+      writeActiveChildId(chosen.id);
+      const shouldMerge =
+        !cached || !cached.activeChildId || cached.activeChildId === chosen.id || isDirtySync();
+      writeCachedSession({
+        userId: me.user.id,
+        nickname: me.user.nickname,
+        activeChildId: chosen.id,
+        childName: chosen.nickname
+      });
+      await hydrateChildPortalState(chosen, shouldMerge);
+    } else {
+      activeChildId.value = '';
+      cloudSyncedChildId.value = '';
+      portalRevision.value = 0;
+      writeCachedSession({
+        userId: me.user.id,
+        nickname: me.user.nickname,
+        activeChildId: '',
+        childName: state.value.childName
+      });
+    }
+
+    if (
+      typeof window !== 'undefined' &&
+      initialEntry.initialTab &&
+      window.history?.replaceState
+    ) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    }
+
+    bootState.value = 'authenticated';
+    void refreshSubjectSummaries(chosen, 'authenticated');
+  }
+}
+
+async function flushPendingSyncNow(): Promise<void> {
+  if (!syncDebounceTimer) return;
+  clearTimeout(syncDebounceTimer);
+  syncDebounceTimer = undefined;
+  if (bootState.value !== 'authenticated' || !activeChildId.value) return;
+  try {
+    const saved = await savePortalStateWithConflictFallback(
+      activeChildId.value,
+      portalRevision.value,
+      toPortalCloudState(state.value)
+    );
+    portalRevision.value = saved.revision;
+    setDirtySync(false);
+    dirtySyncFlag.value = false;
+  } catch {
+    setDirtySync(true);
+    dirtySyncFlag.value = true;
+  }
+}
+
+async function handleSelectChild(childId: string) {
+  const chosen = childrenList.value.find((c) => c.id === childId);
+  if (!chosen || chosen.id === activeChildId.value) return;
+  await flushPendingSyncNow();
+  activeChildId.value = chosen.id;
+  writeActiveChildId(chosen.id);
+  if (authUser.value) {
+    writeCachedSession({
+      userId: authUser.value.id,
+      nickname: authUser.value.nickname,
+      activeChildId: chosen.id,
+      childName: chosen.nickname
+    });
+  }
+  await hydrateChildPortalState(chosen, false);
+  void refreshSubjectSummaries(chosen, 'authenticated');
+}
+
+async function handleRefreshAccount() {
+  const meOutcome = await fetchAuthMe();
+  if (!meOutcome.ok) return;
+  if (!meOutcome.data.authenticated) {
+    await handleLogout();
+    return;
+  }
+  const me = meOutcome.data;
+  authUser.value = me.user;
+  families.value = me.families;
+  childrenList.value = me.children;
+  const chosen =
+    me.children.find((c) => c.id === activeChildId.value) ??
+    me.children.find((c) => c.id === readActiveChildId()) ??
+    me.children[0] ??
+    null;
+
+  if (chosen && chosen.id !== activeChildId.value) {
+    activeChildId.value = chosen.id;
+    writeActiveChildId(chosen.id);
+    await hydrateChildPortalState(chosen, false);
+  } else if (chosen) {
+    applyLocalStateSilently({
+      ...state.value,
+      childName: chosen.nickname.trim().slice(0, 16) || state.value.childName,
+      currentGrade: clampPortalGrade(chosen.grade)
+    });
+  }
+  if (chosen) {
+    writeCachedSession({
+      userId: me.user.id,
+      nickname: me.user.nickname,
+      activeChildId: chosen.id,
+      childName: chosen.nickname
+    });
+  }
+  void refreshSubjectSummaries(chosen, 'authenticated');
+}
+
+async function handleAuthenticated() {
+  clearInviteHash();
+  await runBootCheck();
+}
+
+async function handleCancelInvite() {
+  clearInviteHash();
+  if (bootState.value !== 'authenticated') {
+    await runBootCheck();
+  }
+}
+
+async function handleLogout() {
+  clearTimeout(syncDebounceTimer);
+  syncDebounceTimer = undefined;
+  parentDialogOpen.value = false;
+  await logoutAndWipe();
+  authUser.value = null;
+  families.value = [];
+  childrenList.value = [];
+  activeChildId.value = '';
+  cloudSyncedChildId.value = '';
+  portalRevision.value = 0;
+  dirtySyncFlag.value = false;
+  offlineNoCache.value = false;
+  route.value = { name: 'portal' };
+  const fresh = createDefaultState();
+  fresh.eyeCareMode = state.value.eyeCareMode;
+  applyLocalStateSilently(fresh);
+  englishSummary.value = { status: 'guest' };
+  mathSummary.value = { status: 'guest' };
+  bootState.value = 'guest';
+}
+
+function handleOpenSubmodule(href: string, label: string) {
+  if (bootState.value === 'offline-cached') {
+    showOfflineNotice(`当前离线或维护中，「${label}」恢复联网后可用；语文与数学思维可继续学习！`);
+    return;
+  }
+  const safeHref = sanitizeSubjectUrl(href, '/');
+  if (typeof window !== 'undefined' && safeHref !== '/') {
+    window.location.assign(safeHref);
+  }
+}
 
 onMounted(() => {
   if (typeof window !== 'undefined') {
-    window.addEventListener('hashchange', checkHashRedirect);
-    if (entryAction.initialTab && window.history?.replaceState) {
-      window.history.replaceState(null, '', window.location.pathname);
-    }
+    window.addEventListener('hashchange', handleHashChange);
   }
-  void fetchEnglishSummary().then((res) => {
-    englishSummary.value = res;
-  });
-  void fetchMathSummary().then((res) => {
-    mathSummary.value = res;
-  });
+  void runBootCheck();
 });
 
 onBeforeUnmount(() => {
+  clearTimeout(syncDebounceTimer);
+  clearTimeout(offlineNoticeTimer);
   if (typeof window !== 'undefined') {
-    window.removeEventListener('hashchange', checkHashRedirect);
+    window.removeEventListener('hashchange', handleHashChange);
   }
 });
 
@@ -107,16 +422,69 @@ watch(
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('eye-care', next.eyeCareMode);
     }
+
+    if (suppressNextCloudSync) {
+      suppressNextCloudSync = false;
+      return;
+    }
+
+    if (bootState.value === 'offline-cached') {
+      setDirtySync(true);
+      dirtySyncFlag.value = true;
+      return;
+    }
+
+    if (
+      bootState.value !== 'authenticated' ||
+      !activeChildId.value ||
+      cloudSyncedChildId.value !== activeChildId.value
+    ) {
+      return;
+    }
+
+    clearTimeout(syncDebounceTimer);
+    const targetChildId = activeChildId.value;
+    syncDebounceTimer = setTimeout(() => {
+      syncDebounceTimer = undefined;
+      if (bootState.value !== 'authenticated' || activeChildId.value !== targetChildId) {
+        return;
+      }
+      syncBusy.value = true;
+      void savePortalStateWithConflictFallback(
+        targetChildId,
+        portalRevision.value,
+        toPortalCloudState(state.value)
+      )
+        .then((saved) => {
+          if (activeChildId.value !== targetChildId) return;
+          portalRevision.value = saved.revision;
+          setDirtySync(false);
+          dirtySyncFlag.value = false;
+          if (saved.mergedFromConflict) {
+            const currentChild = childrenList.value.find((c) => c.id === targetChildId);
+            applyLocalStateSilently(
+              applyPortalCloudState(state.value, saved.state, currentChild?.nickname)
+            );
+          }
+        })
+        .catch(() => {
+          setDirtySync(true);
+          dirtySyncFlag.value = true;
+        })
+        .finally(() => {
+          syncBusy.value = false;
+        });
+    }, 800);
   },
   { deep: true, immediate: true }
 );
 
 watch(
-  () => route.value.name,
-  (name) => {
+  () => [route.value.name, bootState.value] as const,
+  ([name, mode]) => {
     if (typeof document !== 'undefined') {
-      document.body.classList.toggle('os-theme-home', name === 'portal');
-      document.body.classList.toggle('os-theme-study', name !== 'portal');
+      document.body.classList.toggle('os-theme-home', mode !== 'authenticated' && mode !== 'offline-cached' ? true : name === 'portal');
+      document.body.classList.toggle('os-theme-study', (mode === 'authenticated' || mode === 'offline-cached') && name !== 'portal');
     }
   },
   { immediate: true }
@@ -223,7 +591,9 @@ function openQuickLogic() {
 function handleCycleGrade() {
   const order: GradeLevel[] = [4, 5, 6];
   const idx = order.indexOf(activeGrade.value);
-  activeGrade.value = order[(idx + 1) % order.length] ?? 4;
+  const nextGrade = order[(idx + 1) % order.length] ?? 4;
+  activeGrade.value = nextGrade;
+  state.value = updateChildProfile(state.value, { currentGrade: nextGrade });
 }
 
 function handleToggleEyeCare() {
@@ -279,29 +649,89 @@ function handleUpdateLinks(links: SubjectLinks) {
   state.value = updateSubjectLinks(state.value, links);
 }
 
-function handleImportJson(raw: string) {
+async function handleImportJson(raw: string) {
   const res = importStateJson(raw);
-  if (res.ok) {
-    state.value = res.state;
-    activeGrade.value = res.state.currentGrade;
+  if (!res.ok) return;
+
+  if (bootState.value === 'authenticated' && activeChildId.value) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = undefined;
+    syncBusy.value = true;
+    try {
+      const merged = await mergePortalState(
+        activeChildId.value,
+        toPortalCloudState(res.state)
+      );
+      portalRevision.value = merged.revision;
+      setDirtySync(false);
+      dirtySyncFlag.value = false;
+      const currentChild = childrenList.value.find((c) => c.id === activeChildId.value);
+      applyLocalStateSilently(
+        applyPortalCloudState(res.state, merged.state, currentChild?.nickname)
+      );
+    } catch {
+      state.value = res.state;
+      activeGrade.value = res.state.currentGrade;
+    } finally {
+      syncBusy.value = false;
+    }
+    return;
   }
+
+  state.value = res.state;
+  activeGrade.value = res.state.currentGrade;
 }
 
-function handleResetProgress() {
-  const { subjectLinks, childName, currentGrade, eyeCareMode, soundEnabled } = state.value;
-  state.value = {
-    ...createDefaultState(),
-    childName,
-    currentGrade,
-    subjectLinks,
-    eyeCareMode,
-    soundEnabled
-  };
+async function handleResyncFromCloud() {
+  if (bootState.value !== 'authenticated' || !activeChildId.value) return;
+  clearTimeout(syncDebounceTimer);
+  syncDebounceTimer = undefined;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+  } catch {
+    // 忽略存储异常
+  }
+  setDirtySync(false);
+  dirtySyncFlag.value = false;
+  const child = childrenList.value.find((c) => c.id === activeChildId.value);
+  if (child) {
+    await hydrateChildPortalState(child, false);
+  }
 }
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'is-study': route.name !== 'portal' }">
+  <!-- 状态 1：启动探测中 -->
+  <div v-if="bootState === 'loading'" class="boot-skeleton-screen" role="status" aria-live="polite">
+    <div class="boot-skeleton-card">
+      <div class="float-gentle">
+        <TabletIcons name="ai-buddy" :size="76" />
+      </div>
+      <div class="boot-skeleton-bar"></div>
+      <p>正在进入星屿学习机…</p>
+    </div>
+  </div>
+
+  <!-- 状态 2：未登录 或 已登录访问 /#/invite?token=... -->
+  <AuthGate
+    v-else-if="bootState === 'guest' || (bootState === 'authenticated' && inviteToken)"
+    :invite-token="inviteToken"
+    :authenticated="bootState === 'authenticated'"
+    :user-email="authUser?.email"
+    :user-nickname="authUser?.nickname"
+    :eye-care-mode="state.eyeCareMode"
+    :offline-no-cache="offlineNoCache"
+    :next-path="pendingNextPath"
+    @authenticated="handleAuthenticated"
+    @retry="runBootCheck"
+    @toggle-eye-care="handleToggleEyeCare"
+    @cancel-invite="handleCancelInvite"
+  />
+
+  <!-- 状态 3：已登录 或 离线伴学模式 -->
+  <div v-else class="app-shell" :class="{ 'is-study': route.name !== 'portal' }">
     <TabletTopBar
       v-if="isGameStage"
       :state="state"
@@ -321,6 +751,8 @@ function handleResetProgress() {
       :active-grade="activeGrade"
       :english-summary="englishSummary"
       :math-summary="mathSummary"
+      :boot-mode="bootState"
+      :offline-message="offlineNotice"
       @select-grade="(g) => (activeGrade = g)"
       @enter-math-full="route = { name: 'math-hub' }"
       @open-balance-quick="openQuickBalance"
@@ -334,6 +766,8 @@ function handleResetProgress() {
       @toggle-sound="handleToggleSound"
       @save-chinese-note="handleSaveChineseNote"
       @toggle-chinese-favorite="handleToggleChineseFavorite"
+      @retry-online="runBootCheck"
+      @open-submodule="handleOpenSubmodule"
     />
 
     <MathWorkshopHub
@@ -358,11 +792,13 @@ function handleResetProgress() {
       :state="state"
       :english-summary="englishSummary"
       :math-summary="mathSummary"
+      :offline-mode="bootState === 'offline-cached'"
       @back-home="route = { name: 'portal' }"
       @open-grade-math="(g) => { activeGrade = g; route = { name: 'math-hub' }; }"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
+      @open-submodule="handleOpenSubmodule"
     />
 
     <BalanceWorkshop
@@ -424,11 +860,22 @@ function handleResetProgress() {
     <ParentCornerDialog
       :open="parentDialogOpen"
       :state="state"
+      :boot-mode="bootState"
+      :user="authUser"
+      :families="families"
+      :children-list="childrenList"
+      :active-child-id="activeChildId"
+      :sync-busy="syncBusy"
+      :dirty-sync="dirtySyncFlag"
       @close="parentDialogOpen = false"
       @update-profile="handleUpdateProfile"
       @update-links="handleUpdateLinks"
       @import-json="handleImportJson"
-      @reset-progress="handleResetProgress"
+      @resync-from-cloud="handleResyncFromCloud"
+      @select-child="handleSelectChild"
+      @refresh-account="handleRefreshAccount"
+      @logout="handleLogout"
+      @open-submodule="handleOpenSubmodule"
     />
   </div>
 </template>

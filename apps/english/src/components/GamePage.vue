@@ -65,7 +65,7 @@ async function save() {
 }
 async function load() {
   loading.value = true; loadError.value = '';
-  try { const value = await api<GameCatalog>('/games'); if (closed) return; catalog.value = value; if (props.gameId) resetRound(); }
+  try { const value = await api<GameCatalog>('/english/games'); if (closed) return; catalog.value = value; if (props.gameId) resetRound(); }
   catch { loadError.value = '游戏内容暂未加载，请重试。'; }
   finally { loading.value = false; }
 }

@@ -38,13 +38,13 @@ const labels: Record<string, string> = {
   skipped: '跳过',
 };
 async function load() {
-  item.value = await request<Detail>('/mistakes/' + route.params.id);
+  item.value = await request<Detail>('/math/mistakes/' + route.params.id);
   date.value = item.value.schedule?.dueAt.slice(0, 10) ?? '';
 }
 onMounted(() => void load().catch((e) => (error.value = e.message)));
 async function schedule(paused = false) {
   try {
-    await request(`/mistakes/${route.params.id}/schedule`, {
+    await request(`/math/mistakes/${route.params.id}/schedule`, {
       method: 'PATCH',
       body: JSON.stringify({
         dueAt: new Date(date.value + 'T12:00:00+08:00').toISOString(),
@@ -84,7 +84,7 @@ async function schedule(paused = false) {
       ><img
         v-if="showOld"
         class="mistake-crop"
-        :src="apiUrl(`/questions/${item.question.id}/image`)"
+        :src="apiUrl(`/math/questions/${item.question.id}/image`)"
         alt="含旧解法的原卷裁图"
       /><button
         v-if="item.question.cleanAnswerText"

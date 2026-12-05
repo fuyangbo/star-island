@@ -10,12 +10,12 @@ const emit=defineEmits<{close:[];open:[id:string];advance:[]}>();
 const chapter=computed(()=>chapters.find(chapter=>chapter.id===props.lessonId));
 const attempt=ref<QuizAttempt>();const history=ref<QuizHistory[]>([]);const index=ref(0);const busy=ref(false);const error=ref('');const audioError=ref('');const player=ref<HTMLAudioElement>();const rate=ref('0.75');const onlyWrong=ref(true);
 let closed=false;const requestKey=crypto.randomUUID();
-const root=computed(()=>account.child.value?'/children/'+account.child.value.id+'/quizzes':'');
+const root=computed(()=>account.child.value?'/english/children/'+account.child.value.id+'/quizzes':'');
 const audioDuration=ref<number|null>(null);
 const current=computed(()=>attempt.value?.questions[index.value]);
 const answered=computed(()=>Object.keys(attempt.value?.choices??{}).length);
 const details=computed(()=>attempt.value?.report?.details.filter(detail=>!onlyWrong.value||!detail.correct)??[]);
-function audioUrl(question:QuizQuestion){return question.audio.kind==='practice'?assetUrl('/audio/games/'+question.audio.file):account.child.value?apiUrl('/children/'+account.child.value.id+'/textbook-audio/4a/'+question.audio.track):'';}
+function audioUrl(question:QuizQuestion){return question.audio.kind==='practice'?assetUrl('/audio/games/'+question.audio.file):account.child.value?apiUrl('/english/children/'+account.child.value.id+'/textbook-audio/4a/'+question.audio.track):'';}
 function answerText(detail:QuizDetail,choice:string){return detail.options.find(option=>option.id===choice)?.text??'未选择';}
 function formatTime(value:number){return new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});}
 function pauseOtherAudio(event: Event){const target=event.currentTarget;document.querySelectorAll('audio').forEach(audio=>{if(audio!==target)audio.pause();});}
@@ -49,7 +49,7 @@ onMounted(()=>{void load();window.scrollTo(0,0);});onBeforeUnmount(()=>{closed=t
  <section class="learning-page quiz-page">
   <button class="task-back" :disabled="busy" @click="emit('close')"><ArrowLeft :size="18" />返回校内课程</button>
   <div class="page-heading"><span class="game-eyebrow">4A Unit {{ chapter?.unit }} · Lesson {{ chapter?.lesson }}</span><h1>听音选择测验</h1><p>{{ chapter?.title }} · {{ chapter?.subtitle }}</p></div>
-  <p v-if="!account.child.value" class="account-notice">登录并选择孩子后，可以保存测验成绩与错题。<a href="#/parent">登录 / 注册</a></p>
+  <p v-if="!account.child.value" class="account-notice">请先在学习机家庭中心选择孩子档案，即可保存测验成绩与错题。<a href="/">前往家庭中心</a></p>
   <p v-if="busy&&!attempt" role="status">正在准备测验…</p>
   <p v-if="error" class="error-message" role="alert">{{ error }} <button class="text-button" :disabled="busy" @click="load">重新加载记录</button></p>
   <template v-if="root">

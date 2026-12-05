@@ -1,78 +1,294 @@
 import { computed, ref } from 'vue';
 import { apiUrl } from './paths';
 
-export interface Family { id: string; name: string; role: 'owner' | 'parent' }
-export interface Child { id: string; name: string; familyId: string }
-export interface Member { id: string; nickname: string; role: 'owner' | 'parent' }
-interface Identity { kind: 'guest' | 'parent' | 'child'; user: { id: string; username: string; nickname: string } | null; families: Family[]; csrf: string; child?: Child | null }
-interface FamilyDetail { id: string; name: string; children: { id: string; name: string }[]; members: Member[] }
-export class RequestError extends Error { constructor(public status: number, message: string) { super(message); } }
-const identity = ref<Identity>({ kind: 'guest', user: null, families: [], csrf: '' });
-const family = ref<FamilyDetail | null>(null);
+export const ACTIVE_CHILD_KEY = 'star-os:active-child';
+export const CACHED_SESSION_KEY = 'star-os:cached-session';
+export const DIRTY_SYNC_KEY = 'star-os:dirty-sync';
+export const PORTAL_STORAGE_KEY = 'star-island:v1';
+
+export interface Member {
+  userId: string;
+  email: string;
+  nickname: string;
+  role: 'owner' | 'parent';
+  createdAt: string;
+}
+
+export interface Family {
+  id: string;
+  name: string;
+  role: 'owner' | 'parent';
+  members: Member[];
+}
+
+export interface UnifiedChild {
+  id: string;
+  familyId: string;
+  nickname: string;
+  grade: number;
+  textbookVersion: string | null;
+  englishProfile: Record<string, unknown>;
+  englishTasks: unknown[];
+}
+
+export interface Child {
+  id: string;
+  familyId: string;
+  name: string;
+  nickname: string;
+  grade: number;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  nickname: string;
+  role: string;
+}
+
+interface Identity {
+  authenticated: boolean;
+  user: AuthUser | null;
+  families: Family[];
+  children: UnifiedChild[];
+  csrfToken: string;
+}
+
+export class RequestError extends Error {
+  constructor(
+    public status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+const identity = ref<Identity>({
+  authenticated: false,
+  user: null,
+  families: [],
+  children: [],
+  csrfToken: ''
+});
+const family = ref<Family | null>(null);
 const child = ref<Child | null>(null);
 const ready = ref(false);
 const loading = ref(false);
 const serviceError = ref('');
+
 let selection = 0;
 let initialization: Promise<void> | undefined;
+
+export function redirectToPortalLogin() {
+  if (typeof window === 'undefined') return;
+  const next = window.location.pathname + window.location.search + window.location.hash;
+  window.location.replace('/?next=' + encodeURIComponent(next));
+}
+
+export function wipeSharedAuthCaches() {
+  try {
+    for (const key of [
+      CACHED_SESSION_KEY,
+      PORTAL_STORAGE_KEY,
+      DIRTY_SYNC_KEY,
+      ACTIVE_CHILD_KEY
+    ]) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // 忽略隐私模式或存储异常
+  }
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith('island-words-draft:')) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // 忽略 sessionStorage 异常
+  }
+}
+
+function readActiveChildPref(): string {
+  try {
+    return localStorage.getItem(ACTIVE_CHILD_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeActiveChildPref(childId: string) {
+  try {
+    if (childId) {
+      localStorage.setItem(ACTIVE_CHILD_KEY, childId);
+    }
+  } catch {
+    // 忽略存储异常
+  }
+}
+
 export async function api<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
+  const upperMethod = method.toUpperCase();
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'X-Island-Request': '1'
+  };
+  let body: string | undefined;
+  if (payload !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(payload);
+  }
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(upperMethod) && identity.value.csrfToken) {
+    headers['X-CSRF-Token'] = identity.value.csrfToken;
+  }
+
   const response = await fetch(apiUrl(path), {
-    method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Island-Request': '1', 'X-CSRF-Token': identity.value.csrf },
-    body: payload === undefined ? undefined : JSON.stringify(payload),
+    method: upperMethod,
+    credentials: 'same-origin',
+    headers,
+    body
   });
-  const result = await response.json().catch(() => ({ message: '服务暂时不可用，请稍后重试。' }));
-  if (!response.ok) throw new RequestError(response.status, result.message ?? '请求未能完成。');
+
+  if (response.status === 401) {
+    identity.value = {
+      authenticated: false,
+      user: null,
+      families: [],
+      children: [],
+      csrfToken: ''
+    };
+    child.value = null;
+    family.value = null;
+    redirectToPortalLogin();
+    throw new RequestError(401, '登录状态已过期，正在前往统一登录页…');
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const result = (await response.json().catch(() => ({
+    message: '服务暂时不可用，请稍后重试。'
+  }))) as { message?: string };
+
+  if (!response.ok) {
+    throw new RequestError(response.status, result.message ?? '请求未能完成。');
+  }
   return result as T;
 }
-function preference(key: string): string { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } }
-function remember(key: string, value: string) { try { localStorage.setItem(key, value); } catch { /* Preferences are optional. */ } }
-async function selectFamily(id: string) {
-  const version = ++selection; child.value = null; family.value = null;
-  if (!identity.value.families.some(item => item.id === id)) return;
-  loading.value = true;
-  try {
-    const value = await api<FamilyDetail>('/families/' + id);
-    if (version !== selection) return;
-    family.value = value;
-    if (identity.value.user) remember('island-family:' + identity.value.user.id, id);
-    const chosen = preference('island-child:' + id);
-    const next = value.children.find(entry => entry.id === chosen) ?? value.children[0];
-    child.value = next ? { ...next, familyId: id } : null;
-  } finally { if (version === selection) loading.value = false; }
+
+function applySelectedChild(chosen: UnifiedChild | null) {
+  if (!chosen) {
+    child.value = null;
+    family.value = identity.value.families[0] ?? null;
+    return;
+  }
+  child.value = {
+    id: chosen.id,
+    familyId: chosen.familyId,
+    name: chosen.nickname,
+    nickname: chosen.nickname,
+    grade: chosen.grade
+  };
+  family.value =
+    identity.value.families.find((f) => f.id === chosen.familyId) ??
+    identity.value.families[0] ??
+    null;
+  writeActiveChildPref(chosen.id);
 }
+
 function selectChild(id: string) {
-  const chosen = family.value?.children.find(entry => entry.id === id);
-  child.value = chosen && family.value ? { ...chosen, familyId: family.value.id } : null;
-  if (family.value && chosen) remember('island-child:' + family.value.id, id);
+  const chosen = identity.value.children.find((entry) => entry.id === id) ?? null;
+  if (chosen) {
+    applySelectedChild(chosen);
+  }
 }
-async function refresh(preferredFamily?: string) {
-  ++selection; child.value = null; family.value = null; loading.value = true; serviceError.value = '';
+
+async function refresh() {
+  const version = ++selection;
+  loading.value = true;
+  serviceError.value = '';
   try {
-    const value = await api<Identity>('/auth/me'); identity.value = value;
-    if (value.kind === 'child') { child.value = value.child ?? null; return; }
-    if (value.user && value.families.length) {
-      const preferred = preferredFamily ?? preference('island-family:' + value.user.id);
-      await selectFamily(value.families.find(entry => entry.id === preferred)?.id ?? value.families[0]!.id);
+    const value = await api<Identity>('/auth/me');
+    if (version !== selection) return;
+    if (!value.authenticated || !value.user) {
+      identity.value = {
+        authenticated: false,
+        user: null,
+        families: [],
+        children: [],
+        csrfToken: ''
+      };
+      child.value = null;
+      family.value = null;
+      redirectToPortalLogin();
+      return;
     }
+
+    identity.value = value;
+    const preferredChildId = readActiveChildPref();
+    const chosen =
+      value.children.find((entry) => entry.id === preferredChildId) ??
+      value.children[0] ??
+      null;
+    applySelectedChild(chosen);
+    ready.value = true;
   } catch (error) {
-    serviceError.value = error instanceof Error ? error.message : '登录服务暂时不可用。';
+    if (version === selection) {
+      serviceError.value = error instanceof Error ? error.message : '登录服务暂时不可用。';
+      ready.value = true;
+    }
     throw error;
-  } finally { ready.value = true; loading.value = false; }
+  } finally {
+    if (version === selection) {
+      loading.value = false;
+    }
+  }
 }
+
 async function initialize() {
-  initialization ??= refresh().catch(() => { /* Demo remains usable if API is temporarily unavailable. */ });
+  initialization ??= refresh().catch(() => {
+    // 错误会体现在 serviceError 或 401 自动重定向到统一登录页
+  });
   await initialization;
 }
+
 async function logout() {
-  await api('/auth/logout', 'POST', {});
-  ++selection; child.value = null; family.value = null;
-  identity.value = { kind: 'guest', user: null, families: [], csrf: '' };
-  try { for (const key of Object.keys(sessionStorage)) if (key.startsWith('island-words-draft:') && !key.startsWith('island-words-draft:demo:')) sessionStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
+  try {
+    await api('/auth/logout', 'POST');
+  } catch {
+    // 忽略退出异常，依然执行彻底清理并跳转统一登录页
+  } finally {
+    ++selection;
+    child.value = null;
+    family.value = null;
+    identity.value = {
+      authenticated: false,
+      user: null,
+      families: [],
+      children: [],
+      csrfToken: ''
+    };
+    wipeSharedAuthCaches();
+    if (typeof window !== 'undefined') {
+      window.location.replace('/');
+    }
+  }
 }
+
 export const account = {
-  identity, family, child, ready, loading, serviceError,
-  authenticated: computed(() => identity.value.kind !== 'guest'),
-  parent: computed(() => identity.value.kind === 'parent'),
-  owner: computed(() => identity.value.families.find(entry => entry.id === family.value?.id)?.role === 'owner'),
-  initialize, refresh, selectFamily, selectChild, logout,
+  identity,
+  family,
+  child,
+  children: computed(() => identity.value.children),
+  ready,
+  loading,
+  serviceError,
+  authenticated: computed(() => identity.value.authenticated),
+  parent: computed(() => identity.value.authenticated),
+  owner: computed(() => family.value?.role === 'owner'),
+  initialize,
+  refresh,
+  selectChild,
+  logout
 };

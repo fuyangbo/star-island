@@ -53,7 +53,7 @@ async function privacy(value: Bbox | null) {
   if (!paper.value || !page.value) return;
   try {
     await request(
-      `/papers/${paper.value.id}/pages/${page.value.id}/redaction`,
+      `/math/papers/${paper.value.id}/pages/${page.value.id}/redaction`,
       {
         method: 'PATCH',
         body: JSON.stringify({
@@ -77,7 +77,7 @@ async function save() {
   error.value = '';
   try {
     const result = await request<{ question: { id: string } }>(
-      `/papers/${paper.value!.id}/questions/manual`,
+      `/math/papers/${paper.value!.id}/questions/manual`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -106,7 +106,7 @@ async function deletePaper() {
   const password = prompt('请输入登录密码确认删除：');
   if (!password) return;
   try {
-    await request(`/papers/${paper.value.id}`, {
+    await request(`/math/papers/${paper.value.id}`, {
       method: 'DELETE',
       body: JSON.stringify({ password, confirm: 'DELETE' }),
     });
@@ -121,7 +121,7 @@ async function merge() {
   if (!no) return;
   try {
     const result = await request<{ id: string }>(
-      `/papers/${paper.value.id}/questions/merge`,
+      `/math/papers/${paper.value.id}/questions/merge`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -142,7 +142,7 @@ async function complete() {
   busy.value = true;
   error.value = '';
   try {
-    await request(`/papers/${paper.value!.id}/complete-review`, {
+    await request(`/math/papers/${paper.value!.id}/complete-review`, {
       method: 'POST',
     });
     await load();
