@@ -1,0 +1,5 @@
+[Unit]
+Description=Stop Math Growth under host memory pressure
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/math-growth-resource-guard

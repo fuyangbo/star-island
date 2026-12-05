@@ -1,0 +1,98 @@
+name: math-growth
+services:
+  postgres:
+    image: public.ecr.aws/docker/library/postgres:16-alpine
+    pull_policy: never
+    env_file: /etc/math-growth/database.env
+    command:
+      [
+        'postgres',
+        '-c',
+        'shared_buffers=16MB',
+        '-c',
+        'max_connections=8',
+        '-c',
+        'work_mem=1MB',
+        '-c',
+        'maintenance_work_mem=16MB',
+        '-c',
+        'max_parallel_workers=0',
+      ]
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.25
+    pids_limit: 64
+    volumes: ['postgres-data:/var/lib/postgresql/data']
+    restart: 'no'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U math -d math_growth']
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    logging: { driver: json-file, options: { max-size: '3m', max-file: '2' } }
+  redis:
+    image: public.ecr.aws/docker/library/redis:7-alpine
+    pull_policy: never
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--maxmemory',
+        '8mb',
+        '--maxmemory-policy',
+        'noeviction',
+      ]
+    mem_limit: 32m
+    memswap_limit: 32m
+    cpus: 0.1
+    pids_limit: 32
+    volumes: ['redis-data:/data']
+    restart: 'no'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    logging: { driver: json-file, options: { max-size: '3m', max-file: '2' } }
+  api:
+    image: math-growth-runtime-base:20261016
+    pull_policy: never
+    user: '1000:1000'
+    working_dir: /app
+    command: ['node', '--max-old-space-size=64', 'api/server.js']
+    environment:
+      RUN_ANALYSIS_WORKER: 'true'
+      MALLOC_ARENA_MAX: '2'
+      MALLOC_TRIM_THRESHOLD_: '65536'
+      UV_THREADPOOL_SIZE: '1'
+    env_file: /etc/math-growth/app.env
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.35
+    pids_limit: 64
+    read_only: true
+    cap_drop: ['ALL']
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp:size=16m,mode=1777']
+    volumes: ['.:/app:ro', '/var/lib/math-growth/private:/app/data/private:rw']
+    ports: ['127.0.0.1:3016:3016']
+    restart: 'no'
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3016/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+    logging: { driver: json-file, options: { max-size: '3m', max-file: '2' } }
+volumes:
+  postgres-data:
+  redis-data:

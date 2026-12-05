@@ -1,0 +1,338 @@
+/* ==================== 学习机平板 OS 统一视觉皮肤（同步 star.7niao.top） ==================== */
+:root {
+  --os-bg:
+    radial-gradient(circle at 10% 10%, rgba(255, 255, 255, 0.5), transparent 34%),
+    radial-gradient(circle at 90% 12%, rgba(164, 198, 255, 0.44), transparent 36%),
+    linear-gradient(180deg, #cbe8ff 0%, #dceeff 52%, #e8f1ff 100%);
+  --green: #2a6ef4;
+  --mint: #e8f4ff;
+  --muted: #5a6d8a;
+  --line: rgba(58, 92, 168, 0.13);
+  --gold: #f59e0b;
+  --ink: #1e2d48;
+  --coral: #f59e0b;
+  --cream: #f4f9ff;
+  --blue: #e7f6ff;
+  --yellow: #fff5df;
+  --pink: #f4efff;
+  font-family:
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Noto Sans SC',
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  color: var(--ink);
+  background: #cbe8ff;
+}
+
+body {
+  min-height: 100dvh;
+  background: var(--os-bg);
+  color: var(--ink);
+  transition: background 220ms ease-out;
+}
+
+body.eye-care {
+  --os-bg:
+    radial-gradient(circle at 12% 12%, rgba(255, 248, 228, 0.52), transparent 36%),
+    linear-gradient(180deg, #efe4cc 0%, #f5ecd8 56%, #efe5cf 100%);
+  --cream: #fcf7eb;
+  --ink: #34291d;
+  --muted: #6c5d49;
+  --line: rgba(122, 92, 50, 0.16);
+}
+
+a {
+  color: #2563eb;
+}
+
+.app-shell {
+  max-width: 1220px;
+  padding: 0 26px 36px;
+}
+
+/* 顶部学习机晴空栏 */
+.app-header {
+  min-height: 78px;
+  height: auto;
+  padding: 12px 0;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.os-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.os-back-portal {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #4ec6ff 0%, #1d9bf0 100%);
+  color: #ffffff;
+  font-size: 1.3rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 6px 14px rgba(29, 155, 240, 0.3);
+  flex-shrink: 0;
+}
+
+.brand {
+  padding: 6px 18px 6px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 6px 16px rgba(36, 108, 198, 0.12);
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #43bfff, #2563eb);
+  color: #ffffff;
+  transform: none;
+}
+
+.brand-mark svg {
+  transform: none;
+  width: 20px;
+  height: 20px;
+}
+
+.desktop-nav {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.94);
+  border-radius: 999px;
+  padding: 4px;
+  gap: 4px;
+  box-shadow: 0 6px 16px rgba(42, 108, 196, 0.1);
+}
+
+.desktop-nav button {
+  border-radius: 999px;
+  padding: 8px 15px;
+  min-height: 40px;
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--muted);
+  border: none;
+}
+
+.desktop-nav button svg {
+  color: currentColor;
+}
+
+.desktop-nav button.active {
+  background: linear-gradient(180deg, #5395ff 0%, #2a6ef4 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(42, 110, 244, 0.28);
+  border: none;
+}
+
+.os-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.os-eye-btn {
+  min-height: 42px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 6px 14px rgba(36, 108, 198, 0.1);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.os-eye-btn.active {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.parent-button {
+  min-height: 42px;
+  border-radius: 999px;
+  padding: 8px 16px;
+  background: linear-gradient(90deg, #ffefc2 0%, #fff8e2 100%);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 6px 14px rgba(36, 108, 198, 0.1);
+  color: #78350f;
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.parent-button.active {
+  background: linear-gradient(180deg, #ffc44d, #f59e0b);
+  color: #ffffff;
+}
+
+/* 学习机纯白圆角画布与卡片体系 */
+.account-banner {
+  padding: 10px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.94);
+  margin-bottom: 16px;
+  font-weight: 700;
+}
+
+.account-banner .text-button {
+  background: linear-gradient(180deg, #5395ff, #2a6ef4);
+  border: none;
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-weight: 800;
+}
+
+.hero {
+  border-radius: 28px;
+  background: linear-gradient(145deg, #6882fa 0%, #5872f4 54%, #4f67ed 100%);
+  border: 1.5px solid rgba(190, 205, 255, 0.5);
+  box-shadow: 0 18px 36px rgba(74, 98, 224, 0.24);
+}
+
+.hero h1 {
+  color: #ffffff;
+}
+
+.hero h1::after {
+  background: #fde047;
+}
+
+.hero p {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.panel,
+.home-course-map {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  border-radius: 26px;
+  box-shadow: 0 14px 32px rgba(42, 108, 196, 0.11);
+}
+
+body.eye-care .panel,
+body.eye-care .home-course-map {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.16);
+}
+
+.daily-start.panel {
+  background: linear-gradient(135deg, #98e6ff 0%, #e5f9ff 62%, #f4fcff 100%);
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+.home-games.panel {
+  background: linear-gradient(135deg, #cbbcff 0%, #efeaff 58%, #f8f6ff 100%);
+  border-color: rgba(139, 92, 246, 0.25);
+}
+
+.button {
+  background: linear-gradient(180deg, #43d1ff 0%, #1ea7f2 100%);
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  border-radius: 14px;
+  color: #ffffff;
+  font-weight: 900;
+  box-shadow: 0 5px 0 #0284c7, 0 10px 18px rgba(14, 165, 233, 0.24);
+}
+
+.button:hover:not(:disabled) {
+  background: linear-gradient(180deg, #56d7ff 0%, #24b0fa 100%);
+  box-shadow: 0 5px 0 #0284c7, 0 12px 22px rgba(14, 165, 233, 0.3);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #0284c7;
+}
+
+.button.secondary {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f7ff 100%);
+  color: #2563eb;
+  border: 1.5px solid rgba(59, 130, 246, 0.28);
+  box-shadow: 0 4px 0 rgba(59, 130, 246, 0.14);
+}
+
+.button.secondary:hover:not(:disabled) {
+  background: #eff6ff;
+  box-shadow: 0 4px 0 rgba(59, 130, 246, 0.2);
+}
+
+.button.done {
+  background: linear-gradient(180deg, #34d399 0%, #059669 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.6);
+  box-shadow: 0 4px 0 #047857;
+}
+
+.task-row {
+  background: linear-gradient(90deg, #e7f6ff 0%, #f5fbff 100%);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+.task-row.read {
+  background: linear-gradient(90deg, #fff1da 0%, #fffaf0 100%);
+  border-color: rgba(245, 158, 11, 0.22);
+}
+
+.task-row.speak {
+  background: linear-gradient(90deg, #efeaff 0%, #f9f6ff 100%);
+  border-color: rgba(139, 92, 246, 0.22);
+}
+
+.task-row.words {
+  background: linear-gradient(90deg, #e2fbf0 0%, #f4fef9 100%);
+  border-color: rgba(16, 185, 129, 0.22);
+}
+
+.reward-band,
+.growth-summary {
+  background: linear-gradient(135deg, #ffd89b 0%, #fff1d6 100%);
+  border: 1.5px solid rgba(245, 158, 11, 0.28);
+  border-radius: 22px;
+}
+
+.game-card {
+  border-radius: 24px;
+}
+
+.game-card:nth-child(1) {
+  background: linear-gradient(180deg, #b7ecff 0%, #f1fbff 100%);
+}
+
+.game-card:nth-child(2) {
+  background: linear-gradient(180deg, #d7cbff 0%, #f6f3ff 100%);
+}
+
+.game-card:nth-child(3) {
+  background: linear-gradient(180deg, #b8f5dc 0%, #f0fdf7 100%);
+}
+
+.game-card:nth-child(4) {
+  background: linear-gradient(180deg, #ffdbb0 0%, #fff7ec 100%);
+}
+
+.mobile-nav {
+  background: rgba(255, 255, 255, 0.92);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 -10px 26px rgba(42, 108, 196, 0.14);
+}
+
+.mobile-nav button.active {
+  color: #2a6ef4;
+}

@@ -1,0 +1,105 @@
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
+import { z } from 'zod';
+import { AppError } from '../modules/errors.js';
+export const aiConfigSchema = z
+  .object({
+    enabled: z.boolean(),
+    baseUrl: z.url().max(250),
+    model: z.string().trim().min(1).max(100),
+    apiMode: z.enum(['responses', 'chat']),
+    apiKey: z.string().max(500).optional(),
+    dailyBudget: z.number().min(0.01).max(100),
+    monthlyBudget: z.number().min(0.01).max(1000),
+    pageReserveUsd: z.number().min(0.01).max(10),
+  })
+  .strict();
+export type AiConfig = z.infer<typeof aiConfigSchema>;
+const defaults: AiConfig = {
+  enabled: false,
+  baseUrl: 'https://api.openai.com/v1',
+  model: '',
+  apiMode: 'responses',
+  dailyBudget: 2,
+  monthlyBudget: 10,
+  pageReserveUsd: 0.25,
+};
+export class AiConfigs {
+  constructor(readonly root: string) {}
+  private dir() {
+    return resolve(this.root, 'config');
+  }
+  private async key() {
+    const path = resolve(this.dir(), 'master.key');
+    await mkdir(this.dir(), { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(path, randomBytes(32), { mode: 0o600, flag: 'wx' });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    }
+    return readFile(path);
+  }
+  async read(parentId: string): Promise<AiConfig> {
+    if (!z.uuid().safeParse(parentId).success) throw new Error('INVALID_OWNER');
+    const raw = await readFile(
+      resolve(this.dir(), parentId + '.json'),
+      'utf8',
+    ).catch(() => null);
+    if (!raw) return { ...defaults };
+    const saved = JSON.parse(raw);
+    let apiKey = '';
+    if (saved.secret) {
+      const [iv, tag, cipher] = saved.secret
+        .split('.')
+        .map((s: string) => Buffer.from(s, 'base64'));
+      const decrypt = createDecipheriv('aes-256-gcm', await this.key(), iv);
+      decrypt.setAuthTag(tag);
+      apiKey = Buffer.concat([
+        decrypt.update(cipher),
+        decrypt.final(),
+      ]).toString();
+    }
+    return { ...saved.config, apiKey };
+  }
+  async save(parentId: string, value: AiConfig) {
+    const config = { ...value };
+    let apiKey = config.apiKey || (await this.read(parentId)).apiKey || '';
+    if (config.enabled && !apiKey) throw new AppError(400, '请填写API密钥');
+    const url = new URL(config.baseUrl);
+    const hosts = (
+      process.env.AI_ALLOWED_HOSTS ??
+      'api.openai.com,api.deepseek.com,chatapi.weixin.qq.com,dashscope.aliyuncs.com,api.siliconflow.cn,openrouter.ai'
+    ).split(',');
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      (url.port && url.port !== '443') ||
+      !hosts.includes(url.hostname)
+    )
+      throw new AppError(
+        400,
+        'AI地址必须为允许的HTTPS供应商域名；自定义域名需管理员配置',
+      );
+    config.baseUrl = config.baseUrl.replace(/\/+$/, '');
+    delete config.apiKey;
+    const key = await this.key();
+    let secret = '';
+    if (apiKey) {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      const encrypted = Buffer.concat([cipher.update(apiKey), cipher.final()]);
+      secret = [iv, cipher.getAuthTag(), encrypted]
+        .map((b) => b.toString('base64'))
+        .join('.');
+    }
+    apiKey = '';
+    const path = resolve(this.dir(), parentId + '.json');
+    const temp = path + '.' + randomBytes(5).toString('hex');
+    await writeFile(temp, JSON.stringify({ config, secret }), { mode: 0o600 });
+    await rename(temp, path);
+  }
+}

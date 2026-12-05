@@ -1,0 +1,8 @@
+[Unit]
+Description=Backup Math Growth database and private files
+After=docker.service
+Requires=docker.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/math-growth/current/backup.sh
+UMask=0077

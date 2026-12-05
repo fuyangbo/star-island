@@ -1,0 +1,134 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { apiUrl, request, rewriteExportJson } from '../api/client';
+import { useAuth } from '../stores/auth';
+import { useRouter } from 'vue-router';
+const auth = useAuth(),
+  router = useRouter(),
+  current = ref(''),
+  next = ref(''),
+  error = ref(''),
+  message = ref(''),
+  busy = ref(false);
+async function password() {
+  busy.value = true;
+  error.value = '';
+  try {
+    await request('/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({
+        currentPassword: current.value,
+        newPassword: next.value,
+      }),
+    });
+    current.value = '';
+    next.value = '';
+    await auth.logout();
+    await router.push('/login');
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+async function deleteChild(id: string) {
+  if (
+    !confirm('永久删除这个孩子的全部试卷、错题、复习及关联打印文件？无法恢复。')
+  )
+    return;
+  const password = prompt('请输入当前登录密码确认删除：');
+  if (!password) return;
+  busy.value = true;
+  try {
+    await request('/children/' + id, {
+      method: 'DELETE',
+      body: JSON.stringify({ password, confirm: 'DELETE' }),
+    });
+    await auth.loadChildren();
+    message.value = '孩子数据已删除';
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+async function exportData() {
+  busy.value = true;
+  error.value = '';
+  try {
+    const response = await fetch(apiUrl('/data/export'), {
+      credentials: 'same-origin',
+    });
+    if (!response.ok) throw new Error('导出失败，请重新登录后重试');
+    const raw = await response.text();
+    const rewritten = rewriteExportJson(raw);
+    const blob = new Blob([rewritten], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'math-growth-data.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    message.value = '家庭学习数据已导出';
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+<template>
+  <section class="editor-panel settings-card">
+    <h2>账号与数据</h2>
+    <p v-if="error" role="alert" class="error">{{ error }}</p>
+    <p v-if="message" role="status">{{ message }}</p>
+    <form @submit.prevent="password">
+      <label for="current-password">当前密码</label
+      ><input
+        id="current-password"
+        v-model="current"
+        type="password"
+        autocomplete="current-password"
+        required
+      /><label for="new-password">新密码</label
+      ><input
+        id="new-password"
+        v-model="next"
+        type="password"
+        autocomplete="new-password"
+        minlength="8"
+        maxlength="128"
+        required
+      /><button :disabled="busy" class="primary-link settings-submit">
+        更改密码并重新登录
+      </button>
+    </form>
+    <button
+      type="button"
+      class="settings-export"
+      :disabled="busy"
+      @click="exportData"
+    >
+      导出家庭学习数据<span aria-hidden="true">↓</span>
+    </button>
+    <p class="small">
+      包含试卷、审核和复习记录。原图通过导出中的私有链接单独下载；备份不包含密钥或密码。
+    </p>
+    <details
+      v-if="auth.children.length"
+      class="settings-details settings-danger"
+    >
+      <summary>删除孩子数据<span>永久删除，请谨慎操作</span></summary>
+      <ul class="children-list settings-delete-list">
+        <li v-for="c in auth.children" :key="c.id">
+          <span>{{ c.nickname }}</span
+          ><button class="danger" :disabled="busy" @click="deleteChild(c.id)">
+            删除孩子全部数据
+          </button>
+        </li>
+      </ul>
+    </details>
+  </section>
+</template>

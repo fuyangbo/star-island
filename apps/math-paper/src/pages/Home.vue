@@ -1,0 +1,113 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue';
+import type { PaperSummary } from '@math/shared';
+import { request } from '../api/client';
+import { listPapers } from '../api/papers';
+import { useAuth } from '../stores/auth';
+const auth = useAuth();
+const due = ref(0);
+const error = ref('');
+const loading = ref(true);
+const papers = ref<PaperSummary[]>([]);
+async function loadPapers() {
+  try {
+    papers.value = (await listPapers(auth.selectedId || undefined)).papers;
+    due.value = (
+      await request<{ items: unknown[] }>(
+        '/reviews/today' +
+          (auth.selectedId ? '?childId=' + auth.selectedId : ''),
+      )
+    ).items.length;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+watch(() => auth.selectedId, loadPapers);
+onMounted(async () => {
+  try {
+    await auth.loadChildren();
+    await loadPapers();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '加载失败';
+  } finally {
+    loading.value = false;
+  }
+});
+</script>
+<template>
+  <section class="page-heading">
+    <div>
+      <h1>每一题，都值得弄懂。</h1>
+      <p>从一张试卷开始，陪孩子看见自己的进步。</p>
+    </div>
+    <RouterLink to="/papers/new" class="primary-link"> 上传试卷 </RouterLink>
+  </section>
+  <p v-if="error" class="error" role="alert">
+    {{ error }}
+  </p>
+  <section class="child-strip">
+    <label v-if="auth.children.length" for="child">正在陪伴</label
+    ><select v-if="auth.children.length" id="child" v-model="auth.selectedId">
+      <option v-for="child in auth.children" :key="child.id" :value="child.id">
+        {{ child.nickname }} · {{ child.grade }}年级
+      </option></select
+    ><span v-else>{{ loading ? '正在加载孩子档案…' : '还没有孩子档案' }}</span
+    ><RouterLink to="/settings"> 管理档案 </RouterLink>
+  </section>
+  <div class="home-columns">
+    <section class="today">
+      <h2>今日待办</h2>
+      <p>
+        待核对试卷 {{ papers.filter((p) => p.pendingCount > 0).length }} 份 ·
+        今日到期 {{ due }} 题
+      </p>
+      <RouterLink to="/reviews/today">开始今日复习</RouterLink>
+      <div v-if="!papers.length" class="empty-state">
+        <div class="paper-symbol" aria-hidden="true">∑</div>
+        <h3>准备好，再迈出第一步</h3>
+        <p>
+          已开放整卷上传、家长核对、复习和清洁题面打印。<br />AI服务可在设置中配置启用。
+        </p>
+        <RouterLink to="/settings" class="secondary-link">
+          建立孩子档案
+        </RouterLink>
+      </div>
+    </section>
+    <aside class="review-note">
+      <h2>让每次判断有依据</h2>
+      <ol>
+        <li>
+          <strong>保留完整试卷</strong>
+          <p>支持已批改、未批改和混合试卷，逐页检查覆盖。</p>
+        </li>
+        <li>
+          <strong>家长逐题核对</strong>
+          <p>AI 看不清的内容标为待核实，不猜测对错。</p>
+        </li>
+        <li>
+          <strong>确认之后，再复习</strong>
+          <p>正式错题仅来自家长确认；打印前还须检查题面是否干净。</p>
+        </li>
+      </ol>
+    </aside>
+  </div>
+  <section class="recent">
+    <h2>最近上传</h2>
+    <p v-if="!papers.length" class="muted">
+      还没有试卷，可以拍照或从相册选择图片。
+    </p>
+    <ul class="paper-list">
+      <li v-for="p in papers" :key="p.id">
+        <RouterLink :to="`/papers/${p.id}/review`"
+          ><strong>{{ p.title }}</strong
+          ><span
+            >{{ p.pageCount }}页 · {{ p.pendingCount }}题待核对 ·
+            {{ p.confirmedWrongCount }}题确认错</span
+          ></RouterLink
+        ><RouterLink :to="`/papers/new?draft=${p.id}`"
+          >继续上传 / 编辑</RouterLink
+        >
+      </li>
+    </ul>
+  </section>
+</template>

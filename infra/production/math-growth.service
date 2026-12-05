@@ -1,0 +1,17 @@
+[Unit]
+Description=Math Growth resource-limited V1
+Requires=docker.service
+After=docker.service network-online.target english-growth-api.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/math-growth/current
+ExecStartPre=/usr/local/sbin/math-growth-resource-check 576
+ExecStart=/usr/bin/docker compose -f compose.safe.yml up -d --no-build --pull never
+ExecStop=/usr/bin/docker compose -f compose.safe.yml stop --timeout 10
+TimeoutStartSec=90
+TimeoutStopSec=45
+Restart=no
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,22 @@
+{
+  "name": "@star/math-paper",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@math/shared": "workspace:*",
+    "vue": "^3.5.0",
+    "vue-router": "^4.6.0",
+    "pinia": "^3.0.0",
+    "vant": "^4.9.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "vue-tsc": "^3.1.0"
+  }
+}

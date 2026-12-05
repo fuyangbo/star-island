@@ -1,0 +1,9 @@
+# 本地专用。生产目标为 math.7niao.top，HTTPS 配置留待部署阶段审查。
+:80 {
+  handle /api/* {
+    reverse_proxy api:3016
+  }
+  handle {
+    reverse_proxy web:8080
+  }
+}

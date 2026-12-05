@@ -1,0 +1,8 @@
+[Unit]
+Description=Protect existing services from Math Growth resource use
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=15s
+AccuracySec=2s
+[Install]
+WantedBy=timers.target

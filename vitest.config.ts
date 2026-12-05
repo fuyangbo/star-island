@@ -1,11 +1,9 @@
 import { defineConfig } from 'vitest/config';
-import vue from '@vitejs/plugin-vue';
-
 export default defineConfig({
-  plugins: [vue()],
   test: {
-    environment: 'node',
-    globals: true,
-    include: ['tests/**/*.test.ts']
-  }
+    include: ['tests/**/*.test.ts'],
+    testTimeout: 20000,
+    hookTimeout: 30000,
+    fileParallelism: false,
+  },
 });

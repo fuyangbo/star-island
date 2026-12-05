@@ -1,0 +1,266 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  children_parent_id          Child[]       @relation("children_parent_id")
+  review_events_checked_by    ReviewEvent[] @relation("review_events_checked_by")
+  print_jobs_parent_id        PrintJob[]    @relation("print_jobs_parent_id")
+  review_audits_actor_user_id ReviewAudit[] @relation("review_audits_actor_user_id")
+  confirmations               Question[]    @relation("confirmation")
+  sessions                    Session[]
+  id                          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                       String        @unique
+  passwordHash                String        @map("password_hash")
+  role                        String        @default("parent")
+  createdAt                   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("users")
+}
+
+model Child {
+  parentIdRef         User       @relation("children_parent_id", fields: [parentId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "children_parent_id_fkey")
+  papers_child_id     Paper[]    @relation("papers_child_id")
+  print_jobs_child_id PrintJob[] @relation("print_jobs_child_id")
+  id                  String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parentId            String     @map("parent_id") @db.Uuid
+  nickname            String
+  grade               Int        @db.SmallInt
+  textbookVersion     String?    @map("textbook_version")
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime   @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([parentId], map: "idx_children_parent")
+  @@map("children")
+}
+
+model Paper {
+  clientKey              String?       @map("client_key") @db.Uuid
+  revision               Int           @default(0)
+  childIdRef             Child         @relation("papers_child_id", fields: [childId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "papers_child_id_fkey")
+  paper_pages_paper_id   PaperPage[]   @relation("paper_pages_paper_id")
+  questions_paper_id     Question[]    @relation("questions_paper_id")
+  analysis_runs_paper_id AnalysisRun[] @relation("analysis_runs_paper_id")
+  id                     String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  childId                String        @map("child_id") @db.Uuid
+  title                  String
+  takenOn                DateTime?     @map("taken_on") @db.Date
+  correctionMode         String        @default("mixed") @map("correction_mode")
+  status                 String        @default("draft")
+  processingVersion      Int           @default(0) @map("processing_version")
+  failureCode            String?       @map("failure_code")
+  createdAt              DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([childId, clientKey])
+  @@index([childId, createdAt(sort: Desc)], map: "idx_papers_child_created")
+  @@map("papers")
+}
+
+model PaperPage {
+  rotation           Int        @default(0) @db.SmallInt
+  revision           Int        @default(0)
+  paperIdRef         Paper      @relation("paper_pages_paper_id", fields: [paperId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "paper_pages_paper_id_fkey")
+  questions_page_id  Question[] @relation("questions_page_id")
+  id                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paperId            String     @map("paper_id") @db.Uuid
+  pageNo             Int        @map("page_no") @db.SmallInt
+  originalFilePath   String     @map("original_file_path")
+  processingFilePath String?    @map("processing_file_path")
+  pixelWidth         Int?       @map("pixel_width")
+  pixelHeight        Int?       @map("pixel_height")
+  checksumSha256     String     @map("checksum_sha256") @db.Char(64)
+  qualityStatus      String     @default("pending") @map("quality_status")
+  qualityNotes       Json       @default("[]") @map("quality_notes") @db.JsonB
+  redactionMask      Json       @default("[]") @map("redaction_mask") @db.JsonB
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([paperId, checksumSha256])
+  @@unique([paperId, pageNo])
+  @@map("paper_pages")
+}
+
+model Question {
+  paperIdRef                  Paper           @relation("questions_paper_id", fields: [paperId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "questions_paper_id_fkey")
+  pageIdRef                   PaperPage       @relation("questions_page_id", fields: [pageId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "questions_page_id_fkey")
+  question_topics_question_id QuestionTopic[] @relation("question_topics_question_id")
+  mistakes_question_id        Mistake?        @relation("mistakes_question_id")
+  review_audits_question_id   ReviewAudit[]   @relation("review_audits_question_id")
+  confirmer                   User?           @relation("confirmation", fields: [confirmedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  confirmedBy                 String?         @map("confirmed_by") @db.Uuid
+  confirmedAt                 DateTime?       @map("confirmed_at") @db.Timestamptz(6)
+  id                          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paperId                     String          @map("paper_id") @db.Uuid
+  pageId                      String          @map("page_id") @db.Uuid
+  questionNo                  String          @map("question_no")
+  questionKey                 String          @map("question_key")
+  boundingBox                 Json            @map("bounding_box") @db.JsonB
+  markBoundingBox             Json?           @map("mark_bounding_box") @db.JsonB
+  stemText                    String?         @map("stem_text")
+  studentAnswerText           String?         @map("student_answer_text")
+  teacherMark                 String          @default("unclear") @map("teacher_mark")
+  aiJudgment                  String          @default("uncertain") @map("ai_judgment")
+  judgmentSource              String          @default("ai_solution") @map("judgment_source")
+  confidence                  Decimal?        @db.Decimal(4, 3)
+  aiExplanation               String?         @map("ai_explanation")
+  uncertaintyReasons          Json            @default("[]") @map("uncertainty_reasons") @db.JsonB
+  reviewDecision              String          @default("pending") @map("review_decision")
+  parentNotes                 String?         @map("parent_notes")
+  printableStatus             String          @default("blocked") @map("printable_status")
+  cleanStemText               String?         @map("clean_stem_text")
+  cleanAnswerText             String?         @map("clean_answer_text")
+  knowledgePoints             String[]        @default([]) @map("knowledge_points")
+  cleanQuestionPath           String?         @map("clean_question_path")
+  revision                    Int             @default(0)
+  manuallyCreated             Boolean         @default(false) @map("manually_created")
+  createdAt                   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([paperId, questionKey])
+  @@index([paperId, reviewDecision], map: "idx_questions_paper_review")
+  @@index([pageId], map: "idx_questions_page")
+  @@map("questions")
+}
+
+model AnalysisRun {
+  reservedUsd       Decimal   @default(0) @map("reserved_usd") @db.Decimal(14, 6)
+  paperIdRef        Paper     @relation("analysis_runs_paper_id", fields: [paperId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "analysis_runs_paper_id_fkey")
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paperId           String    @map("paper_id") @db.Uuid
+  processingVersion Int       @map("processing_version")
+  stage             String
+  state             String
+  modelId           String?   @map("model_id")
+  requestKey        String?   @unique @map("request_key")
+  inputTokens       Int?      @map("input_tokens")
+  outputTokens      Int?      @map("output_tokens")
+  estimatedCostUsd  Decimal?  @map("estimated_cost_usd") @db.Decimal(14, 6)
+  resultJson        Json?     @map("result_json") @db.JsonB
+  errorCode         String?   @map("error_code")
+  startedAt         DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt        DateTime? @map("finished_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([paperId, processingVersion], map: "idx_runs_paper")
+  @@map("analysis_runs")
+}
+
+model Topic {
+  parentIdRef              Topic?          @relation("topics_parent_id", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "topics_parent_id_fkey")
+  topics_parent_id         Topic[]         @relation("topics_parent_id")
+  question_topics_topic_id QuestionTopic[] @relation("question_topics_topic_id")
+  id                       String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                     String          @unique
+  title                    String
+  grade                    Int?            @db.SmallInt
+  parentId                 String?         @map("parent_id") @db.Uuid
+
+  @@map("topics")
+}
+
+model QuestionTopic {
+  questionIdRef Question @relation("question_topics_question_id", fields: [questionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "question_topics_question_id_fkey")
+  topicIdRef    Topic    @relation("question_topics_topic_id", fields: [topicId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "question_topics_topic_id_fkey")
+  questionId    String   @map("question_id") @db.Uuid
+  topicId       String   @map("topic_id") @db.Uuid
+
+  @@id([questionId, topicId])
+  @@map("question_topics")
+}
+
+model Mistake {
+  questionIdRef               Question        @relation("mistakes_question_id", fields: [questionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "mistakes_question_id_fkey")
+  review_schedules_mistake_id ReviewSchedule? @relation("review_schedules_mistake_id")
+  review_events_mistake_id    ReviewEvent[]   @relation("review_events_mistake_id")
+  id                          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  questionId                  String          @unique @map("question_id") @db.Uuid
+  errorReasons                String[]        @default([]) @map("error_reasons")
+  masteryState                String          @default("learning") @map("mastery_state")
+  confirmedAt                 DateTime        @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  updatedAt                   DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([masteryState], map: "idx_mistakes_state")
+  @@map("mistakes")
+}
+
+model ReviewSchedule {
+  mistakeIdRef Mistake  @relation("review_schedules_mistake_id", fields: [mistakeId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "review_schedules_mistake_id_fkey")
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mistakeId    String   @unique @map("mistake_id") @db.Uuid
+  stage        Int      @default(0) @db.SmallInt
+  dueAt        DateTime @map("due_at") @db.Timestamptz(6)
+  lastOutcome  String?  @map("last_outcome")
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([dueAt], map: "idx_review_due")
+  @@map("review_schedules")
+}
+
+model ReviewEvent {
+  mistakeIdRef   Mistake  @relation("review_events_mistake_id", fields: [mistakeId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "review_events_mistake_id_fkey")
+  checkedByRef   User     @relation("review_events_checked_by", fields: [checkedBy], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "review_events_checked_by_fkey")
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mistakeId      String   @map("mistake_id") @db.Uuid
+  performedAt    DateTime @default(now()) @map("performed_at") @db.Timestamptz(6)
+  outcome        String
+  checkedBy      String   @map("checked_by") @db.Uuid
+  notes          String?
+  idempotencyKey String   @unique @map("idempotency_key")
+
+  @@index([mistakeId, performedAt(sort: Desc)], map: "idx_review_events_mistake")
+  @@map("review_events")
+}
+
+model PrintJob {
+  requestKey         String?  @unique @map("request_key")
+  title              String   @default("数学复习练习")
+  parentIdRef        User     @relation("print_jobs_parent_id", fields: [parentId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "print_jobs_parent_id_fkey")
+  childIdRef         Child    @relation("print_jobs_child_id", fields: [childId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "print_jobs_child_id_fkey")
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parentId           String   @map("parent_id") @db.Uuid
+  childId            String   @map("child_id") @db.Uuid
+  status             String   @default("queued")
+  questionIds        String[] @map("question_ids") @db.Uuid
+  cleanPrintVerified Boolean  @default(false) @map("clean_print_verified")
+  worksheetPdfPath   String?  @map("worksheet_pdf_path")
+  answersPdfPath     String?  @map("answers_pdf_path")
+  errorCode          String?  @map("error_code")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("print_jobs")
+}
+
+model ReviewAudit {
+  questionIdRef  Question @relation("review_audits_question_id", fields: [questionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "review_audits_question_id_fkey")
+  actorUserIdRef User     @relation("review_audits_actor_user_id", fields: [actorUserId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "review_audits_actor_user_id_fkey")
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  questionId     String   @map("question_id") @db.Uuid
+  actorUserId    String   @map("actor_user_id") @db.Uuid
+  oldDecision    String?  @map("old_decision")
+  newDecision    String?  @map("new_decision")
+  eventType      String   @map("event_type")
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([questionId, createdAt(sort: Desc)], map: "idx_review_audits_question")
+  @@map("review_audits")
+}
+
+model Session {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([expiresAt])
+  @@map("sessions")
+}
