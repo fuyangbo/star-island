@@ -1,0 +1,604 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import argon2 from 'argon2';
+import { buildApp } from '../apps/api/src/app';
+import { prismaStore } from '../apps/api/src/auth/store';
+import {
+  createEmptyPortalState,
+  mergePortalStates,
+  type PortalCloudState,
+} from '../apps/api/src/portal/merge';
+import { testDatabase } from './support/database';
+
+const origin = 'http://127.0.0.1:5186';
+const ownerPassword = 'owner-password-123';
+const momPassword = 'mom-password-456';
+const outsiderPassword = 'outsider-password-789';
+
+let env: Awaited<ReturnType<typeof testDatabase>>;
+let app: Awaited<ReturnType<typeof buildApp>>;
+
+function cookiePair(res: { headers: Record<string, unknown> }) {
+  const raw = res.headers['set-cookie'];
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  return String(first).split(';')[0]!;
+}
+
+async function resetDb() {
+  await env.db.portalState.deleteMany();
+  await env.db.englishAuditEvent.deleteMany();
+  await env.db.englishQuestionReview.deleteMany();
+  await env.db.englishQuizAttempt.deleteMany();
+  await env.db.englishGameCompletion.deleteMany();
+  await env.db.englishLessonCompletion.deleteMany();
+  await env.db.englishCompletion.deleteMany();
+  await env.db.familyInvite.deleteMany();
+  await env.db.familyMember.deleteMany();
+  await env.db.printJob.deleteMany();
+  await env.db.paper.deleteMany();
+  await env.db.child.deleteMany();
+  await env.db.family.deleteMany();
+  await env.db.session.deleteMany();
+  await env.db.user.deleteMany();
+}
+
+async function seedUserWithFamily(
+  email: string,
+  nickname: string,
+  familyName: string,
+  rawPassword: string,
+) {
+  const passwordHash = await argon2.hash(rawPassword, {
+    type: argon2.argon2id,
+    memoryCost: 19456,
+    timeCost: 2,
+    parallelism: 1,
+  });
+  const user = await env.db.user.create({
+    data: { email, nickname, passwordHash },
+  });
+  const family = await env.db.family.create({
+    data: { name: familyName },
+  });
+  await env.db.familyMember.create({
+    data: { familyId: family.id, userId: user.id, role: 'owner' },
+  });
+  return { user, family };
+}
+
+async function loginAs(email: string, rawPassword: string) {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { origin },
+    payload: { email, password: rawPassword },
+  });
+  expect(res.statusCode).toBe(200);
+  const body = res.json() as { csrfToken: string };
+  return {
+    cookie: cookiePair(res),
+    csrfToken: body.csrfToken,
+  };
+}
+
+async function authedJson<T = Record<string, unknown>>(
+  session: { cookie: string; csrfToken: string },
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  url: string,
+  payload?: string | Record<string, unknown> | Buffer,
+) {
+  const headers: Record<string, string> = {
+    cookie: session.cookie,
+  };
+  if (method !== 'GET') {
+    headers.origin = origin;
+    headers['x-csrf-token'] = session.csrfToken;
+  }
+  const res = await app.inject({
+    method,
+    url,
+    headers,
+    ...(payload !== undefined ? { payload } : {}),
+  });
+  return {
+    status: res.statusCode,
+    headers: res.headers,
+    data: res.json() as T,
+  };
+}
+
+async function inviteParentIntoFamily(
+  ownerSession: { cookie: string; csrfToken: string },
+  familyId: string,
+  email: string,
+  nickname: string,
+  rawPassword: string,
+) {
+  const invRes = await authedJson<{ token: string }>(
+    ownerSession,
+    'POST',
+    `/api/families/${familyId}/invites`,
+    {},
+  );
+  expect(invRes.status).toBe(201);
+
+  const acceptRes = await app.inject({
+    method: 'POST',
+    url: '/api/invites/accept',
+    headers: { origin },
+    payload: {
+      token: invRes.data.token,
+      email,
+      nickname,
+      password: rawPassword,
+    },
+  });
+  expect(acceptRes.statusCode).toBe(200);
+  const body = acceptRes.json() as { csrfToken: string };
+  return {
+    cookie: cookiePair(acceptRes),
+    csrfToken: body.csrfToken,
+  };
+}
+
+beforeAll(async () => {
+  env = await testDatabase();
+  app = await buildApp({
+    store: prismaStore(env.db),
+    db: env.db,
+    origin,
+  });
+}, 30000);
+
+afterAll(async () => {
+  await app?.close();
+  await env?.close();
+});
+
+beforeEach(async () => {
+  await resetDb();
+});
+
+describe('portal cloud state sync (/api/portal/*)', () => {
+  it('test_put_persists_explicit_unfavorite_and_grade_change_and_rejects_stale_revision_409', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-portal@test.local',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小米',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-portal@test.local', ownerPassword);
+
+    // Initial GET when no portal_states row exists returns clamped empty state, revision 0, updatedAt null
+    const initial = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+      updatedAt: string | null;
+    }>(session, 'GET', `/api/portal/children/${child.id}/state`);
+    expect(initial.status).toBe(200);
+    expect(initial.data.revision).toBe(0);
+    expect(initial.data.updatedAt).toBeNull();
+    expect(initial.data.state).toEqual(createEmptyPortalState(4));
+
+    // Grade clamping check for grade 2 -> 4 and grade 8 -> 6
+    const lowGradeChild = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '弟弟',
+        grade: 2,
+      },
+    });
+    const highGradeChild = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '姐姐',
+        grade: 8,
+      },
+    });
+    const lowRes = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${lowGradeChild.id}/state`,
+    );
+    const highRes = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${highGradeChild.id}/state`,
+    );
+    expect(lowRes.data.state.currentGrade).toBe(4);
+    expect(highRes.data.state.currentGrade).toBe(6);
+
+    // Write 2 favorite sentences and 1 story note with baseRevision 0
+    const firstState: PortalCloudState = {
+      currentGrade: 4,
+      totalStars: 6,
+      teacherRoundsCompleted: 1,
+      completedLevels: {},
+      chinese: {
+        completedStoryIds: ['walking-tree'],
+        storyNotes: { 'walking-tree': '小鹿把树枝带给小鸟乘凉' },
+        favoriteSentences: ['春天的校园', '雨中奔跑'],
+        readingDates: ['2026-12-01'],
+      },
+      dailyPlayDates: ['2026-12-01'],
+      preferences: { soundEnabled: true, eyeCareMode: false },
+    };
+
+    const put1 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+      updatedAt: string;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: firstState,
+    });
+    expect(put1.status).toBe(200);
+    expect(put1.data.revision).toBe(1);
+    expect(typeof put1.data.updatedAt).toBe('string');
+    expect(put1.data.state.chinese.favoriteSentences).toEqual([
+      '春天的校园',
+      '雨中奔跑',
+    ]);
+
+    // Explicitly unfavorite 1 sentence, clear the note, and change grade to 5 with baseRevision 1
+    const secondState: PortalCloudState = {
+      ...firstState,
+      currentGrade: 5,
+      chinese: {
+        ...firstState.chinese,
+        storyNotes: {},
+        favoriteSentences: ['春天的校园'],
+      },
+      preferences: { soundEnabled: false, eyeCareMode: true },
+    };
+
+    const put2 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+      updatedAt: string;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: secondState,
+    });
+    expect(put2.status).toBe(200);
+    expect(put2.data.revision).toBe(2);
+    expect(put2.data.state.currentGrade).toBe(5);
+    expect(put2.data.state.chinese.favoriteSentences).toEqual(['春天的校园']);
+    expect(put2.data.state.chinese.storyNotes).toEqual({});
+    expect(put2.data.state.preferences).toEqual({
+      soundEnabled: false,
+      eyeCareMode: true,
+    });
+
+    // GET confirms only 1 favorite remains and grade is 5
+    const afterPut2 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'GET', `/api/portal/children/${child.id}/state`);
+    expect(afterPut2.status).toBe(200);
+    expect(afterPut2.data.revision).toBe(2);
+    expect(afterPut2.data.state.currentGrade).toBe(5);
+    expect(afterPut2.data.state.chinese.favoriteSentences).toEqual([
+      '春天的校园',
+    ]);
+
+    // Stale baseRevision (1 instead of 2) returns 409 directly with { message, state, revision }
+    const stalePut = await authedJson<{
+      message: string;
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: { ...secondState, currentGrade: 6 },
+    });
+    expect(stalePut.status).toBe(409);
+    expect(stalePut.data.message).toBe('云端进度已更新，请合并后重试');
+    expect(stalePut.data.revision).toBe(2);
+    expect(stalePut.data.state.currentGrade).toBe(5);
+    expect(stalePut.data.state.chinese.favoriteSentences).toEqual([
+      '春天的校园',
+    ]);
+  });
+
+  it('test_merge_unions_levels_notes_favorites_and_never_drops_stars', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-merge@test.local',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小米',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-merge@test.local', ownerPassword);
+
+    // Seed cloud state
+    const cloudInitial: PortalCloudState = {
+      currentGrade: 4,
+      totalStars: 9,
+      teacherRoundsCompleted: 1,
+      completedLevels: {
+        'bal-1': {
+          completedAt: '2026-12-01',
+          attempts: 1,
+          starsEarned: 3,
+        },
+      },
+      chinese: {
+        completedStoryIds: ['walking-tree'],
+        storyNotes: {
+          'walking-tree': '笔记A',
+          'story-2': '保留云端笔记',
+        },
+        favoriteSentences: ['春天的校园'],
+        readingDates: ['2026-12-01'],
+      },
+      dailyPlayDates: ['2026-12-01'],
+      preferences: { soundEnabled: true, eyeCareMode: false },
+    };
+
+    const seedPut = await authedJson<{ revision: number }>(
+      session,
+      'PUT',
+      `/api/portal/children/${child.id}/state`,
+      { baseRevision: 0, state: cloudInitial },
+    );
+    expect(seedPut.status).toBe(200);
+
+    // Merge incoming state with overlapping bal-1 (lower stars, later date, higher attempts),
+    // new pot-1, updated note for walking-tree, whitespace-only note for story-2, new favorite & dates,
+    // and artificially low totalStars
+    const incoming: PortalCloudState = {
+      currentGrade: 5,
+      totalStars: 5,
+      teacherRoundsCompleted: 2,
+      completedLevels: {
+        'bal-1': {
+          completedAt: '2026-12-03',
+          attempts: 3,
+          starsEarned: 2,
+        },
+        'pot-1': {
+          completedAt: '2026-12-02',
+          attempts: 1,
+          starsEarned: 3,
+        },
+      },
+      chinese: {
+        completedStoryIds: ['walking-tree', 'story-2'],
+        storyNotes: {
+          'walking-tree': '笔记B',
+          'story-2': '   ',
+        },
+        favoriteSentences: ['雨中奔跑', '春天的校园'],
+        readingDates: ['2026-12-03', '2026-12-01'],
+      },
+      dailyPlayDates: ['2026-12-03', '2026-12-02'],
+      preferences: { soundEnabled: false, eyeCareMode: true },
+    };
+
+    const mergeRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+      updatedAt: string;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: incoming,
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.data.revision).toBe(2);
+    expect(typeof mergeRes.data.updatedAt).toBe('string');
+
+    const merged = mergeRes.data.state;
+    expect(merged.completedLevels['bal-1']).toEqual({
+      completedAt: '2026-12-01',
+      attempts: 3,
+      starsEarned: 3,
+    });
+    expect(merged.completedLevels['pot-1']).toEqual({
+      completedAt: '2026-12-02',
+      attempts: 1,
+      starsEarned: 3,
+    });
+    expect(merged.chinese.completedStoryIds).toEqual([
+      'walking-tree',
+      'story-2',
+    ]);
+    expect(merged.chinese.storyNotes).toEqual({
+      'walking-tree': '笔记B',
+      'story-2': '保留云端笔记',
+    });
+    expect(merged.chinese.favoriteSentences).toEqual([
+      '春天的校园',
+      '雨中奔跑',
+    ]);
+    expect(merged.chinese.readingDates).toEqual(['2026-12-01', '2026-12-03']);
+    expect(merged.dailyPlayDates).toEqual([
+      '2026-12-01',
+      '2026-12-02',
+      '2026-12-03',
+    ]);
+    expect(merged.teacherRoundsCompleted).toBe(2);
+    // Floor = (3 + 3) + 2*3 + 2*3 = 18
+    expect(merged.totalStars).toBe(18);
+    expect(merged.currentGrade).toBe(5);
+    expect(merged.preferences).toEqual({
+      soundEnabled: false,
+      eyeCareMode: true,
+    });
+
+    // Pure mergePortalStates preserves higher cloud/incoming stars above floor
+    const higherStarsMerged = mergePortalStates(
+      { ...cloudInitial, totalStars: 30 },
+      incoming,
+    );
+    expect(higherStarsMerged.totalStars).toBe(30);
+  });
+
+  it('enforces auth, family membership, and payload validation', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-auth@test.local',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    await seedUserWithFamily(
+      'outsider@test.local',
+      '外人',
+      '别家',
+      outsiderPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小米',
+        grade: 4,
+      },
+    });
+
+    const ownerSession = await loginAs('dad-auth@test.local', ownerPassword);
+    const momSession = await inviteParentIntoFamily(
+      ownerSession,
+      family.id,
+      'mom-auth@test.local',
+      '妈妈',
+      momPassword,
+    );
+    const outsiderSession = await loginAs(
+      'outsider@test.local',
+      outsiderPassword,
+    );
+
+    // Unauthenticated -> 401
+    const unauthGet = await app.inject({
+      method: 'GET',
+      url: `/api/portal/children/${child.id}/state`,
+    });
+    expect(unauthGet.statusCode).toBe(401);
+
+    const unauthPut = await app.inject({
+      method: 'PUT',
+      url: `/api/portal/children/${child.id}/state`,
+      headers: { origin },
+      payload: { baseRevision: 0, state: createEmptyPortalState(4) },
+    });
+    expect(unauthPut.statusCode).toBe(401);
+
+    const unauthMerge = await app.inject({
+      method: 'POST',
+      url: `/api/portal/children/${child.id}/merge`,
+      headers: { origin },
+      payload: { state: createEmptyPortalState(4) },
+    });
+    expect(unauthMerge.statusCode).toBe(401);
+
+    // Cross-family outsider -> 403
+    const outGet = await authedJson(
+      outsiderSession,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(outGet.status).toBe(403);
+
+    const outPut = await authedJson(
+      outsiderSession,
+      'PUT',
+      `/api/portal/children/${child.id}/state`,
+      { baseRevision: 0, state: createEmptyPortalState(4) },
+    );
+    expect(outPut.status).toBe(403);
+
+    const outMerge = await authedJson(
+      outsiderSession,
+      'POST',
+      `/api/portal/children/${child.id}/merge`,
+      { state: createEmptyPortalState(4) },
+    );
+    expect(outMerge.status).toBe(403);
+
+    // Invited parent (non-owner member) CAN sync and merge
+    const momMerge = await authedJson<{ revision: number }>(
+      momSession,
+      'POST',
+      `/api/portal/children/${child.id}/merge`,
+      {
+        state: {
+          ...createEmptyPortalState(4),
+          teacherRoundsCompleted: 1,
+          totalStars: 3,
+        },
+      },
+    );
+    expect(momMerge.status).toBe(200);
+    expect(momMerge.data.revision).toBe(1);
+
+    // Invalid state payload rejected with 400
+    const badGrade = await authedJson(
+      ownerSession,
+      'PUT',
+      `/api/portal/children/${child.id}/state`,
+      {
+        baseRevision: 1,
+        state: { ...createEmptyPortalState(4), currentGrade: 3 },
+      },
+    );
+    expect(badGrade.status).toBe(400);
+
+    const badNoteSize = await authedJson(
+      ownerSession,
+      'POST',
+      `/api/portal/children/${child.id}/merge`,
+      {
+        state: {
+          ...createEmptyPortalState(4),
+          chinese: {
+            completedStoryIds: [],
+            storyNotes: { s1: 'x'.repeat(1001) },
+            favoriteSentences: [],
+            readingDates: [],
+          },
+        },
+      },
+    );
+    expect(badNoteSize.status).toBe(400);
+
+    // Raw JSON with __proto__ key rejected with 400
+    const protoRes = await app.inject({
+      method: 'PUT',
+      url: `/api/portal/children/${child.id}/state`,
+      headers: {
+        cookie: ownerSession.cookie,
+        origin,
+        'x-csrf-token': ownerSession.csrfToken,
+        'content-type': 'application/json',
+      },
+      payload: JSON.stringify({
+        baseRevision: 1,
+        state: {
+          ...createEmptyPortalState(4),
+          chinese: {
+            completedStoryIds: [],
+            storyNotes: JSON.parse('{"__proto__":"bad"}'),
+            favoriteSentences: [],
+            readingDates: [],
+          },
+        },
+      }),
+    });
+    expect(protoRes.statusCode).toBe(400);
+  });
+});

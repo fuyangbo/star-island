@@ -1,0 +1,265 @@
+import type { FastifyInstance } from 'fastify';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import {
+  clampPortalGrade,
+  createEmptyPortalState,
+  mergePortalStates,
+  normalizePortalCloudState,
+  portalCloudStateSchema,
+  type PortalCloudState,
+  type PortalLevelCompletion,
+} from '../portal/merge.js';
+import {
+  id,
+  parse,
+  requireAuth,
+  requireChildAccess,
+  type AuthResolver,
+} from './context.js';
+import { AppError } from './errors.js';
+
+const putPortalStateBodySchema = z
+  .object({
+    baseRevision: z.number().int().min(0),
+    state: portalCloudStateSchema,
+  })
+  .strict();
+
+const mergePortalStateBodySchema = z
+  .object({
+    state: portalCloudStateSchema,
+  })
+  .strict();
+
+type PortalStateRow = {
+  currentGrade: number;
+  totalStars: number;
+  teacherRoundsCompleted: number;
+  completedLevels: Prisma.JsonValue;
+  chineseState: Prisma.JsonValue;
+  dailyPlayDates: string[];
+  preferences: Prisma.JsonValue;
+  revision: number;
+  updatedAt: Date;
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function toStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function rowToPortalCloudState(
+  row: PortalStateRow,
+  fallbackGrade: number,
+): PortalCloudState {
+  const empty = createEmptyPortalState(fallbackGrade);
+
+  const rawLevels = isPlainObject(row.completedLevels)
+    ? row.completedLevels
+    : {};
+  const completedLevels: Record<string, PortalLevelCompletion> = {};
+  for (const [levelId, val] of Object.entries(rawLevels)) {
+    if (!isPlainObject(val)) continue;
+    if (
+      typeof val.completedAt === 'string' &&
+      typeof val.attempts === 'number' &&
+      typeof val.starsEarned === 'number'
+    ) {
+      completedLevels[levelId] = {
+        completedAt: val.completedAt,
+        attempts: Math.max(0, Math.trunc(val.attempts)),
+        starsEarned: Math.max(0, Math.trunc(val.starsEarned)),
+      };
+    }
+  }
+
+  const rawChinese = isPlainObject(row.chineseState) ? row.chineseState : {};
+  const rawNotes = isPlainObject(rawChinese.storyNotes)
+    ? rawChinese.storyNotes
+    : {};
+  const storyNotes: Record<string, string> = {};
+  for (const [storyId, note] of Object.entries(rawNotes)) {
+    if (typeof note === 'string' && note.trim()) {
+      storyNotes[storyId] = note.trim();
+    }
+  }
+
+  const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
+
+  return normalizePortalCloudState({
+    currentGrade: clampPortalGrade(row.currentGrade ?? empty.currentGrade),
+    totalStars: Math.max(0, Math.trunc(row.totalStars)),
+    teacherRoundsCompleted: Math.max(0, Math.trunc(row.teacherRoundsCompleted)),
+    completedLevels,
+    chinese: {
+      completedStoryIds: toStringArray(rawChinese.completedStoryIds),
+      storyNotes,
+      favoriteSentences: toStringArray(rawChinese.favoriteSentences),
+      readingDates: toStringArray(rawChinese.readingDates),
+    },
+    dailyPlayDates: toStringArray(row.dailyPlayDates),
+    preferences: {
+      soundEnabled: rawPrefs.soundEnabled !== false,
+      eyeCareMode: rawPrefs.eyeCareMode === true,
+    },
+  });
+}
+
+function toPrismaData(state: PortalCloudState, revision: number, now: Date) {
+  return {
+    currentGrade: state.currentGrade,
+    totalStars: state.totalStars,
+    teacherRoundsCompleted: state.teacherRoundsCompleted,
+    completedLevels: state.completedLevels as unknown as Prisma.InputJsonValue,
+    chineseState: state.chinese as unknown as Prisma.InputJsonValue,
+    dailyPlayDates: state.dailyPlayDates,
+    preferences: state.preferences as unknown as Prisma.InputJsonValue,
+    revision,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Register main portal cloud sync routes (`/api/portal/children/:childId/{state,merge}`).
+ */
+export async function registerPortalRoutes(
+  app: FastifyInstance,
+  db: PrismaClient,
+  auth: AuthResolver,
+) {
+  app.get('/api/portal/children/:childId/state', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const childId = id(req, 'childId');
+    const access = await requireChildAccess(db, ctx.user.id, childId);
+
+    const existing = await db.portalState.findUnique({
+      where: { childId },
+    });
+    if (!existing) {
+      return {
+        state: createEmptyPortalState(access.child.grade),
+        revision: 0,
+        updatedAt: null,
+      };
+    }
+
+    return {
+      state: rowToPortalCloudState(existing, access.child.grade),
+      revision: existing.revision,
+      updatedAt: existing.updatedAt.toISOString(),
+    };
+  });
+
+  app.put('/api/portal/children/:childId/state', async (req, reply) => {
+    const ctx = await requireAuth(req, auth);
+    const childId = id(req, 'childId');
+    await requireChildAccess(db, ctx.user.id, childId);
+    const input = parse(putPortalStateBodySchema, req.body);
+    const nextState = normalizePortalCloudState(input.state);
+
+    const outcome = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM children WHERE id = ${childId}::uuid FOR UPDATE`;
+      const liveChild = await tx.child.findUnique({
+        where: { id: childId },
+        select: { id: true, grade: true },
+      });
+      if (!liveChild) {
+        throw new AppError(404, '孩子档案不存在');
+      }
+
+      const existing = await tx.portalState.findUnique({
+        where: { childId },
+      });
+      const currentRevision = existing?.revision ?? 0;
+
+      if (currentRevision !== input.baseRevision) {
+        const currentState = existing
+          ? rowToPortalCloudState(existing, liveChild.grade)
+          : createEmptyPortalState(liveChild.grade);
+        return {
+          conflict: true as const,
+          state: currentState,
+          revision: currentRevision,
+        };
+      }
+
+      const nextRevision = currentRevision + 1;
+      const now = new Date();
+      const payload = toPrismaData(nextState, nextRevision, now);
+      const saved = await tx.portalState.upsert({
+        where: { childId },
+        create: { childId, ...payload },
+        update: payload,
+      });
+
+      return {
+        conflict: false as const,
+        state: rowToPortalCloudState(saved, liveChild.grade),
+        revision: saved.revision,
+        updatedAt: saved.updatedAt.toISOString(),
+      };
+    });
+
+    if (outcome.conflict) {
+      return reply.code(409).send({
+        message: '云端进度已更新，请合并后重试',
+        state: outcome.state,
+        revision: outcome.revision,
+      });
+    }
+
+    return {
+      state: outcome.state,
+      revision: outcome.revision,
+      updatedAt: outcome.updatedAt,
+    };
+  });
+
+  app.post('/api/portal/children/:childId/merge', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const childId = id(req, 'childId');
+    await requireChildAccess(db, ctx.user.id, childId);
+    const input = parse(mergePortalStateBodySchema, req.body);
+
+    return db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM children WHERE id = ${childId}::uuid FOR UPDATE`;
+      const liveChild = await tx.child.findUnique({
+        where: { id: childId },
+        select: { id: true, grade: true },
+      });
+      if (!liveChild) {
+        throw new AppError(404, '孩子档案不存在');
+      }
+
+      const existing = await tx.portalState.findUnique({
+        where: { childId },
+      });
+      const currentRevision = existing?.revision ?? 0;
+      const cloudState = existing
+        ? rowToPortalCloudState(existing, liveChild.grade)
+        : createEmptyPortalState(liveChild.grade);
+
+      const merged = mergePortalStates(cloudState, input.state);
+      const nextRevision = currentRevision + 1;
+      const now = new Date();
+      const payload = toPrismaData(merged, nextRevision, now);
+
+      const saved = await tx.portalState.upsert({
+        where: { childId },
+        create: { childId, ...payload },
+        update: payload,
+      });
+
+      return {
+        state: merged,
+        revision: saved.revision,
+        updatedAt: saved.updatedAt.toISOString(),
+      };
+    });
+  });
+}

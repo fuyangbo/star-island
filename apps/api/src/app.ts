@@ -38,6 +38,7 @@ import {
   type SessionCookieConfig,
 } from './modules/families.js';
 import { registerPaperRoutes } from './modules/papers.js';
+import { registerPortalRoutes } from './modules/portal.js';
 import { registerPrinting } from './modules/printing.js';
 import { registerReviews } from './modules/reviews.js';
 import { ImageStorage } from './storage/images.js';
@@ -389,6 +390,7 @@ export async function buildApp({
     await registerAccount(app, db, authResolver, storage);
     await registerAnalysis(app, db, authResolver, storage.root, enqueue);
     await registerEnglishRoutes(app, db, authResolver, resolvedEnglishAssets);
+    await registerPortalRoutes(app, db, authResolver);
   }
 
   return app;
