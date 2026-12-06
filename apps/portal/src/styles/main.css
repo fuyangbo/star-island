@@ -78,6 +78,12 @@ body.eye-care {
   box-sizing: border-box;
 }
 
+@media (min-width: 1021px) {
+  html {
+    scrollbar-gutter: stable;
+  }
+}
+
 html,
 body {
   margin: 0;
@@ -545,8 +551,12 @@ body.eye-care .os2-select-caret {
   min-height: 416px;
 }
 
-/* 第 1 列：左侧半透明蓝紫竖排栏 */
+/* 第 1 列：左侧半透明蓝紫竖排栏（固定在一屏舒适高度并吸顶跟随，不随长内容页拉伸变形） */
 .os1-left-rail {
+  position: sticky;
+  top: 18px;
+  align-self: start;
+  height: min(calc(100dvh - 36px), clamp(420px, calc(100dvh - 232px), 720px));
   border-radius: 26px;
   background: var(--rail-bg);
   border: 1.5px solid rgba(255, 255, 255, 0.82);
@@ -559,7 +569,7 @@ body.eye-care .os2-select-caret {
 
 .os1-rail-item {
   flex: 1;
-  min-height: 68px;
+  min-height: 56px;
   padding: 12px 10px;
   display: flex;
   flex-direction: column;
@@ -2795,6 +2805,9 @@ body.eye-care .scale-arena {
   }
 
   .os1-left-rail {
+    position: static;
+    align-self: stretch;
+    height: auto;
     flex-direction: row;
     border-radius: 20px;
   }
@@ -2897,6 +2910,22 @@ body.eye-care .scale-arena {
 
   .os1-dock {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .os1-rail-item {
+    min-height: 46px;
+    padding: 8px 4px;
+    font-size: 0.82rem;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .os1-rail-item.active {
+    flex: 1.15;
+  }
+
+  .os1-rail-item svg {
+    display: none;
   }
 
   .os1-subject-hero-glass {
