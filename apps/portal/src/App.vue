@@ -778,12 +778,11 @@ function openQuickLogic() {
   if (next) route.value = { name: 'logic', levelId: next.id };
 }
 
-function handleCycleGrade() {
-  const order: GradeLevel[] = [4, 5, 6];
-  const idx = order.indexOf(activeGrade.value);
-  const nextGrade = order[(idx + 1) % order.length] ?? 4;
+function handleSelectGrade(nextGrade: GradeLevel) {
   activeGrade.value = nextGrade;
-  state.value = updateChildProfile(state.value, { currentGrade: nextGrade });
+  if (state.value.currentGrade !== nextGrade) {
+    state.value = updateChildProfile(state.value, { currentGrade: nextGrade });
+  }
 }
 
 function handleToggleEyeCare() {
@@ -974,7 +973,7 @@ async function handleResyncFromCloud() {
       :boot-mode="bootState"
       :offline-message="offlineNotice"
       :sync-error="syncErrorNotice"
-      @select-grade="(g) => (activeGrade = g)"
+      @select-grade="handleSelectGrade"
       @enter-math-full="route = { name: 'math-hub' }"
       @open-balance-quick="openQuickBalance"
       @open-potion-quick="openQuickPotion"
@@ -982,7 +981,6 @@ async function handleResyncFromCloud() {
       @open-logic-quick="openQuickLogic"
       @open-teacher-mode="route = { name: 'teacher' }"
       @open-parent-corner="parentDialogOpen = true"
-      @cycle-grade="handleCycleGrade"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
       @save-chinese-note="handleSaveChineseNote"
@@ -997,7 +995,7 @@ async function handleResyncFromCloud() {
       :state="state"
       :active-grade="activeGrade"
       @back-home="route = { name: 'portal' }"
-      @select-grade="(g) => (activeGrade = g)"
+      @select-grade="handleSelectGrade"
       @open-balance-level="(id) => (route = { name: 'balance', levelId: id })"
       @open-potion-level="(id) => (route = { name: 'potion', levelId: id })"
       @open-geometry-level="(id) => (route = { name: 'geometry', levelId: id })"
@@ -1016,7 +1014,7 @@ async function handleResyncFromCloud() {
       :math-summary="mathSummary"
       :offline-mode="bootState === 'offline-cached'"
       @back-home="route = { name: 'portal' }"
-      @open-grade-math="(g) => { activeGrade = g; route = { name: 'math-hub' }; }"
+      @open-grade-math="(g) => { handleSelectGrade(g); route = { name: 'math-hub' }; }"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"

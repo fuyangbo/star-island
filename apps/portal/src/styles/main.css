@@ -295,6 +295,192 @@ body.eye-care .os1-speech-text {
   color: #5b73f5;
 }
 
+.os1-grade-select-wrap,
+.os2-course-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.os1-grade-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 112px;
+  padding: 8px 36px 8px 20px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.os2-course-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 224px;
+  padding: 8px 38px 8px 20px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.os1-grade-select:hover,
+.os2-course-select:hover {
+  border-color: rgba(91, 115, 245, 0.45);
+}
+
+.os1-grade-select:focus-visible,
+.os2-course-select:focus-visible {
+  outline: 3px solid rgba(91, 115, 245, 0.35);
+  outline-offset: 2px;
+}
+
+.os1-select-caret,
+.os2-select-caret {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  font-size: 0.85rem;
+  color: #5b73f5;
+  line-height: 1;
+}
+
+body.eye-care .os1-select-caret,
+body.eye-care .os2-select-caret {
+  color: #8a6428;
+}
+
+@supports (appearance: base-select) {
+  .os1-grade-select,
+  .os1-grade-select::picker(select),
+  .os2-course-select,
+  .os2-course-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .os1-grade-select-wrap .os1-select-caret,
+  .os2-course-select-wrap .os2-select-caret {
+    display: none;
+  }
+
+  .os1-grade-select {
+    padding: 8px 18px 8px 20px;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .os2-course-select {
+    padding: 8px 18px 8px 20px;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .os1-grade-select::picker-icon,
+  .os2-course-select::picker-icon {
+    content: '▾';
+    font-size: 0.85rem;
+    color: #5b73f5;
+    transition: rotate 160ms ease;
+  }
+
+  .os1-grade-select:open::picker-icon,
+  .os2-course-select:open::picker-icon {
+    rotate: 180deg;
+  }
+
+  .os1-grade-select::picker(select),
+  .os2-course-select::picker(select) {
+    min-width: 210px;
+    margin-block-start: 8px;
+    padding: 6px;
+    border-radius: 18px;
+    border: 1.5px solid rgba(255, 255, 255, 0.96);
+    background: rgba(255, 255, 255, 0.98);
+    box-shadow: 0 16px 36px rgba(49, 77, 166, 0.22);
+    color: var(--ink);
+  }
+
+  .os1-grade-select option,
+  .os2-course-select option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .os1-grade-select option::checkmark,
+  .os2-course-select option::checkmark {
+    content: '✓';
+    color: #4158d0;
+    font-weight: 900;
+    font-size: 0.92rem;
+  }
+
+  .os1-grade-select option::after,
+  .os2-course-select option::after {
+    content: attr(data-badge);
+    margin-inline-start: auto;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: #eef2ff;
+    color: #4158d0;
+    font-size: 0.74rem;
+    font-weight: 800;
+  }
+
+  .os1-grade-select option:hover,
+  .os1-grade-select option:focus-visible,
+  .os2-course-select option:hover,
+  .os2-course-select option:focus-visible {
+    background: #eff6ff;
+  }
+
+  .os1-grade-select option:checked,
+  .os2-course-select option:checked {
+    background: #e0e7ff;
+    color: #1e3a8a;
+  }
+
+  body.eye-care .os1-grade-select::picker-icon,
+  body.eye-care .os2-course-select::picker-icon {
+    color: #8a6428;
+  }
+
+  body.eye-care .os1-grade-select::picker(select),
+  body.eye-care .os2-course-select::picker(select) {
+    background: #fcf7eb;
+    border-color: rgba(154, 108, 46, 0.28);
+    box-shadow: 0 14px 32px rgba(108, 82, 40, 0.18);
+  }
+
+  body.eye-care .os1-grade-select option::checkmark,
+  body.eye-care .os2-course-select option::checkmark {
+    color: #7a561e;
+  }
+
+  body.eye-care .os1-grade-select option::after,
+  body.eye-care .os2-course-select option::after {
+    background: #f5e6c8;
+    color: #7a561e;
+  }
+
+  body.eye-care .os1-grade-select option:hover,
+  body.eye-care .os1-grade-select option:focus-visible,
+  body.eye-care .os2-course-select option:hover,
+  body.eye-care .os2-course-select option:focus-visible {
+    background: #f4ead3;
+  }
+
+  body.eye-care .os1-grade-select option:checked,
+  body.eye-care .os2-course-select option:checked {
+    background: #efe0bf;
+    color: #4a3519;
+  }
+}
+
 .os1-eye-pill {
   min-height: 44px;
   padding: 8px 14px;

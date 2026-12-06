@@ -37,7 +37,6 @@ const emit = defineEmits<{
   openLogicQuick: [];
   openTeacherMode: [];
   openParentCorner: [];
-  cycleGrade: [];
   toggleEyeCare: [];
   toggleSound: [];
   saveChineseNote: [payload: { storyId: string; note: string }];
@@ -75,6 +74,15 @@ function cycleQuote() {
 
 function setRail(tab: DesktopRailTab) {
   emit('update:railTab', tab);
+}
+
+const GRADE_OPTIONS: readonly GradeLevel[] = [4, 5, 6];
+
+function handleGradeSelectChange(event: Event) {
+  const raw = Number((event.target as HTMLSelectElement).value);
+  if (raw === 4 || raw === 5 || raw === 6) {
+    emit('selectGrade', raw);
+  }
 }
 
 const currentGradeInfo = computed(() => GRADE_META[props.activeGrade]);
@@ -164,15 +172,25 @@ function getStarsLit(done: number, total: number): number {
       </div>
 
       <div class="os1-right-controls">
-        <button
-          type="button"
-          class="os1-grade-pill"
-          :aria-label="`当前${currentGradeInfo.label}，点击切换年级`"
-          @click="emit('cycleGrade')"
-        >
-          <span>{{ currentGradeInfo.label }}</span>
-          <span class="os1-caret" aria-hidden="true">▾</span>
-        </button>
+        <div class="os1-grade-select-wrap">
+          <select
+            class="os1-grade-pill os1-grade-select"
+            name="active-grade"
+            aria-label="切换学习年级"
+            :value="activeGrade"
+            @change="handleGradeSelectChange"
+          >
+            <option
+              v-for="grade in GRADE_OPTIONS"
+              :key="grade"
+              :value="grade"
+              :data-badge="GRADE_META[grade].badge"
+            >
+              {{ GRADE_META[grade].label }}
+            </option>
+          </select>
+          <span class="os1-caret os1-select-caret" aria-hidden="true">▾</span>
+        </div>
 
         <button
           type="button"

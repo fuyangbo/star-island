@@ -78,8 +78,6 @@ const nextLogicLevel = computed(
     logicLevelsForGrade.value[0]
 );
 
-const gradeMeta = computed(() => GRADE_META[props.activeGrade]);
-
 const balanceFocus = computed(() =>
   props.activeGrade === 4
     ? '等量代换 · 和差倍'
@@ -133,10 +131,11 @@ const logicStars = computed(() =>
   getStarFilled(logicDoneCount.value, logicLevelsForGrade.value.length)
 );
 
-function cycleGrade() {
-  const order: GradeLevel[] = [4, 5, 6];
-  const next = order[(order.indexOf(props.activeGrade) + 1) % order.length] ?? 4;
-  emit('selectGrade', next);
+function handleGradeSelectChange(event: Event) {
+  const raw = Number((event.target as HTMLSelectElement).value);
+  if (raw === 4 || raw === 5 || raw === 6) {
+    emit('selectGrade', raw);
+  }
 }
 
 const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: string }> = [
@@ -162,10 +161,25 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
 
         <div class="os2-avatar-circle" aria-hidden="true">👧</div>
 
-        <button type="button" class="os2-course-pill" @click="cycleGrade">
-          <span>{{ gradeMeta.label }} · 4大思维工坊</span>
-          <span aria-hidden="true">▾</span>
-        </button>
+        <div class="os2-course-select-wrap">
+          <select
+            class="os2-course-pill os2-course-select"
+            name="math-hub-grade"
+            aria-label="切换数学思维工坊年级"
+            :value="activeGrade"
+            @change="handleGradeSelectChange"
+          >
+            <option
+              v-for="item in SIDE_GRADES"
+              :key="item.grade"
+              :value="item.grade"
+              :data-badge="item.sub"
+            >
+              {{ GRADE_META[item.grade].label }} · 4大思维工坊
+            </option>
+          </select>
+          <span class="os2-select-caret" aria-hidden="true">▾</span>
+        </div>
       </div>
 
       <div class="os2-topbar-right">
