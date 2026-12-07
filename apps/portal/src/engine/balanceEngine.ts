@@ -192,8 +192,19 @@ export function applyEquationStep(
   };
 }
 
+export function clampTeacherRightCount(itemCount: number, rightItemCount?: number): number {
+  const safeRight =
+    typeof rightItemCount === 'number' && Number.isFinite(rightItemCount)
+      ? Math.floor(rightItemCount)
+      : 0;
+  return Math.max(0, Math.min(itemCount - 1, safeRight));
+}
+
 export function getTeacherRightTotal(puzzle: TeacherPuzzle): number {
-  return roundNice(puzzle.itemCount * puzzle.itemUnitWeight + puzzle.extraLeftWeight);
+  const rightCount = clampTeacherRightCount(puzzle.itemCount, puzzle.rightItemCount);
+  return roundNice(
+    (puzzle.itemCount - rightCount) * puzzle.itemUnitWeight + puzzle.extraLeftWeight
+  );
 }
 
 export function evaluateTeacherGuess(
@@ -207,17 +218,26 @@ export function evaluateTeacherGuess(
     };
   }
 
-  const guessTotal = roundNice(puzzle.itemCount * guess + puzzle.extraLeftWeight);
-  const actualTotal = getTeacherRightTotal(puzzle);
+  const rightCount = clampTeacherRightCount(puzzle.itemCount, puzzle.rightItemCount);
+  const rightConstant = getTeacherRightTotal(puzzle);
+  const leftGuessTotal = roundNice(puzzle.itemCount * guess + puzzle.extraLeftWeight);
+  const rightGuessTotal = roundNice(rightCount * guess + rightConstant);
+
   if (guess > puzzle.itemUnitWeight) {
     return {
       isCorrect: false,
-      feedback: `哈哈，这个数偏大了一点！如果每个${puzzle.itemLabel}是 ${formatWeight(guess)} 克，左边就会变成 ${formatWeight(guessTotal)} 克，比右边的 ${formatWeight(actualTotal)} 克重哦——小老师快讲讲怎么想！`
+      feedback:
+        rightCount > 0
+          ? `哈哈，这个数偏大了一点！如果每个${puzzle.itemLabel}是 ${formatWeight(guess)} 克，左边会变成 ${formatWeight(leftGuessTotal)} 克，右边也会变成 ${formatWeight(rightGuessTotal)} 克，还是左边更重哦——小老师快讲讲怎么想！`
+          : `哈哈，这个数偏大了一点！如果每个${puzzle.itemLabel}是 ${formatWeight(guess)} 克，左边就会变成 ${formatWeight(leftGuessTotal)} 克，比右边的 ${formatWeight(rightGuessTotal)} 克重哦——小老师快讲讲怎么想！`
     };
   }
 
   return {
     isCorrect: false,
-    feedback: `这个数偏小了一点！如果每个${puzzle.itemLabel}是 ${formatWeight(guess)} 克，左边只有 ${formatWeight(guessTotal)} 克，托不起右边的 ${formatWeight(actualTotal)} 克哦——小老师快来指点一下！`
+    feedback:
+      rightCount > 0
+        ? `这个数偏小了一点！如果每个${puzzle.itemLabel}是 ${formatWeight(guess)} 克，左边是 ${formatWeight(leftGuessTotal)} 克，右边会变成 ${formatWeight(rightGuessTotal)} 克，托不起右边哦——小老师快来指点一下！`
+        : `这个数偏小了一点！如果每个${puzzle.itemLabel}是 ${formatWeight(guess)} 克，左边只有 ${formatWeight(leftGuessTotal)} 克，托不起右边的 ${formatWeight(rightGuessTotal)} 克哦——小老师快来指点一下！`
   };
 }

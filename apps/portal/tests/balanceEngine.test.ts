@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyEquationStep,
+  clampTeacherRightCount,
   createEquationState,
   evaluateBalance,
   evaluateTeacherGuess,
@@ -142,5 +143,36 @@ describe('balanceEngine', () => {
     const wrong = evaluateTeacherGuess(puzzle, 8);
     expect(wrong.isCorrect).toBe(false);
     expect(wrong.feedback).toContain('偏大');
+  });
+
+  it('supports two-sided teacher equations and clamps invalid rightItemCount safely', () => {
+    // 4x + 5 = 1x + 23 => x = 6, right constant = (4 - 1)*6 + 5 = 23
+    const twoSided = {
+      itemEmoji: '🐼',
+      itemLabel: '熊猫积木',
+      itemCount: 4,
+      rightItemCount: 1,
+      itemUnitWeight: 6,
+      extraLeftWeight: 5,
+      hintText: '先两边同时拿走 1 个熊猫积木'
+    };
+    expect(getTeacherRightTotal(twoSided)).toBe(23);
+    expect(evaluateTeacherGuess(twoSided, 6).isCorrect).toBe(true);
+    const tooBig = evaluateTeacherGuess(twoSided, 8);
+    expect(tooBig.isCorrect).toBe(false);
+    expect(tooBig.feedback).toContain('37');
+    expect(tooBig.feedback).toContain('31');
+    const tooSmall = evaluateTeacherGuess(twoSided, 4);
+    expect(tooSmall.isCorrect).toBe(false);
+    expect(tooSmall.feedback).toContain('21');
+    expect(tooSmall.feedback).toContain('27');
+
+    // Invalid rightItemCount >= itemCount must clamp to itemCount - 1 so right constant stays > 0
+    const invalid = { ...twoSided, itemCount: 2, rightItemCount: 5, extraLeftWeight: 0 };
+    expect(clampTeacherRightCount(2, 5)).toBe(1);
+    expect(clampTeacherRightCount(3, -2)).toBe(0);
+    expect(clampTeacherRightCount(3)).toBe(0);
+    expect(getTeacherRightTotal(invalid)).toBe(6);
+    expect(evaluateTeacherGuess(invalid, 6).isCorrect).toBe(true);
   });
 });

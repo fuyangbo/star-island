@@ -6,7 +6,13 @@ import {
   evaluateBalance,
   formatWeight
 } from '../engine/balanceEngine';
-import type { BalanceItem, BalanceLevel, BalanceStepOp, EquationState } from '../types/game';
+import type {
+  BalanceItem,
+  BalanceLevel,
+  BalanceRatioConfig,
+  BalanceStepOp,
+  EquationState
+} from '../types/game';
 import { playCelebrationSound, playMagicSound, playTapSound } from '../utils/soundEngine';
 import ParentHintCard from './ParentHintCard.vue';
 
@@ -75,6 +81,22 @@ const allRightItems = computed<BalanceItem[]>(() => [
   ...rightAdded.value
 ]);
 
+const DEFAULT_RATIO_CONFIG: BalanceRatioConfig = {
+  leftUnitLabel: '勺蓝莓',
+  rightUnitLabel: '勺蜂蜜',
+  rightWeightPerUnit: 2
+};
+
+const ratioConfig = computed<BalanceRatioConfig>(
+  () => props.level.ratioConfig ?? DEFAULT_RATIO_CONFIG
+);
+
+const rightRatioUnits = computed(() => {
+  const perUnit =
+    ratioConfig.value.rightWeightPerUnit > 0 ? ratioConfig.value.rightWeightPerUnit : 1;
+  return allRightItems.value.reduce((sum, item) => sum + item.weight / perUnit, 0);
+});
+
 const evaluation = computed(() => {
   if (props.level.mode === 'equation') {
     return {
@@ -86,7 +108,25 @@ const evaluation = computed(() => {
       message: eqFeedback.value
     };
   }
-  return evaluateBalance(props.level.leftItems, allRightItems.value);
+  const base = evaluateBalance(props.level.leftItems, allRightItems.value);
+  if (props.level.mode === 'ratio') {
+    const leftCaption = `${props.level.leftItems.length} ${ratioConfig.value.leftUnitLabel}`;
+    const rightCaption = `${formatWeight(rightRatioUnits.value)} ${ratioConfig.value.rightUnitLabel}`;
+    if (base.isBalanced) {
+      return {
+        ...base,
+        message: `太稳啦！${leftCaption} 配 ${rightCaption}，比例完全对齐，配方调制成功！`
+      };
+    }
+    return {
+      ...base,
+      message:
+        base.diff < 0
+          ? `现在是 ${leftCaption} 配 ${rightCaption}，右边配比还少一点（比例偏低），再往右盘多加几${ratioConfig.value.rightUnitLabel}试试！`
+          : `现在是 ${leftCaption} 配 ${rightCaption}，右边配比多了一点（比例偏高），点一点盘里的${ratioConfig.value.rightUnitLabel}拿走一些吧！`
+    };
+  }
+  return base;
 });
 
 const isEquationDone = computed(() => {
@@ -175,7 +215,9 @@ const rightEquationDisplay = computed(() => {
 
 const leftWeightCaption = computed(() => {
   if (props.level.mode === 'equation') return '天平守恒中';
-  if (props.level.mode === 'ratio') return `${props.level.leftItems.length} 勺蓝莓`;
+  if (props.level.mode === 'ratio') {
+    return `${props.level.leftItems.length} ${ratioConfig.value.leftUnitLabel}`;
+  }
   const hasUnknown = props.level.leftItems.some((i) => i.isUnknown);
   if (hasUnknown && !isSolved.value) return '神秘重量 ?';
   return `${formatWeight(evaluation.value.leftWeight)} 克`;
@@ -184,8 +226,7 @@ const leftWeightCaption = computed(() => {
 const rightWeightCaption = computed(() => {
   if (props.level.mode === 'equation') return '天平守恒中';
   if (props.level.mode === 'ratio') {
-    const spoons = allRightItems.value.reduce((s, item) => s + Math.round(item.weight / 2), 0);
-    return `${spoons} 勺蜂蜜`;
+    return `${formatWeight(rightRatioUnits.value)} ${ratioConfig.value.rightUnitLabel}`;
   }
   return `${formatWeight(evaluation.value.rightWeight)} 克`;
 });
@@ -227,6 +268,11 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
         <span v-if="clue.note" class="clue-note">✨ {{ clue.note }}</span>
       </div>
     </div>
+    <div v-else-if="level.ratioHint" class="clue-board" aria-label="比例线索卡">
+      <div class="clue-item">
+        <span class="clue-note">✨ {{ level.ratioHint }}</span>
+      </div>
+    </div>
 
     <div class="scale-arena">
       <svg
@@ -257,8 +303,8 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
             <line x1="128" y1="74" x2="86" y2="152" stroke="#b45309" stroke-width="3" />
             <line x1="128" y1="74" x2="170" y2="152" stroke="#b45309" stroke-width="3" />
             <path d="M66 152 Q128 184 190 152 Z" fill="#fde68a" stroke="#d97706" stroke-width="3.5" />
-            <rect x="64" y="182" width="128" height="28" rx="14" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5" />
-            <text x="128" y="201" text-anchor="middle" font-size="14" font-weight="800" fill="#78350f">
+            <rect x="48" y="182" width="160" height="28" rx="14" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5" />
+            <text x="128" y="201" text-anchor="middle" font-size="13.5" font-weight="800" fill="#78350f">
               左盘：{{ leftWeightCaption }}
             </text>
           </g>
@@ -268,8 +314,8 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
             <line x1="512" y1="74" x2="470" y2="152" stroke="#b45309" stroke-width="3" />
             <line x1="512" y1="74" x2="554" y2="152" stroke="#b45309" stroke-width="3" />
             <path d="M450 152 Q512 184 574 152 Z" fill="#a7f3d0" stroke="#059669" stroke-width="3.5" />
-            <rect x="448" y="182" width="128" height="28" rx="14" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" />
-            <text x="512" y="201" text-anchor="middle" font-size="14" font-weight="800" fill="#065f46">
+            <rect x="432" y="182" width="160" height="28" rx="14" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" />
+            <text x="512" y="201" text-anchor="middle" font-size="13.5" font-weight="800" fill="#065f46">
               右盘：{{ rightWeightCaption }}
             </text>
           </g>

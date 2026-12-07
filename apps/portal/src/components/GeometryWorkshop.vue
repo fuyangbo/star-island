@@ -200,6 +200,109 @@ const bannerText = computed(() => {
   }
   return feedbackText.value;
 });
+
+function roundGeo(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+function getDim(key: string, fallback: number): number {
+  const val = props.level.dimensions?.[key];
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+}
+
+const geoDims = computed(() => {
+  const stairWidth = getDim('width', 8);
+  const stairHeight = getDim('height', 5);
+
+  const lTopW = getDim('topW', 6);
+  const lTopH = getDim('topH', 3);
+  const lBotW = getDim('botW', 4);
+  const lBotH = getDim('botH', 2);
+  const lTopArea = roundGeo(lTopW * lTopH);
+  const lBotArea = roundGeo(lBotW * lBotH);
+  const lIsDefault = lTopW === 6 && lTopH === 3 && lBotW === 4 && lBotH === 2;
+  const lScaleW = lIsDefault ? 40 : 240 / Math.max(lTopW, lBotW, 1);
+  const lScaleH = lIsDefault ? 30 : 152 / Math.max(lTopH + lBotH, 1);
+  const lTopRectW = lIsDefault ? 240 : Math.round(lTopW * lScaleW);
+  const lTopRectH = lIsDefault ? 90 : Math.round(lTopH * lScaleH);
+  const lBotRectW = lIsDefault ? 160 : Math.round(lBotW * lScaleW);
+  const lBotRectH = lIsDefault ? 62 : Math.round(lBotH * lScaleH);
+  const lJoinY = 34 + lTopRectH;
+
+  const paraBase = getDim('base', 8);
+  const paraHeight = getDim('height', 5);
+
+  const triBase = getDim('base', 10);
+  const triHeight = getDim('height', 6);
+  const triDoubleArea = roundGeo(triBase * triHeight);
+
+  const trapTop = getDim('top', 4);
+  const trapBottom = getDim('bottom', 8);
+  const trapHeight = getDim('height', 5);
+  const trapSumBase = roundGeo(trapTop + trapBottom);
+  const trapIsDefault = trapTop === 4 && trapBottom === 8;
+  const trapTopPx = trapIsDefault
+    ? 90
+    : Math.max(40, Math.round((290 * trapTop) / Math.max(trapSumBase, 1)));
+  const trapBotPx = trapIsDefault ? 200 : 290 - trapTopPx;
+  const trapP1 = `115,48 ${115 + trapTopPx},48 ${75 + trapBotPx},172 75,172`;
+  const trapP2 = `${115 + trapTopPx},48 405,48 365,172 ${75 + trapBotPx},172`;
+  const trapTopLabelX = 115 + trapTopPx / 2;
+
+  const moonSide = getDim('side', 6);
+
+  const ringSide = getDim('side', 8);
+  const ringSquareArea = roundGeo(ringSide * ringSide);
+  const ringCircleArea = getDim('circleArea', roundGeo(3.14 * Math.pow(ringSide / 2, 2)));
+
+  const kiteD1 = getDim('d1', 10);
+  const kiteD2 = getDim('d2', 6);
+  const kiteHalfD2 = roundGeo(kiteD2 / 2);
+  const kiteArea = roundGeo((kiteD1 * kiteD2) / 2);
+
+  const cylCircumference = getDim('circumference', 12);
+  const cylHeight = getDim('height', 5);
+  const cylLateralArea = roundGeo(cylCircumference * cylHeight);
+
+  return {
+    stairWidth,
+    stairHeight,
+    lTopW,
+    lTopH,
+    lBotW,
+    lBotH,
+    lTopArea,
+    lBotArea,
+    lTopRectW,
+    lTopRectH,
+    lBotRectW,
+    lBotRectH,
+    lJoinY,
+    paraBase,
+    paraHeight,
+    triBase,
+    triHeight,
+    triDoubleArea,
+    trapTop,
+    trapBottom,
+    trapHeight,
+    trapSumBase,
+    trapP1,
+    trapP2,
+    trapTopLabelX,
+    moonSide,
+    ringSide,
+    ringSquareArea,
+    ringCircleArea,
+    kiteD1,
+    kiteD2,
+    kiteHalfD2,
+    kiteArea,
+    cylCircumference,
+    cylHeight,
+    cylLateralArea
+  };
+});
 </script>
 
 <template>
@@ -402,8 +505,8 @@ const bannerText = computed(() => {
             <g class="geo-anim" :style="{ transform: transformed ? 'translateX(70px)' : 'translateX(0)' }">
               <line x1="290" y1="94" x2="290" y2="140" stroke="#3b82f6" stroke-width="5.5" stroke-linecap="round" />
             </g>
-            <text x="220" y="208" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">宽 8 米</text>
-            <text x="48" y="114" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">高 5 米</text>
+            <text x="220" y="208" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">宽 {{ geoDims.stairWidth }} 米</text>
+            <text x="48" y="114" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">高 {{ geoDims.stairHeight }} 米</text>
           </svg>
 
           <!-- 2. 四年级：L型积木分割 -->
@@ -415,23 +518,63 @@ const bannerText = computed(() => {
             aria-label="L型城堡切割成两个长方形"
           >
             <g class="geo-anim" :style="{ transform: transformed ? 'translateY(-8px)' : 'translateY(0)' }">
-              <rect x="95" y="34" width="240" height="90" rx="6" fill="#bae6fd" stroke="#0284c7" stroke-width="3.5" />
-              <text x="215" y="84" text-anchor="middle" fill="#0c4a6e" font-size="18" font-weight="900">
-                {{ transformed ? '上块：6 × 3 = 18' : '宽 6 米 · 高 3 米' }}
+              <rect
+                x="95"
+                y="34"
+                :width="geoDims.lTopRectW"
+                :height="geoDims.lTopRectH"
+                rx="6"
+                fill="#bae6fd"
+                stroke="#0284c7"
+                stroke-width="3.5"
+              />
+              <text
+                :x="95 + geoDims.lTopRectW / 2"
+                :y="34 + geoDims.lTopRectH / 2 + 5"
+                text-anchor="middle"
+                fill="#0c4a6e"
+                font-size="18"
+                font-weight="900"
+              >
+                {{
+                  transformed
+                    ? `上块：${geoDims.lTopW} × ${geoDims.lTopH} = ${geoDims.lTopArea}`
+                    : `宽 ${geoDims.lTopW} 米 · 高 ${geoDims.lTopH} 米`
+                }}
               </text>
             </g>
             <g class="geo-anim" :style="{ transform: transformed ? 'translateY(8px)' : 'translateY(0)' }">
-              <rect x="95" y="124" width="160" height="62" rx="6" fill="#fde68a" stroke="#d97706" stroke-width="3.5" />
-              <text x="175" y="160" text-anchor="middle" fill="#78350f" font-size="17" font-weight="900">
-                {{ transformed ? '下块：4 × 2 = 8' : '宽 4 米 · 高 2 米' }}
+              <rect
+                x="95"
+                :y="geoDims.lJoinY"
+                :width="geoDims.lBotRectW"
+                :height="geoDims.lBotRectH"
+                rx="6"
+                fill="#fde68a"
+                stroke="#d97706"
+                stroke-width="3.5"
+              />
+              <text
+                :x="95 + geoDims.lBotRectW / 2"
+                :y="geoDims.lJoinY + geoDims.lBotRectH / 2 + 5"
+                text-anchor="middle"
+                fill="#78350f"
+                font-size="17"
+                font-weight="900"
+              >
+                {{
+                  transformed
+                    ? `下块：${geoDims.lBotW} × ${geoDims.lBotH} = ${geoDims.lBotArea}`
+                    : `宽 ${geoDims.lBotW} 米 · 高 ${geoDims.lBotH} 米`
+                }}
               </text>
             </g>
             <line
               v-if="transformed"
               x1="82"
-              y1="124"
+              :y1="geoDims.lJoinY"
               x2="352"
-              y2="124"
+              :y2="geoDims.lJoinY"
               stroke="#ef4444"
               stroke-width="3"
               stroke-dasharray="7 5"
@@ -453,9 +596,13 @@ const bannerText = computed(() => {
               <polygon points="145,42 145,176 85,176" fill="#fde68a" stroke="#d97706" stroke-width="3" />
             </g>
             <line x1="145" y1="42" x2="145" y2="176" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="6 4" />
-            <text x="166" y="114" fill="#dc2626" font-size="15" font-weight="900">高 5 cm</text>
+            <text x="166" y="114" fill="#dc2626" font-size="15" font-weight="900">高 {{ geoDims.paraHeight }} cm</text>
             <text x="235" y="204" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">
-              {{ transformed ? '完美长方形：8 × 5' : '底 8 cm' }}
+              {{
+                transformed
+                  ? `完美长方形：${geoDims.paraBase} × ${geoDims.paraHeight}`
+                  : `底 ${geoDims.paraBase} cm`
+              }}
             </text>
           </svg>
 
@@ -480,9 +627,13 @@ const bannerText = computed(() => {
               <polygon points="310,174 170,46 370,46" fill="#fde68a" stroke="#d97706" stroke-width="3" stroke-dasharray="6 3" />
             </g>
             <line x1="170" y1="46" x2="170" y2="174" stroke="#ef4444" stroke-width="2.2" stroke-dasharray="5 4" />
-            <text x="195" y="128" fill="#dc2626" font-size="15" font-weight="900">高 6</text>
+            <text x="195" y="128" fill="#dc2626" font-size="15" font-weight="900">高 {{ geoDims.triHeight }}</text>
             <text x="210" y="202" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">
-              {{ transformed ? '两个合成平行四边形：10 × 6 = 60' : '底 10 cm' }}
+              {{
+                transformed
+                  ? `两个合成平行四边形：${geoDims.triBase} × ${geoDims.triHeight} = ${geoDims.triDoubleArea}`
+                  : `底 ${geoDims.triBase} cm`
+              }}
             </text>
           </svg>
 
@@ -494,7 +645,7 @@ const bannerText = computed(() => {
             role="img"
             aria-label="两个梯形拼成大平行四边形"
           >
-            <polygon points="115,48 205,48 275,172 75,172" fill="#a7f3d0" stroke="#059669" stroke-width="3.5" />
+            <polygon :points="geoDims.trapP1" fill="#a7f3d0" stroke="#059669" stroke-width="3.5" />
             <g
               class="geo-anim"
               :style="{
@@ -502,11 +653,17 @@ const bannerText = computed(() => {
                 transform: transformed ? 'translate(0, 0)' : 'translate(34px, -18px)'
               }"
             >
-              <polygon points="205,48 405,48 365,172 275,172" fill="#fed7aa" stroke="#ea580c" stroke-width="3" stroke-dasharray="6 3" />
+              <polygon :points="geoDims.trapP2" fill="#fed7aa" stroke="#ea580c" stroke-width="3" stroke-dasharray="6 3" />
             </g>
-            <text x="160" y="38" text-anchor="middle" fill="#065f46" font-size="15" font-weight="900">上底 4</text>
+            <text :x="geoDims.trapTopLabelX" y="38" text-anchor="middle" fill="#065f46" font-size="15" font-weight="900">
+              上底 {{ geoDims.trapTop }}
+            </text>
             <text x="175" y="198" text-anchor="middle" fill="#065f46" font-size="15" font-weight="900">
-              {{ transformed ? '合并大底 = 8 + 4 = 12，高 5' : '下底 8 · 高 5' }}
+              {{
+                transformed
+                  ? `合并大底 = ${geoDims.trapBottom} + ${geoDims.trapTop} = ${geoDims.trapSumBase}，高 ${geoDims.trapHeight}`
+                  : `下底 ${geoDims.trapBottom} · 高 ${geoDims.trapHeight}`
+              }}
             </text>
           </svg>
 
@@ -527,7 +684,11 @@ const bannerText = computed(() => {
               <path d="M 295 42 A 70 70 0 0 1 295 182 Z" fill="#f59e0b" opacity="0.9" stroke="#b45309" stroke-width="3" />
             </g>
             <text x="225" y="206" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">
-              {{ transformed ? '完美填成 6 × 6 实心正方形！' : '正方形边长 6 cm' }}
+              {{
+                transformed
+                  ? `完美填成 ${geoDims.moonSide} × ${geoDims.moonSide} 实心正方形！`
+                  : `正方形边长 ${geoDims.moonSide} cm`
+              }}
             </text>
           </svg>
 
@@ -564,7 +725,141 @@ const bannerText = computed(() => {
             </text>
           </svg>
 
-          <!-- 8. 六年级：外方内圆 -->
+          <!-- 8. 五年级：菱形/风筝对角线沿中线剪拼长方形 -->
+          <svg
+            v-else-if="level.scene === 'rhombus-kite'"
+            class="geo-svg"
+            viewBox="0 0 460 220"
+            role="img"
+            aria-label="菱形与风筝沿对角线剪拼成长方形"
+          >
+            <!-- 目标长方形虚线框 -->
+            <rect
+              x="120"
+              y="44"
+              width="220"
+              height="62"
+              fill="none"
+              stroke="#94a3b8"
+              stroke-width="2"
+              stroke-dasharray="6 4"
+              rx="4"
+            />
+            <!-- 上半部分（固定不动） -->
+            <polygon points="120,106 230,44 230,106" fill="#c4b5fd" stroke="#6d28d9" stroke-width="3" />
+            <polygon points="230,44 340,106 230,106" fill="#a7f3d0" stroke="#059669" stroke-width="3" />
+            <!-- 下左直角三角形：向右上方平移拼入右上角 -->
+            <g class="geo-anim" :style="{ transform: transformed ? 'translate(110px, -62px)' : 'translate(0, 0)' }">
+              <polygon points="120,106 230,106 230,168" fill="#fde68a" stroke="#d97706" stroke-width="3" />
+            </g>
+            <!-- 下右直角三角形：向左上方平移拼入左上角 -->
+            <g class="geo-anim" :style="{ transform: transformed ? 'translate(-110px, -62px)' : 'translate(0, 0)' }">
+              <polygon points="230,106 340,106 230,168" fill="#bae6fd" stroke="#0284c7" stroke-width="3" />
+            </g>
+            <!-- 对角线中线虚线 -->
+            <line x1="120" y1="106" x2="340" y2="106" stroke="#0284c7" stroke-width="2.2" stroke-dasharray="5 4" />
+            <line x1="230" y1="44" x2="230" y2="168" stroke="#ef4444" stroke-width="2.2" stroke-dasharray="5 4" />
+            <text x="230" y="30" text-anchor="middle" fill="#0369a1" font-size="15" font-weight="900">
+              {{ transformed ? `长方形长 = ${geoDims.kiteD1} cm` : `横对角线 ${geoDims.kiteD1} cm` }}
+            </text>
+            <text
+              x="352"
+              :y="transformed ? 80 : 112"
+              fill="#dc2626"
+              font-size="15"
+              font-weight="900"
+            >
+              {{ transformed ? `宽 ${geoDims.kiteHalfD2} cm` : `竖 ${geoDims.kiteD2} cm` }}
+            </text>
+            <text x="230" y="202" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">
+              {{
+                transformed
+                  ? `拼成长方形：${geoDims.kiteD1} × (${geoDims.kiteD2} ÷ 2) = ${geoDims.kiteArea}`
+                  : `对角线 ${geoDims.kiteD1} cm 与 ${geoDims.kiteD2} cm`
+              }}
+            </text>
+          </svg>
+
+          <!-- 9. 六年级：圆柱侧面展开成长方形 -->
+          <svg
+            v-else-if="level.scene === 'cylinder-unfold'"
+            class="geo-svg"
+            viewBox="0 0 460 220"
+            role="img"
+            aria-label="圆柱侧面沿高剪开展开成长方形"
+          >
+            <!-- 展开后的长方形侧面 -->
+            <g
+              class="geo-anim"
+              :style="{
+                opacity: transformed ? 1 : 0,
+                transform: transformed ? 'scaleX(1)' : 'scaleX(0.48)',
+                transformOrigin: '230px 106px'
+              }"
+            >
+              <rect
+                x="105"
+                y="50"
+                width="250"
+                height="112"
+                rx="6"
+                fill="#bae6fd"
+                stroke="#0284c7"
+                stroke-width="3.2"
+              />
+              <text x="230" y="112" text-anchor="middle" fill="#0c4a6e" font-size="17" font-weight="900">
+                侧面积 = {{ geoDims.cylCircumference }} × {{ geoDims.cylHeight }} = {{ geoDims.cylLateralArea }}
+              </text>
+            </g>
+
+            <!-- 立体圆柱灯笼 -->
+            <g
+              class="geo-anim"
+              :style="{
+                opacity: transformed ? 0 : 1,
+                transform: transformed ? 'scaleX(1.15)' : 'scaleX(1)',
+                transformOrigin: '230px 106px'
+              }"
+            >
+              <path
+                d="M 170 50 L 170 162 A 60 16 0 0 0 290 162 L 290 50 Z"
+                fill="#a5f3fc"
+                stroke="#0284c7"
+                stroke-width="3"
+              />
+              <path
+                d="M 170 162 A 60 16 0 0 1 290 162"
+                fill="none"
+                stroke="#0284c7"
+                stroke-width="2"
+                stroke-dasharray="5 4"
+              />
+              <ellipse cx="230" cy="50" rx="60" ry="16" fill="#e0f2fe" stroke="#0284c7" stroke-width="3" />
+              <line x1="230" y1="66" x2="230" y2="178" stroke="#ef4444" stroke-width="2.8" stroke-dasharray="6 4" />
+            </g>
+
+            <text v-if="transformed" x="230" y="34" text-anchor="middle" fill="#0369a1" font-size="15" font-weight="900">
+              长 = 底面周长 {{ geoDims.cylCircumference }} cm
+            </text>
+            <text
+              :x="transformed ? 368 : 306"
+              y="112"
+              fill="#dc2626"
+              font-size="15"
+              font-weight="900"
+            >
+              高 {{ geoDims.cylHeight }} cm
+            </text>
+            <text x="230" y="202" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">
+              {{
+                transformed
+                  ? `展开变长方形：底面周长 ${geoDims.cylCircumference} × 高 ${geoDims.cylHeight}`
+                  : `圆柱底面周长 ${geoDims.cylCircumference} cm · 沿着红线剪开`
+              }}
+            </text>
+          </svg>
+
+          <!-- 10. 六年级：外方内圆 -->
           <svg
             v-else
             class="geo-svg"
@@ -583,9 +878,15 @@ const bannerText = computed(() => {
               stroke-width="3"
             />
             <circle cx="230" cy="103" r="75" fill="#86efac" stroke="#059669" stroke-width="3" />
-            <text x="230" y="108" text-anchor="middle" fill="#065f46" font-size="16" font-weight="900">圆 50.24</text>
+            <text x="230" y="108" text-anchor="middle" fill="#065f46" font-size="16" font-weight="900">
+              圆 {{ geoDims.ringCircleArea }}
+            </text>
             <text x="230" y="204" text-anchor="middle" fill="#1e293b" font-size="16" font-weight="900">
-              {{ transformed ? '四个金角 = 大正方形 64 - 大圆 50.24' : '大正方形边长 8 米（面积 64）' }}
+              {{
+                transformed
+                  ? `四个金角 = 大正方形 ${geoDims.ringSquareArea} - 大圆 ${geoDims.ringCircleArea}`
+                  : `大正方形边长 ${geoDims.ringSide} 米（面积 ${geoDims.ringSquareArea}）`
+              }}
             </text>
           </svg>
         </div>

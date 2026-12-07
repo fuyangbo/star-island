@@ -33,6 +33,12 @@ export interface BalanceStepOp {
   value: number;
 }
 
+export interface BalanceRatioConfig {
+  leftUnitLabel: string;
+  rightUnitLabel: string;
+  rightWeightPerUnit: number;
+}
+
 export interface BalanceLevel {
   id: string;
   grade: GradeLevel;
@@ -47,6 +53,8 @@ export interface BalanceLevel {
   unknownAnswer?: number;
   /** ratio 模式下用于显示比例提示 */
   ratioHint?: string;
+  /** ratio 模式下左右盘单位与单份权重配置 */
+  ratioConfig?: BalanceRatioConfig;
   parentGuide: ParentGuide;
   stars: number;
 }
@@ -81,6 +89,7 @@ export interface TeacherPuzzle {
   itemEmoji: string;
   itemLabel: string;
   itemCount: number;
+  rightItemCount?: number;
   itemUnitWeight: number;
   extraLeftWeight: number;
   hintText: string;
@@ -137,7 +146,9 @@ export type GeometrySceneId =
   | 'trapezoid-double'
   | 'circle-moon-shift'
   | 'cube-net-opposite'
-  | 'ring-path-area';
+  | 'ring-path-area'
+  | 'rhombus-kite'
+  | 'cylinder-unfold';
 
 export interface GeometryAnswerChoice {
   label: string;
