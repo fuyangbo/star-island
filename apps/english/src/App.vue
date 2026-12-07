@@ -14,7 +14,7 @@ import AccountPanel from './components/AccountPanel.vue';
 import { account, api } from './account';
 import DailyJourney from './components/DailyJourney.vue';
 import type { QuizHistory } from './quiz';
-import { books, localDate, type TaskKind } from './domain';
+import { books, lessonDoneForDate, localDate, readerHistoryKinds, type TaskKind } from './domain';
 import { assetUrl } from './paths';
 import { useLearning } from './useLearning';
 
@@ -114,7 +114,7 @@ async function completeTask(kind: TaskKind, expressions: string) {
       if (kind === 'listen') dailyTask('read', selectedBook.value.id);
       else if (kind === 'read') openQuiz(selectedBook.value.id, '', true);
       else navigate('today');
-    } else navigate(page.value === 'curriculum' ? 'curriculum' : 'today');
+    } else navigate(page.value === 'curriculum' ? 'curriculum' : page.value === 'reading' ? 'reading' : 'today');
     toast.value = alreadyDone ? '任务记录已保存' : '完成一个小任务，收获 10 颗星星！';
   } catch (error) {
     storageError.value = error instanceof Error ? error.message : '记录未能保存，请重试。';
@@ -154,9 +154,16 @@ function openChapterGames(id: string) {
 }
 
 function lessonDone(bookId: string) {
-  return bookId.startsWith('4a-')
-    ? lessonRecords.value.find((day) => day.date === today.value.date && day.lessonId === bookId)?.completed ?? []
-    : today.value.completed;
+  return lessonDoneForDate(
+    lessonRecords.value,
+    today.value.date,
+    today.value.completed,
+    bookId,
+  );
+}
+
+function readerHistory(bookId: string) {
+  return readerHistoryKinds(lessonRecords.value, bookId);
 }
 
 watch(
@@ -552,7 +559,7 @@ onBeforeUnmount(() => {
           <BookOpen :size="20" />
           <div>
             <strong>{{ profile.readingSeries || '尚未选择阅读体系' }}{{ profile.readingLevel ? ' · ' + profile.readingLevel : '' }}</strong>
-            <p>下方为原创试读；牛津阅读树书目可从官方书库选择。</p>
+            <p>下方为 8 本逐词高亮分级绘本（Level 1 – Level 4）；牛津阅读树书目可从官方书库选择。</p>
           </div>
         </div>
         <section class="panel">
@@ -567,7 +574,18 @@ onBeforeUnmount(() => {
           <p class="footnote">将在新页面打开，外部阅读进度暂不自动同步。年级与阅读级别分别记录。</p>
         </section>
         <div class="book-grid">
-          <BookFeature v-for="book in books.filter((book) => !book.unit)" :key="book.id" :book="book" @read="startTask('read', book)" />
+          <BookFeature
+            v-for="book in books.filter((book) => !book.unit)"
+            :key="book.id"
+            :book="book"
+            show-quick-actions
+            :completed-kinds="readerHistory(book.id)"
+            @listen="startTask('listen', book)"
+            @read="startTask('read', book)"
+            @speak="startTask('speak', book)"
+            @words="startTask('words', book)"
+            @games="openChapterGames(book.id)"
+          />
         </div>
       </template>
 

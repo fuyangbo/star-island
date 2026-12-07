@@ -10,6 +10,36 @@ const points: Record<string, Point[]> = {
     { label: '发现小蜗牛', groups: [['snail'], ['see', 'sees', 'saw', 'find', 'finds', 'found', 'look', 'looks', 'looked']], example: 'She finds a small snail beside a puddle.' },
     { label: '看见彩虹或回家分享', groups: [['rainbow', 'brother'], ['see', 'sees', 'saw', 'tell', 'tells', 'told', 'count', 'counts', 'counted', 'home']], example: 'She sees a rainbow and goes home to tell her brother.' },
   ],
+  library: [
+    { label: 'Leo 来到图书馆', groups: [['leo', 'he'], ['library']], example: 'Leo walks into the community library.' },
+    { label: '找到科普书或和 Amy 安静共读', groups: [['book', 'books', 'science', 'shelf', 'facts', 'ocean'], ['find', 'finds', 'found', 'look', 'looks', 'looked', 'see', 'sees', 'saw', 'read', 'reads', 'share', 'shares', 'shared', 'amy', 'quietly']], example: 'He finds a science book on the shelf and shares fun facts with Amy.' },
+    { label: '用借书卡借书并约定归还', groups: [['card', 'borrow', 'borrows', 'borrowed', 'check', 'checks', 'checked', 'return', 'returns', 'returned']], example: 'He borrows two books with his library card and promises to return them.' },
+  ],
+  market: [
+    { label: 'Nora 和妈妈去早市', groups: [['nora', 'she'], ['market']], example: 'Nora goes to the morning market with her mother.' },
+    { label: '礼貌买苹果或挑选新鲜蔬菜', groups: [['apple', 'apples', 'carrot', 'carrots', 'tomato', 'tomatoes', 'corn', 'beans', 'fruit', 'vegetable', 'vegetables'], ['buy', 'buys', 'bought', 'ask', 'asks', 'asked', 'choose', 'chooses', 'chose', 'get', 'gets', 'got', 'pick', 'picks', 'picked', 'fresh', 'six', 'red']], example: 'She politely buys six red apples and chooses fresh carrots.' },
+    { label: '道谢并拎着布袋回家做饭', groups: [['thank', 'thanks', 'thanked', 'bag', 'home', 'soup', 'cook', 'cooking', 'cooked', 'carry', 'carries', 'carried']], example: 'She says thank you and carries the bag home for weekend soup.' },
+  ],
+  stargazing: [
+    { label: 'Ben 和爸爸来到屋顶', groups: [['ben', 'he'], ['rooftop', 'roof']], example: 'Ben climbs onto the rooftop with his father.' },
+    { label: '用望远镜看月亮和亮星', groups: [['star', 'stars', 'moon', 'sky'], ['see', 'sees', 'saw', 'look', 'looks', 'looked', 'watch', 'watches', 'watched', 'spot', 'spots', 'spotted', 'telescope', 'bright', 'seven', 'spoon']], example: 'He sees bright stars and looks at the moon through a telescope.' },
+    { label: '在笔记本记下发现并探索太空', groups: [['write', 'writes', 'wrote', 'writing', 'note', 'notes', 'notebook', 'space', 'discovery', 'discoveries', 'curious']], example: 'Ben writes down his discoveries in his notebook to learn about space.' },
+  ],
+  baking: [
+    { label: 'Maya 去外婆的厨房', groups: [['maya', 'she'], ['grandma', "grandma's", 'kitchen']], example: "Maya visits Grandma's kitchen to bake an apple pie." },
+    { label: '洗切苹果、拌糖或盖上面皮', groups: [['apple', 'apples', 'sugar', 'cinnamon', 'dough', 'crust'], ['slice', 'slices', 'sliced', 'wash', 'washes', 'washed', 'stir', 'stirs', 'stirred', 'cover', 'covers', 'covered', 'roll', 'rolls', 'rolled', 'pie']], example: 'They slice sweet apples, stir in sugar, and cover them with dough.' },
+    { label: '放进烤箱烘焙并分享美味派', groups: [['oven', 'timer', 'tea', 'delicious', 'share', 'shares', 'shared', 'cool', 'eat', 'ate', 'taste', 'tastes', 'tasted']], example: 'Grandma bakes the pie in the oven and they share a warm delicious slice.' },
+  ],
+  museum: [
+    { label: 'Lucas 参观科技馆', groups: [['lucas', 'he'], ['museum']], example: 'Lucas visits the city science museum on a school trip.' },
+    { label: '看火箭模型或做光学与纸桥实验', groups: [['rocket', 'light', 'glass', 'bridge', 'experiment', 'experiments', 'physics', 'space'], ['see', 'sees', 'saw', 'test', 'tests', 'tested', 'build', 'builds', 'built', 'press', 'pressed', 'emma', 'model', 'paper']], example: 'He sees a rocket model, tests light through glass, and Emma builds a paper bridge.' },
+    { label: '看深海机器人短片或画下发明', groups: [['robot', 'robots', 'film', 'movie', 'ocean', 'suit', 'suits', 'invention', 'sketch', 'sketches', 'sketched', 'draw', 'drew']], example: 'They watch a film about ocean robots and Lucas sketches his favorite invention.' },
+  ],
+  bicycle: [
+    { label: 'Chloe 戴头盔沿河畔绿道骑行', groups: [['chloe', 'she'], ['bicycle', 'bike', 'ride', 'rides', 'rode', 'cycling', 'cycle', 'cycled'], ['river', 'trail', 'helmet', 'map']], example: 'Chloe wears her helmet and rides her bicycle along the river trail.' },
+    { label: '看见白鸭或休息时看到太阳能船', groups: [['duck', 'ducks', 'tree', 'trees', 'willow', 'boat', 'solar', 'bench'], ['see', 'sees', 'saw', 'watch', 'watches', 'watched', 'swim', 'swam', 'past', 'rest', 'rests', 'rested', 'stop', 'stops', 'stopped', 'glide', 'glides', 'glided', 'water']], example: 'She passes white ducks by the willow trees and watches a solar boat glide by.' },
+    { label: '到达石桥回家或体会绿色出行', groups: [['bridge', 'clean', 'air', 'healthier', 'healthy', 'home', 'stone']], example: 'She reaches the stone bridge, rides home, and knows biking keeps the air clean.' },
+  ],
 };
 export function reviewRetelling(bookId: string, transcript: string, grade = 4) {
   const words = transcript.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) ?? [];

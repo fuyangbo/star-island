@@ -74,3 +74,40 @@ export function score(record: DayRecord, tasks: Task[]): number {
 export function complete(record: DayRecord, kind: TaskKind): DayRecord {
   return { ...record, completed: [...new Set([...record.completed, kind])] };
 }
+
+/**
+ * Resolve task kinds completed on `date` for a specific book/lesson ID.
+ * Falls back to legacy `todayCompleted` for `garden` only when no per-book records exist for `date`.
+ */
+export function lessonDoneForDate(
+  lessonRecords: LessonRecord[],
+  date: string,
+  todayCompleted: TaskKind[],
+  bookId: string,
+): TaskKind[] {
+  const matched = lessonRecords.find(
+    (day) => day.date === date && day.lessonId === bookId,
+  )?.completed;
+  if (matched) return matched;
+  const hasPerBookOnDate = lessonRecords.some((day) => day.date === date);
+  if (!hasPerBookOnDate && bookId === 'garden') {
+    return todayCompleted;
+  }
+  return [];
+}
+
+/**
+ * Aggregate all unique task kinds completed for `bookId` across all recorded dates.
+ */
+export function readerHistoryKinds(
+  lessonRecords: LessonRecord[],
+  bookId: string,
+): TaskKind[] {
+  const done = new Set<TaskKind>();
+  for (const day of lessonRecords) {
+    if (day.lessonId === bookId) {
+      for (const kind of day.completed) done.add(kind);
+    }
+  }
+  return [...done];
+}

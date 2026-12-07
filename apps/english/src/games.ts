@@ -1,6 +1,17 @@
 export type GameId = 'listen-word' | 'sentence' | 'story-order' | 'word-garden';
 export type GameLevel = 'easy' | 'challenge';
-export interface GameBook { id: string; title: string; subtitle: string; words: { en: string; zh: string }[]; easySentences: string[]; sentences: string[]; steps: string[] }
+export interface GameBook {
+  id: string;
+  title: string;
+  subtitle: string;
+  words: { en: string; zh: string }[];
+  easySentences: string[];
+  sentences: string[];
+  steps: string[];
+  unit?: number;
+  level?: number;
+  levelLabel?: string;
+}
 export interface GameCatalog { games: { id: GameId; title: string; icon: string; description: string }[]; books: GameBook[] }
 export interface GameRecord { date: string; games: GameId[] }
 export interface GameSubmission { bookId: string; level: GameLevel; answers: string[] }

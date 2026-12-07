@@ -105,11 +105,16 @@ onBeforeUnmount(() => {
     <button class="task-back" @click="emit('close')"><ArrowLeft :size="18" />返回{{ returnLabel }}</button>
     <h1 id="task-title" ref="heading" tabindex="-1">{{ titles[kind] }}</h1>
     <template v-if="kind === 'read' || kind === 'listen'">
-      <p class="muted">{{ book.unit ? `4A Unit ${book.unit} · Lesson ${book.lesson} · ${audioMode === 'textbook' ? (kind === 'read' ? '课本阅读' : '课本听力') : '同步练习'}` : '原创示例故事' }} · {{ book.subtitle }}</p><p v-if="book.focus" class="footnote">本课重点：{{ book.focus }}</p>
+      <div v-if="!book.unit && book.levelLabel" class="learning-book-meta">
+        <span class="book-level-badge" :class="book.coverTone ? 'tone-' + book.coverTone : ''">{{ book.levelLabel }}</span>
+        <span class="muted">{{ book.subtitle }}</span>
+      </div>
+      <p v-else class="muted">{{ book.unit ? `4A Unit ${book.unit} · Lesson ${book.lesson} · ${audioMode === 'textbook' ? (kind === 'read' ? '课本阅读' : '课本听力') : '同步练习'}` : '原创示例故事' }} · {{ book.subtitle }}</p>
+      <p v-if="book.focus" class="footnote">本课重点：{{ book.focus }}</p>
       <div v-if="kind === 'listen' && book.unit" class="audio-source-tabs" role="group" aria-label="音频来源"><button :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode = 'textbook'">课本原音频</button><button :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode = 'practice'">同步练习 · 有逐词高亮</button></div>
       <div v-if="kind === 'read' && book.unit" class="audio-source-tabs" role="group" aria-label="阅读内容"><button :class="{ active: audioMode === 'textbook' }" @click="audioMode='textbook'">课本原页</button><button :class="{ active: audioMode === 'practice' }" @click="audioMode='practice'">自编同步短文</button></div>
       <template v-if="book.unit && audioMode === 'textbook'"><TextbookAudio :key="book.id" :lesson-id="book.id" /><TextbookPages :key="book.id + '-pages'" :lesson-id="book.id" /><button class="button" @click="emit('quiz',book.id)">进入本课听写选择测验</button></template>
-      <SyncedNarration v-else-if="kind === 'listen' && book.audioSrc" :book="book" />
+      <SyncedNarration v-else-if="(!book.unit || kind === 'listen') && book.audioSrc" :book="book" />
       <template v-else>
         <h3 class="story-title">{{ book.title }}</h3>
         <p v-if="kind === 'listen'" class="muted">这本书暂未添加音频，可先阅读故事。</p>
@@ -118,7 +123,12 @@ onBeforeUnmount(() => {
       <p class="footnote">{{ book.unit && audioMode === 'textbook' ? '课本原页、原 CD 与自编同步练习分开提供，打卡按当前课记录。' : book.source ?? '试读示例不代表孩子的正式阅读级别。' }}</p>
     </template>
     <template v-else-if="kind === 'speak'">
-      <p v-if="book.unit" class="muted">4A Unit {{ book.unit }} · Lesson {{ book.lesson }} · {{ book.subtitle }}</p><p class="muted">不用背稿，用自己的话说一说。可以从下面的问题开始。</p><ul class="prompts"><li>What happened in the story?</li><li>Who is your favourite character? Why?</li><li>What would you do?</li></ul>
+      <p v-if="book.unit" class="muted">4A Unit {{ book.unit }} · Lesson {{ book.lesson }} · {{ book.subtitle }}</p>
+      <div v-else-if="book.levelLabel" class="learning-book-meta">
+        <span class="book-level-badge" :class="book.coverTone ? 'tone-' + book.coverTone : ''">{{ book.levelLabel }}</span>
+        <span class="muted">{{ book.title }} · {{ book.subtitle }}</span>
+      </div>
+      <p class="muted">不用背稿，用自己的话说一说。可以从下面的问题开始。</p><ul class="prompts"><li>What happened in the story?</li><li>Who is your favourite character? Why?</li><li>What would you do?</li></ul>
       <div class="recording-area"><button v-if="!recording" class="button" :disabled="preparing || recognizing" @click="startRecording"><Mic :size="18" />{{ preparing ? '等待麦克风权限…' : audioUrl ? '重新录音' : '开始录音' }}</button><button v-else class="button" @click="stopRecording"><Square :size="16" />结束录音</button><span v-if="recording" role="status">录音中…</span><audio v-if="audioUrl" :src="audioUrl" controls /></div>
       <p class="footnote">录音仅供本次回放，离开任务页面后会清除。录音上传和家长试听尚未开放。</p>
       <div class="retelling-panel">
@@ -138,7 +148,14 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </template>
-    <template v-else><p v-if="book.words" class="game-hint">本课表达：{{ book.words.map(word => word.en + '（' + word.zh + '）').join(' · ') }}</p><p class="muted">记下今天想用起来的 1–2 个英文表达。</p><label class="field"><span>我的新表达</span><textarea v-model="expressionDraft" rows="5" maxlength="500" placeholder="例如：a whole small world — 一个完整的小世界" /></label></template>
+    <template v-else>
+      <div v-if="!book.unit && book.levelLabel" class="learning-book-meta">
+        <span class="book-level-badge" :class="book.coverTone ? 'tone-' + book.coverTone : ''">{{ book.levelLabel }}</span>
+        <span class="muted">{{ book.title }} · {{ book.subtitle }}</span>
+      </div>
+      <p v-else-if="book.unit" class="muted">4A Unit {{ book.unit }} · Lesson {{ book.lesson }} · {{ book.title }} · {{ book.subtitle }}</p>
+      <p v-if="book.words" class="game-hint">本课表达：{{ book.words.map(word => word.en + '（' + word.zh + '）').join(' · ') }}</p><p class="muted">记下今天想用起来的 1–2 个英文表达。</p><label class="field"><span>我的新表达</span><textarea v-model="expressionDraft" rows="5" maxlength="500" placeholder="例如：a whole small world — 一个完整的小世界" /></label>
+    </template>
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
     <p v-if="submitError" class="error-message" role="alert">{{ submitError }}</p>
     <div class="task-page-footer"><button class="button secondary" :disabled="saving" @click="emit('close')">稍后再做</button><button class="button" :disabled="saving || recording || recognizing || preparing || (kind === 'words' && !expressionDraft.trim())" @click="finish">{{ saving ? '正在保存…' : nextLabel ? nextLabel : done ? '保存并返回' : rewardAvailable === false ? '我完成了 · 保存本课记录' : '我完成了 · +10 星星' }}</button></div>

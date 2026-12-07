@@ -617,7 +617,7 @@ function getStarsLit(done: number, total: number): number {
             <div class="os2-pillar-art"><TabletIcons name="report" :size="96" /></div>
             <h3 class="os2-pillar-title">英语阅读书架</h3>
             <div class="os2-pillar-stats">
-              <p>逐词高亮绘本 + 牛津树书库</p>
+              <p>8 本逐词高亮分级绘本 + 牛津树书库</p>
               <p>每天轻松磨耳朵</p>
             </div>
             <span class="os2-chamfer-btn violet">去看书架 →</span>
