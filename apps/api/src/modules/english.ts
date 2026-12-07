@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import type { UnifiedChild } from '@math/shared';
 import { resolveSafeAssetPath, sendAudio } from '../english/audio-stream.js';
 import { chapters, isChapter, textbook, units } from '../english/curriculum.js';
+import { isOriginalReader } from '../english/readers.js';
 import {
   gameAnswers,
   gameBooks,
@@ -541,8 +542,7 @@ export async function registerEnglishRoutes(
     if (
       input.bookId !== undefined &&
       (typeof input.bookId !== 'string' ||
-        (!['garden', 'rain'].includes(input.bookId) &&
-          !isChapter(input.bookId)))
+        (!isOriginalReader(input.bookId) && !isChapter(input.bookId)))
     ) {
       throw new AppError(400, '学习章节不正确。');
     }
@@ -566,7 +566,7 @@ export async function registerEnglishRoutes(
         },
       });
 
-      if (isChapter(input.bookId)) {
+      if (isChapter(input.bookId) || isOriginalReader(input.bookId)) {
         await tx.englishLessonCompletion.createMany({
           data: [
             {

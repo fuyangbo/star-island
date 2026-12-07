@@ -7,13 +7,24 @@ import {
   expect,
   it,
 } from 'vitest';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import argon2 from 'argon2';
 import { buildApp } from '../apps/api/src/app';
 import { prismaStore } from '../apps/api/src/auth/store';
 import { gameAnswers, gameIds } from '../apps/api/src/english/games';
 import { questionKey, type QuizQuestion } from '../apps/api/src/english/quiz';
+import {
+  isOriginalReader,
+  originalReaders,
+} from '../apps/api/src/english/readers';
 import { testDatabase } from './support/database';
 
 const origin = 'http://127.0.0.1:5186';
@@ -1238,5 +1249,162 @@ describe('unified english api routes under /api/english/*', () => {
       headers: { cookie: dad.cookie },
     });
     expect([400, 404]).toContain(encodedPageTraversal.statusCode);
+  });
+
+  it('test_english_eight_graded_readers_games_and_per_book_isolation', async () => {
+    await seedUserWithFamily(
+      'dad@example.test',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    const dad = await loginAs('dad@example.test', ownerPassword);
+
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小米', grade: 4 },
+    );
+    expect(childRes.status).toBe(201);
+    const childId = childRes.data.child.id;
+    const base = `/api/english/children/${childId}`;
+
+    const readerIds = [
+      'garden',
+      'rain',
+      'library',
+      'market',
+      'stargazing',
+      'baking',
+      'museum',
+      'bicycle',
+    ] as const;
+    const newReaderIds = [
+      'library',
+      'market',
+      'stargazing',
+      'baking',
+      'museum',
+      'bicycle',
+    ] as const;
+
+    // Single source of truth invariants: order, level/translations, and legacy audio timing compatibility
+    expect(originalReaders.map((r) => r.id)).toEqual([...readerIds]);
+    for (const reader of originalReaders) {
+      expect(isOriginalReader(reader.id)).toBe(true);
+      expect(reader.paragraphs.length).toBeGreaterThanOrEqual(3);
+      expect(reader.translations).toHaveLength(reader.paragraphs.length);
+      expect(reader.audioSrc).toBe(`/audio/${reader.id}-follow.m4a`);
+      expect(reader.timingsSrc).toBe(`/audio/${reader.id}-follow.json`);
+    }
+    expect(isOriginalReader('4a-u1-l1')).toBe(false);
+    expect(isOriginalReader('unknown')).toBe(false);
+    expect(isOriginalReader(null)).toBe(false);
+
+    for (const legacyId of ['garden', 'rain'] as const) {
+      const reader = originalReaders.find((r) => r.id === legacyId)!;
+      const timingRaw = await readFile(
+        join(
+          process.cwd(),
+          'apps/english/public/audio',
+          `${legacyId}-follow.json`,
+        ),
+        'utf8',
+      );
+      const timing = JSON.parse(timingRaw) as { text: string };
+      expect(`${reader.title}.\n\n${reader.paragraphs.join('\n\n')}`).toBe(
+        timing.text,
+      );
+    }
+
+    const gamesCatalog = await authedJson<{
+      games: { id: string }[];
+      books: {
+        id: string;
+        words: { en: string; zh: string }[];
+        easySentences: string[];
+        sentences: string[];
+        steps: string[];
+      }[];
+    }>(dad, 'GET', '/api/english/games');
+    expect(gamesCatalog.status).toBe(200);
+    expect(gamesCatalog.data.books).toHaveLength(24);
+
+    const catalogIds = gamesCatalog.data.books.map((b) => b.id);
+    for (const readerId of readerIds) {
+      expect(catalogIds).toContain(readerId);
+      const readerBook = gamesCatalog.data.books.find(
+        (b) => b.id === readerId,
+      )!;
+      expect(readerBook.words).toHaveLength(6);
+      expect(new Set(readerBook.words.map((w) => w.en)).size).toBe(6);
+      expect(new Set(readerBook.words.map((w) => w.zh)).size).toBe(6);
+      expect(readerBook.steps).toHaveLength(4);
+      expect(new Set(readerBook.steps).size).toBe(4);
+      expect(readerBook.easySentences).toHaveLength(3);
+      expect(readerBook.sentences).toHaveLength(3);
+      for (const sentence of [
+        ...readerBook.easySentences,
+        ...readerBook.sentences,
+      ]) {
+        expect(sentence).toMatch(/^[^,!?""“”‘’]+$/);
+        expect(sentence.endsWith('.')).toBe(true);
+        expect(sentence.trim()).toBe(sentence);
+        expect(sentence).not.toMatch(/\s{2,}/);
+      }
+    }
+
+    for (const bookId of newReaderIds) {
+      for (const gid of gameIds) {
+        for (const level of ['easy', 'challenge'] as const) {
+          const expected = gameAnswers(gid, bookId, level);
+          expect(expected).not.toBeNull();
+          expect(expected!.length).toBeGreaterThan(0);
+
+          const res = await authedJson<{
+            totalStars: number;
+            gameRecords: { games: string[] }[];
+          }>(dad, 'POST', `${base}/games/${gid}`, {
+            bookId,
+            level,
+            answers: expected!,
+          });
+          expect(res.status).toBe(200);
+        }
+      }
+    }
+
+    // Invalid bookId still rejected with 400
+    const badTask = await authedJson(dad, 'POST', `${base}/tasks/listen`, {
+      bookId: 'unknown-reader',
+    });
+    expect(badTask.status).toBe(400);
+
+    // Per-book completion tracking for new reader 'library' without polluting 4A overview
+    const listenLibrary = await authedJson<{
+      totalStars: number;
+      lessonRecords: { date: string; lessonId: string; completed: string[] }[];
+    }>(dad, 'POST', `${base}/tasks/listen`, { bookId: 'library' });
+    expect(listenLibrary.status).toBe(200);
+    const libraryRecord = listenLibrary.data.lessonRecords.find(
+      (r) => r.lessonId === 'library',
+    );
+    expect(libraryRecord).toBeDefined();
+    expect(libraryRecord?.completed).toContain('listen');
+
+    const overview = await authedJson<{
+      lessons: { id: string; status: string; completed: string[] }[];
+    }>(dad, 'GET', `${base}/overview`);
+    expect(overview.status).toBe(200);
+    expect(overview.data.lessons).toHaveLength(16);
+    expect(overview.data.lessons.some((l) => l.id === 'library')).toBe(false);
+    expect(overview.data.lessons.every((l) => l.id.startsWith('4a-'))).toBe(
+      true,
+    );
+    const masteredLessons = overview.data.lessons.filter(
+      (l) => l.status === '测验达标',
+    );
+    expect(masteredLessons).toHaveLength(0);
   });
 });
