@@ -23,12 +23,20 @@ const toneClass = computed(() =>
   props.book.coverTone ? `tone-${props.book.coverTone}` : '',
 );
 const doneSet = computed(() => new Set<TaskKind>(props.completedKinds ?? []));
-const doneCount = computed(() => doneSet.value.size);
+const heardOrRead = computed(
+  () => doneSet.value.has('listen') || doneSet.value.has('read'),
+);
+const doneCount = computed(
+  () =>
+    (heardOrRead.value ? 1 : 0) +
+    (doneSet.value.has('speak') ? 1 : 0) +
+    (doneSet.value.has('words') ? 1 : 0),
+);
 const statusText = computed(() =>
-  doneCount.value >= 4
-    ? '✓ 已学完 4/4'
+  doneCount.value >= 3
+    ? '✓ 已学完 3/3'
     : doneCount.value > 0
-      ? `✓ 已读 · ${doneCount.value}/4`
+      ? `✓ 已读 · ${doneCount.value}/3`
       : '待开启',
 );
 </script>
@@ -38,7 +46,7 @@ const statusText = computed(() =>
       <span v-if="book.levelLabel" class="book-level-badge" :class="toneClass">{{ book.levelLabel }}</span>
       <span
         class="book-status-badge"
-        :class="{ started: doneCount > 0 && doneCount < 4, completed: doneCount >= 4 }"
+        :class="{ started: doneCount > 0 && doneCount < 3, completed: doneCount >= 3 }"
       >
         {{ statusText }}
       </span>
@@ -63,7 +71,8 @@ const statusText = computed(() =>
         <p class="muted">{{ book.subtitle }}</p>
         <p class="book-description">{{ book.description }}</p>
         <button v-if="showQuickActions" type="button" class="button" @click="$emit('listen')">
-          🎧 听读绘本
+          <span>🎧 听读绘本</span>
+          <Check v-if="heardOrRead" :size="16" aria-hidden="true" />
         </button>
         <button v-else type="button" class="button" @click="$emit('read')">
           开始阅读<ChevronRight :size="18" />

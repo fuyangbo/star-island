@@ -45,22 +45,56 @@ describe('BookFeature and LearningPage reader UI', () => {
     expect(html).not.toContain('🗣️ 口语复述');
   });
 
-  it('renders reading shelf BookFeature with levelLabel, coverTone, status badge, and 4 actions', async () => {
+  it('renders reading shelf BookFeature with levelLabel, coverTone, 3-task status badge, and 4 actions', async () => {
     const library = books.find((b) => b.id === 'library')!;
-    const html = await renderComponent(BookFeature, {
+
+    const emptyHtml = await renderComponent(BookFeature, {
+      book: library,
+      showQuickActions: true,
+      completedKinds: [],
+    });
+    expect(emptyHtml).toContain('待开启');
+    expect(emptyHtml).not.toMatch(/class="[^"]*book-status-badge[^"]*(?:started|completed)|class="[^"]*(?:started|completed)[^"]*book-status-badge/);
+
+    const readOnlyHtml = await renderComponent(BookFeature, {
+      book: library,
+      showQuickActions: true,
+      completedKinds: ['read'],
+    });
+    expect(readOnlyHtml).toContain('✓ 已读 · 1/3');
+    expect(readOnlyHtml).toMatch(/class="[^"]*started[^"]*book-status-badge[^"]*"/);
+    expect(readOnlyHtml).toContain('lucide-check');
+
+    const twoDoneHtml = await renderComponent(BookFeature, {
       book: library,
       showQuickActions: true,
       completedKinds: ['listen', 'speak'],
     });
+    expect(twoDoneHtml).toContain('Level 2 · 四年级衔接');
+    expect(twoDoneHtml).toContain('tone-violet');
+    expect(twoDoneHtml).not.toContain('garden-cover.jpg');
+    expect(twoDoneHtml).toContain('✓ 已读 · 2/3');
+    expect(twoDoneHtml).toMatch(/class="[^"]*started[^"]*book-status-badge[^"]*"/);
+    expect(twoDoneHtml).toContain('🎧 听读绘本');
+    expect(twoDoneHtml).toContain('🗣️ 口语复述');
+    expect(twoDoneHtml).toContain('✍️ 记表达');
+    expect(twoDoneHtml).toContain('🎮 玩本绘本游戏');
 
-    expect(html).toContain('Level 2 · 四年级衔接');
-    expect(html).toContain('tone-violet');
-    expect(html).not.toContain('garden-cover.jpg');
-    expect(html).toContain('✓ 已读 · 2/4');
-    expect(html).toContain('🎧 听读绘本');
-    expect(html).toContain('🗣️ 口语复述');
-    expect(html).toContain('✍️ 记表达');
-    expect(html).toContain('🎮 玩本绘本游戏');
+    const allDoneHtml = await renderComponent(BookFeature, {
+      book: library,
+      showQuickActions: true,
+      completedKinds: ['listen', 'speak', 'words'],
+    });
+    expect(allDoneHtml).toContain('✓ 已学完 3/3');
+    expect(allDoneHtml).toMatch(/class="[^"]*completed[^"]*book-status-badge[^"]*"/);
+
+    const bothListenAndReadHtml = await renderComponent(BookFeature, {
+      book: library,
+      showQuickActions: true,
+      completedKinds: ['listen', 'read', 'speak', 'words'],
+    });
+    expect(bothListenAndReadHtml).toContain('✓ 已学完 3/3');
+    expect(bothListenAndReadHtml).toMatch(/class="[^"]*completed[^"]*book-status-badge[^"]*"/);
   });
 
   it('shows SyncedNarration for original readers on both listen and read tasks', async () => {
