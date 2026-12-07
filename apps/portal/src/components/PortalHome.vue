@@ -7,6 +7,8 @@ import {
   LOGIC_LEVELS,
   POTION_LEVELS
 } from '../data/levels';
+import { CHINESE_STORIES } from '../data/chineseReading';
+import { getRecommendedChineseStory, getStoriesForGrade } from '../engine/chineseProgress';
 import { getLocalDateKey } from '../store/progressStore';
 import type { GradeLevel, StarIslandState } from '../types/game';
 import type { BootMode } from '../utils/authClient';
@@ -55,8 +57,19 @@ function joinSubjectHash(base: string, hash: string): string {
   return `${cleanBase}/${cleanHash}`;
 }
 
+const recommendedChineseStory = computed(() =>
+  getRecommendedChineseStory(props.activeGrade, props.state.chinese.completedStoryIds)
+);
+const chineseGradeStories = computed(() => getStoriesForGrade(props.activeGrade));
+const chineseGradeDoneCount = computed(
+  () =>
+    chineseGradeStories.value.filter((story) =>
+      props.state.chinese.completedStoryIds.includes(story.id)
+    ).length
+);
+
 function openChineseReadingDirect() {
-  autoOpenChineseStory.value = 'walking-tree';
+  autoOpenChineseStory.value = recommendedChineseStory.value.id;
   setRail('chinese');
 }
 
@@ -343,8 +356,10 @@ function getStarsLit(done: number, total: number): number {
               <div class="os1-plan-copy">
                 <strong class="os1-plan-time">10 分钟</strong>
                 <span class="os1-plan-name">
-                  语文成长岛精读
-                  <em v-if="state.chinese.completedStoryIds.length > 0" class="os1-done-chip">已读 ✓</em>
+                  语文成长岛精读 · 《{{ recommendedChineseStory.title }}》
+                  <em class="os1-done-chip" :class="{ muted: chineseGradeDoneCount === 0 }">
+                    本年级已读 {{ chineseGradeDoneCount }}/{{ chineseGradeStories.length }} 篇
+                  </em>
                 </span>
               </div>
               <span class="os1-plan-emblem orange" aria-hidden="true">📖</span>
@@ -630,7 +645,7 @@ function getStarsLit(done: number, total: number): number {
           <div>
             <h2>📊 {{ state.childName }}的成长档案 · 语数外全景记录</h2>
             <p>
-              数学思维 {{ allDoneLevels }}/{{ allTotalLevels }} 关 · 语文精读 {{ state.chinese.completedStoryIds.length }} 篇 · 收藏金句 {{ state.chinese.favoriteSentences.length }} 条 · 累计 {{ state.totalStars }} 颗星星
+              数学思维 {{ allDoneLevels }}/{{ allTotalLevels }} 关 · 语文精读 {{ state.chinese.completedStoryIds.length }}/{{ CHINESE_STORIES.length }} 篇 · 收藏金句 {{ state.chinese.favoriteSentences.length }} 条 · 累计 {{ state.totalStars }} 颗星星
             </p>
           </div>
           <div class="os1-inline-actions">
@@ -651,7 +666,7 @@ function getStarsLit(done: number, total: number): number {
           <div class="os1-live-pills">
             <strong>🌐 全科同步进度</strong>
             <span class="os1-live-pill">
-              📖 语文：已读 {{ state.chinese.completedStoryIds.length }} 篇 / 金句 {{ state.chinese.favoriteSentences.length }} 条
+              📖 语文：已读 {{ state.chinese.completedStoryIds.length }}/{{ CHINESE_STORIES.length }} 篇 / 金句 {{ state.chinese.favoriteSentences.length }} 条
             </span>
             <span class="os1-live-pill">
               🎧 英语：{{

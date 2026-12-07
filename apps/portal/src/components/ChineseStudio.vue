@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   CHINESE_DAILY_TASKS,
-  CHINESE_JOURNEY_PHASES,
+  CHINESE_GRADE_META,
   CHINESE_SENTENCE_CATEGORIES,
   CHINESE_SENTENCES,
   CHINESE_STORIES,
@@ -10,9 +10,24 @@ import {
   type SentenceCategory
 } from '../data/chineseReading';
 import { GRADE_META } from '../data/levels';
+import {
+  computeChineseJourneyPhases,
+  computeChineseSkillBars,
+  getChineseGrowthScore,
+  getRecommendedChineseStory,
+  getSentencesForGrade,
+  getStoriesForGrade,
+  getWeeklyReadDays,
+  splitParagraphByEvidence
+} from '../engine/chineseProgress';
 import type { ChineseReadingState, GradeLevel } from '../types/game';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
-import { playCelebrationSound, playTapSound } from '../utils/soundEngine';
+import {
+  playCelebrationSound,
+  playMagicSound,
+  playSoftNudgeSound,
+  playTapSound
+} from '../utils/soundEngine';
 import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
@@ -28,84 +43,185 @@ const emit = defineEmits<{
   consumedAutoOpen: [];
 }>();
 
+const sentenceScope = ref<'grade' | 'all'>('grade');
 const activeCategory = ref<SentenceCategory>('全部');
-const activeStory = ref<ChineseStory>(CHINESE_STORIES[0]!);
+const onlyFavorites = ref(false);
+
+const gradeStories = computed(() => getStoriesForGrade(props.grade));
+const gradeSentences = computed(() => getSentencesForGrade(props.grade));
+const recommendedStory = computed(() =>
+  getRecommendedChineseStory(props.grade, props.chineseState.completedStoryIds)
+);
+
+const activeStory = ref<ChineseStory>(recommendedStory.value);
 const noteDraft = ref('');
 const showEvidenceHint = ref(false);
+const selectedCheckIndex = ref<0 | 1 | 2 | null>(null);
 const savedBanner = ref('');
 
 const lessonDialogRef = ref<HTMLDialogElement | null>(null);
+const lessonBodyRef = ref<HTMLDivElement | null>(null);
 const sentencesDialogRef = ref<HTMLDialogElement | null>(null);
 const journeyDialogRef = ref<HTMLDialogElement | null>(null);
 
 const dialogCleanups: Array<() => void> = [];
 
+const completedStorySet = computed(() => new Set(props.chineseState.completedStoryIds));
+const favoriteSet = computed(() => new Set(props.chineseState.favoriteSentences));
+
+const pickerStories = computed(() => getStoriesForGrade(activeStory.value.grade));
+
+const scopedSentences = computed(() =>
+  sentenceScope.value === 'grade' ? gradeSentences.value : CHINESE_SENTENCES
+);
+
+const scopedFavoriteCount = computed(
+  () => scopedSentences.value.filter((item) => favoriteSet.value.has(item.title)).length
+);
+
 const filteredSentences = computed(() =>
-  CHINESE_SENTENCES.filter(
-    (item) => activeCategory.value === '全部' || item.cat === activeCategory.value
+  scopedSentences.value.filter((item) => {
+    const matchesCat = activeCategory.value === '全部' || item.cat === activeCategory.value;
+    const matchesFav = !onlyFavorites.value || favoriteSet.value.has(item.title);
+    return matchesCat && matchesFav;
+  })
+);
+
+const gradeDoneCount = computed(
+  () => gradeStories.value.filter((story) => completedStorySet.value.has(story.id)).length
+);
+const favoriteCount = computed(() => favoriteSet.value.size);
+const gradeSentenceFavCount = computed(
+  () => gradeSentences.value.filter((item) => favoriteSet.value.has(item.title)).length
+);
+
+const weeklyReadDays = computed(() => getWeeklyReadDays(props.chineseState.readingDates));
+const growthScore = computed(() => getChineseGrowthScore(props.chineseState));
+
+const journeyPhases = computed(() =>
+  computeChineseJourneyPhases(props.grade, props.chineseState.completedStoryIds)
+);
+
+const activePhase = computed(() =>
+  journeyPhases.value.find((phase) => phase.status === 'active')
+);
+
+const activePhaseLabel = computed(() => {
+  if (activePhase.value) return activePhase.value.title;
+  if (journeyPhases.value.every((phase) => phase.status === 'complete')) {
+    return '全部完成';
+  }
+  return journeyPhases.value[0]?.title ?? '读懂内容';
+});
+
+const completedPhasesCount = computed(
+  () => journeyPhases.value.filter((phase) => phase.status === 'complete').length
+);
+
+const skillBars = computed(() =>
+  computeChineseSkillBars(props.grade, props.chineseState)
+);
+
+const dailyTasks = computed(() =>
+  CHINESE_DAILY_TASKS.map((task) =>
+    task.id === 'task-read'
+      ? {
+          ...task,
+          durationLabel: recommendedStory.value.durationLabel,
+          title: recommendedStory.value.title,
+          description: recommendedStory.value.summary
+        }
+      : task
   )
 );
 
-const completedStoryCount = computed(() => props.chineseState.completedStoryIds.length);
-const favoriteCount = computed(() => props.chineseState.favoriteSentences.length);
-const readingDaysCount = computed(() => props.chineseState.readingDates.length);
+function getStarsFromRatio(done: number, total: number): number {
+  if (done <= 0 || total <= 0) return 0;
+  const ratio = done / total;
+  if (ratio >= 0.99) return 3;
+  if (ratio >= 0.45) return 2;
+  return 1;
+}
 
-// 保持原有温和激励基线，并随孩子真实打卡和金句收藏成长
-const weeklyReadDays = computed(() => Math.min(5, 3 + readingDaysCount.value));
-const growthScore = computed(
-  () => 280 + completedStoryCount.value * 25 + favoriteCount.value * 10
+const storyStars = computed(() =>
+  getStarsFromRatio(gradeDoneCount.value, gradeStories.value.length)
 );
 
-const storyStars = computed(() => (isStoryCompleted('walking-tree') ? 3 : 0));
 const sentenceStars = computed(() => {
   if (favoriteCount.value <= 0) return 0;
-  const ratio = favoriteCount.value / CHINESE_SENTENCES.length;
+  const gradeRatio =
+    gradeSentences.value.length > 0
+      ? gradeSentenceFavCount.value / gradeSentences.value.length
+      : 0;
+  const totalRatio =
+    CHINESE_SENTENCES.length > 0 ? favoriteCount.value / CHINESE_SENTENCES.length : 0;
+  const ratio = Math.max(gradeRatio, totalRatio);
   if (ratio >= 0.99) return 3;
   if (ratio >= 0.45) return 2;
   return 1;
 });
-const journeyStars = computed(() => (completedStoryCount.value > 0 ? 3 : 2));
 
-const skillBars = computed(() => {
-  const storyBoost = completedStoryCount.value * 10;
-  const favBoost = Math.min(16, favoriteCount.value * 4);
-  return [
-    {
-      label: '概括内容',
-      percent: Math.min(100, 68 + storyBoost),
-      status: completedStoryCount.value > 0 ? '稳步提升' : '正在进步'
-    },
-    {
-      label: '寻找依据',
-      percent: Math.min(100, 48 + storyBoost * 1.4),
-      status: completedStoryCount.value > 0 ? '找到关键句' : '继续练习'
-    },
-    {
-      label: '表达想法',
-      percent: Math.min(100, 78 + favBoost),
-      status: favoriteCount.value > 0 ? '越写越棒' : '表现不错'
-    }
-  ];
+const journeyStars = computed(() => {
+  if (
+    journeyPhases.value.length > 0 &&
+    completedPhasesCount.value >= journeyPhases.value.length
+  ) {
+    return 3;
+  }
+  if (completedPhasesCount.value >= 1) return 2;
+  if (gradeDoneCount.value > 0) return 1;
+  return 0;
 });
 
+const isCheckCorrect = computed(
+  () => selectedCheckIndex.value === activeStory.value.readingCheck.correctIndex
+);
+
+const highlightEvidence = computed(
+  () =>
+    isCheckCorrect.value ||
+    showEvidenceHint.value ||
+    isStoryCompleted(activeStory.value.id)
+);
+
 function isStoryCompleted(storyId: string): boolean {
-  return props.chineseState.completedStoryIds.includes(storyId);
+  return completedStorySet.value.has(storyId);
 }
 
 function isSentenceSaved(title: string): boolean {
-  return props.chineseState.favoriteSentences.includes(title);
+  return favoriteSet.value.has(title);
 }
 
-function openStoryLesson(story: ChineseStory = CHINESE_STORIES[0]!) {
-  playTapSound();
+function phaseStatusLabel(status: 'complete' | 'active' | 'upcoming'): string {
+  if (status === 'complete') return '已完成';
+  if (status === 'active') return '进行中';
+  return '待开启';
+}
+
+function loadStoryIntoModal(story: ChineseStory) {
   activeStory.value = story;
   noteDraft.value = props.chineseState.storyNotes[story.id] ?? '';
+  selectedCheckIndex.value = null;
   showEvidenceHint.value = isStoryCompleted(story.id);
   savedBanner.value = '';
+  if (lessonBodyRef.value) {
+    lessonBodyRef.value.scrollTop = 0;
+  }
+}
+
+function openStoryLesson(story: ChineseStory = recommendedStory.value) {
+  playTapSound();
+  loadStoryIntoModal(story);
   const el = lessonDialogRef.value;
   if (el && !el.open) {
     el.showModal();
   }
+}
+
+function selectStoryInDialog(story: ChineseStory) {
+  if (story.id === activeStory.value.id) return;
+  playTapSound();
+  loadStoryIntoModal(story);
 }
 
 function closeStoryLesson() {
@@ -145,6 +261,15 @@ function closeJourneyDialog() {
   }
 }
 
+function selectCheckOption(index: 0 | 1 | 2) {
+  selectedCheckIndex.value = index;
+  if (index === activeStory.value.readingCheck.correctIndex) {
+    playMagicSound();
+  } else {
+    playSoftNudgeSound();
+  }
+}
+
 function submitStoryNote() {
   const trimmed = noteDraft.value.trim();
   if (!trimmed) {
@@ -164,10 +289,26 @@ function submitStoryNote() {
 function onDailyTaskClick(action: 'story' | 'accumulate') {
   closeJourneyDialog();
   if (action === 'story') {
-    openStoryLesson(CHINESE_STORIES[0]!);
+    openStoryLesson(recommendedStory.value);
     return;
   }
   openSentencesDialog();
+}
+
+function openStoryFromJourney(story: ChineseStory) {
+  closeJourneyDialog();
+  openStoryLesson(story);
+}
+
+function setSentenceScope(scope: 'grade' | 'all') {
+  if (sentenceScope.value === scope) return;
+  playTapSound();
+  sentenceScope.value = scope;
+}
+
+function toggleOnlyFavorites() {
+  playTapSound();
+  onlyFavorites.value = !onlyFavorites.value;
 }
 
 function selectCategory(cat: SentenceCategory) {
@@ -180,15 +321,27 @@ function onToggleFavorite(title: string) {
   emit('toggleFavorite', title);
 }
 
+function consumeAutoOpen(storyId: string | null | undefined) {
+  if (!storyId) return;
+  const found = CHINESE_STORIES.find((s) => s.id === storyId) ?? recommendedStory.value;
+  openStoryLesson(found);
+  emit('consumedAutoOpen');
+}
+
+watch(recommendedStory, (nextStory) => {
+  if (!lessonDialogRef.value?.open) {
+    activeStory.value = nextStory;
+    selectedCheckIndex.value = null;
+    showEvidenceHint.value = isStoryCompleted(nextStory.id);
+    noteDraft.value = props.chineseState.storyNotes[nextStory.id] ?? '';
+    savedBanner.value = '';
+  }
+});
+
 watch(
   () => props.autoOpenStoryId,
   (storyId) => {
-    if (!storyId) return;
-    const found = CHINESE_STORIES.find((s) => s.id === storyId) ?? CHINESE_STORIES[0];
-    if (found) {
-      openStoryLesson(found);
-      emit('consumedAutoOpen');
-    }
+    consumeAutoOpen(storyId);
   }
 );
 
@@ -198,13 +351,7 @@ onMounted(() => {
       dialogCleanups.push(attachDialogLightDismissFallback(dialogEl));
     }
   }
-  if (props.autoOpenStoryId) {
-    const found = CHINESE_STORIES.find((s) => s.id === props.autoOpenStoryId) ?? CHINESE_STORIES[0];
-    if (found) {
-      openStoryLesson(found);
-      emit('consumedAutoOpen');
-    }
-  }
+  consumeAutoOpen(props.autoOpenStoryId);
 });
 
 onBeforeUnmount(() => {
@@ -221,7 +368,7 @@ onBeforeUnmount(() => {
       <div>
         <h2>📖 语文成长岛 · 每日精读与作文金句</h2>
         <p>
-          {{ CHINESE_STORIES[0]?.weekLabel }} · {{ GRADE_META[grade].label }} · 今日短文精读、找依据表达与好句积累
+          {{ recommendedStory.weekLabel }} · {{ GRADE_META[grade].label }} · {{ CHINESE_GRADE_META[grade].focus }}
         </p>
       </div>
       <button
@@ -230,7 +377,7 @@ onBeforeUnmount(() => {
         style="min-width: auto; padding: 9px 22px;"
         @click="openStoryLesson()"
       >
-        {{ isStoryCompleted('walking-tree') ? '重温今日精读 →' : '开始今日精读 →' }}
+        {{ isStoryCompleted(recommendedStory.id) ? '重温今日精读 →' : '开始今日精读 →' }}
       </button>
     </div>
 
@@ -240,7 +387,7 @@ onBeforeUnmount(() => {
         <strong>☁️ 云端语文学习状态</strong>
         <span class="os1-live-pill">👧 {{ childName }}</span>
         <span class="os1-live-pill">本周阅读 {{ weeklyReadDays }}/5 天</span>
-        <span class="os1-live-pill">精读打卡 {{ completedStoryCount }} 篇</span>
+        <span class="os1-live-pill">精读打卡 {{ gradeDoneCount }}/{{ gradeStories.length }} 篇</span>
         <span class="os1-live-pill">作文金句 {{ favoriteCount }} 句</span>
         <span class="os1-live-pill">阅读成长值 {{ growthScore }} 分</span>
       </div>
@@ -258,16 +405,16 @@ onBeforeUnmount(() => {
         <h3 class="os2-pillar-title">今日活页精读</h3>
         <div class="os2-pillar-stats">
           <p>
-            《{{ CHINESE_STORIES[0]?.title }}》 ·
-            <strong class="stat-mint">{{ isStoryCompleted('walking-tree') ? '已打卡 ✓' : '待精读' }}</strong>
+            《{{ recommendedStory.title }}》 ·
+            <strong class="stat-mint">{{ isStoryCompleted(recommendedStory.id) ? '已打卡 ✓' : '待精读' }}</strong>
           </p>
-          <p>8 分钟短文 · 找到依据 · 说出想法</p>
+          <p>{{ recommendedStory.durationLabel }} · {{ recommendedStory.genre }} · 本年级 {{ gradeDoneCount }}/{{ gradeStories.length }}</p>
           <div class="os2-stars-row" aria-hidden="true">
             <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= storyStars }">★</span>
           </div>
         </div>
         <button type="button" class="os2-chamfer-btn mint" @click="openStoryLesson()">
-          {{ isStoryCompleted('walking-tree') ? '重温故事 →' : '去读故事 →' }}
+          {{ isStoryCompleted(recommendedStory.id) ? '重温故事 →' : '去读故事 →' }}
         </button>
       </article>
 
@@ -280,7 +427,7 @@ onBeforeUnmount(() => {
           <p>
             已收藏：<strong class="stat-violet">{{ favoriteCount }}/{{ CHINESE_SENTENCES.length }} 句</strong>
           </p>
-          <p>写景 · 人物 · 动作 · 心情分类积累</p>
+          <p>本年级 {{ gradeSentenceFavCount }}/{{ gradeSentences.length }} 句 · 5 类仿写支架</p>
           <div class="os2-stars-row" aria-hidden="true">
             <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= sentenceStars }">★</span>
           </div>
@@ -297,9 +444,9 @@ onBeforeUnmount(() => {
         <h3 class="os2-pillar-title">12周阅读路线</h3>
         <div class="os2-pillar-stats">
           <p>
-            当前阶段：<strong class="stat-amber">理解重点</strong>
+            当前阶段：<strong class="stat-amber">{{ activePhaseLabel }}</strong>
           </p>
-          <p>今日 4 步伴读 · 概括 / 依据 / 表达</p>
+          <p>已完成 {{ completedPhasesCount }}/{{ journeyPhases.length }} 阶段 · 概括 / 依据 / 表达</p>
           <div class="os2-stars-row" aria-hidden="true">
             <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= journeyStars }">★</span>
           </div>
@@ -320,7 +467,7 @@ onBeforeUnmount(() => {
       <div class="dialog-panel cn-lesson-panel">
         <div class="dialog-head">
           <div>
-            <small class="cn-overline">今日阅读 · 活页故事卡 · {{ activeStory.durationLabel }}</small>
+            <small class="cn-overline">{{ activeStory.weekLabel }} · {{ activeStory.genre }} · {{ activeStory.durationLabel }}</small>
             <h1 id="cn-lesson-dialog-title">📘 {{ activeStory.title }}</h1>
           </div>
           <form method="dialog">
@@ -330,21 +477,114 @@ onBeforeUnmount(() => {
           </form>
         </div>
 
-        <div class="dialog-body cn-lesson-body">
-          <div class="cn-story-paper">
-            <p v-for="(para, idx) in activeStory.paragraphs" :key="idx">{{ para }}</p>
+        <div ref="lessonBodyRef" class="dialog-body cn-lesson-body">
+          <!-- 本年级 6 篇胶囊切换条 -->
+          <div class="cn-story-picker" role="group" aria-label="切换本年级精读篇目">
+            <button
+              v-for="story in pickerStories"
+              :key="story.id"
+              type="button"
+              class="cn-story-chip"
+              :class="{ active: story.id === activeStory.id, done: isStoryCompleted(story.id) }"
+              :aria-pressed="story.id === activeStory.id"
+              @click="selectStoryInDialog(story)"
+            >
+              <span class="cn-chip-genre">{{ story.genre }}</span>
+              <span class="cn-chip-title">{{ story.title }}</span>
+              <span v-if="isStoryCompleted(story.id)" class="cn-chip-done" aria-label="已打卡">✓</span>
+            </button>
           </div>
 
-          <div class="cn-question-box">
+          <!-- 短文纸张与条件安全高亮（绝不使用 v-html） -->
+          <div class="cn-story-paper" :class="{ 'is-poem': activeStory.genre === '古诗' }">
+            <div class="cn-story-meta-bar">
+              <span class="cn-genre-pill">{{ activeStory.genre }}</span>
+              <span v-if="activeStory.authorOrSource" class="cn-story-author">{{ activeStory.authorOrSource }}</span>
+              <span class="cn-story-summary">{{ activeStory.summary }}</span>
+            </div>
+            <p v-for="(para, idx) in activeStory.paragraphs" :key="`${activeStory.id}-${idx}`">
+              <template v-for="(part, partIdx) in splitParagraphByEvidence(para, activeStory.evidenceQuote)" :key="partIdx"><mark v-if="part.highlight && highlightEvidence" class="cn-evidence-mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+            </p>
+            <p v-if="highlightEvidence" class="cn-evidence-caption">
+              ✨ 已在文中点亮支持想法的关键依据句
+            </p>
+          </div>
+
+          <!-- 古诗 / 小古文逐句译文折叠 -->
+          <details
+            v-if="activeStory.translation?.length"
+            :key="`trans-${activeStory.id}`"
+            class="cn-translation-box"
+          >
+            <summary>📖 查看逐句译文与字词小注</summary>
+            <div class="cn-translation-body">
+              <p
+                v-for="(line, idx) in activeStory.translation"
+                :key="idx"
+                :class="{ 'cn-translation-note': line.startsWith('小注：') }"
+              >
+                {{ line }}
+              </p>
+            </div>
+          </details>
+
+          <!-- 3 选 1 找依据小测 -->
+          <section class="cn-check-card" aria-labelledby="cn-check-heading">
+            <div class="cn-check-head">
+              <span class="cn-q-badge mint">🔎 找依据小测</span>
+              <span v-if="isCheckCorrect" class="cn-check-pass">已找准依据 ✓</span>
+            </div>
+            <h2 id="cn-check-heading">{{ activeStory.readingCheck.prompt }}</h2>
+            <div class="cn-check-options">
+              <button
+                v-for="(opt, idx) in activeStory.readingCheck.options"
+                :key="idx"
+                type="button"
+                class="cn-check-option"
+                :class="{
+                  selected: selectedCheckIndex === idx,
+                  correct: selectedCheckIndex === idx && idx === activeStory.readingCheck.correctIndex,
+                  gentle: selectedCheckIndex === idx && idx !== activeStory.readingCheck.correctIndex
+                }"
+                :aria-pressed="selectedCheckIndex === idx"
+                @click="selectCheckOption(idx as 0 | 1 | 2)"
+              >
+                <span class="cn-option-letter">{{ ['A', 'B', 'C'][idx] }}</span>
+                <span class="cn-option-text">{{ opt }}</span>
+              </button>
+            </div>
+            <div
+              v-if="selectedCheckIndex !== null"
+              class="cn-check-feedback"
+              :class="isCheckCorrect ? 'correct' : 'gentle'"
+              role="status"
+            >
+              <p v-if="isCheckCorrect">
+                🌟 找对啦！{{ activeStory.readingCheck.explanation }}
+              </p>
+              <p v-else>
+                🌱 再回到上面短文找一找关键词吧，点一点另一个选项试试看！
+              </p>
+            </div>
+          </section>
+
+          <!-- 阅读思考与微仿写区 -->
+          <section class="cn-question-box" aria-labelledby="cn-question-title">
             <span class="cn-q-badge">{{ activeStory.questionBadge }}</span>
-            <h3>{{ activeStory.questionTitle }}</h3>
+            <h2 id="cn-question-title">{{ activeStory.questionTitle }}</h2>
             <p>{{ activeStory.questionGuide }}</p>
             <textarea
               v-model="noteDraft"
               class="cn-textarea"
               rows="4"
-              placeholder="写下你的想法，也可以先口头说给家长听……"
+              aria-labelledby="cn-question-title"
+              placeholder="写下你的想法，或试着完成下面的微仿写，也可以先口头说给家长听……"
             ></textarea>
+
+            <div class="cn-writing-prompt">
+              <span class="cn-writing-icon" aria-hidden="true">✍️</span>
+              <p>{{ activeStory.writingPrompt }}</p>
+            </div>
 
             <div v-if="showEvidenceHint" class="cn-feedback-box" role="status">
               <p>{{ activeStory.evidenceHint }}</p>
@@ -361,7 +601,7 @@ onBeforeUnmount(() => {
                 {{ showEvidenceHint ? '收起提示' : '先看伴读提示' }}
               </button>
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </dialog>
@@ -376,7 +616,7 @@ onBeforeUnmount(() => {
       <div class="dialog-panel cn-wide-panel">
         <div class="dialog-head">
           <div>
-            <small class="cn-overline">WRITING TREASURE BOX · 已收藏 {{ favoriteCount }} 句</small>
+            <small class="cn-overline">WRITING TREASURE BOX · {{ GRADE_META[grade].label }} · 已收藏 {{ favoriteCount }}/{{ CHINESE_SENTENCES.length }} 句</small>
             <h1 id="cn-sentences-dialog-title">✨ 作文金句积累宝盒</h1>
           </div>
           <form method="dialog">
@@ -387,31 +627,79 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="dialog-body">
-          <p class="cn-intro">读懂好句，学会观察和表达，再用自己的话写进作文。</p>
+          <p class="cn-intro">读懂好句、拆解写法，再借着仿写支架写出自己的精彩句子。</p>
 
-          <div class="cn-cat-row" role="tablist" aria-label="作文金句分类">
+          <div class="cn-sentence-toolbar">
+            <div class="os2-drawer-tabs" role="group" aria-label="金句年级范围">
+              <button
+                type="button"
+                class="os2-drawer-tab"
+                :class="{ active: sentenceScope === 'grade' }"
+                :aria-pressed="sentenceScope === 'grade'"
+                @click="setSentenceScope('grade')"
+              >
+                {{ GRADE_META[grade].label }}（{{ gradeSentences.length }} 句）
+              </button>
+              <button
+                type="button"
+                class="os2-drawer-tab"
+                :class="{ active: sentenceScope === 'all' }"
+                :aria-pressed="sentenceScope === 'all'"
+                @click="setSentenceScope('all')"
+              >
+                全站（{{ CHINESE_SENTENCES.length }} 句）
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="cn-fav-filter-btn"
+              :class="{ active: onlyFavorites }"
+              :aria-pressed="onlyFavorites"
+              @click="toggleOnlyFavorites"
+            >
+              ♥ 仅看已收藏（{{ scopedFavoriteCount }}）
+            </button>
+          </div>
+
+          <div class="cn-cat-row" role="group" aria-label="作文金句分类">
             <button
               v-for="cat in CHINESE_SENTENCE_CATEGORIES"
               :key="cat"
               type="button"
-              role="tab"
               class="cn-cat-pill"
               :class="{ active: activeCategory === cat }"
-              :aria-selected="activeCategory === cat"
+              :aria-pressed="activeCategory === cat"
               @click="selectCategory(cat)"
             >
               {{ cat }}
             </button>
           </div>
 
-          <div class="cn-sentence-grid">
+          <div v-if="filteredSentences.length === 0" class="cn-empty-box">
+            <p v-if="onlyFavorites">当前筛选下还没有收藏金句，点卡片右上角「♡ 收藏」把喜欢的句子装进宝盒吧！</p>
+            <p v-else>当前分类暂无金句。</p>
+            <button
+              v-if="onlyFavorites"
+              type="button"
+              class="btn btn-subtle"
+              @click="onlyFavorites = false"
+            >
+              查看全部金句
+            </button>
+          </div>
+
+          <div v-else class="cn-sentence-grid">
             <article
               v-for="item in filteredSentences"
               :key="item.title"
               class="cn-sentence-card"
             >
               <div class="cn-sentence-meta">
-                <span>{{ item.cat }} · {{ item.title }}</span>
+                <span class="cn-sentence-title">
+                  {{ item.cat }} · {{ item.title }}
+                  <em v-if="sentenceScope === 'all'" class="cn-sentence-grade">{{ GRADE_META[item.grade].label }}</em>
+                </span>
                 <button
                   type="button"
                   class="cn-heart-btn"
@@ -425,8 +713,18 @@ onBeforeUnmount(() => {
               </div>
               <blockquote>“{{ item.text }}”</blockquote>
               <details class="cn-tip-details">
-                <summary>这句话可以怎么学？</summary>
+                <summary>✨ 这句话可以怎么学与仿写？</summary>
                 <p>{{ item.tip }}</p>
+                <div class="cn-imitation-box">
+                  <div class="cn-imitation-row">
+                    <small>🧩 仿写支架</small>
+                    <p>{{ item.imitationFrame }}</p>
+                  </div>
+                  <div class="cn-imitation-row">
+                    <small>✍️ 校园生活范例</small>
+                    <p>{{ item.sampleImitation }}</p>
+                  </div>
+                </div>
               </details>
             </article>
           </div>
@@ -459,13 +757,13 @@ onBeforeUnmount(() => {
             <div class="cn-block-head">
               <div>
                 <small class="cn-overline">TODAY · ABOUT 20 MIN</small>
-                <h3 id="cn-daily-heading">今天的阅读任务</h3>
+                <h2 id="cn-daily-heading">今天的阅读任务</h2>
               </div>
               <span class="cn-tag">{{ GRADE_META[grade].label }}适用</span>
             </div>
             <div class="cn-task-grid">
               <button
-                v-for="task in CHINESE_DAILY_TASKS"
+                v-for="task in dailyTasks"
                 :key="task.id"
                 type="button"
                 class="cn-task-card"
@@ -478,7 +776,7 @@ onBeforeUnmount(() => {
                   <span>{{ task.description }}</span>
                 </div>
                 <span
-                  v-if="task.id === 'task-read' && isStoryCompleted('walking-tree')"
+                  v-if="task.id === 'task-read' && isStoryCompleted(recommendedStory.id)"
                   class="cn-done-mark"
                   aria-label="已完成"
                 >
@@ -491,29 +789,48 @@ onBeforeUnmount(() => {
           <section class="cn-block" aria-labelledby="cn-journey-heading">
             <div class="cn-block-head">
               <div>
-                <small class="cn-overline">3 STAGES</small>
-                <h3 id="cn-journey-heading">我的阅读路线</h3>
+                <small class="cn-overline">3 STAGES · {{ CHINESE_GRADE_META[grade].phaseGoal }}</small>
+                <h2 id="cn-journey-heading">我的阅读路线（{{ gradeDoneCount }}/{{ gradeStories.length }} 篇）</h2>
               </div>
-              <span class="cn-tag accent">当前：理解重点</span>
+              <span class="cn-tag accent">当前：{{ activePhaseLabel }}</span>
             </div>
             <div class="cn-journey-grid">
               <article
-                v-for="phase in CHINESE_JOURNEY_PHASES"
+                v-for="phase in journeyPhases"
                 :key="phase.id"
                 class="cn-phase-card"
                 :class="phase.status"
               >
                 <div class="cn-phase-top">
                   <span class="cn-phase-marker">{{ phase.step }}</span>
-                  <small>{{ phase.weeks }}</small>
+                  <small>{{ phase.weeks.split(' · ')[0] }}</small>
+                  <span class="cn-phase-status" :class="phase.status">
+                    {{ phaseStatusLabel(phase.status) }}
+                  </span>
                   <span class="cn-phase-emoji" aria-hidden="true">{{ phase.emoji }}</span>
                 </div>
-                <h4>{{ phase.title }}</h4>
+                <h3>{{ phase.title }}</h3>
                 <p>{{ phase.description }}</p>
-                <div v-if="phase.progressPercent" class="cn-bar">
-                  <span :style="{ width: `${Math.min(100, phase.progressPercent + completedStoryCount * 12)}%` }"></span>
+                <div class="cn-bar">
+                  <span :style="{ width: `${phase.progressPercent}%` }"></span>
                 </div>
                 <span class="cn-phase-foot">{{ phase.footNote }}</span>
+                <div class="cn-phase-stories">
+                  <button
+                    v-for="story in phase.stories"
+                    :key="story.id"
+                    type="button"
+                    class="cn-phase-story-btn"
+                    :class="{ done: isStoryCompleted(story.id) }"
+                    @click="openStoryFromJourney(story)"
+                  >
+                    <span class="cn-phase-story-genre">{{ story.genre }}</span>
+                    <span class="cn-phase-story-title">{{ story.title }}</span>
+                    <span class="cn-phase-story-mark" aria-hidden="true">
+                      {{ isStoryCompleted(story.id) ? '✓' : '→' }}
+                    </span>
+                  </button>
+                </div>
               </article>
             </div>
           </section>
@@ -521,8 +838,8 @@ onBeforeUnmount(() => {
           <section class="cn-block cn-growth-panel" aria-labelledby="cn-growth-heading">
             <div class="cn-growth-copy">
               <small class="cn-overline">SMALL STEPS, BIG GROWTH</small>
-              <h3 id="cn-growth-heading">每一步进步，都看得见</h3>
-              <p>每周回顾概括、找依据和表达三个方面的成长，把读懂的故事讲给爸爸妈妈听。</p>
+              <h2 id="cn-growth-heading">每一步进步，都看得见</h2>
+              <p>基于真实精读打卡与金句积累，追踪概括、找依据与表达仿写三项能力的成长。</p>
             </div>
             <div class="cn-skills">
               <div v-for="bar in skillBars" :key="bar.label" class="cn-skill-row">
