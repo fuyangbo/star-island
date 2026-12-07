@@ -159,6 +159,27 @@ describe('chineseProgress pure engine', () => {
     expect(barsDone.every((b) => b.percent === 100)).toBe(true);
   });
 
+  it('isolates recommended story and skill bars across grade levels', () => {
+    const grade4State = {
+      completedStoryIds: ['walking-tree'],
+      storyNotes: { 'walking-tree': '小鹿很善良' },
+      favoriteSentences: ['春天的校园', '爱笑的奶奶', '雨中奔跑', '收到礼物'],
+      readingDates: ['2026-12-07']
+    };
+
+    const recG5 = getRecommendedChineseStory(5, grade4State.completedStoryIds);
+    expect(recG5.grade).toBe(5);
+    expect(recG5.id).toBe('g5-osmanthus-jar');
+
+    const barsG5 = computeChineseSkillBars(5, grade4State);
+    expect(barsG5).toHaveLength(3);
+    expect(barsG5.every((b) => b.percent === 0)).toBe(true);
+
+    const barsG4 = computeChineseSkillBars(4, grade4State);
+    expect(barsG4[0]!.percent).toBe(50);
+    expect(barsG4[2]!.percent).toBe(25);
+  });
+
   it('safely splits paragraph by evidenceQuote without losing characters', () => {
     const p = '小鹿说：“我想把这片绿荫带到河边，让正在休息的小鸟也凉快一些。”小松鼠连忙跟上去。';
     const quote = '“我想把这片绿荫带到河边，让正在休息的小鸟也凉快一些。”';

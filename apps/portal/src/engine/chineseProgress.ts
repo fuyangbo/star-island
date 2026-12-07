@@ -227,7 +227,8 @@ export function computeChineseSkillBars(
       : 0;
 
   const gradeSentences = getSentencesForGrade(grade);
-  const favoriteCount = new Set(state.favoriteSentences).size;
+  const favoriteSet = new Set(state.favoriteSentences);
+  const favoriteCount = gradeSentences.filter((s) => favoriteSet.has(s.title)).length;
   const readingRatio = gradeStories.length > 0 ? gradeDone / gradeStories.length : 0;
   const favoriteRatio =
     gradeSentences.length > 0 ? Math.min(1, favoriteCount / gradeSentences.length) : 0;
