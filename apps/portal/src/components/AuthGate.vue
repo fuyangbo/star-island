@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import {
+  BALANCE_LEVELS,
+  GEOMETRY_LEVELS,
+  LOGIC_LEVELS,
+  POTION_LEVELS
+} from '../data/levels';
+import {
   acceptInviteAuthenticated,
   acceptInviteRegister,
   loginWithPassword,
   previewInvite
 } from '../utils/authClient';
 import TabletIcons from './TabletIcons.vue';
+
+const totalMathLevels =
+  BALANCE_LEVELS.length + POTION_LEVELS.length + GEOMETRY_LEVELS.length + LOGIC_LEVELS.length;
 
 const props = defineProps<{
   inviteToken: string;
@@ -172,7 +181,7 @@ async function submitAuthedInviteAccept() {
         <span class="auth-trust-pill">🔒 本设备 30 天免登录 · 家庭私有空间</span>
         <h1>陪孩子稳步成长的<br />全科学习小平板</h1>
         <p>
-          一次登录即可使用语文精读、数学思维 54 关、英语成长岛听读测验，以及家长数学整卷错题本与 A4 打印。
+          一次登录即可使用语文精读、数学思维 {{ totalMathLevels }} 关、英语成长岛听读测验，以及家长数学整卷错题本与 A4 打印。
         </p>
         <ul class="auth-feature-list">
           <li>📖 语文笔记与金句跨设备云端同步</li>

@@ -1,7 +1,7 @@
 import type { GeometryLevel, LogicLevel } from '../types/game';
 
 /**
- * 工坊 3：空间割补屋（四年级 6 关 · 五年级 3 关 · 六年级+ 3 关 = 12 关）
+ * 工坊 3：空间割补屋（四年级 6 关 · 五年级 6 关 · 六年级+ 6 关 = 18 关）
  */
 export const GEOMETRY_LEVELS: GeometryLevel[] = [
   // ==================== 四年级（6关） ====================
@@ -138,7 +138,7 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     stars: 3
   },
 
-  // ==================== 五年级（3关） ====================
+  // ==================== 五年级（6关） ====================
   {
     id: 'geo-g5-1',
     grade: 5,
@@ -220,8 +220,83 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     },
     stars: 3
   },
+  {
+    id: 'geo-g5-4',
+    grade: 5,
+    title: '等积最省围栏：面积 12 格',
+    story: '要在 6×4 的网格上铺一块连在一起的 12 格蔬菜园，而且木栅栏周长刚好只要 14 格（最省木料）！试试怎么摆最紧凑？',
+    mode: 'grid-build',
+    gridCols: 6,
+    gridRows: 4,
+    targetArea: 12,
+    targetPerimeter: 14,
+    requireConnected: true,
+    parentGuide: {
+      concept: '五年级 · 等积最小周长（越接近正方形，重叠公共边越多）',
+      prompts: [
+        '12 格可以摆成 1×12、2×6 或者 3×4！试着把 12 个方格排成 3 行 4 列的长方形，算算外围栏有几格？',
+        '对比一下 2×6 长方形（周长 16 格）和 3×4 长方形（周长 14 格），为什么越“胖”越省围栏？'
+      ],
+      encouragement: '太聪明啦！长 4 宽 3 抱成一团，用最短的 14 格围栏守住了整整 12 格菜地！'
+    },
+    stars: 3
+  },
+  {
+    id: 'geo-g5-5',
+    grade: 5,
+    title: '菱形风筝的对角线秘密',
+    story: '一只菱形风筝的两条对角线分别是 10 cm 和 6 cm。点击魔法剪刀，沿中线剪下下面两个小直角三角形拼成上方长方形！',
+    mode: 'dissect-transform',
+    scene: 'rhombus-kite',
+    transformButtonLabel: '✂️ 沿中线剪拼成长方形',
+    dimensions: { d1: 10, d2: 6 },
+    question: '拼成长方形后，长是 10 cm、宽变成 6 ÷ 2 = 3 cm！风筝面积是多少平方厘米？',
+    answerChoices: [
+      { label: '24 平方厘米', value: 24 },
+      { label: '30 平方厘米', value: 30 },
+      { label: '60 平方厘米', value: 60 }
+    ],
+    correctAnswer: 30,
+    formulaReveal: '对角线割补法：对角线互相垂直的菱形/风筝，面积 = 对角线₁ × 对角线₂ ÷ 2 = 10 × 6 ÷ 2 = 30！',
+    parentGuide: {
+      concept: '五年级进阶 · 菱形与风筝对角线面积推导',
+      prompts: [
+        '点击变身后，看看原来竖着的 6 cm 对角线被平分成了几厘米作为新长方形的宽？',
+        '新长方形的长 10 cm、宽 3 cm，乘起来是不是一下就出来了？'
+      ],
+      encouragement: '不用知道斜边长多少，光靠两条对角线一折一拼就拿下风筝面积！'
+    },
+    stars: 3
+  },
+  {
+    id: 'geo-g5-6',
+    grade: 5,
+    title: '加宽梯形桥再挑战',
+    story: '村口新修的梯形石桥上底 6 米、下底 10 米、高 5 米。再来用一次「倒扣倍拼法」，算出 1 座新桥的面积吧！',
+    mode: 'dissect-transform',
+    scene: 'trapezoid-double',
+    transformButtonLabel: '🔄 倒扣拼成大平行四边形',
+    dimensions: { top: 6, bottom: 10, height: 5 },
+    question: '两个梯形拼成的大平行四边形底是 6+10 = 16 米，高 5 米。那 1 座梯形桥的面积是多少平方米？',
+    answerChoices: [
+      { label: '35 平方米', value: 35 },
+      { label: '40 平方米', value: 40 },
+      { label: '80 平方米', value: 80 }
+    ],
+    correctAnswer: 40,
+    formulaReveal: '梯形面积巩固：(上底 + 下底) × 高 ÷ 2 = (6 + 10) × 5 ÷ 2 = 16 × 5 ÷ 2 = 40！',
+    parentGuide: {
+      concept: '五年级 · 梯形面积公式熟练运用',
+      prompts: [
+        '先算出两个梯形合起来的大平行四边形：16 × 5 = 80。',
+        '千万别忘了题目问的是“1 座桥”的面积，要再除以 2 哦！'
+      ],
+      encouragement: '先算 (6+10)=16，再乘 5 除以 2 稳稳得 40，一步也没漏！'
+    },
+    stars: 3
+  },
 
-  // ==================== 六年级+（3关） ====================
+  // ==================== 六年级+（6关） ====================
   {
     id: 'geo-g6-1',
     grade: 6,
@@ -302,11 +377,84 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
       encouragement: '用整体减空白加上巧算小数减法，六年级外方内圆轻松通关！'
     },
     stars: 4
+  },
+  {
+    id: 'geo-g6-4',
+    grade: 6,
+    title: '圆柱灯笼侧面展开图',
+    story: '一只圆柱形魔法灯笼的底面周长是 12 cm、高是 5 cm。沿着红色虚线剪开展平，看看侧面彩纸展开成了什么形状、面积多大！',
+    mode: 'dissect-transform',
+    scene: 'cylinder-unfold',
+    transformButtonLabel: '✂️ 沿高剪开展开成平面',
+    dimensions: { circumference: 12, height: 5 },
+    question: '侧面展开变成了一个长方形！它的面积是多少平方厘米？',
+    answerChoices: [
+      { label: '34 平方厘米', value: 34 },
+      { label: '60 平方厘米', value: 60 },
+      { label: '72 平方厘米', value: 72 }
+    ],
+    correctAnswer: 60,
+    formulaReveal: '立体化平面秘诀：圆柱侧面沿高展开就是长方形，长 = 底面周长，宽 = 高，侧面积 = 12 × 5 = 60！',
+    parentGuide: {
+      concept: '六年级 · 圆柱侧面积展开推导',
+      prompts: [
+        '拿一张长方形纸卷成圆筒再摊平，让孩子亲眼看到“圆柱底面绕一圈的周长，摊平后就是长方形的长”！',
+        '长是 12 cm、高（宽）是 5 cm，面积就是多少？'
+      ],
+      encouragement: '三维立体一剪变成二维长方形，六年级圆柱表面积的核心奥秘被你秒懂了！'
+    },
+    stars: 3
+  },
+  {
+    id: 'geo-g6-5',
+    grade: 6,
+    title: '月亮割补升级：边长 10 cm',
+    story: '升级版月亮正方形！大正方形边长变成了 10 厘米，右边凸半圆和左边凹半圆依然一模一样。移形填平后阴影面积是多少？',
+    mode: 'dissect-transform',
+    scene: 'circle-moon-shift',
+    transformButtonLabel: '🪄 把右边半圆移进左边凹槽',
+    dimensions: { side: 10 },
+    question: '平移补齐变成实心大正方形后，阴影总面积是多少平方厘米？',
+    answerChoices: [
+      { label: '78.5 平方厘米', value: 78.5 },
+      { label: '100 平方厘米', value: 100 },
+      { label: '50 平方厘米', value: 50 }
+    ],
+    correctAnswer: 100,
+    formulaReveal: '图形等积变形：右边凸出半圆正好填补左边凹槽，阴影面积 = 10 × 10 = 100 平方厘米！',
+    parentGuide: {
+      concept: '六年级 · 割补迁移与抗干扰（不被圆周率数值迷惑）',
+      prompts: [
+        '78.5 这个选项是故意拿圆面积来迷惑人的，问她为什么根本不用算 π = 3.14？',
+        '凸出去的部分刚好严丝合缝补进缺口，直接算 10 × 10！'
+      ],
+      encouragement: '完全没有被 78.5 吓唬住，割补大法用得行云流水！'
+    },
+    stars: 3
+  },
+  {
+    id: 'geo-g6-6',
+    grade: 6,
+    title: '五角星盘拼出 105°',
+    story: '量角器旁摆着 15°、30°、45°、60°、90° 五块魔法角！挑两块加在一起，合成一个精准的 105° 钝角吧！',
+    mode: 'angle-combine',
+    targetAngle: 105,
+    availableAngles: [15, 30, 45, 60, 90],
+    allowedOps: ['add'],
+    parentGuide: {
+      concept: '六年级 · 角度组合多解探索与直角基准推理',
+      prompts: [
+        '先试着用 90° 直角做底，还差几度到达 105°？（15°！）',
+        '拼成功之后还可以再思考一下：如果不选 90°，45° 和 60° 合起来也能拼出 105° 吗？'
+      ],
+      encouragement: '居然发现 90°+15° 和 45°+60° 两条路都能到达 105°，角度感太棒了！'
+    },
+    stars: 4
   }
 ];
 
 /**
- * 工坊 4：逻辑侦探社（四年级 6 关 · 五年级 3 关 · 六年级+ 3 关 = 12 关）
+ * 工坊 4：逻辑侦探社（四年级 6 关 · 五年级 6 关 · 六年级+ 6 关 = 18 关）
  */
 export const LOGIC_LEVELS: LogicLevel[] = [
   // ==================== 四年级（6关） ====================
@@ -454,7 +602,7 @@ export const LOGIC_LEVELS: LogicLevel[] = [
     stars: 3
   },
 
-  // ==================== 五年级（3关） ====================
+  // ==================== 五年级（6关） ====================
   {
     id: 'log-g5-1',
     grade: 5,
@@ -534,8 +682,99 @@ export const LOGIC_LEVELS: LogicLevel[] = [
     },
     stars: 3
   },
+  {
+    id: 'log-g5-4',
+    grade: 5,
+    title: '五色花灯的第 38 盏',
+    story: '元宵长廊按「红、黄、绿、蓝、紫」5 色花灯每组 5 盏依次循环挂起来！不用数，直接算一算第 38 盏是什么花灯？',
+    mode: 'cycle-lantern',
+    pattern: [
+      { emoji: '🏮', label: '红花灯', color: '#ef4444' },
+      { emoji: '🌼', label: '黄花灯', color: '#eab308' },
+      { emoji: '💚', label: '绿花灯', color: '#10b981' },
+      { emoji: '💎', label: '蓝花灯', color: '#3b82f6' },
+      { emoji: '🪻', label: '紫花灯', color: '#8b5cf6' }
+    ],
+    targetPosition: 38,
+    parentGuide: {
+      concept: '五年级 · 5 周期规律与尾数余数速判',
+      prompts: [
+        '每组 5 盏，凡是 5 的倍数（第 5、10、15……35 盏）全是最后一盏什么色？',
+        '38 ÷ 5 = 7 组余 3，再往后数 3 盏就是第 38 盏啦！'
+      ],
+      encouragement: '看到除以 5 看个位余 3，瞬间锁定第 3 盏绿花灯，快准稳！'
+    },
+    stars: 3
+  },
+  {
+    id: 'log-g5-5',
+    grade: 5,
+    title: '科学实验加热统筹表',
+    story: '科学课要把溶液加热 10 分钟！看看哪些桌面任务可以在「加热 10 分钟」的同时顺手做完，把总时间压缩到最省时的 13 分钟！',
+    mode: 'schedule-tea',
+    boilMinutes: 10,
+    optimalMinutes: 13,
+    teaTasks: [
+      { id: 'check-tube', label: '擦净试管', emoji: '🧪', minutes: 1, canRunWhileBoiling: false },
+      { id: 'measure-liquid', label: '量取溶液', emoji: '💧', minutes: 1, canRunWhileBoiling: false },
+      { id: 'prep-tray', label: '摆好实验托盘', emoji: '🧫', minutes: 3, canRunWhileBoiling: true },
+      { id: 'draw-chart', label: '画观察记录表', emoji: '📊', minutes: 4, canRunWhileBoiling: true },
+      { id: 'clean-desk', label: '整理实验台面', emoji: '🧽', minutes: 2, canRunWhileBoiling: true },
+      { id: 'record-data', label: '测温记录结论', emoji: '📝', minutes: 1, canRunWhileBoiling: false }
+    ],
+    parentGuide: {
+      concept: '五年级 · 多任务统筹并行优化（3 + max(10, 9) = 13 分钟）',
+      prompts: [
+        '先找出必须按顺序做、不能跟加热同时进行的 3 件事：先擦净试管和量取溶液才能加热，加热完了才能测温记录结论！',
+        '摆托盘（3 分）+ 画表（4 分）+ 整理台面（2 分）一共只要 9 分钟，全都塞进 10 分钟加热窗口里会不会超时？'
+      ],
+      encouragement: '从 22 分钟一口气省到 13 分钟！你把串行和并行安排得像工程师一样精准！'
+    },
+    stars: 3
+  },
+  {
+    id: 'log-g5-6',
+    grade: 5,
+    title: '4×4 社团选择推理局',
+    story: '小晨、小林、小周、小吴四位同学分别报名了机器人、合唱、书法、足球四个不同社团。结合 5 条线索在 4×4 表格里破案吧！',
+    mode: 'deduce-grid',
+    rows: [
+      { id: 'chen', label: '小晨', emoji: '🧒' },
+      { id: 'lin', label: '小林', emoji: '👧' },
+      { id: 'zhou', label: '小周', emoji: '🧑' },
+      { id: 'wu', label: '小吴', emoji: '👦' }
+    ],
+    cols: [
+      { id: 'robot', label: '机器人社', emoji: '🤖' },
+      { id: 'choir', label: '合唱社', emoji: '🎤' },
+      { id: 'calligraphy', label: '书法社', emoji: '🖌️' },
+      { id: 'soccer', label: '足球社', emoji: '⚽' }
+    ],
+    clues: [
+      '线索 1：小吴最爱绿茵场，他报名了「足球社」。',
+      '线索 2：小晨对「合唱社」和「书法社」都不感兴趣。',
+      '线索 3：小林没选「足球社」，也不练毛笔（没选「书法社」）。',
+      '线索 4：小周周末从不练声唱歌，他没进「合唱社」。',
+      '线索 5：「机器人社」的同学每天和小林一起放学回家（所以不是小林）。'
+    ],
+    solution: {
+      chen: 'robot',
+      lin: 'choir',
+      zhou: 'calligraphy',
+      wu: 'soccer'
+    },
+    parentGuide: {
+      concept: '五年级 · 4×4 矩阵交叉排除推理（唯一解）',
+      prompts: [
+        '先由线索 1 确定小吴 = 足球社，然后点一下把其他人的「足球社」列全打上 ❌ 排除！',
+        '接着看小晨：不能是足球、合唱、书法，那小晨只剩谁？再看看小林连续排除了三个社团后还剩谁？'
+      ],
+      encouragement: '升级到 4×4 十六格大矩阵也能一条条严丝合缝推理出来，真·小侦探！'
+    },
+    stars: 4
+  },
 
-  // ==================== 六年级+（3关） ====================
+  // ==================== 六年级+（6关） ====================
   {
     id: 'log-g6-1',
     grade: 6,
@@ -614,6 +853,93 @@ export const LOGIC_LEVELS: LogicLevel[] = [
         '开局第一步先拿到 2，之后不管对手走 1 还是 2，都凑 3，百战百胜！'
       ],
       encouragement: '恭喜拿下「抢 20」总冠军！今晚就能和全家人来一场不败擂台赛！'
+    },
+    stars: 4
+  },
+  {
+    id: 'log-g6-4',
+    grade: 6,
+    title: '抢 25 大师：后手凑 5 反制',
+    story: '进阶博弈！每次可拿 1～4 颗糖，谁抢到第 25 颗赢！这次小星宝先拿 1 颗，但 25 恰好是 5 的倍数——你用「后手凑 5」就能稳稳反制必胜！',
+    mode: 'nim-game',
+    targetCount: 25,
+    maxStep: 4,
+    whoGoesFirst: 'ai',
+    strategyTip: '后手必胜密码：25 ÷ (1+4) = 5 余 0！小星宝先手不管拿几颗，你只要和它凑满 5，稳踩 5 → 10 → 15 → 20 → 25 必赢！',
+    parentGuide: {
+      concept: '六年级 · 整除周期（25 % 5 === 0）时的后手必胜策略',
+      prompts: [
+        '对比「抢 20」为什么先手拿 2 必胜，而这次「抢 25（每次 1~4）」却要让对手先手？因为 25 除以 5 没有余数！',
+        '小星宝先拿了 1 颗，你拿几颗就能踩到第 5 颗？之后每轮都和它凑 5！'
+      ],
+      encouragement: '看穿先手与后手何时必胜的本质规律，你已经是博弈论小高手啦！'
+    },
+    stars: 4
+  },
+  {
+    id: 'log-g6-5',
+    grade: 6,
+    title: '4×4 研学城市交通破案',
+    story: '四支研学小队分别前往北京站、上海站、青岛站、成都站，各自搭乘飞机、高铁、轮船、大巴中的一种交通工具。推理出唯一对应方案！',
+    mode: 'deduce-grid',
+    rows: [
+      { id: 'beijing', label: '北京站', emoji: '🏯' },
+      { id: 'shanghai', label: '上海站', emoji: '🗼' },
+      { id: 'qingdao', label: '青岛站', emoji: '⛵' },
+      { id: 'chengdu', label: '成都站', emoji: '🐼' }
+    ],
+    cols: [
+      { id: 'plane', label: '飞机', emoji: '✈️' },
+      { id: 'hsr', label: '高铁', emoji: '🚄' },
+      { id: 'ship', label: '轮船', emoji: '🚢' },
+      { id: 'bus', label: '大巴', emoji: '🚌' }
+    ],
+    clues: [
+      '线索 1：去「青岛站」海滨研学全程乘坐「轮船」。',
+      '线索 2：去「北京站」的队伍没有乘「飞机」。',
+      '线索 3：去「北京站」的队伍也没有乘「大巴」。',
+      '线索 4：去「上海站」的队伍没有乘「大巴」。',
+      '线索 5：去「成都站」看大熊猫的队伍没有乘「飞机」。'
+    ],
+    solution: {
+      beijing: 'hsr',
+      shanghai: 'plane',
+      qingdao: 'ship',
+      chengdu: 'bus'
+    },
+    parentGuide: {
+      concept: '六年级 · 4×4 条件锁定与多维排除（唯一解）',
+      prompts: [
+        '先由线索 1 锁定青岛 = 轮船；再看北京站同时排除了飞机和大巴，且轮船被青岛占了，所以北京只能是？',
+        '北京定为高铁、青岛定为轮船后，上海和成都只剩飞机和大巴，再用线索 4 和线索 5 一锤定音！'
+      ],
+      encouragement: '五条线索条条有用、没有废话，你把城市和交通工具配得滴水不漏！'
+    },
+    stars: 4
+  },
+  {
+    id: 'log-g6-6',
+    grade: 6,
+    title: '星期大周期：第 100 天是周几',
+    story: '如果第 1 天是「星期一」，按周一到周日每 7 天一循环一直数下去，不需要翻日历，算出第 100 天刚好是星期几！',
+    mode: 'cycle-lantern',
+    pattern: [
+      { emoji: '1️⃣', label: '星期一', color: '#10b981' },
+      { emoji: '2️⃣', label: '星期二', color: '#14b8a6' },
+      { emoji: '3️⃣', label: '星期三', color: '#8b5cf6' },
+      { emoji: '4️⃣', label: '星期四', color: '#0ea5e9' },
+      { emoji: '5️⃣', label: '星期五', color: '#6366f1' },
+      { emoji: '6️⃣', label: '星期六', color: '#f59e0b' },
+      { emoji: '☀️', label: '星期日', color: '#ef4444' }
+    ],
+    targetPosition: 100,
+    parentGuide: {
+      concept: '六年级 · 百日跨度星期同余（100 ÷ 7 = 14 周余 2 天）',
+      prompts: [
+        '100 天里能包住多少个完整的 7 天？（先拆成 70 + 30，70 是 10 周，30 里有 4 周 28 天，余 2 天！）',
+        '第 98 天正好是 14 周的最后一天星期日，所以第 99 天是星期一，第 100 天就是？'
+      ],
+      encouragement: '把 100 拆成 70 + 28 + 2，一口气秒算出第 100 天是星期二，同余心算太强啦！'
     },
     stars: 4
   }

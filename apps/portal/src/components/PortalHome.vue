@@ -465,7 +465,7 @@ function getStarsLit(done: number, total: number): number {
               </button>
             </div>
             <button type="button" class="os2-parent-mini-link" @click="emit('enterMathFull')">
-              全部 54 关选关台 ›
+              全部 {{ allTotalLevels }} 关选关台 ›
             </button>
           </div>
         </div>

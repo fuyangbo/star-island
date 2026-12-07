@@ -263,7 +263,7 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     stars: 3
   },
 
-  // ==================== 五年级（4关：方程移项与小数） ====================
+  // ==================== 五年级（6关：方程移项、代换与小数） ====================
   {
     id: 'bal-g5-1',
     grade: 5,
@@ -379,8 +379,74 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     },
     stars: 3
   },
+  {
+    id: 'bal-g5-5',
+    grade: 5,
+    title: '双边天平进阶：3x + 4 = x + 18',
+    story: '天平两边都有神秘袋和砝码啦！左边是「3 个神秘袋 x + 4 克」，右边是「1 个神秘袋 x + 18 克」，两边同步瘦身找出 x！',
+    mode: 'equation',
+    leftItems: [
+      { id: 'x1', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'x2', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'x3', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'c4', label: '4克', emoji: '🧱', weight: 4 }
+    ],
+    rightInitialItems: [
+      { id: 'rx1', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'r18', label: '18克', emoji: '🧱', weight: 18 }
+    ],
+    palette: [],
+    equationOps: [
+      { id: 'rem1x', label: '两边同时拿走 1 个神秘袋', kind: 'remove-unknown-both', value: 1 },
+      { id: 'sub4', label: '两边同时拿走 4 克', kind: 'subtract-both', value: 4 },
+      { id: 'div2', label: '两边同时平分成 2 份', kind: 'divide-both', value: 2 },
+      { id: 'sub2', label: '两边同时拿走 2 克', kind: 'subtract-both', value: 2 }
+    ],
+    unknownAnswer: 7,
+    parentGuide: {
+      concept: '五年级进阶 · 综合双边方程 3x + 4 = x + 18',
+      prompts: [
+        '先让两边同时消掉相同的 1 个神秘袋，再拿走两边都有的 4 克小砝码，看看变成几个神秘袋等于几克？',
+        '就算先减 4 克再拿袋子也能解出来，让她自己挑顺手的化简顺序吧！'
+      ],
+      encouragement: '三步就把两边都有未知数和砝码的方程化简成 x = 7，思路太稳啦！'
+    },
+    stars: 3
+  },
+  {
+    id: 'bal-g5-6',
+    grade: 5,
+    title: '礼盒与坚果（等量代换进阶）',
+    story: '根据两条线索卡推算左边「1 盒神秘礼盒」重几克，把合适的砝码或坚果袋放进右盘配平天平吧！',
+    mode: 'substitution',
+    leftItems: [
+      { id: 'giftbox', label: '神秘礼盒', emoji: '🎁', weight: 15, isUnknown: true, unknownSymbol: '?' }
+    ],
+    rightInitialItems: [],
+    clues: [
+      { leftText: '1 盒 🎁 礼盒', rightText: '3 袋 🥜 坚果' },
+      { leftText: '1 盒 🎁 + 2 袋 🥜', rightText: '25 克', note: '把 1 盒礼盒换成 3 袋坚果，合起来一共有几袋坚果呢？' }
+    ],
+    palette: [
+      { id: 'nut5', label: '1袋坚果(5克)', emoji: '🥜', weight: 5 },
+      { id: 'w10', label: '10克', emoji: '🧱', weight: 10 },
+      { id: 'w5', label: '5克', emoji: '🧱', weight: 5 },
+      { id: 'w2', label: '2克', emoji: '🧱', weight: 2 },
+      { id: 'w1', label: '1克', emoji: '🧱', weight: 1 }
+    ],
+    unknownAnswer: 15,
+    parentGuide: {
+      concept: '五年级 · 复合等量代换与份数思维',
+      prompts: [
+        '第一条说 1 盒礼盒等于 3 袋坚果，把第二条里的礼盒“变身”成 3 袋坚果，一共有几袋坚果等于 25 克？',
+        '算出 1 袋坚果重 5 克后，1 盒礼盒等于 3 袋坚果，就是多少克呀？'
+      ],
+      encouragement: '先把未知数全部换成同一种单位再平分，代换功力又升了一级！'
+    },
+    stars: 3
+  },
 
-  // ==================== 六年级+（3关：比例、进阶方程与二元代换） ====================
+  // ==================== 六年级+（6关：比例、进阶方程与二元代换） ====================
   {
     id: 'bal-g6-1',
     grade: 6,
@@ -477,6 +543,119 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       encouragement: '学会“把两样打包当成一个整体”，这就是超厉害的整体代入思维！'
     },
     stars: 3
+  },
+  {
+    id: 'bal-g6-4',
+    grade: 6,
+    title: '画室调色盘 3 : 5 配方',
+    story: '调制清新草绿颜料要求「蓝颜料份数 : 黄颜料份数 = 3 : 5」。左盘放了 6 份蓝颜料，右盘要放几份黄颜料才刚好配对？',
+    mode: 'ratio',
+    leftItems: [
+      { id: 'bp1', label: '蓝颜料 1 份', emoji: '🔵', weight: 5 },
+      { id: 'bp2', label: '蓝颜料 1 份', emoji: '🔵', weight: 5 },
+      { id: 'bp3', label: '蓝颜料 1 份', emoji: '🔵', weight: 5 },
+      { id: 'bp4', label: '蓝颜料 1 份', emoji: '🔵', weight: 5 },
+      { id: 'bp5', label: '蓝颜料 1 份', emoji: '🔵', weight: 5 },
+      { id: 'bp6', label: '蓝颜料 1 份', emoji: '🔵', weight: 5 }
+    ],
+    rightInitialItems: [],
+    ratioHint: '调色配方：每 3 份 🔵 蓝颜料，配 5 份 🟡 黄颜料（3 : 5 = 6 : ?）',
+    clues: [
+      { leftText: '标准配方 3 份 🔵', rightText: '需要 5 份 🟡' },
+      { leftText: '现在有 6 份 🔵（翻了 2 倍）', rightText: '黄颜料也要一起翻 2 倍哦！' }
+    ],
+    ratioConfig: {
+      leftUnitLabel: '份蓝颜料',
+      rightUnitLabel: '份黄颜料',
+      rightWeightPerUnit: 3
+    },
+    palette: [
+      { id: 'y1', label: '+1 份黄颜料', emoji: '🟡', weight: 3 },
+      { id: 'y5', label: '+5 份黄颜料', emoji: '🟡', weight: 15 }
+    ],
+    parentGuide: {
+      concept: '六年级 · 比例缩放（3 : 5 = 6 : 10）',
+      prompts: [
+        '把左盘 6 份蓝颜料看成“2 组 3 份”，每组要配 5 份黄颜料，一共需要几份黄颜料？',
+        '平衡后可以顺便考考她：“如果要调更大一桶 9 份蓝颜料，得配几份黄颜料呀？”'
+      ],
+      encouragement: '比例尺和调色配比全是一个道理，你一眼就看清了 3 : 5 = 6 : 10！'
+    },
+    stars: 3
+  },
+  {
+    id: 'bal-g6-5',
+    grade: 6,
+    title: '终极天平：4x + 5 = x + 26',
+    story: '左边有 4 个神秘袋 x 和 5 克砝码，右边有 1 个神秘袋 x 和 26 克砝码。三步化简找出神秘袋的重量！',
+    mode: 'equation',
+    leftItems: [
+      { id: 'x1', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'x2', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'x3', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'x4', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'c5', label: '5克', emoji: '🧱', weight: 5 }
+    ],
+    rightInitialItems: [
+      { id: 'rx1', label: '神秘袋', emoji: '🎒', weight: 7, isUnknown: true, unknownSymbol: 'x' },
+      { id: 'r26', label: '26克', emoji: '🧱', weight: 26 }
+    ],
+    palette: [],
+    equationOps: [
+      { id: 'rem1x', label: '两边同时拿走 1 个神秘袋', kind: 'remove-unknown-both', value: 1 },
+      { id: 'sub5', label: '两边同时拿走 5 克', kind: 'subtract-both', value: 5 },
+      { id: 'div3', label: '两边同时平分成 3 份', kind: 'divide-both', value: 3 },
+      { id: 'div2', label: '两边同时平分成 2 份', kind: 'divide-both', value: 2 }
+    ],
+    unknownAnswer: 7,
+    parentGuide: {
+      concept: '六年级/小升初 · 4x + 5 = x + 26 综合解方程',
+      prompts: [
+        '提示她观察左边有 4 袋、右边有 1 袋，两边同时拿走 1 袋后还剩几袋？',
+        '拿走 5 克后变成 3 个神秘袋 = 21 克，为什么要平分成 3 份而不是 2 份呢？'
+      ],
+      encouragement: '稳稳三步化简，4x + 5 = x + 26 这种小升初经典方程也被你拿下啦！'
+    },
+    stars: 4
+  },
+  {
+    id: 'bal-g6-6',
+    grade: 6,
+    title: '魔法奶茶 2 : 5 配方',
+    story: '招牌奶茶要求「红茶勺数 : 牛奶勺数 = 2 : 5」。左盘已经放了 6 勺红茶，右盘要加几勺牛奶才能让味道刚好平衡？',
+    mode: 'ratio',
+    leftItems: [
+      { id: 'tea1', label: '红茶 1 勺', emoji: '🫖', weight: 5 },
+      { id: 'tea2', label: '红茶 1 勺', emoji: '🫖', weight: 5 },
+      { id: 'tea3', label: '红茶 1 勺', emoji: '🫖', weight: 5 },
+      { id: 'tea4', label: '红茶 1 勺', emoji: '🫖', weight: 5 },
+      { id: 'tea5', label: '红茶 1 勺', emoji: '🫖', weight: 5 },
+      { id: 'tea6', label: '红茶 1 勺', emoji: '🫖', weight: 5 }
+    ],
+    rightInitialItems: [],
+    ratioHint: '奶茶配方：每 2 勺 🫖 红茶，配 5 勺 🥛 牛奶（2 : 5 = 6 : ?）',
+    clues: [
+      { leftText: '标准配方 2 勺 🫖', rightText: '需要 5 勺 🥛' },
+      { leftText: '现在有 6 勺 🫖（翻了 3 倍）', rightText: '牛奶勺数也要翻 3 倍哦！' }
+    ],
+    ratioConfig: {
+      leftUnitLabel: '勺红茶',
+      rightUnitLabel: '勺牛奶',
+      rightWeightPerUnit: 2
+    },
+    palette: [
+      { id: 'milk1', label: '+1 勺牛奶', emoji: '🥛', weight: 2 },
+      { id: 'milk5', label: '+5 勺牛奶', emoji: '🥛', weight: 10 }
+    ],
+    parentGuide: {
+      concept: '六年级 · 三倍放大比（2 : 5 = 6 : 15）',
+      prompts: [
+        '6 勺红茶相当于 3 组“2 勺红茶”，每组配 5 勺牛奶，直接放 3 次「+5 勺牛奶」是不是又快又准？',
+        '防止只看到 2 到 6 加了 4 就给 5 也加 4 变成 9——比的变化是乘除倍数，不是加减！'
+      ],
+      encouragement: '三倍比例调得丝毫不差，这杯 6 : 15 的黄金奶茶太香啦！'
+    },
+    stars: 4
   }
 ];
 
@@ -779,7 +958,7 @@ export const POTION_LEVELS: PotionLevel[] = [
     stars: 3
   },
 
-  // ==================== 五年级（4关：小数凑整与分数切饼） ====================
+  // ==================== 五年级（6关：小数凑整、巧算与分数切饼） ====================
   {
     id: 'pot-g5-1',
     grade: 5,
@@ -896,8 +1075,80 @@ export const POTION_LEVELS: PotionLevel[] = [
     },
     stars: 3
   },
+  {
+    id: 'pot-g5-5',
+    grade: 5,
+    title: '两位小数凑 10 大挑战',
+    story: '魔药升级成两位小数啦！点选两瓶加起来正好等于 10 的小数魔药，融合成闪亮金色能量瓶！',
+    mode: 'pair-friendly',
+    pairOperation: 'add',
+    targetPairValue: 10,
+    tokens: [
+      { id: 'd2_1', label: '3.6', value: 3.6, color: '#f59e0b' },
+      { id: 'd2_2', label: '2.75', value: 2.75, color: '#10b981' },
+      { id: 'd2_3', label: '4.8', value: 4.8, color: '#3b82f6' },
+      { id: 'd2_4', label: '6.4', value: 6.4, color: '#ec4899' },
+      { id: 'd2_5', label: '7.25', value: 7.25, color: '#8b5cf6' },
+      { id: 'd2_6', label: '5.2', value: 5.2, color: '#f97316' }
+    ],
+    parentGuide: {
+      concept: '五年级 · 两位小数补数凑十（2.75 + 7.25 = 10）',
+      prompts: [
+        '看到 2.75 的时候，先把 0.75 想成“75 分”，还差多少分凑成 1 元？（25 分 = 0.25！）',
+        '小数部分凑出 1 之后，整数部分别忘了加进位，所以 2 + 7 + 1 = 10！'
+      ],
+      encouragement: '连两位小数的进位补数都能一眼牵手成功，数感超级敏锐！'
+    },
+    stars: 3
+  },
+  {
+    id: 'pot-g5-6',
+    grade: 5,
+    title: '小数巧算变形：2.5 × 3.2',
+    story: '算式是 2.5 × 3.2，看见 2.5 就想找好朋友 4！看看怎么把 3.2 拆开，一秒变成 10 乘几？',
+    mode: 'split-shortcut',
+    expression: '2.5 × 3.2',
+    splitOptions: [
+      {
+        id: 's1',
+        label: '把 3.2 拆成 4 × 0.8 → (2.5 × 4) × 0.8',
+        visualBlocks: ['2.5 × 4 = 10', '× 0.8'],
+        isBest: true,
+        feedback: '绝了！2.5 × 4 正好等于 10，10 × 0.8 小数点向右移一位就是 8！'
+      },
+      {
+        id: 's2',
+        label: '把 3.2 拆成 3 + 0.2 → 2.5 × 3 + 2.5 × 0.2',
+        visualBlocks: ['2.5 × 3 = 7.5', '+ 0.5'],
+        isBest: false,
+        feedback: '7.5 + 0.5 也能得 8，不过直接从 3.2 里拆出 4 跟 2.5 凑 10 更顺滑哦！'
+      },
+      {
+        id: 's3',
+        label: '直接列竖式硬算 2.5 × 3.2',
+        visualBlocks: ['2.5 × 0.2', '+ 2.5 × 3'],
+        isBest: false,
+        feedback: '今天咱们练习偷懒巧算：3.2 其实就是 4 × 0.8，试着点上面那个！'
+      }
+    ],
+    answerChoices: [
+      { label: '0.8', value: 0.8 },
+      { label: '8', value: 8 },
+      { label: '80', value: 80 }
+    ],
+    correctAnswer: 8,
+    parentGuide: {
+      concept: '五年级 · 小数乘法结合律拆数（2.5 × 4 = 10）',
+      prompts: [
+        '问她：“把 32 看成 4 × 8，那 3.2 就是 4 × 多少？”',
+        '算完 2.5 × 4 = 10 之后，提醒小数点移动规律：10 × 0.8 = 8！'
+      ],
+      encouragement: '小数乘小数不用列竖式、2 秒口算得 8，这个拆数绝招太帅了！'
+    },
+    stars: 3
+  },
 
-  // ==================== 六年级+（3关：百分数与折扣巧算） ====================
+  // ==================== 六年级+（6关：百分数、混合拼图与折扣巧算） ====================
   {
     id: 'pot-g6-1',
     grade: 6,
@@ -987,5 +1238,102 @@ export const POTION_LEVELS: PotionLevel[] = [
       encouragement: '以后家里逛商场打折全归你算账啦，比计算器还快！'
     },
     stars: 3
+  },
+  {
+    id: 'pot-g6-4',
+    grade: 6,
+    title: '分数与百分数极限拼盘',
+    story: '把不同写法的分数和百分数切片放进盘子，不多不少刚好拼满 100%（1 整块）蛋糕！注意有干扰切片哦！',
+    mode: 'fraction-pie',
+    targetTotal: 1,
+    slices: [
+      { id: 'gp1', label: '50%', value: 0.5, color: '#f59e0b' },
+      { id: 'gp2', label: '1/4', value: 0.25, color: '#10b981' },
+      { id: 'gp3', label: '15%', value: 0.15, color: '#3b82f6' },
+      { id: 'gp4', label: '10%', value: 0.1, color: '#ec4899' },
+      { id: 'gp5', label: '1/5', value: 0.2, color: '#8b5cf6' },
+      { id: 'gp6', label: '35%', value: 0.35, color: '#f97316' }
+    ],
+    parentGuide: {
+      concept: '六年级 · 分数百分数混合通分与精准配比',
+      prompts: [
+        '先看清 1/4 = 25%、1/5 = 20%，先把所有切片心里翻译成同一种语言（百分数）！',
+        '试试用 50% + 1/4（25%）+ 15% + 10% 刚好凑出 100%（或者挑战另一种组合 50% + 35% + 15%）！'
+      ],
+      encouragement: '各种分母和百分数混在一起也能瞬间拼到 100%，这数感真稳！'
+    },
+    stars: 3
+  },
+  {
+    id: 'pot-g6-5',
+    grade: 6,
+    title: '八八折超级巧算：125 × 88%',
+    story: '一套原价 125 元的实验箱打八八折（125 × 88%）！把 88% 拆成 0.8 和 1.1，不用列竖式一秒算出来！',
+    mode: 'split-shortcut',
+    expression: '125 × 88%',
+    splitOptions: [
+      {
+        id: 's1',
+        label: '把 88% 拆成 0.8 × 1.1 → (125 × 0.8) × 1.1',
+        visualBlocks: ['125 × 0.8 = 100', '× 1.1'],
+        isBest: true,
+        feedback: '太聪明啦！125 × 0.8 = 100，再乘 1.1 直接把小数点右移两位得 110！'
+      },
+      {
+        id: 's2',
+        label: '把 88% 拆成 100% - 12% → 125 - 125 × 0.12',
+        visualBlocks: ['125', '- 125 × 0.12'],
+        isBest: false,
+        feedback: '算 125 × 0.12 还要再算一遍乘法，试试直接从 0.88 里拆出 125 的最爱 0.8！'
+      },
+      {
+        id: 's3',
+        label: '直接把 125 × 0.88 列竖式硬算',
+        visualBlocks: ['125 × 0.08', '+ 125 × 0.8'],
+        isBest: false,
+        feedback: '别忘了 125 × 8 = 1000 这个老朋友！把 0.88 拆成 0.8 × 1.1 只要两秒钟！'
+      }
+    ],
+    answerChoices: [
+      { label: '100', value: 100 },
+      { label: '110', value: 110 },
+      { label: '112', value: 112 }
+    ],
+    correctAnswer: 110,
+    parentGuide: {
+      concept: '六年级 · 百分数乘法拆数巧算（125 × 0.8 = 100）',
+      prompts: [
+        '问她：“看到 125 想到谁？（8！）那 88% = 0.88 里面藏着 0.8 乘几？”',
+        '发现 125 × 0.8 = 100 之后，100 × 1.1 是不是睁眼就出答案 110？'
+      ],
+      encouragement: '从整数 125×8=1000 迁移到 125×0.8=100，这才是真正的融会贯通！'
+    },
+    stars: 4
+  },
+  {
+    id: 'pot-g6-6',
+    grade: 6,
+    title: '1/8 家族乘 1 黄金对',
+    story: '找出三对「相乘正好等于 1」的小数与整数魔药！记牢 0.125 × 8 = 1，以后高年级巧算少不了它！',
+    mode: 'pair-friendly',
+    pairOperation: 'multiply',
+    targetPairValue: 1,
+    tokens: [
+      { id: 'm6_1', label: '0.25', value: 0.25, color: '#f59e0b' },
+      { id: 'm6_2', label: '8', value: 8, color: '#8b5cf6' },
+      { id: 'm6_3', label: '0.2', value: 0.2, color: '#3b82f6' },
+      { id: 'm6_4', label: '4', value: 4, color: '#ec4899' },
+      { id: 'm6_5', label: '0.125', value: 0.125, color: '#10b981' },
+      { id: 'm6_6', label: '5', value: 5, color: '#f97316' }
+    ],
+    parentGuide: {
+      concept: '六年级 · 核心基准小数互为倒数（0.125×8=1、0.25×4=1、0.2×5=1）',
+      prompts: [
+        '可以对比三组乘积为 1 的黄金搭档：0.2×5=1（1/5）、0.25×4=1（1/4）、0.125×8=1（1/8）。',
+        '记熟 0.125 = 1/8 以后，遇到 0.375、0.625、0.875 全都能一秒转化成分数！'
+      ],
+      encouragement: '0.125×8、0.25×4、0.2×5 三剑客全收服，以后分小混合计算横着走！'
+    },
+    stars: 4
   }
 ];

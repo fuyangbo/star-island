@@ -370,7 +370,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           </article>
         </section>
 
-        <!-- 底部紧凑四工坊选关条：直达 54 关任意一关 -->
+        <!-- 底部紧凑四工坊选关条：直达全部关卡任意一关 -->
         <section class="os2-level-dock" aria-label="快捷选关条">
           <div class="os2-level-dock-head">
             <div class="os2-drawer-tabs" role="tablist" aria-label="切换工坊关卡列表">
