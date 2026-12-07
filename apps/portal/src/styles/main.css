@@ -4236,12 +4236,6 @@ body.eye-care .cn-empty-box {
   border-color: rgba(168, 145, 92, 0.28);
 }
 
-body.eye-care .cn-story-chip.active {
-  background: linear-gradient(135deg, #5b70ab, #4f639d);
-  border-color: transparent;
-  color: #ffffff;
-}
-
 body.eye-care .cn-story-chip.done,
 body.eye-care .cn-phase-story-btn.done,
 body.eye-care .cn-check-option.correct,
@@ -4249,6 +4243,13 @@ body.eye-care .cn-check-feedback.correct {
   background: #e6efe2;
   border-color: rgba(82, 126, 86, 0.36);
   color: #27482c;
+}
+
+body.eye-care .cn-story-chip.active,
+body.eye-care .cn-story-chip.done.active {
+  background: linear-gradient(135deg, #5b70ab, #4f639d);
+  border-color: transparent;
+  color: #ffffff;
 }
 
 body.eye-care .cn-check-card {
@@ -4301,9 +4302,15 @@ body.eye-care .cn-option-letter {
   color: #4f639d;
 }
 
-body.eye-care .cn-story-chip.active .cn-chip-genre {
+body.eye-care .cn-story-chip.active .cn-chip-genre,
+body.eye-care .cn-story-chip.done.active .cn-chip-genre {
   background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
+}
+
+body.eye-care .cn-story-chip.active .cn-chip-done,
+body.eye-care .cn-story-chip.done.active .cn-chip-done {
+  color: #ecfdf5;
 }
 
 body.eye-care .cn-check-option.correct .cn-option-letter {
