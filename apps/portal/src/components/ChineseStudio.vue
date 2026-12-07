@@ -13,6 +13,7 @@ import { GRADE_META } from '../data/levels';
 import type { ChineseReadingState, GradeLevel } from '../types/game';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { playCelebrationSound, playTapSound } from '../utils/soundEngine';
+import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
   childName: string;
@@ -32,10 +33,12 @@ const activeStory = ref<ChineseStory>(CHINESE_STORIES[0]!);
 const noteDraft = ref('');
 const showEvidenceHint = ref(false);
 const savedBanner = ref('');
-const lessonDialogRef = ref<HTMLDialogElement | null>(null);
-const accumulateSectionRef = ref<HTMLElement | null>(null);
 
-let cleanupDialogFallback: (() => void) | null = null;
+const lessonDialogRef = ref<HTMLDialogElement | null>(null);
+const sentencesDialogRef = ref<HTMLDialogElement | null>(null);
+const journeyDialogRef = ref<HTMLDialogElement | null>(null);
+
+const dialogCleanups: Array<() => void> = [];
 
 const filteredSentences = computed(() =>
   CHINESE_SENTENCES.filter(
@@ -52,6 +55,16 @@ const weeklyReadDays = computed(() => Math.min(5, 3 + readingDaysCount.value));
 const growthScore = computed(
   () => 280 + completedStoryCount.value * 25 + favoriteCount.value * 10
 );
+
+const storyStars = computed(() => (isStoryCompleted('walking-tree') ? 3 : 0));
+const sentenceStars = computed(() => {
+  if (favoriteCount.value <= 0) return 0;
+  const ratio = favoriteCount.value / CHINESE_SENTENCES.length;
+  if (ratio >= 0.99) return 3;
+  if (ratio >= 0.45) return 2;
+  return 1;
+});
+const journeyStars = computed(() => (completedStoryCount.value > 0 ? 3 : 2));
 
 const skillBars = computed(() => {
   const storyBoost = completedStoryCount.value * 10;
@@ -102,6 +115,36 @@ function closeStoryLesson() {
   }
 }
 
+function openSentencesDialog() {
+  playTapSound();
+  const el = sentencesDialogRef.value;
+  if (el && !el.open) {
+    el.showModal();
+  }
+}
+
+function closeSentencesDialog() {
+  const el = sentencesDialogRef.value;
+  if (el && el.open) {
+    el.close();
+  }
+}
+
+function openJourneyDialog() {
+  playTapSound();
+  const el = journeyDialogRef.value;
+  if (el && !el.open) {
+    el.showModal();
+  }
+}
+
+function closeJourneyDialog() {
+  const el = journeyDialogRef.value;
+  if (el && el.open) {
+    el.close();
+  }
+}
+
 function submitStoryNote() {
   const trimmed = noteDraft.value.trim();
   if (!trimmed) {
@@ -113,18 +156,18 @@ function submitStoryNote() {
   emit('saveStoryNote', { storyId: activeStory.value.id, note: trimmed });
   showEvidenceHint.value = true;
   savedBanner.value = firstTime
-    ? '回答已保存到成长档案，额外点亮 +3 颗星星！'
-    : '最新思考已更新保存到本机成长档案 ✓';
+    ? '回答已同步保存到成长档案，额外点亮 +3 颗星星！'
+    : '最新思考已同步保存到成长档案 ✓';
   playCelebrationSound();
 }
 
 function onDailyTaskClick(action: 'story' | 'accumulate') {
+  closeJourneyDialog();
   if (action === 'story') {
     openStoryLesson(CHINESE_STORIES[0]!);
     return;
   }
-  playTapSound();
-  accumulateSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  openSentencesDialog();
 }
 
 function selectCategory(cat: SentenceCategory) {
@@ -150,8 +193,10 @@ watch(
 );
 
 onMounted(() => {
-  if (lessonDialogRef.value) {
-    cleanupDialogFallback = attachDialogLightDismissFallback(lessonDialogRef.value);
+  for (const dialogEl of [lessonDialogRef.value, sentencesDialogRef.value, journeyDialogRef.value]) {
+    if (dialogEl) {
+      dialogCleanups.push(attachDialogLightDismissFallback(dialogEl));
+    }
   }
   if (props.autoOpenStoryId) {
     const found = CHINESE_STORIES.find((s) => s.id === props.autoOpenStoryId) ?? CHINESE_STORIES[0];
@@ -163,201 +208,109 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  cleanupDialogFallback?.();
+  while (dialogCleanups.length > 0) {
+    dialogCleanups.pop()?.();
+  }
 });
 </script>
 
 <template>
-  <section class="os1-white-stage cn-studio" aria-label="语文成长岛学习空间">
-    <!-- 顶部阅读英雄卡 -->
-    <div class="cn-hero-card">
-      <div class="cn-hero-copy">
-        <span class="cn-hero-pill">🌱 {{ CHINESE_STORIES[0]?.weekLabel }} · {{ GRADE_META[grade].label }}</span>
-        <h2>每天读一点，理解多一点。</h2>
+  <section class="os1-white-stage" aria-label="语文成长岛桌面面板">
+    <!-- 顶部栏：与数学、英语保持统一学习机桌面风格 -->
+    <div class="os1-white-head">
+      <div>
+        <h2>📖 语文成长岛 · 每日精读与作文金句</h2>
         <p>
-          {{ childName }}，今天也给自己 20 分钟，在温暖的故事里发现新线索，练习把自己的想法说清楚。
+          {{ CHINESE_STORIES[0]?.weekLabel }} · {{ GRADE_META[grade].label }} · 今日短文精读、找依据表达与好句积累
         </p>
-        <div class="cn-hero-actions">
-          <button type="button" class="os2-chamfer-btn mint cn-hero-cta" @click="openStoryLesson()">
-            📖 {{ isStoryCompleted('walking-tree') ? '重温今日精读' : '开始今天的阅读' }} →
-          </button>
-          <span class="cn-hero-steps">今日短文 · 找到依据 · 说出想法</span>
-        </div>
       </div>
-      <div class="cn-hero-badge" aria-hidden="true">
-        <div class="cn-sun"></div>
-        <span class="cn-book-emoji">📖</span>
-        <span class="cn-sprout-emoji">🌿</span>
-      </div>
+      <button
+        type="button"
+        class="os2-chamfer-btn mint"
+        style="min-width: auto; padding: 9px 22px;"
+        @click="openStoryLesson()"
+      >
+        {{ isStoryCompleted('walking-tree') ? '重温今日精读 →' : '开始今日精读 →' }}
+      </button>
     </div>
 
-    <!-- 3 项学习指标 -->
-    <div class="cn-stats-row">
-      <article class="cn-stat-card amber">
-        <span class="cn-stat-icon" aria-hidden="true">📅</span>
-        <div class="cn-stat-body">
-          <small>本周阅读</small>
-          <strong>{{ weeklyReadDays }} <em>/ 5 天</em></strong>
-          <div class="cn-bar"><span :style="{ width: `${Math.round((weeklyReadDays / 5) * 100)}%` }"></span></div>
+    <!-- 云端实时学习摘要条：与数学、英语保持完全一致 -->
+    <div class="os1-live-strip light">
+      <div class="os1-live-pills">
+        <strong>☁️ 云端语文学习状态</strong>
+        <span class="os1-live-pill">👧 {{ childName }}</span>
+        <span class="os1-live-pill">本周阅读 {{ weeklyReadDays }}/5 天</span>
+        <span class="os1-live-pill">精读打卡 {{ completedStoryCount }} 篇</span>
+        <span class="os1-live-pill">作文金句 {{ favoriteCount }} 句</span>
+        <span class="os1-live-pill">阅读成长值 {{ growthScore }} 分</span>
+      </div>
+      <button type="button" class="os2-parent-mini-link" @click="openJourneyDialog">
+        12周路线 →
+      </button>
+    </div>
+
+    <!-- 三联马卡龙渐变竖卡：与英语三联、数学四联同源设计系统 -->
+    <div class="os1-inline-three">
+      <article class="os2-pillar mint compact">
+        <div class="os2-pillar-art">
+          <TabletIcons name="chinese" :size="96" />
         </div>
+        <h3 class="os2-pillar-title">今日活页精读</h3>
+        <div class="os2-pillar-stats">
+          <p>
+            《{{ CHINESE_STORIES[0]?.title }}》 ·
+            <strong class="stat-mint">{{ isStoryCompleted('walking-tree') ? '已打卡 ✓' : '待精读' }}</strong>
+          </p>
+          <p>8 分钟短文 · 找到依据 · 说出想法</p>
+          <div class="os2-stars-row" aria-hidden="true">
+            <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= storyStars }">★</span>
+          </div>
+        </div>
+        <button type="button" class="os2-chamfer-btn mint" @click="openStoryLesson()">
+          {{ isStoryCompleted('walking-tree') ? '重温故事 →' : '去读故事 →' }}
+        </button>
       </article>
-      <article class="cn-stat-card mint">
-        <span class="cn-stat-icon" aria-hidden="true">🔥</span>
-        <div class="cn-stat-body">
-          <small>精读打卡</small>
-          <strong>{{ completedStoryCount }} <em>篇已记笔记</em></strong>
-          <p>好习惯正在发芽</p>
+
+      <article class="os2-pillar violet compact">
+        <div class="os2-pillar-art">
+          <TabletIcons name="teacher" :size="96" />
         </div>
+        <h3 class="os2-pillar-title">作文金句宝盒</h3>
+        <div class="os2-pillar-stats">
+          <p>
+            已收藏：<strong class="stat-violet">{{ favoriteCount }}/{{ CHINESE_SENTENCES.length }} 句</strong>
+          </p>
+          <p>写景 · 人物 · 动作 · 心情分类积累</p>
+          <div class="os2-stars-row" aria-hidden="true">
+            <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= sentenceStars }">★</span>
+          </div>
+        </div>
+        <button type="button" class="os2-chamfer-btn violet" @click="openSentencesDialog">
+          去看金句 →
+        </button>
       </article>
-      <article class="cn-stat-card sky">
-        <span class="cn-stat-icon" aria-hidden="true">🌟</span>
-        <div class="cn-stat-body">
-          <small>阅读成长值</small>
-          <strong>{{ growthScore }} <em>分</em></strong>
-          <p>已收藏 {{ favoriteCount }} 条作文好句</p>
+
+      <article class="os2-pillar amber compact">
+        <div class="os2-pillar-art">
+          <TabletIcons name="report" :size="96" />
         </div>
+        <h3 class="os2-pillar-title">12周阅读路线</h3>
+        <div class="os2-pillar-stats">
+          <p>
+            当前阶段：<strong class="stat-amber">理解重点</strong>
+          </p>
+          <p>今日 4 步伴读 · 概括 / 依据 / 表达</p>
+          <div class="os2-stars-row" aria-hidden="true">
+            <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= journeyStars }">★</span>
+          </div>
+        </div>
+        <button type="button" class="os2-chamfer-btn amber" @click="openJourneyDialog">
+          看路线图 →
+        </button>
       </article>
     </div>
 
-    <!-- 今日阅读任务 4 步卡 -->
-    <section class="cn-block" aria-labelledby="cn-daily-heading">
-      <div class="cn-block-head">
-        <div>
-          <small class="cn-overline">TODAY · ABOUT 20 MIN</small>
-          <h3 id="cn-daily-heading">今天的阅读任务</h3>
-        </div>
-        <span class="cn-tag">{{ GRADE_META[grade].label }}适用</span>
-      </div>
-      <div class="cn-task-grid">
-        <button
-          v-for="task in CHINESE_DAILY_TASKS"
-          :key="task.id"
-          type="button"
-          class="cn-task-card"
-          @click="onDailyTaskClick(task.action)"
-        >
-          <span class="cn-task-icon" :class="task.tone" aria-hidden="true">{{ task.emoji }}</span>
-          <div class="cn-task-copy">
-            <small>{{ task.durationLabel }}</small>
-            <strong>{{ task.title }}</strong>
-            <span>{{ task.description }}</span>
-          </div>
-          <span
-            v-if="task.id === 'task-read' && isStoryCompleted('walking-tree')"
-            class="cn-done-mark"
-            aria-label="已完成"
-          >
-            ✓
-          </span>
-        </button>
-      </div>
-    </section>
-
-    <!-- 12 周阅读路线 -->
-    <section class="cn-block" aria-labelledby="cn-journey-heading">
-      <div class="cn-block-head">
-        <div>
-          <small class="cn-overline">YOUR 12-WEEK JOURNEY</small>
-          <h3 id="cn-journey-heading">我的阅读路线</h3>
-        </div>
-        <span class="cn-tag accent">当前：理解重点</span>
-      </div>
-      <div class="cn-journey-grid">
-        <article
-          v-for="phase in CHINESE_JOURNEY_PHASES"
-          :key="phase.id"
-          class="cn-phase-card"
-          :class="phase.status"
-        >
-          <div class="cn-phase-top">
-            <span class="cn-phase-marker">{{ phase.step }}</span>
-            <small>{{ phase.weeks }}</small>
-            <span class="cn-phase-emoji" aria-hidden="true">{{ phase.emoji }}</span>
-          </div>
-          <h4>{{ phase.title }}</h4>
-          <p>{{ phase.description }}</p>
-          <div v-if="phase.progressPercent" class="cn-bar">
-            <span :style="{ width: `${Math.min(100, phase.progressPercent + completedStoryCount * 12)}%` }"></span>
-          </div>
-          <span class="cn-phase-foot">{{ phase.footNote }}</span>
-        </article>
-      </div>
-    </section>
-
-    <!-- 作文金句积累宝盒 -->
-    <section
-      ref="accumulateSectionRef"
-      class="cn-block"
-      aria-labelledby="cn-accumulate-heading"
-    >
-      <div class="cn-block-head">
-        <div>
-          <small class="cn-overline">WRITING TREASURE BOX</small>
-          <h3 id="cn-accumulate-heading">作文金句积累</h3>
-        </div>
-        <span class="cn-tag">已收藏 {{ favoriteCount }} 句</span>
-      </div>
-      <p class="cn-intro">读懂好句，学会观察和表达，再用自己的话写进作文。</p>
-
-      <div class="cn-cat-row" role="tablist" aria-label="作文金句分类">
-        <button
-          v-for="cat in CHINESE_SENTENCE_CATEGORIES"
-          :key="cat"
-          type="button"
-          class="cn-cat-pill"
-          :class="{ active: activeCategory === cat }"
-          :aria-selected="activeCategory === cat"
-          @click="selectCategory(cat)"
-        >
-          {{ cat }}
-        </button>
-      </div>
-
-      <div class="cn-sentence-grid">
-        <article
-          v-for="item in filteredSentences"
-          :key="item.title"
-          class="cn-sentence-card"
-        >
-          <div class="cn-sentence-meta">
-            <span>{{ item.cat }} · {{ item.title }}</span>
-            <button
-              type="button"
-              class="cn-heart-btn"
-              :class="{ saved: isSentenceSaved(item.title) }"
-              :aria-pressed="isSentenceSaved(item.title)"
-              :aria-label="isSentenceSaved(item.title) ? `取消收藏${item.title}` : `收藏${item.title}`"
-              @click="onToggleFavorite(item.title)"
-            >
-              {{ isSentenceSaved(item.title) ? '♥ 已藏' : '♡ 收藏' }}
-            </button>
-          </div>
-          <blockquote>“{{ item.text }}”</blockquote>
-          <details class="cn-tip-details">
-            <summary>这句话可以怎么学？</summary>
-            <p>{{ item.tip }}</p>
-          </details>
-        </article>
-      </div>
-    </section>
-
-    <!-- 三项阅读能力成长条 -->
-    <section class="cn-block cn-growth-panel" aria-labelledby="cn-growth-heading">
-      <div class="cn-growth-copy">
-        <small class="cn-overline">SMALL STEPS, BIG GROWTH</small>
-        <h3 id="cn-growth-heading">每一步进步，都看得见</h3>
-        <p>每周回顾概括、找依据和表达三个方面的成长，把读懂的故事讲给爸爸妈妈听。</p>
-      </div>
-      <div class="cn-skills">
-        <div v-for="bar in skillBars" :key="bar.label" class="cn-skill-row">
-          <span>{{ bar.label }}</span>
-          <div class="cn-skill-bar"><i :style="{ width: `${bar.percent}%` }"></i></div>
-          <b>{{ bar.status }}</b>
-        </div>
-      </div>
-    </section>
-
-    <!-- 活页精读弹窗（遵循 Modern Web Guidance: closedby="any" + showModal + fallback） -->
+    <!-- 弹窗 1：今日活页精读 -->
     <dialog
       ref="lessonDialogRef"
       class="cn-lesson-dialog"
@@ -409,6 +362,176 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- 弹窗 2：作文金句积累宝盒 -->
+    <dialog
+      ref="sentencesDialogRef"
+      class="cn-lesson-dialog"
+      closedby="any"
+      aria-labelledby="cn-sentences-dialog-title"
+    >
+      <div class="dialog-panel cn-wide-panel">
+        <div class="dialog-head">
+          <div>
+            <small class="cn-overline">WRITING TREASURE BOX · 已收藏 {{ favoriteCount }} 句</small>
+            <h1 id="cn-sentences-dialog-title">✨ 作文金句积累宝盒</h1>
+          </div>
+          <form method="dialog">
+            <button type="submit" class="btn btn-subtle" aria-label="关闭金句弹窗" @click="closeSentencesDialog">
+              关闭
+            </button>
+          </form>
+        </div>
+
+        <div class="dialog-body">
+          <p class="cn-intro">读懂好句，学会观察和表达，再用自己的话写进作文。</p>
+
+          <div class="cn-cat-row" role="tablist" aria-label="作文金句分类">
+            <button
+              v-for="cat in CHINESE_SENTENCE_CATEGORIES"
+              :key="cat"
+              type="button"
+              role="tab"
+              class="cn-cat-pill"
+              :class="{ active: activeCategory === cat }"
+              :aria-selected="activeCategory === cat"
+              @click="selectCategory(cat)"
+            >
+              {{ cat }}
+            </button>
+          </div>
+
+          <div class="cn-sentence-grid">
+            <article
+              v-for="item in filteredSentences"
+              :key="item.title"
+              class="cn-sentence-card"
+            >
+              <div class="cn-sentence-meta">
+                <span>{{ item.cat }} · {{ item.title }}</span>
+                <button
+                  type="button"
+                  class="cn-heart-btn"
+                  :class="{ saved: isSentenceSaved(item.title) }"
+                  :aria-pressed="isSentenceSaved(item.title)"
+                  :aria-label="isSentenceSaved(item.title) ? `取消收藏${item.title}` : `收藏${item.title}`"
+                  @click="onToggleFavorite(item.title)"
+                >
+                  {{ isSentenceSaved(item.title) ? '♥ 已藏' : '♡ 收藏' }}
+                </button>
+              </div>
+              <blockquote>“{{ item.text }}”</blockquote>
+              <details class="cn-tip-details">
+                <summary>这句话可以怎么学？</summary>
+                <p>{{ item.tip }}</p>
+              </details>
+            </article>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- 弹窗 3：12 周阅读路线、今日 4 步伴读与能力成长 -->
+    <dialog
+      ref="journeyDialogRef"
+      class="cn-lesson-dialog"
+      closedby="any"
+      aria-labelledby="cn-journey-dialog-title"
+    >
+      <div class="dialog-panel cn-wide-panel">
+        <div class="dialog-head">
+          <div>
+            <small class="cn-overline">YOUR 12-WEEK JOURNEY · {{ GRADE_META[grade].label }}</small>
+            <h1 id="cn-journey-dialog-title">🌱 12周阅读路线与成长</h1>
+          </div>
+          <form method="dialog">
+            <button type="submit" class="btn btn-subtle" aria-label="关闭阅读路线弹窗" @click="closeJourneyDialog">
+              关闭
+            </button>
+          </form>
+        </div>
+
+        <div class="dialog-body">
+          <section class="cn-block" aria-labelledby="cn-daily-heading">
+            <div class="cn-block-head">
+              <div>
+                <small class="cn-overline">TODAY · ABOUT 20 MIN</small>
+                <h3 id="cn-daily-heading">今天的阅读任务</h3>
+              </div>
+              <span class="cn-tag">{{ GRADE_META[grade].label }}适用</span>
+            </div>
+            <div class="cn-task-grid">
+              <button
+                v-for="task in CHINESE_DAILY_TASKS"
+                :key="task.id"
+                type="button"
+                class="cn-task-card"
+                @click="onDailyTaskClick(task.action)"
+              >
+                <span class="cn-task-icon" :class="task.tone" aria-hidden="true">{{ task.emoji }}</span>
+                <div class="cn-task-copy">
+                  <small>{{ task.durationLabel }}</small>
+                  <strong>{{ task.title }}</strong>
+                  <span>{{ task.description }}</span>
+                </div>
+                <span
+                  v-if="task.id === 'task-read' && isStoryCompleted('walking-tree')"
+                  class="cn-done-mark"
+                  aria-label="已完成"
+                >
+                  ✓
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <section class="cn-block" aria-labelledby="cn-journey-heading">
+            <div class="cn-block-head">
+              <div>
+                <small class="cn-overline">3 STAGES</small>
+                <h3 id="cn-journey-heading">我的阅读路线</h3>
+              </div>
+              <span class="cn-tag accent">当前：理解重点</span>
+            </div>
+            <div class="cn-journey-grid">
+              <article
+                v-for="phase in CHINESE_JOURNEY_PHASES"
+                :key="phase.id"
+                class="cn-phase-card"
+                :class="phase.status"
+              >
+                <div class="cn-phase-top">
+                  <span class="cn-phase-marker">{{ phase.step }}</span>
+                  <small>{{ phase.weeks }}</small>
+                  <span class="cn-phase-emoji" aria-hidden="true">{{ phase.emoji }}</span>
+                </div>
+                <h4>{{ phase.title }}</h4>
+                <p>{{ phase.description }}</p>
+                <div v-if="phase.progressPercent" class="cn-bar">
+                  <span :style="{ width: `${Math.min(100, phase.progressPercent + completedStoryCount * 12)}%` }"></span>
+                </div>
+                <span class="cn-phase-foot">{{ phase.footNote }}</span>
+              </article>
+            </div>
+          </section>
+
+          <section class="cn-block cn-growth-panel" aria-labelledby="cn-growth-heading">
+            <div class="cn-growth-copy">
+              <small class="cn-overline">SMALL STEPS, BIG GROWTH</small>
+              <h3 id="cn-growth-heading">每一步进步，都看得见</h3>
+              <p>每周回顾概括、找依据和表达三个方面的成长，把读懂的故事讲给爸爸妈妈听。</p>
+            </div>
+            <div class="cn-skills">
+              <div v-for="bar in skillBars" :key="bar.label" class="cn-skill-row">
+                <span>{{ bar.label }}</span>
+                <div class="cn-skill-bar"><i :style="{ width: `${bar.percent}%` }"></i></div>
+                <b>{{ bar.status }}</b>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </dialog>

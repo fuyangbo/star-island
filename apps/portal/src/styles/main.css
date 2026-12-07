@@ -3512,9 +3512,13 @@ body.eye-care .scale-arena {
   font-size: 0.8rem;
 }
 
-/* 活页精读弹窗 */
+/* 活页精读与语文工具弹窗 */
 .cn-lesson-panel {
   width: min(680px, calc(100vw - 24px));
+}
+
+.cn-wide-panel {
+  width: min(760px, calc(100vw - 24px));
 }
 
 .cn-story-paper {
@@ -3658,6 +3662,18 @@ body.eye-care .scale-arena {
   background: #ffffff;
   border: 1px solid rgba(79, 108, 232, 0.18);
   color: #3657c9;
+}
+
+body.eye-care .os1-live-strip.light {
+  background: #f5ebd5;
+  border-color: rgba(154, 108, 46, 0.24);
+  color: var(--ink);
+}
+
+body.eye-care .os1-live-strip.light .os1-live-pill {
+  background: #fcf7eb;
+  border-color: rgba(154, 108, 46, 0.24);
+  color: #7a561e;
 }
 
 body.eye-care .cn-block,
