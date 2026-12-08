@@ -1,5 +1,22 @@
 import { createApp } from 'vue';
 import App from './App.vue';
-import './styles/main.css';
+// 按严格原始级联顺序由 Vite 打包，避免阻塞式 CSS @import
+import './styles/tokens-and-base.css';
+import './styles/portal-home.css';
+import './styles/workshops.css';
+import './styles/chinese.css';
+import './styles/auth-and-report.css';
 
 createApp(App).mount('#app');
+
+const isProd = Boolean(
+  (import.meta as ImportMeta & { env?: { PROD?: boolean } }).env?.PROD
+);
+
+if (isProd && typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+      // 忽略受限浏览器环境下的 SW 注册失败，不影响正常使用
+    });
+  });
+}

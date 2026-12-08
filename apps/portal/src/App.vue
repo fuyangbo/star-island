@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AuthGate from './components/AuthGate.vue';
-import BalanceWorkshop from './components/BalanceWorkshop.vue';
-import GeometryWorkshop from './components/GeometryWorkshop.vue';
-import GrowthReportView from './components/GrowthReportView.vue';
-import LogicWorkshop from './components/LogicWorkshop.vue';
-import MathWorkshopHub from './components/MathWorkshopHub.vue';
-import ParentCornerDialog from './components/ParentCornerDialog.vue';
 import PortalHome, { type DesktopRailTab } from './components/PortalHome.vue';
-import PotionWorkshop from './components/PotionWorkshop.vue';
 import TabletIcons from './components/TabletIcons.vue';
 import TabletTopBar from './components/TabletTopBar.vue';
-import TeacherMode from './components/TeacherMode.vue';
+
+// 非首屏重量级视图按需异步分包加载，降低首屏 JS 解析与下载体积
+const BalanceWorkshop = defineAsyncComponent(() => import('./components/BalanceWorkshop.vue'));
+const GeometryWorkshop = defineAsyncComponent(() => import('./components/GeometryWorkshop.vue'));
+const GrowthReportView = defineAsyncComponent(() => import('./components/GrowthReportView.vue'));
+const LogicWorkshop = defineAsyncComponent(() => import('./components/LogicWorkshop.vue'));
+const MathWorkshopHub = defineAsyncComponent(() => import('./components/MathWorkshopHub.vue'));
+const ParentCornerDialog = defineAsyncComponent(() => import('./components/ParentCornerDialog.vue'));
+const PotionWorkshop = defineAsyncComponent(() => import('./components/PotionWorkshop.vue'));
+const TeacherMode = defineAsyncComponent(() => import('./components/TeacherMode.vue'));
 import {
   BALANCE_LEVELS,
   GEOMETRY_LEVELS,

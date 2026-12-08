@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import {
   BALANCE_LEVELS,
   GEOMETRY_LEVELS,
@@ -21,8 +21,9 @@ import { getLocalDateKey } from '../store/progressStore';
 import type { GradeLevel, StarIslandState, WorkshopId } from '../types/game';
 import type { BootMode } from '../utils/authClient';
 import type { EnglishLiveSummary, MathLiveSummary } from '../utils/crossSubjectApi';
-import ChineseStudio from './ChineseStudio.vue';
 import TabletIcons from './TabletIcons.vue';
+
+const ChineseStudio = defineAsyncComponent(() => import('./ChineseStudio.vue'));
 
 export type DesktopRailTab = 'ai' | 'chinese' | 'math' | 'english' | 'report';
 
