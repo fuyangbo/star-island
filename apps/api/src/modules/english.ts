@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import type { UnifiedChild } from '@math/shared';
 import { resolveSafeAssetPath, sendAudio } from '../english/audio-stream.js';
 import { chapters, isChapter, textbook, units } from '../english/curriculum.js';
-import { isOriginalReader } from '../english/readers.js';
+import { isOriginalReader, originalReaders } from '../english/readers.js';
 import {
   gameAnswers,
   gameBooks,
@@ -290,28 +290,41 @@ async function loadLearningOverview(
   nowMs = Date.now(),
 ) {
   const weekStartDate = new Date(nowMs - 7 * DAY_MS);
+  const monthStartDate = new Date(nowMs - 30 * DAY_MS);
+  const monthStartKey = todayBeijing(monthStartDate);
 
-  const [attempts, reviewRows, learnedRows, taskCount, reviewCount] =
-    await Promise.all([
-      db.englishQuizAttempt.findMany({
-        where: { childId, familyId, submittedAt: { not: null } },
-        orderBy: [{ submittedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-      }),
-      db.englishQuestionReview.findMany({
-        where: { childId, familyId },
-      }),
-      db.englishLessonCompletion.findMany({
-        where: { childId, familyId },
-        distinct: ['lessonId', 'kind'],
-        select: { lessonId: true, kind: true },
-      }),
-      db.englishCompletion.count({
-        where: { childId, familyId, createdAt: { gte: weekStartDate } },
-      }),
-      db.englishQuestionReview.count({
-        where: { childId, familyId, reviewedAt: { gte: weekStartDate } },
-      }),
-    ]);
+  const [
+    attempts,
+    reviewRows,
+    learnedRows,
+    taskCount,
+    reviewCount,
+    recentCompletions,
+  ] = await Promise.all([
+    db.englishQuizAttempt.findMany({
+      where: { childId, familyId, submittedAt: { not: null } },
+      orderBy: [{ submittedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    }),
+    db.englishQuestionReview.findMany({
+      where: { childId, familyId },
+    }),
+    db.englishLessonCompletion.findMany({
+      where: { childId, familyId },
+      distinct: ['lessonId', 'kind'],
+      select: { lessonId: true, kind: true },
+    }),
+    db.englishCompletion.count({
+      where: { childId, familyId, createdAt: { gte: weekStartDate } },
+    }),
+    db.englishQuestionReview.count({
+      where: { childId, familyId, reviewedAt: { gte: weekStartDate } },
+    }),
+    db.englishCompletion.findMany({
+      where: { childId, familyId, date: { gte: monthStartKey } },
+      distinct: ['date'],
+      select: { date: true },
+    }),
+  ]);
 
   const latest = new Map<
     string,
@@ -396,11 +409,42 @@ async function loadLearningOverview(
     },
   );
 
+  const readerCompletedIds = new Set(
+    learnedRows
+      .filter((v) => isOriginalReader(v.lessonId))
+      .map((v) => v.lessonId),
+  );
+
+  const activityDateSet = new Set<string>();
+  for (const row of recentCompletions) {
+    if (row.date >= monthStartKey) activityDateSet.add(row.date);
+  }
+  for (const attempt of attempts) {
+    if (
+      attempt.submittedAt &&
+      attempt.submittedAt.getTime() >= monthStartDate.getTime()
+    ) {
+      activityDateSet.add(todayBeijing(attempt.submittedAt));
+    }
+  }
+  for (const review of reviewRows) {
+    if (
+      review.reviewedAt &&
+      review.reviewedAt.getTime() >= monthStartDate.getTime()
+    ) {
+      activityDateSet.add(todayBeijing(review.reviewedAt));
+    }
+  }
+  const activityDates = [...activityDateSet].sort();
+
   return {
     lessons,
     skills,
     pending,
     due: pending.filter((item) => item.dueAt <= nowMs).length,
+    readerCompletedCount: readerCompletedIds.size,
+    readerTotalCount: originalReaders.length,
+    activityDates,
     week: {
       tasks: taskCount,
       quizzes: attempts.filter(

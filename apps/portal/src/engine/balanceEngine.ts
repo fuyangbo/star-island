@@ -251,7 +251,8 @@ export function buildTeacherHint(
 ): string {
   const safeRight = clampTeacherRightCount(itemCount, rightItemCount);
   const netLeft = Math.max(1, itemCount - safeRight);
-  const hasExtra = extraLeftWeight > EPSILON;
+  // 与 formatWeight 的 3 位小数展示精度对齐，避免极小浮点误差展示为「再拿走 0 克」
+  const hasExtra = Math.round(extraLeftWeight * 1000) > 0;
   const extraText = formatWeight(extraLeftWeight);
 
   if (safeRight > 0) {

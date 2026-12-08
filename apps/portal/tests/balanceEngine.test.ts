@@ -203,5 +203,7 @@ describe('balanceEngine', () => {
     expect(buildTeacherHint('绘本套装', 3, 9, 0)).toBe(
       '先两边同时拿走 2 个绘本套装，就能直接看出 1 个绘本套装多重啦！'
     );
+    // 极小浮点误差（formatWeight 会舍入为 0）不应出现「再拿走 0 克」
+    expect(buildTeacherHint('绘本套装', 3, 0, 0.0001)).not.toContain('0 克');
   });
 });

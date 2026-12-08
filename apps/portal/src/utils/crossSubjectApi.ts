@@ -13,6 +13,9 @@ export type EnglishLiveSummary =
       weekQuizzes: number;
       dueReviews: number;
       masteredLessons: number;
+      readerCompletedCount: number;
+      readerTotalCount: number;
+      activityDates: string[];
     };
 
 export type MathLiveSummary =
@@ -25,6 +28,7 @@ export type MathLiveSummary =
       paperCount: number;
       pendingPapers: number;
       dueReviews: number;
+      recentActivityDates: string[];
     };
 
 const VALID_TABS = new Set<DesktopRailTab>(['ai', 'chinese', 'math', 'english', 'report']);
@@ -90,7 +94,10 @@ export async function fetchEnglishSummary(
       weekTasks: 0,
       weekQuizzes: 0,
       dueReviews: 0,
-      masteredLessons: 0
+      masteredLessons: 0,
+      readerCompletedCount: 0,
+      readerTotalCount: 12,
+      activityDates: []
     };
   }
 
@@ -108,12 +115,18 @@ export async function fetchEnglishSummary(
 
     const ov = (await ovRes.json()) as {
       due?: number;
+      readerCompletedCount?: number;
+      readerTotalCount?: number;
+      activityDates?: unknown;
       week?: { tasks?: number; quizzes?: number };
       lessons?: { status?: string }[];
     };
     const masteredLessons = Array.isArray(ov.lessons)
       ? ov.lessons.filter((l) => l.status === '测验达标').length
       : 0;
+    const activityDates = Array.isArray(ov.activityDates)
+      ? ov.activityDates.filter((d): d is string => typeof d === 'string')
+      : [];
 
     return {
       status: 'connected',
@@ -122,7 +135,14 @@ export async function fetchEnglishSummary(
       weekTasks: ov.week?.tasks ?? 0,
       weekQuizzes: ov.week?.quizzes ?? 0,
       dueReviews: ov.due ?? 0,
-      masteredLessons
+      masteredLessons,
+      readerCompletedCount:
+        typeof ov.readerCompletedCount === 'number' ? ov.readerCompletedCount : 0,
+      readerTotalCount:
+        typeof ov.readerTotalCount === 'number' && ov.readerTotalCount > 0
+          ? ov.readerTotalCount
+          : 12,
+      activityDates
     };
   } catch {
     return { status: 'offline' };
@@ -143,7 +163,8 @@ export async function fetchMathSummary(
       childName: childName || '暂无孩子档案',
       paperCount: 0,
       pendingPapers: 0,
-      dueReviews: 0
+      dueReviews: 0,
+      recentActivityDates: []
     };
   }
 
@@ -169,18 +190,25 @@ export async function fetchMathSummary(
     const papersData = (await papersRes.json()) as {
       papers?: { pendingCount?: number }[];
     };
-    const reviewsData = (await reviewsRes.json()) as { items?: unknown[] };
+    const reviewsData = (await reviewsRes.json()) as {
+      items?: unknown[];
+      recentActivityDates?: unknown;
+    };
 
     const papers = Array.isArray(papersData.papers) ? papersData.papers : [];
     const pendingPapers = papers.filter((p) => (p.pendingCount ?? 0) > 0).length;
     const dueReviews = Array.isArray(reviewsData.items) ? reviewsData.items.length : 0;
+    const recentActivityDates = Array.isArray(reviewsData.recentActivityDates)
+      ? reviewsData.recentActivityDates.filter((d): d is string => typeof d === 'string')
+      : [];
 
     return {
       status: 'connected',
       childName: childName || '当前孩子',
       paperCount: papers.length,
       pendingPapers,
-      dueReviews
+      dueReviews,
+      recentActivityDates
     };
   } catch {
     return { status: 'offline' };

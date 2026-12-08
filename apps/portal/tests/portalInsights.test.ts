@@ -10,6 +10,7 @@ import {
 import {
   buildChineseGradeSummaries,
   buildRecentActivityDays,
+  countValidCompletedStories,
   getRecommendedMathLevel
 } from '../src/engine/portalInsights';
 import type { LevelCompletionRecord } from '../src/types/game';
@@ -127,21 +128,24 @@ describe('portalInsights pure engine', () => {
         shortLabel: '12/23',
         weekdayLabel: '三',
         active: true,
-        isToday: false
+        isToday: false,
+        subjects: ['math']
       });
       expect(summary.days[8]).toEqual({
         dateKey: '2026-12-31',
         shortLabel: '12/31',
         weekdayLabel: '四',
         active: true,
-        isToday: false
+        isToday: false,
+        subjects: ['chinese']
       });
       expect(summary.days[13]).toEqual({
         dateKey: '2027-01-05',
         shortLabel: '1/5',
         weekdayLabel: '二',
         active: true,
-        isToday: true
+        isToday: true,
+        subjects: ['math']
       });
       for (let i = 1; i < summary.days.length; i += 1) {
         expect(summary.days[i - 1]!.dateKey < summary.days[i]!.dateKey).toBe(true);
@@ -192,6 +196,42 @@ describe('portalInsights pure engine', () => {
         refToday
       );
       expect(brokenStreak.currentStreak).toBe(0);
+    });
+
+    it('merges English and math-review activity dates and handles NaN count safely', () => {
+      const refToday = new Date(2027, 0, 5, 10, 0);
+      const summary = buildRecentActivityDays(
+        ['2027-01-05'],
+        ['2027-01-04'],
+        Number.NaN,
+        refToday,
+        {
+          englishDates: ['2027-01-03', '2027-01-05'],
+          mathReviewDates: ['2027-01-02', '2027-01-05']
+        }
+      );
+
+      expect(summary.days).toHaveLength(14);
+      expect(summary.activeDaysCount).toBe(4);
+      expect(summary.currentStreak).toBe(4);
+      expect(summary.days[13]?.subjects).toEqual(['math', 'english', 'mathReview']);
+      expect(summary.days[12]?.subjects).toEqual(['chinese']);
+      expect(summary.days[11]?.subjects).toEqual(['english']);
+      expect(summary.days[10]?.subjects).toEqual(['mathReview']);
+    });
+  });
+
+  describe('countValidCompletedStories', () => {
+    it('deduplicates IDs and ignores unknown legacy story IDs', () => {
+      expect(
+        countValidCompletedStories([
+          'walking-tree',
+          ' walking-tree ',
+          'g4-rain-alley',
+          'unknown-story-id',
+          ''
+        ])
+      ).toBe(2);
     });
   });
 

@@ -9,6 +9,7 @@ import {
   requireAuth,
   type AuthResolver,
 } from './context.js';
+import { DAY_MS, todayBeijing } from '../english/time.js';
 import { AppError } from './errors.js';
 
 const outcomes = z.enum([
@@ -33,42 +34,65 @@ export async function registerReviews(
     const ctx = await requireAuth(req, auth);
     const q = parse(z.object({ childId: z.uuid().optional() }), req.query);
     const familyIds = await getUserFamilyIds(db, ctx.user.id);
-    if (!familyIds.length) return { items: [] };
+    if (!familyIds.length) return { items: [], recentActivityDates: [] };
 
-    const items = await db.reviewSchedule.findMany({
-      where: {
-        dueAt: { lte: new Date() },
-        mistakeIdRef: {
-          ...familyOwned(familyIds),
-          masteryState: { in: ['learning', 'reviewing'] },
-          questionIdRef: {
-            paperIdRef: {
-              childId: q.childId,
-              childIdRef: { familyId: { in: familyIds } },
-            },
-          },
-        },
-      },
-      orderBy: { dueAt: 'asc' },
-      take: 30,
-      include: {
-        mistakeIdRef: {
-          include: {
+    const monthStartDate = new Date(Date.now() - 30 * DAY_MS);
+    const [items, recentEvents] = await Promise.all([
+      db.reviewSchedule.findMany({
+        where: {
+          dueAt: { lte: new Date() },
+          mistakeIdRef: {
+            ...familyOwned(familyIds),
+            masteryState: { in: ['learning', 'reviewing'] },
             questionIdRef: {
-              select: {
-                id: true,
-                questionNo: true,
-                stemText: true,
-                cleanStemText: true,
-                printableStatus: true,
-                paperId: true,
-                paperIdRef: { select: { title: true } },
+              paperIdRef: {
+                childId: q.childId,
+                childIdRef: { familyId: { in: familyIds } },
               },
             },
           },
         },
-      },
-    });
+        orderBy: { dueAt: 'asc' },
+        take: 30,
+        include: {
+          mistakeIdRef: {
+            include: {
+              questionIdRef: {
+                select: {
+                  id: true,
+                  questionNo: true,
+                  stemText: true,
+                  cleanStemText: true,
+                  printableStatus: true,
+                  paperId: true,
+                  paperIdRef: { select: { title: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+      db.reviewEvent.findMany({
+        where: {
+          performedAt: { gte: monthStartDate },
+          mistakeIdRef: {
+            questionIdRef: {
+              paperIdRef: {
+                childId: q.childId,
+                childIdRef: { familyId: { in: familyIds } },
+              },
+            },
+          },
+        },
+        select: { performedAt: true },
+        take: 200,
+      }),
+    ]);
+
+    const recentActivityDates = [
+      ...new Set(recentEvents.map((ev) => todayBeijing(ev.performedAt))),
+    ].sort();
+
     return {
       items: items.map((s) => ({
         id: s.mistakeId,
@@ -84,6 +108,7 @@ export async function registerReviews(
             ? s.mistakeIdRef.questionIdRef.cleanStemText
             : null,
       })),
+      recentActivityDates,
     };
   });
 

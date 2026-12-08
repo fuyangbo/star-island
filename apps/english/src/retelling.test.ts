@@ -12,6 +12,21 @@ describe('transparent retelling checklist', () => {
     expect(reviewRetelling('unknown', 'Hello world').score).toBeNull();
     expect(reviewRetelling('rain', '', 1).target).toContain('1–2');
   });
+  it('accepts digit-to-word equivalence and basic inflection variants in child retellings', () => {
+    const bridgeWithDigit = reviewRetelling(
+      'bridge',
+      'Ethan and Noah built a wooden bridge. Their flat plank bent so they added triangle braces. The second bridge held 8 textbooks without bending.',
+      5,
+    );
+    expect(bridgeWithDigit.score).toBe(100);
+
+    const marketWithDigit = reviewRetelling(
+      'market',
+      'Nora went to the market with her mom. She bought 6 fresh apples and carried the bag home.',
+      4,
+    );
+    expect(marketWithDigit.score).toBe(100);
+  });
   it.each([
     [
       'library',

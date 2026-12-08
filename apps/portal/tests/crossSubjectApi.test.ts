@@ -81,7 +81,41 @@ describe('crossSubjectApi & entry routing', () => {
       weekTasks: 9,
       weekQuizzes: 2,
       dueReviews: 4,
-      masteredLessons: 1
+      masteredLessons: 1,
+      readerCompletedCount: 0,
+      readerTotalCount: 12,
+      activityDates: []
+    });
+  });
+
+  it('parses reader completion count and activity dates from English overview', async () => {
+    const fetcher = vi.fn(async () =>
+      jsonResponse({
+        due: 1,
+        readerCompletedCount: 5,
+        readerTotalCount: 12,
+        activityDates: ['2026-12-06', '2026-12-08'],
+        week: { tasks: 4, quizzes: 1 },
+        lessons: [{ status: '测验达标' }, { status: '测验达标' }]
+      })
+    );
+    const result = await fetchEnglishSummary(
+      'c1',
+      '小米',
+      'authenticated',
+      fetcher as unknown as typeof fetch
+    );
+    expect(result).toEqual({
+      status: 'connected',
+      role: 'parent',
+      childName: '小米',
+      weekTasks: 4,
+      weekQuizzes: 1,
+      dueReviews: 1,
+      masteredLessons: 2,
+      readerCompletedCount: 5,
+      readerTotalCount: 12,
+      activityDates: ['2026-12-06', '2026-12-08']
     });
   });
 
@@ -109,7 +143,10 @@ describe('crossSubjectApi & entry routing', () => {
         });
       }
       if (url === '/api/math/reviews/today?childId=c1') {
-        return jsonResponse({ items: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] });
+        return jsonResponse({
+          items: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }],
+          recentActivityDates: ['2026-12-07', '2026-12-08']
+        });
       }
       return jsonResponse({}, 404);
     });
@@ -125,7 +162,8 @@ describe('crossSubjectApi & entry routing', () => {
       childName: '小米',
       paperCount: 2,
       pendingPapers: 1,
-      dueReviews: 3
+      dueReviews: 3,
+      recentActivityDates: ['2026-12-07', '2026-12-08']
     });
   });
 

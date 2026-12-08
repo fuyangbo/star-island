@@ -28,12 +28,27 @@ export interface RecommendedMathTask {
   gradeTotal: number;
 }
 
+export type ActivitySubject = 'math' | 'chinese' | 'english' | 'mathReview';
+
+export const ACTIVITY_SUBJECT_LABELS: Record<ActivitySubject, string> = {
+  math: '数学思维',
+  chinese: '语文精读',
+  english: '英语学习',
+  mathReview: '错题复习'
+};
+
 export interface RecentActivityDay {
   dateKey: string;
   shortLabel: string;
   weekdayLabel: string;
   active: boolean;
   isToday: boolean;
+  subjects: ActivitySubject[];
+}
+
+export interface ExtraActivitySources {
+  englishDates?: string[];
+  mathReviewDates?: string[];
 }
 
 export interface RecentActivitySummary {
@@ -138,26 +153,42 @@ export function getRecommendedMathLevel(
 }
 
 /**
- * Build an ascending window of recent local activity days combining math play
- * and Chinese reading dates, plus the active consecutive-day streak.
+ * Build an ascending window of recent local activity days combining math play,
+ * Chinese reading, English learning, and math mistake review dates, plus the
+ * active consecutive-day streak.
  */
 export function buildRecentActivityDays(
   dailyPlayDates: string[],
   chineseReadingDates: string[],
   count: number = 14,
-  today: Date = new Date()
+  today: Date = new Date(),
+  extraSources?: ExtraActivitySources
 ): RecentActivitySummary {
-  const safeCount = Math.max(1, Math.trunc(count));
+  const safeCount = Number.isFinite(count) ? Math.max(1, Math.trunc(count)) : 14;
   const anchorToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const activeSet = new Set<string>();
+  const subjectsByDate = new Map<string, Set<ActivitySubject>>();
 
-  for (const raw of [...dailyPlayDates, ...chineseReadingDates]) {
-    if (typeof raw !== 'string') continue;
-    const validKey = isValidCalendarDateKey(raw);
-    if (validKey) {
+  const registerDates = (dates: readonly string[] | undefined, subject: ActivitySubject) => {
+    if (!Array.isArray(dates)) return;
+    for (const raw of dates) {
+      if (typeof raw !== 'string') continue;
+      const validKey = isValidCalendarDateKey(raw);
+      if (!validKey) continue;
       activeSet.add(validKey);
+      let bucket = subjectsByDate.get(validKey);
+      if (!bucket) {
+        bucket = new Set<ActivitySubject>();
+        subjectsByDate.set(validKey, bucket);
+      }
+      bucket.add(subject);
     }
-  }
+  };
+
+  registerDates(dailyPlayDates, 'math');
+  registerDates(chineseReadingDates, 'chinese');
+  registerDates(extraSources?.englishDates, 'english');
+  registerDates(extraSources?.mathReviewDates, 'mathReview');
 
   const days: RecentActivityDay[] = [];
   let activeDaysCount = 0;
@@ -178,7 +209,8 @@ export function buildRecentActivityDays(
       shortLabel: `${date.getMonth() + 1}/${date.getDate()}`,
       weekdayLabel: WEEKDAY_LABELS[date.getDay()] ?? '',
       active,
-      isToday: offset === 0
+      isToday: offset === 0,
+      subjects: [...(subjectsByDate.get(dateKey) ?? [])]
     });
   }
 
@@ -214,6 +246,23 @@ export function buildRecentActivityDays(
     activeDaysCount,
     currentStreak
   };
+}
+
+const VALID_STORY_IDS = new Set(CHINESE_STORIES.map((story) => story.id));
+
+/**
+ * Count unique completed story IDs that belong to the current catalog.
+ */
+export function countValidCompletedStories(completedStoryIds: string[]): number {
+  const seen = new Set<string>();
+  for (const raw of completedStoryIds) {
+    if (typeof raw !== 'string') continue;
+    const id = raw.trim();
+    if (VALID_STORY_IDS.has(id)) {
+      seen.add(id);
+    }
+  }
+  return seen.size;
 }
 
 /**

@@ -137,9 +137,49 @@ const points: Record<string, Point[]> = {
     },
   ],
 };
+const NUMBER_WORDS: Record<string, string> = {
+  '0': 'zero',
+  '1': 'one',
+  '2': 'two',
+  '3': 'three',
+  '4': 'four',
+  '5': 'five',
+  '6': 'six',
+  '7': 'seven',
+  '8': 'eight',
+  '9': 'nine',
+  '10': 'ten',
+  '11': 'eleven',
+  '12': 'twelve',
+  '40': 'forty',
+};
+
+function expandRetellingTokens(words: string[]): Set<string> {
+  const tokens = new Set<string>();
+  for (const word of words) {
+    tokens.add(word);
+    const numWord = NUMBER_WORDS[word];
+    if (numWord) tokens.add(numWord);
+    // 轻量词尾归一，兼容儿童复述中的常见复数/过去式变化
+    if (word.length >= 5 && word.endsWith('ies')) {
+      tokens.add(word.slice(0, -3) + 'y');
+    } else if (word.length >= 5 && word.endsWith('es')) {
+      tokens.add(word.slice(0, -2));
+      tokens.add(word.slice(0, -1));
+    } else if (word.length >= 4 && word.endsWith('s') && !word.endsWith('ss')) {
+      tokens.add(word.slice(0, -1));
+    }
+    if (word.length >= 5 && word.endsWith('ed')) {
+      tokens.add(word.slice(0, -2));
+      tokens.add(word.slice(0, -1));
+    }
+  }
+  return tokens;
+}
+
 export function reviewRetelling(bookId: string, transcript: string, grade = 4) {
-  const words = transcript.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) ?? [];
-  const tokens = new Set(words);
+  const words = transcript.toLowerCase().match(/[a-z0-9]+(?:'[a-z]+)?/g) ?? [];
+  const tokens = expandRetellingTokens(words);
   const checklist = (points[bookId] ?? []).map(point => ({ label: point.label, example: point.example, covered: point.groups.every(group => group.some(word => tokens.has(word))) }));
   const count = checklist.filter(point => point.covered).length;
   return {

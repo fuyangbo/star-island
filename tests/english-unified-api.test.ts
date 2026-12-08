@@ -1419,6 +1419,9 @@ describe('unified english api routes under /api/english/*', () => {
 
     const overview = await authedJson<{
       lessons: { id: string; status: string; completed: string[] }[];
+      readerCompletedCount: number;
+      readerTotalCount: number;
+      activityDates: string[];
     }>(dad, 'GET', `${base}/overview`);
     expect(overview.status).toBe(200);
     expect(overview.data.lessons).toHaveLength(16);
@@ -1430,6 +1433,10 @@ describe('unified english api routes under /api/english/*', () => {
     expect(overview.data.lessons.every((l) => l.id.startsWith('4a-'))).toBe(
       true,
     );
+    expect(overview.data.readerCompletedCount).toBe(3);
+    expect(overview.data.readerTotalCount).toBe(12);
+    expect(overview.data.activityDates.length).toBeGreaterThanOrEqual(1);
+    expect(overview.data.activityDates[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const masteredLessons = overview.data.lessons.filter(
       (l) => l.status === '测验达标',
     );
