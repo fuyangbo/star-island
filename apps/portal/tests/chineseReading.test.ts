@@ -8,6 +8,8 @@ import {
   CHINESE_STORIES
 } from '../src/data/chineseReading';
 import {
+  buildSentenceReciteSegments,
+  buildStoryReciteSegments,
   computeChineseJourneyPhases,
   computeChineseSkillBars,
   getChineseGrowthScore,
@@ -193,5 +195,119 @@ describe('chineseProgress pure engine', () => {
     const repeatedParts = splitParagraphByEvidence(repeated, repeatedQuote);
     expect(repeatedParts.filter((part) => part.highlight)).toHaveLength(2);
     expect(repeatedParts.map((part) => part.text).join('')).toBe(repeated);
+  });
+
+  it('builds poem recite cloze segments masking odd lines without losing trailing punctuation', () => {
+    const poems = CHINESE_STORIES.filter((s) => s.genre === '古诗');
+    expect(poems).toHaveLength(3);
+
+    const punctSet = new Set(['，', '。', '？', '！', '；', '：', '“', '”']);
+    for (const poem of poems) {
+      const rows = buildStoryReciteSegments(poem);
+      expect(rows).toHaveLength(poem.paragraphs.length);
+      expect(rows).toHaveLength(4);
+
+      const keys = new Set<string>();
+      rows.forEach((row, idx) => {
+        expect(row.map((seg) => seg.text).join('')).toBe(poem.paragraphs[idx]);
+        for (const seg of row) {
+          expect(seg.text.length).toBeGreaterThan(0);
+          expect(keys.has(seg.key)).toBe(false);
+          keys.add(seg.key);
+        }
+        if (idx % 2 === 0) {
+          expect(row.some((seg) => seg.masked)).toBe(false);
+        } else {
+          const maskedSegs = row.filter((seg) => seg.masked);
+          expect(maskedSegs.length).toBeGreaterThanOrEqual(1);
+          const lastSeg = row[row.length - 1]!;
+          expect(lastSeg.masked).toBe(false);
+          expect([...lastSeg.text].every((ch) => punctSet.has(ch))).toBe(true);
+        }
+      });
+    }
+  });
+
+  it('builds classical Chinese recite cloze segments keeping all punctuation unmasked and keys unique', () => {
+    const classicals = CHINESE_STORIES.filter((s) => s.genre === '小古文');
+    expect(classicals).toHaveLength(3);
+
+    const punctRe = /[，。？！；：“”]/;
+    for (const story of classicals) {
+      const rows = buildStoryReciteSegments(story);
+      expect(rows).toHaveLength(story.paragraphs.length);
+
+      const keys = new Set<string>();
+      rows.forEach((row, idx) => {
+        expect(row.map((seg) => seg.text).join('')).toBe(story.paragraphs[idx]);
+        expect(row.some((seg) => seg.masked)).toBe(true);
+        for (const seg of row) {
+          expect(seg.text.length).toBeGreaterThan(0);
+          expect(keys.has(seg.key)).toBe(false);
+          keys.add(seg.key);
+          if (seg.masked) {
+            expect(punctRe.test(seg.text)).toBe(false);
+          }
+        }
+      });
+    }
+
+    // Synthetic single-clause classical paragraph (>= 4 chars) masks second half
+    const baseClassical = classicals[0]!;
+    const singleClauseStory = {
+      ...baseClassical,
+      id: 'synthetic-classical-single',
+      paragraphs: ['甚聪惠也。']
+    };
+    const singleRows = buildStoryReciteSegments(singleClauseStory);
+    expect(singleRows).toHaveLength(1);
+    expect(singleRows[0]!.map((s) => s.text).join('')).toBe('甚聪惠也。');
+    expect(singleRows[0]!.some((s) => s.masked)).toBe(true);
+    expect(singleRows[0]!.some((s) => !s.masked && !punctRe.test(s.text))).toBe(true);
+
+    // Non-poem / non-classical story stays unmasked
+    const narrative = CHINESE_STORIES.find((s) => s.id === 'walking-tree')!;
+    const narrativeRows = buildStoryReciteSegments(narrative);
+    expect(narrativeRows).toHaveLength(narrative.paragraphs.length);
+    narrativeRows.forEach((row, idx) => {
+      expect(row.some((seg) => seg.masked)).toBe(false);
+      expect(row.map((seg) => seg.text).join('')).toBe(narrative.paragraphs[idx]);
+    });
+  });
+
+  it('builds sentence dictation segments for all 36 sentences plus comma-less short sentence', () => {
+    const punctOnlyRe = /^[，。？！；：“”\s]+$/;
+    const punctAnyRe = /[，。？！；：“”]/;
+    const cases = [
+      ...CHINESE_SENTENCES,
+      {
+        cat: '写景' as const,
+        grade: 4 as const,
+        title: '无逗号短金句',
+        text: '微风轻轻吹过操场。',
+        tip: '测试',
+        imitationFrame: '【主语】【动作】',
+        sampleImitation: '春风轻轻吹过校园。'
+      }
+    ];
+
+    for (const sentence of cases) {
+      const segs = buildSentenceReciteSegments(sentence);
+      expect(segs.map((seg) => seg.text).join('')).toBe(sentence.text);
+      expect(segs.some((seg) => seg.masked)).toBe(true);
+      expect(
+        segs.some((seg) => !seg.masked && seg.text.trim().length > 0 && !punctOnlyRe.test(seg.text))
+      ).toBe(true);
+
+      const keys = new Set<string>();
+      for (const seg of segs) {
+        expect(seg.text.length).toBeGreaterThan(0);
+        expect(keys.has(seg.key)).toBe(false);
+        keys.add(seg.key);
+        if (seg.masked) {
+          expect(punctAnyRe.test(seg.text)).toBe(false);
+        }
+      }
+    }
   });
 });

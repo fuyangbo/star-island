@@ -11,6 +11,8 @@ import {
 } from '../data/chineseReading';
 import { GRADE_META } from '../data/levels';
 import {
+  buildSentenceReciteSegments,
+  buildStoryReciteSegments,
   computeChineseJourneyPhases,
   computeChineseSkillBars,
   getChineseGrowthScore,
@@ -18,7 +20,8 @@ import {
   getSentencesForGrade,
   getStoriesForGrade,
   getWeeklyReadDays,
-  splitParagraphByEvidence
+  splitParagraphByEvidence,
+  type ReciteSegment
 } from '../engine/chineseProgress';
 import type { ChineseReadingState, GradeLevel } from '../types/game';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
@@ -59,6 +62,16 @@ const showEvidenceHint = ref(false);
 const selectedCheckIndex = ref<0 | 1 | 2 | null>(null);
 const savedBanner = ref('');
 
+const storyReciteMode = ref(false);
+const revealedStoryKeys = ref<Set<string>>(new Set());
+const sentenceReciteMode = ref(false);
+const revealedSentenceKeys = ref<Set<string>>(new Set());
+
+const supportsStoryRecite = computed(
+  () => activeStory.value.genre === '古诗' || activeStory.value.genre === '小古文'
+);
+const storyReciteRows = computed(() => buildStoryReciteSegments(activeStory.value));
+
 const lessonDialogRef = ref<HTMLDialogElement | null>(null);
 const lessonBodyRef = ref<HTMLDivElement | null>(null);
 const sentencesDialogRef = ref<HTMLDialogElement | null>(null);
@@ -86,6 +99,15 @@ const filteredSentences = computed(() =>
     return matchesCat && matchesFav;
   })
 );
+
+const sentenceReciteMap = computed(() => {
+  if (!sentenceReciteMode.value) return new Map<string, ReciteSegment[]>();
+  const map = new Map<string, ReciteSegment[]>();
+  for (const item of filteredSentences.value) {
+    map.set(item.title, buildSentenceReciteSegments(item));
+  }
+  return map;
+});
 
 const gradeDoneCount = computed(
   () => gradeStories.value.filter((story) => completedStorySet.value.has(story.id)).length
@@ -198,12 +220,87 @@ function phaseStatusLabel(status: 'complete' | 'active' | 'upcoming'): string {
   return '待开启';
 }
 
+function resetStoryReciteState() {
+  storyReciteMode.value = false;
+  revealedStoryKeys.value = new Set();
+}
+
+function resetSentenceReciteState() {
+  sentenceReciteMode.value = false;
+  revealedSentenceKeys.value = new Set();
+}
+
+function toggleRevealedKey(target: { value: Set<string> }, key: string) {
+  playTapSound();
+  const next = new Set(target.value);
+  if (next.has(key)) {
+    next.delete(key);
+  } else {
+    next.add(key);
+  }
+  target.value = next;
+}
+
+function toggleStoryReciteMode() {
+  if (!supportsStoryRecite.value) return;
+  playTapSound();
+  storyReciteMode.value = !storyReciteMode.value;
+  revealedStoryKeys.value = new Set();
+}
+
+function toggleStoryReveal(key: string) {
+  toggleRevealedKey(revealedStoryKeys, key);
+}
+
+function revealAllStoryBlanks() {
+  playTapSound();
+  const next = new Set<string>();
+  for (const row of storyReciteRows.value) {
+    for (const seg of row) {
+      if (seg.masked) next.add(seg.key);
+    }
+  }
+  revealedStoryKeys.value = next;
+}
+
+function hideAllStoryBlanks() {
+  playTapSound();
+  revealedStoryKeys.value = new Set();
+}
+
+function toggleSentenceReciteMode() {
+  playTapSound();
+  sentenceReciteMode.value = !sentenceReciteMode.value;
+  revealedSentenceKeys.value = new Set();
+}
+
+function toggleSentenceReveal(key: string) {
+  toggleRevealedKey(revealedSentenceKeys, key);
+}
+
+function revealAllSentenceBlanks() {
+  playTapSound();
+  const next = new Set<string>();
+  for (const segments of sentenceReciteMap.value.values()) {
+    for (const seg of segments) {
+      if (seg.masked) next.add(seg.key);
+    }
+  }
+  revealedSentenceKeys.value = next;
+}
+
+function hideAllSentenceBlanks() {
+  playTapSound();
+  revealedSentenceKeys.value = new Set();
+}
+
 function loadStoryIntoModal(story: ChineseStory) {
   activeStory.value = story;
   noteDraft.value = props.chineseState.storyNotes[story.id] ?? '';
   selectedCheckIndex.value = null;
   showEvidenceHint.value = isStoryCompleted(story.id);
   savedBanner.value = '';
+  resetStoryReciteState();
   if (lessonBodyRef.value) {
     lessonBodyRef.value.scrollTop = 0;
   }
@@ -224,7 +321,12 @@ function selectStoryInDialog(story: ChineseStory) {
   loadStoryIntoModal(story);
 }
 
+function onLessonDialogClose() {
+  resetStoryReciteState();
+}
+
 function closeStoryLesson() {
+  resetStoryReciteState();
   const el = lessonDialogRef.value;
   if (el && el.open) {
     el.close();
@@ -239,7 +341,12 @@ function openSentencesDialog() {
   }
 }
 
+function onSentencesDialogClose() {
+  resetSentenceReciteState();
+}
+
 function closeSentencesDialog() {
+  resetSentenceReciteState();
   const el = sentencesDialogRef.value;
   if (el && el.open) {
     el.close();
@@ -335,6 +442,7 @@ watch(recommendedStory, (nextStory) => {
     showEvidenceHint.value = isStoryCompleted(nextStory.id);
     noteDraft.value = props.chineseState.storyNotes[nextStory.id] ?? '';
     savedBanner.value = '';
+    resetStoryReciteState();
   }
 });
 
@@ -463,6 +571,7 @@ onBeforeUnmount(() => {
       class="cn-lesson-dialog"
       closedby="any"
       aria-labelledby="cn-lesson-dialog-title"
+      @close="onLessonDialogClose"
     >
       <div class="dialog-panel cn-lesson-panel">
         <div class="dialog-head">
@@ -502,12 +611,54 @@ onBeforeUnmount(() => {
               <span v-if="activeStory.authorOrSource" class="cn-story-author">{{ activeStory.authorOrSource }}</span>
               <span class="cn-story-summary">{{ activeStory.summary }}</span>
             </div>
-            <p v-for="(para, idx) in activeStory.paragraphs" :key="`${activeStory.id}-${idx}`">
-              <template v-for="(part, partIdx) in splitParagraphByEvidence(para, activeStory.evidenceQuote)" :key="partIdx"><mark v-if="part.highlight && highlightEvidence" class="cn-evidence-mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
-            </p>
-            <p v-if="highlightEvidence" class="cn-evidence-caption">
-              ✨ 已在文中点亮支持想法的关键依据句
-            </p>
+            <div v-if="supportsStoryRecite" class="cn-recite-bar" role="group" aria-label="背诵挖空自测控制">
+              <button
+                type="button"
+                class="cn-recite-toggle"
+                :class="{ active: storyReciteMode }"
+                :aria-pressed="storyReciteMode"
+                @click="toggleStoryReciteMode"
+              >
+                {{ storyReciteMode ? '👁️ 显示全文' : '🙈 背诵挖空自测' }}
+              </button>
+              <template v-if="storyReciteMode">
+                <button
+                  type="button"
+                  class="cn-recite-action"
+                  @click="revealAllStoryBlanks"
+                >
+                  全部揭晓
+                </button>
+                <button
+                  type="button"
+                  class="cn-recite-action"
+                  @click="hideAllStoryBlanks"
+                >
+                  重新遮住
+                </button>
+              </template>
+            </div>
+            <template v-if="supportsStoryRecite && storyReciteMode">
+              <p v-for="(row, rowIdx) in storyReciteRows" :key="`${activeStory.id}-recite-${rowIdx}`">
+                <template v-for="(seg, segIdx) in row" :key="seg.key"><button
+                    v-if="seg.masked"
+                    type="button"
+                    class="cn-recite-blank"
+                    :class="{ revealed: revealedStoryKeys.has(seg.key) }"
+                    :aria-pressed="revealedStoryKeys.has(seg.key)"
+                    :aria-label="revealedStoryKeys.has(seg.key) ? undefined : `点击看这句（第${rowIdx + 1}行第${segIdx + 1}处）`"
+                    @click="toggleStoryReveal(seg.key)"
+                  >{{ revealedStoryKeys.has(seg.key) ? seg.text : '点击看这句' }}</button><template v-else>{{ seg.text }}</template></template>
+              </p>
+            </template>
+            <template v-else>
+              <p v-for="(para, idx) in activeStory.paragraphs" :key="`${activeStory.id}-${idx}`">
+                <template v-for="(part, partIdx) in splitParagraphByEvidence(para, activeStory.evidenceQuote)" :key="partIdx"><mark v-if="part.highlight && highlightEvidence" class="cn-evidence-mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+              </p>
+              <p v-if="highlightEvidence" class="cn-evidence-caption">
+                ✨ 已在文中点亮支持想法的关键依据句
+              </p>
+            </template>
           </div>
 
           <!-- 古诗 / 小古文逐句译文折叠 -->
@@ -612,6 +763,7 @@ onBeforeUnmount(() => {
       class="cn-lesson-dialog"
       closedby="any"
       aria-labelledby="cn-sentences-dialog-title"
+      @close="onSentencesDialogClose"
     >
       <div class="dialog-panel cn-wide-panel">
         <div class="dialog-head">
@@ -651,15 +803,45 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <button
-              type="button"
-              class="cn-fav-filter-btn"
-              :class="{ active: onlyFavorites }"
-              :aria-pressed="onlyFavorites"
-              @click="toggleOnlyFavorites"
-            >
-              ♥ 仅看已收藏（{{ scopedFavoriteCount }}）
-            </button>
+            <div class="cn-sentence-toolbar-actions">
+              <button
+                type="button"
+                class="cn-fav-filter-btn"
+                :class="{ active: onlyFavorites }"
+                :aria-pressed="onlyFavorites"
+                @click="toggleOnlyFavorites"
+              >
+                ♥ 仅看已收藏（{{ scopedFavoriteCount }}）
+              </button>
+
+              <div class="cn-recite-bar" role="group" aria-label="作文金句默写自测控制">
+                <button
+                  type="button"
+                  class="cn-recite-toggle"
+                  :class="{ active: sentenceReciteMode }"
+                  :aria-pressed="sentenceReciteMode"
+                  @click="toggleSentenceReciteMode"
+                >
+                  {{ sentenceReciteMode ? '👁️ 显示原句' : '🙈 默写自测' }}
+                </button>
+                <template v-if="sentenceReciteMode">
+                  <button
+                    type="button"
+                    class="cn-recite-action"
+                    @click="revealAllSentenceBlanks"
+                  >
+                    全部揭晓
+                  </button>
+                  <button
+                    type="button"
+                    class="cn-recite-action"
+                    @click="hideAllSentenceBlanks"
+                  >
+                    重新遮住
+                  </button>
+                </template>
+              </div>
+            </div>
           </div>
 
           <div class="cn-cat-row" role="group" aria-label="作文金句分类">
@@ -711,7 +893,18 @@ onBeforeUnmount(() => {
                   {{ isSentenceSaved(item.title) ? '♥ 已藏' : '♡ 收藏' }}
                 </button>
               </div>
-              <blockquote>“{{ item.text }}”</blockquote>
+              <blockquote v-if="sentenceReciteMode">
+                “<template v-for="(seg, segIdx) in (sentenceReciteMap.get(item.title) ?? [])" :key="seg.key"><button
+                    v-if="seg.masked"
+                    type="button"
+                    class="cn-recite-blank"
+                    :class="{ revealed: revealedSentenceKeys.has(seg.key) }"
+                    :aria-pressed="revealedSentenceKeys.has(seg.key)"
+                    :aria-label="revealedSentenceKeys.has(seg.key) ? undefined : `点击看这句（${item.title}第${segIdx + 1}处）`"
+                    @click="toggleSentenceReveal(seg.key)"
+                  >{{ revealedSentenceKeys.has(seg.key) ? seg.text : '点击看这句' }}</button><template v-else>{{ seg.text }}</template></template>”
+              </blockquote>
+              <blockquote v-else>“{{ item.text }}”</blockquote>
               <details class="cn-tip-details">
                 <summary>✨ 这句话可以怎么学与仿写？</summary>
                 <p>{{ item.tip }}</p>

@@ -23,6 +23,12 @@ export interface ChineseSkillBar {
   status: string;
 }
 
+export interface ReciteSegment {
+  key: string;
+  text: string;
+  masked: boolean;
+}
+
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const PHASE_META: Record<
@@ -288,4 +294,143 @@ export function splitParagraphByEvidence(
   }
 
   return parts;
+}
+
+const RECITE_PUNCT_CHARS = new Set(['，', '。', '？', '！', '；', '：', '“', '”']);
+
+function scanReciteTokens(
+  input: string
+): Array<{ text: string; isPunct: boolean }> {
+  const tokens: Array<{ text: string; isPunct: boolean }> = [];
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    const firstIsPunct = RECITE_PUNCT_CHARS.has(input[cursor]!);
+    let end = cursor + 1;
+    while (
+      end < input.length &&
+      RECITE_PUNCT_CHARS.has(input[end]!) === firstIsPunct
+    ) {
+      end++;
+    }
+    tokens.push({
+      text: input.slice(cursor, end),
+      isPunct: firstIsPunct
+    });
+    cursor = end;
+  }
+
+  return tokens;
+}
+
+function buildPoemLineSegments(
+  line: string,
+  keyPrefix: string,
+  lineIdx: number
+): ReciteSegment[] {
+  if (!line) return [];
+  if (lineIdx % 2 === 0) {
+    return [{ key: `${keyPrefix}-s0`, text: line, masked: false }];
+  }
+
+  let splitAt = line.length;
+  while (splitAt > 0 && RECITE_PUNCT_CHARS.has(line[splitAt - 1]!)) {
+    splitAt--;
+  }
+  const body = line.slice(0, splitAt);
+  const punct = line.slice(splitAt);
+
+  if (!body) {
+    return [{ key: `${keyPrefix}-s0`, text: line, masked: false }];
+  }
+
+  const row: ReciteSegment[] = [
+    { key: `${keyPrefix}-s0`, text: body, masked: true }
+  ];
+  if (punct) {
+    row.push({ key: `${keyPrefix}-s1`, text: punct, masked: false });
+  }
+  return row;
+}
+
+function buildClauseClozeSegments(
+  input: string,
+  keyPrefix: string,
+  minSingleClauseLen: number
+): ReciteSegment[] {
+  if (!input) return [];
+  const tokens = scanReciteTokens(input);
+  const clauseTokens = tokens.filter(
+    (token) => !token.isPunct && token.text.trim().length > 0
+  );
+
+  if (clauseTokens.length === 0) {
+    return [{ key: `${keyPrefix}-s0`, text: input, masked: false }];
+  }
+
+  const segments: ReciteSegment[] = [];
+  let segIdx = 0;
+
+  if (clauseTokens.length === 1) {
+    for (const token of tokens) {
+      if (token.isPunct || token.text.trim().length === 0) {
+        segments.push({ key: `${keyPrefix}-s${segIdx++}`, text: token.text, masked: false });
+        continue;
+      }
+      if (token.text.length >= minSingleClauseLen) {
+        const splitAt = Math.floor(token.text.length / 2);
+        const head = token.text.slice(0, splitAt);
+        const tail = token.text.slice(splitAt);
+        if (head) {
+          segments.push({ key: `${keyPrefix}-s${segIdx++}`, text: head, masked: false });
+        }
+        if (tail) {
+          segments.push({ key: `${keyPrefix}-s${segIdx++}`, text: tail, masked: true });
+        }
+      } else {
+        segments.push({ key: `${keyPrefix}-s${segIdx++}`, text: token.text, masked: false });
+      }
+    }
+    return segments;
+  }
+
+  let clauseIdx = 0;
+  for (const token of tokens) {
+    if (token.isPunct || token.text.trim().length === 0) {
+      segments.push({ key: `${keyPrefix}-s${segIdx++}`, text: token.text, masked: false });
+      continue;
+    }
+    segments.push({
+      key: `${keyPrefix}-s${segIdx++}`,
+      text: token.text,
+      masked: clauseIdx % 2 === 1
+    });
+    clauseIdx++;
+  }
+
+  return segments;
+}
+
+/**
+ * Build deterministic cloze segments per paragraph for poem and classical Chinese self-testing.
+ */
+export function buildStoryReciteSegments(story: ChineseStory): ReciteSegment[][] {
+  return story.paragraphs.map((paragraph, pIdx) => {
+    const keyPrefix = `${story.id}-p${pIdx}`;
+    if (story.genre === '古诗') {
+      return buildPoemLineSegments(paragraph, keyPrefix, pIdx);
+    }
+    if (story.genre === '小古文') {
+      return buildClauseClozeSegments(paragraph, keyPrefix, 4);
+    }
+    return [{ key: `${keyPrefix}-s0`, text: paragraph, masked: false }];
+  });
+}
+
+/**
+ * Build deterministic cloze segments for golden sentence dictation self-testing.
+ */
+export function buildSentenceReciteSegments(sentence: ChineseSentence): ReciteSegment[] {
+  const keyPrefix = `sentence-${sentence.grade}-${sentence.title}`;
+  return buildClauseClozeSegments(sentence.text, keyPrefix, 2);
 }
