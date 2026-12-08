@@ -300,8 +300,7 @@ export const CHINESE_STORIES: ChineseStory[] = [
       操: 'cāo',
       持度: 'chí dù',
       遂: 'suì',
-      宁: 'nìng',
-      信度: 'xìn dù'
+      宁信度: 'nìng xìn dù'
     },
     translation: [
       '有个想买鞋的郑国人，先自己量好了脚的尺码，然后把尺码放在自己的座位上。等他到了集市上，却忘了带上尺码。',

@@ -784,13 +784,15 @@ body.eye-care .cn-speaking-para {
 .cn-ruby {
   ruby-position: over;
   ruby-align: center;
+  margin-inline: 0.1em;
 }
 
 .cn-ruby rt {
   font-size: 0.66em;
   font-weight: 700;
   color: #2563eb;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
+  padding-inline: 0.08em;
 }
 
 body.eye-care .cn-ruby rt {
