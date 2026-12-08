@@ -34,6 +34,9 @@ describe('reset-parent-password script', () => {
     await expect(
       resetParentPassword(fakeDb, { email: 'a@b.cn', password: 'short' }),
     ).rejects.toThrow('不能少于 8 位');
+    await expect(
+      resetParentPassword(fakeDb, { email: 'a@b.cn', password: 'A'.repeat(129) }),
+    ).rejects.toThrow('不能超过 128 位');
   });
 
   it('updates password hash with Argon2id and revokes all active sessions', async () => {

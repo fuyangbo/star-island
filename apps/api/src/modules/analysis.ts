@@ -13,6 +13,7 @@ import {
 } from './context.js';
 import { AppError } from './errors.js';
 import { AiConfigs, aiConfigSchema } from '../analysis/config.js';
+import { beijingDayStart, beijingMonthStart } from '../utils/beijingTime.js';
 
 export type Enqueue = (id: string) => Promise<void>;
 
@@ -34,11 +35,14 @@ export async function registerAnalysis(
       select: { userId: true },
     });
     const c = await configs.readForFamily(familyId, ownerMember?.userId);
+    const now = new Date();
+    const monthStart = beijingMonthStart(now);
+    const dayStart = beijingDayStart(now);
     const runs = await db.analysisRun.findMany({
       where: {
         paperIdRef: { childIdRef: { familyId } },
         createdAt: {
-          gte: new Date(new Date().toISOString().slice(0, 7) + '-01T00:00:00Z'),
+          gte: monthStart,
         },
       },
       select: {
@@ -48,7 +52,6 @@ export async function registerAnalysis(
         createdAt: true,
       },
     });
-    const today = new Date().toISOString().slice(0, 10);
     const { apiKey, ...safe } = c;
     return {
       ...safe,
@@ -57,7 +60,7 @@ export async function registerAnalysis(
       usage: {
         monthReserved: runs.reduce((n, r) => n + Number(r.reservedUsd), 0),
         dayReserved: runs
-          .filter((r) => r.createdAt.toISOString().startsWith(today))
+          .filter((r) => r.createdAt >= dayStart)
           .reduce((n, r) => n + Number(r.reservedUsd), 0),
         inputTokens: runs.reduce((n, r) => n + (r.inputTokens ?? 0), 0),
         outputTokens: runs.reduce((n, r) => n + (r.outputTokens ?? 0), 0),
@@ -153,8 +156,8 @@ export async function registerAnalysis(
       if (history >= 5)
         throw new AppError(429, '同卷分析已达到5次限制，请转手工核对');
       const now = new Date();
-      const month = new Date(now.toISOString().slice(0, 7) + '-01T00:00:00Z');
-      const day = new Date(now.toISOString().slice(0, 10) + 'T00:00:00Z');
+      const month = beijingMonthStart(now);
+      const day = beijingDayStart(now);
       const runs = await tx.analysisRun.findMany({
         where: {
           paperIdRef: { childIdRef: { familyId } },

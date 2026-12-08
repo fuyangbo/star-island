@@ -46,20 +46,59 @@ export class AiConfigs {
       'utf8',
     ).catch(() => null);
     if (!raw) return null;
-    const saved = JSON.parse(raw);
+
+    let saved: { config?: unknown; secret?: unknown };
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        console.warn(
+          `[AiConfigs] Invalid config structure for ${fileKey}; falling back to defaults`,
+        );
+        return null;
+      }
+      saved = parsed as { config?: unknown; secret?: unknown };
+    } catch (err) {
+      console.warn(
+        `[AiConfigs] Failed to parse config JSON for ${fileKey}; falling back to defaults (${err instanceof Error ? err.message : 'unknown error'})`,
+      );
+      return null;
+    }
+
     let apiKey = '';
     if (saved.secret) {
-      const [iv, tag, cipher] = saved.secret
-        .split('.')
-        .map((s: string) => Buffer.from(s, 'base64'));
-      const decrypt = createDecipheriv('aes-256-gcm', await this.key(), iv);
-      decrypt.setAuthTag(tag);
-      apiKey = Buffer.concat([
-        decrypt.update(cipher),
-        decrypt.final(),
-      ]).toString();
+      try {
+        if (typeof saved.secret !== 'string') {
+          throw new Error('INVALID_SECRET_FORMAT');
+        }
+        const parts = saved.secret.split('.');
+        if (parts.length !== 3 || parts.some((p) => !p)) {
+          throw new Error('INVALID_SECRET_SEGMENTS');
+        }
+        const [iv, tag, cipher] = parts.map((s) => Buffer.from(s, 'base64'));
+        if (!iv || !tag || !cipher || iv.length !== 12 || tag.length !== 16) {
+          throw new Error('INVALID_SECRET_LENGTH');
+        }
+        const decrypt = createDecipheriv('aes-256-gcm', await this.key(), iv);
+        decrypt.setAuthTag(tag);
+        apiKey = Buffer.concat([
+          decrypt.update(cipher),
+          decrypt.final(),
+        ]).toString('utf8');
+      } catch (err) {
+        console.warn(
+          `[AiConfigs] Failed to decrypt API key for ${fileKey}; degrading to empty key (${err instanceof Error ? err.message : 'unknown error'})`,
+        );
+        apiKey = '';
+      }
     }
-    return { ...defaults, ...saved.config, apiKey };
+
+    const savedConfig =
+      saved.config &&
+      typeof saved.config === 'object' &&
+      !Array.isArray(saved.config)
+        ? (saved.config as Partial<AiConfig>)
+        : {};
+    return { ...defaults, ...savedConfig, apiKey };
   }
   private async saveKey(
     fileKey: string,

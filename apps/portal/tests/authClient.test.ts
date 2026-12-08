@@ -235,7 +235,7 @@ describe('authClient', () => {
     expect(result.mergedFromConflict).toBe(true);
   });
 
-  it('test_shouldMergeLocalPortalState_blocks_cross_user_and_cross_child_merges', () => {
+  it('test_shouldMergeLocalPortalState_only_merges_when_dirty_or_first_login_and_blocks_cross_scope', () => {
     const cachedChildA = {
       userId: 'user-a',
       nickname: '爸爸',
@@ -249,20 +249,48 @@ describe('authClient', () => {
       childName: '小米'
     };
 
-    // 首次登录（尚无 cachedSession）或同用户无/同孩子缓存时允许合并
-    expect(shouldMergeLocalPortalState(null, 'user-a', 'child-a')).toBe(true);
-    expect(shouldMergeLocalPortalState(cachedUserNoChild, 'user-a', 'child-a')).toBe(true);
-    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-a')).toBe(true);
+    const cleanStorage = createMemoryStorage();
+    const dirtyStorage = createMemoryStorage({ [DIRTY_SYNC_KEY]: '1' });
 
-    // 跨用户或跨孩子时严格拒绝合并，防止污染目标孩子的云端档案
-    expect(shouldMergeLocalPortalState(cachedChildA, 'user-b', 'child-a')).toBe(false);
-    expect(shouldMergeLocalPortalState(cachedChildA, 'user-b', 'child-b')).toBe(false);
-    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-b')).toBe(false);
-    expect(shouldMergeLocalPortalState(cachedUserNoChild, 'user-b', 'child-b')).toBe(false);
+    // 首次登录（尚无 cachedSession）时将游客进度合并到目标孩子
+    expect(shouldMergeLocalPortalState(null, 'user-a', 'child-a', cleanStorage)).toBe(true);
+    expect(shouldMergeLocalPortalState(null, 'user-a', 'child-a', dirtyStorage)).toBe(true);
+
+    // 干净缓存的正常刷新/返回桌面走只读 GET /state，严禁走 POST /merge 防止云端改动回滚
+    expect(
+      shouldMergeLocalPortalState(cachedUserNoChild, 'user-a', 'child-a', cleanStorage)
+    ).toBe(false);
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-a', cleanStorage)).toBe(
+      false
+    );
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-a', false)).toBe(false);
+
+    // 仅当存在未同步本地改动（DIRTY_SYNC_KEY === '1'）且同用户同孩子时才走 POST /merge
+    expect(
+      shouldMergeLocalPortalState(cachedUserNoChild, 'user-a', 'child-a', dirtyStorage)
+    ).toBe(true);
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-a', dirtyStorage)).toBe(
+      true
+    );
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-a', true)).toBe(true);
+
+    // 跨用户或跨孩子时即使标脏也严格拒绝合并，防止污染目标孩子的云端档案
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-b', 'child-a', dirtyStorage)).toBe(
+      false
+    );
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-b', 'child-b', dirtyStorage)).toBe(
+      false
+    );
+    expect(shouldMergeLocalPortalState(cachedChildA, 'user-a', 'child-b', dirtyStorage)).toBe(
+      false
+    );
+    expect(
+      shouldMergeLocalPortalState(cachedUserNoChild, 'user-b', 'child-b', dirtyStorage)
+    ).toBe(false);
 
     // 缺少用户或目标孩子 ID 时拒绝合并
-    expect(shouldMergeLocalPortalState(null, '', 'child-a')).toBe(false);
-    expect(shouldMergeLocalPortalState(null, 'user-a', '')).toBe(false);
+    expect(shouldMergeLocalPortalState(null, '', 'child-a', dirtyStorage)).toBe(false);
+    expect(shouldMergeLocalPortalState(null, 'user-a', '', dirtyStorage)).toBe(false);
   });
 
   it('test_logoutAndWipe_clears_all_four_keys_even_when_offline', async () => {

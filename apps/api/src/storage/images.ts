@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir, unlink, realpath } from 'node:fs/promises';
 import { createWriteStream, createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
@@ -6,17 +7,96 @@ import { resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { compute } from './heavy.js';
 import { AppError } from '../modules/errors.js';
-let processingBusy = false;
+
+export type ImageStorageOptions = {
+  maxQueue?: number;
+  queueTimeoutMs?: number;
+  isolatedQueue?: boolean;
+};
+
+type QueueWaiter = {
+  grant: () => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+type ExclusiveMutex = {
+  busy: boolean;
+  queue: QueueWaiter[];
+};
+
+const DEFAULT_MAX_QUEUE = 24;
+const DEFAULT_QUEUE_TIMEOUT_MS = 15_000;
+const BUSY_MESSAGE = '正在处理另一项任务，请稍后重试';
+
+const sharedMutex: ExclusiveMutex = {
+  busy: false,
+  queue: [],
+};
+const heldMutexStorage = new AsyncLocalStorage<ExclusiveMutex>();
+
 export class ImageStorage {
-  constructor(readonly root: string) {}
-  async exclusive<T>(task: () => Promise<T>) {
-    if (processingBusy)
-      throw new AppError(429, '正在处理另一项任务，请稍后重试');
-    processingBusy = true;
+  private readonly maxQueue: number;
+  private readonly queueTimeoutMs: number;
+  private readonly mutex: ExclusiveMutex;
+
+  constructor(
+    readonly root: string,
+    options?: ImageStorageOptions,
+  ) {
+    this.maxQueue = Math.max(
+      0,
+      Math.trunc(options?.maxQueue ?? DEFAULT_MAX_QUEUE),
+    );
+    this.queueTimeoutMs = Math.max(
+      1,
+      Math.trunc(options?.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS),
+    );
+    const isolated =
+      options?.isolatedQueue ??
+      (options?.maxQueue !== undefined || options?.queueTimeoutMs !== undefined);
+    this.mutex = isolated ? { busy: false, queue: [] } : sharedMutex;
+  }
+
+  /**
+   * Serialize memory-intensive operations (concurrency = 1) via a bounded FIFO queue.
+   */
+  async exclusive<T>(task: () => Promise<T>): Promise<T> {
+    if (heldMutexStorage.getStore() === this.mutex) {
+      throw new AppError(429, BUSY_MESSAGE);
+    }
+
+    if (!this.mutex.busy) {
+      this.mutex.busy = true;
+    } else {
+      if (this.mutex.queue.length >= this.maxQueue) {
+        throw new AppError(429, BUSY_MESSAGE);
+      }
+      await new Promise<void>((resolveWait, rejectWait) => {
+        const waiter: QueueWaiter = {
+          grant: () => {
+            clearTimeout(waiter.timer);
+            resolveWait();
+          },
+          timer: setTimeout(() => {
+            const idx = this.mutex.queue.indexOf(waiter);
+            if (idx !== -1) this.mutex.queue.splice(idx, 1);
+            rejectWait(new AppError(429, BUSY_MESSAGE));
+          }, this.queueTimeoutMs),
+        };
+        this.mutex.queue.push(waiter);
+      });
+    }
+
     try {
-      return await task();
+      return await heldMutexStorage.run(this.mutex, task);
     } finally {
-      processingBusy = false;
+      const next = this.mutex.queue.shift();
+      if (next) {
+        // Keep `busy = true` and transfer lock ownership directly to the next FIFO waiter.
+        next.grant();
+      } else {
+        this.mutex.busy = false;
+      }
     }
   }
   async ingest(stream: Readable) {

@@ -301,7 +301,8 @@ export function resolveBootMode(
 export function shouldMergeLocalPortalState(
   cachedSession: CachedSession | null,
   currentUserId: string,
-  targetChildId: string
+  targetChildId: string,
+  dirtyOrStorage?: boolean | MinimalStorage
 ): boolean {
   if (!currentUserId || !targetChildId) {
     return false;
@@ -312,7 +313,14 @@ export function shouldMergeLocalPortalState(
   if (cachedSession.userId !== currentUserId) {
     return false;
   }
-  return !cachedSession.activeChildId || cachedSession.activeChildId === targetChildId;
+  const sameOrUnboundChild =
+    !cachedSession.activeChildId || cachedSession.activeChildId === targetChildId;
+  if (!sameOrUnboundChild) {
+    return false;
+  }
+  return typeof dirtyOrStorage === 'boolean'
+    ? dirtyOrStorage
+    : isDirtySync(dirtyOrStorage);
 }
 
 async function apiFetch<T>(
@@ -462,6 +470,18 @@ export async function updateProfile(
   return apiFetch<{ user: AuthUser }>('/api/auth/profile', {
     method: 'PATCH',
     body: { nickname: nickname.trim() },
+    fetcher
+  });
+}
+
+export async function createFamily(
+  name?: string,
+  fetcher: typeof fetch = fetch
+): Promise<{ family: FamilyInfo }> {
+  const trimmed = name?.trim();
+  return apiFetch('/api/families', {
+    method: 'POST',
+    body: trimmed ? { name: trimmed } : {},
     fetcher
   });
 }

@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { hashToken } from '../apps/api/src/auth/store';
+import { hashToken, prismaStore } from '../apps/api/src/auth/store';
 import { buildApp } from '../apps/api/src/app';
-import { prismaStore } from '../apps/api/src/auth/store';
+import { AppError } from '../apps/api/src/modules/errors';
+import { ImageStorage } from '../apps/api/src/storage/images';
 import { testDatabase } from './support/database';
 
 let env: Awaited<ReturnType<typeof testDatabase>>,
@@ -507,15 +508,125 @@ it('serves only owner-authorized question crops after page rotation', async () =
     headers,
   });
   expect(response.statusCode).toBe(200);
+  expect(response.headers['cache-control']).toBe('private, max-age=300');
   const metadata = await sharp(response.rawPayload).metadata();
   expect(metadata.width).toBe(700);
   expect(metadata.height).toBe(200);
-  expect(
-    (
-      await app.inject({
+
+  const versionedPagePreview = await app.inject({
+    url: `/api/math/papers/${paperId}/pages/${pageId}/image?v=1`,
+    headers,
+  });
+  expect(versionedPagePreview.statusCode).toBe(200);
+  expect(versionedPagePreview.headers['cache-control']).toBe(
+    'private, max-age=300',
+  );
+
+  const paperJson = await app.inject({
+    url: `/api/math/papers/${paperId}`,
+    headers,
+  });
+  expect(paperJson.statusCode).toBe(200);
+  expect(paperJson.headers['cache-control']).toBe('no-store');
+
+  const unauthCrop = await app.inject({
+    url: `/api/math/questions/${qid}/image`,
+    headers: other,
+  });
+  expect(unauthCrop.statusCode).toBe(404);
+  expect(unauthCrop.headers['cache-control']).toBe('no-store');
+});
+
+it('queues concurrent question image requests cleanly and enforces bounded exclusive FIFO queue', async () => {
+  const concurrentImages = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      app.inject({
         url: `/api/math/questions/${qid}/image`,
-        headers: other,
-      })
-    ).statusCode,
-  ).toBe(404);
+        headers,
+      }),
+    ),
+  );
+  for (const res of concurrentImages) {
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, max-age=300');
+    expect(res.rawPayload.length).toBeGreaterThan(100);
+  }
+
+  // Bounded FIFO exclusive queue: concurrency=1, FIFO completion, exception safety, overflow 429, timeout 429
+  const bounded = new ImageStorage(join(env.root, 'private'), {
+    maxQueue: 3,
+    queueTimeoutMs: 120,
+  });
+  let active = 0;
+  let maxActive = 0;
+  const order: string[] = [];
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+
+  const t1 = bounded.exclusive(async () => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    order.push('t1:start');
+    await firstGate;
+    order.push('t1:end');
+    active -= 1;
+    return 'one';
+  });
+  const t2 = bounded.exclusive(async () => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    order.push('t2:fail');
+    active -= 1;
+    throw new Error('boom');
+  });
+  const t3 = bounded.exclusive(async () => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    order.push('t3:ok');
+    active -= 1;
+    return 'three';
+  });
+  const t4 = bounded.exclusive(async () => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    order.push('t4:ok');
+    active -= 1;
+    return 'four';
+  });
+
+  // Queue now has 1 running + 3 waiting (= maxQueue); a 5th concurrent task must immediately fail with 429.
+  await expect(bounded.exclusive(async () => 'overflow')).rejects.toMatchObject({
+    statusCode: 429,
+  });
+
+  releaseFirst();
+  const settled = await Promise.allSettled([t1, t2, t3, t4]);
+  expect(settled[0]).toEqual({ status: 'fulfilled', value: 'one' });
+  expect(settled[1]).toMatchObject({ status: 'rejected' });
+  expect(settled[2]).toEqual({ status: 'fulfilled', value: 'three' });
+  expect(settled[3]).toEqual({ status: 'fulfilled', value: 'four' });
+  expect(maxActive).toBe(1);
+  expect(order).toEqual(['t1:start', 't1:end', 't2:fail', 't3:ok', 't4:ok']);
+
+  // Queue timeout must reject timed-out waiter with 429 and cleanly recover for subsequent work.
+  let releaseSlow!: () => void;
+  const slowGate = new Promise<void>((resolve) => {
+    releaseSlow = resolve;
+  });
+  const slowTask = bounded.exclusive(async () => {
+    await slowGate;
+    return 'slow-done';
+  });
+  const timedOutWaiter = bounded.exclusive(async () => 'never-runs');
+  const timeoutErr = await timedOutWaiter.catch((err: unknown) => err);
+  expect(timeoutErr).toBeInstanceOf(AppError);
+  expect((timeoutErr as AppError).statusCode).toBe(429);
+
+  releaseSlow();
+  await expect(slowTask).resolves.toBe('slow-done');
+  await expect(bounded.exclusive(async () => 'recovered')).resolves.toBe(
+    'recovered',
+  );
 });

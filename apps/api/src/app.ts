@@ -79,6 +79,16 @@ export async function buildApp({
   logger = false,
   redisHealth,
 }: Options) {
+  const parsedTrustProxy = process.env.TRUST_PROXY
+    ? process.env.TRUST_PROXY.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const trustProxy: string[] =
+    parsedTrustProxy.length > 0
+      ? parsedTrustProxy
+      : ['127.0.0.1', '::1', '172.16.0.0/12'];
+
   const app = Fastify({
     logger: logger
       ? {
@@ -96,7 +106,7 @@ export async function buildApp({
         }
       : false,
     bodyLimit: 256 * 1024,
-    trustProxy: '127.0.0.1',
+    trustProxy,
   });
 
   await app.register(cookie);
@@ -208,7 +218,7 @@ export async function buildApp({
   });
 
   app.addHook('onSend', async (req, reply) => {
-    if (req.url.startsWith('/api/')) {
+    if (req.url.startsWith('/api/') && !reply.hasHeader('Cache-Control')) {
       reply.header('Cache-Control', 'no-store');
     }
   });

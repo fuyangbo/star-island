@@ -281,4 +281,55 @@ describe('parent authentication', () => {
     expect(oldMe.statusCode).toBe(200);
     expect(oldMe.json().authenticated).toBe(false);
   });
+
+  it('trusts Docker bridge proxy X-Forwarded-For without cross-client 429 false positives', async () => {
+    for (let i = 0; i < 5; i++) {
+      const fail = await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        remoteAddress: '172.18.0.1',
+        headers: { origin, 'x-forwarded-for': '203.0.113.10' },
+        payload: { email: parent.email, password: 'a-wrong-password-123' },
+      });
+      expect(fail.statusCode).toBe(401);
+    }
+
+    const blockedClientA = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '172.18.0.1',
+      headers: { origin, 'x-forwarded-for': '203.0.113.10' },
+      payload: { email: parent.email, password },
+    });
+    expect(blockedClientA.statusCode).toBe(429);
+
+    // Different client IP behind the same Docker bridge proxy must not be falsely rate-limited.
+    const allowedClientB = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '172.18.0.1',
+      headers: { origin, 'x-forwarded-for': '198.51.100.22' },
+      payload: { email: parent.email, password },
+    });
+    expect(allowedClientB.statusCode).toBe(200);
+
+    // Untrusted proxy IP cannot spoof X-Forwarded-For to bypass rate limit.
+    for (let i = 0; i < 5; i++) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        remoteAddress: '198.51.100.99',
+        headers: { origin, 'x-forwarded-for': `192.0.2.${i + 1}` },
+        payload: { email: parent.email, password: 'a-wrong-password-123' },
+      });
+    }
+    const spoofBlocked = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '198.51.100.99',
+      headers: { origin, 'x-forwarded-for': '192.0.2.99' },
+      payload: { email: parent.email, password },
+    });
+    expect(spoofBlocked.statusCode).toBe(429);
+  });
 });

@@ -41,6 +41,8 @@ import {
 } from './store/progressStore';
 import type { GradeLevel, StarIslandState, SubjectLinks, WorkshopId } from './types/game';
 import {
+  ACTIVE_CHILD_KEY,
+  CACHED_SESSION_KEY,
   fetchAuthMe,
   getPortalState,
   isDirtySync,
@@ -52,6 +54,7 @@ import {
   savePortalStateWithConflictFallback,
   shouldMergeLocalPortalState,
   setDirtySync,
+  wipeLocalAuthCaches,
   writeActiveChildId,
   writeCachedSession,
   type AuthUser,
@@ -114,6 +117,13 @@ const mathSummary = ref<MathLiveSummary>({ status: 'guest' });
 let suppressNextCloudSync = false;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 let offlineNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+let crossTabSyncTimer: ReturnType<typeof setTimeout> | undefined;
+let mutationVersion = 0;
+let syncedMutationVersion = 0;
+let inFlightSyncPromise: Promise<void> | null = null;
+let summaryRequestSeq = 0;
+let submoduleNavigating = false;
+const FLUSH_BEFORE_NAV_TIMEOUT_MS = 1200;
 
 function applyLocalStateSilently(
   nextState: StarIslandState,
@@ -168,6 +178,7 @@ function clearInviteHash() {
 }
 
 async function refreshSubjectSummaries(child: UnifiedChild | null, mode: BootMode) {
+  const seq = ++summaryRequestSeq;
   if (mode === 'guest') {
     englishSummary.value = { status: 'guest' };
     mathSummary.value = { status: 'guest' };
@@ -178,14 +189,94 @@ async function refreshSubjectSummaries(child: UnifiedChild | null, mode: BootMod
     mathSummary.value = { status: 'offline' };
     return;
   }
+  const expectedChildId = child?.id ?? '';
   englishSummary.value = { status: 'loading' };
   mathSummary.value = { status: 'loading' };
   const [eng, math] = await Promise.all([
     fetchEnglishSummary(child?.id ?? null, child?.nickname ?? '', 'authenticated'),
     fetchMathSummary(child?.id ?? null, child?.nickname ?? '', 'authenticated')
   ]);
+  if (
+    seq !== summaryRequestSeq ||
+    bootState.value !== 'authenticated' ||
+    activeChildId.value !== expectedChildId
+  ) {
+    return;
+  }
   englishSummary.value = eng;
   mathSummary.value = math;
+}
+
+async function runSyncLoop(): Promise<void> {
+  while (
+    bootState.value === 'authenticated' &&
+    Boolean(activeChildId.value) &&
+    cloudSyncedChildId.value === activeChildId.value &&
+    mutationVersion > syncedMutationVersion
+  ) {
+    const targetChildId = activeChildId.value;
+    const capturedVersion = mutationVersion;
+    const payload = toPortalCloudState(state.value);
+    const baseRevision = portalRevision.value;
+    syncBusy.value = true;
+    try {
+      const saved = await savePortalStateWithConflictFallback(
+        targetChildId,
+        baseRevision,
+        payload
+      );
+      if (bootState.value !== 'authenticated' || activeChildId.value !== targetChildId) {
+        return;
+      }
+      portalRevision.value = saved.revision;
+      if (mutationVersion !== capturedVersion) {
+        // 飞行中本地又产生了更新的修改：绝不用旧响应覆盖本地最新 state，保留脏标记等待下一次 PUT
+        setDirtySync(true);
+        dirtySyncFlag.value = true;
+        if (syncDebounceTimer) {
+          return;
+        }
+        continue;
+      }
+      syncedMutationVersion = capturedVersion;
+      setDirtySync(false);
+      dirtySyncFlag.value = false;
+      if (saved.mergedFromConflict) {
+        const currentChild = childrenList.value.find((c) => c.id === targetChildId);
+        applyLocalStateSilently(
+          applyPortalCloudState(state.value, saved.state, currentChild?.nickname)
+        );
+      }
+      return;
+    } catch {
+      if (activeChildId.value === targetChildId && bootState.value === 'authenticated') {
+        setDirtySync(true);
+        dirtySyncFlag.value = true;
+      }
+      return;
+    } finally {
+      if (activeChildId.value === targetChildId || bootState.value !== 'authenticated') {
+        syncBusy.value = false;
+      }
+    }
+  }
+}
+
+function triggerCloudSyncNow(): Promise<void> {
+  if (inFlightSyncPromise) {
+    return inFlightSyncPromise.then(() => {
+      if (!syncDebounceTimer && mutationVersion > syncedMutationVersion) {
+        return triggerCloudSyncNow();
+      }
+    });
+  }
+  const promise = runSyncLoop().finally(() => {
+    if (inFlightSyncPromise === promise) {
+      inFlightSyncPromise = null;
+    }
+  });
+  inFlightSyncPromise = promise;
+  return promise;
 }
 
 async function hydrateChildPortalState(
@@ -216,6 +307,7 @@ async function hydrateChildPortalState(
         childName: child.nickname
       });
     }
+    syncedMutationVersion = mutationVersion;
     setDirtySync(false);
     dirtySyncFlag.value = false;
     pendingRetryChildId.value = '';
@@ -236,6 +328,9 @@ async function hydrateChildPortalState(
           childName: child.nickname
         });
       }
+      if (mutationVersion <= syncedMutationVersion) {
+        mutationVersion += 1;
+      }
       setDirtySync(true);
       dirtySyncFlag.value = true;
       pendingRetryChildId.value = child.id;
@@ -252,6 +347,7 @@ async function hydrateChildPortalState(
     cloudSyncedChildId.value = '';
     activeChildId.value = '';
     portalRevision.value = 0;
+    syncedMutationVersion = mutationVersion;
     setDirtySync(false);
     dirtySyncFlag.value = false;
     applyLocalStateSilently(buildCleanStateForChild(child), { persistToBrowser: false });
@@ -262,8 +358,10 @@ async function hydrateChildPortalState(
   }
 }
 
-async function runBootCheck() {
-  bootState.value = 'loading';
+async function runBootCheck(options: { silent?: boolean } = {}) {
+  if (!options.silent || bootState.value !== 'authenticated') {
+    bootState.value = 'loading';
+  }
   offlineNoCache.value = false;
 
   const cached = readCachedSession();
@@ -271,12 +369,24 @@ async function runBootCheck() {
   const mode = resolveBootMode(meOutcome, cached);
 
   if (mode === 'guest') {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = undefined;
+    if (meOutcome.ok && !meOutcome.data.authenticated && cached) {
+      wipeLocalAuthCaches();
+      const fresh = createDefaultState();
+      fresh.eyeCareMode = state.value.eyeCareMode;
+      applyLocalStateSilently(fresh, { persistToBrowser: false });
+    }
     authUser.value = null;
     families.value = [];
     childrenList.value = [];
     activeChildId.value = '';
     cloudSyncedChildId.value = '';
     portalRevision.value = 0;
+    pendingRetryChildId.value = '';
+    syncErrorNotice.value = '';
+    dirtySyncFlag.value = isDirtySync();
+    syncedMutationVersion = mutationVersion;
     offlineNoCache.value = !meOutcome.ok;
     bootState.value = 'guest';
     await refreshSubjectSummaries(null, 'guest');
@@ -353,6 +463,7 @@ async function runBootCheck() {
     portalRevision.value = 0;
     pendingRetryChildId.value = '';
     syncErrorNotice.value = '';
+    syncedMutationVersion = mutationVersion;
     setDirtySync(false);
     dirtySyncFlag.value = false;
     writeActiveChildId('');
@@ -379,27 +490,19 @@ async function runBootCheck() {
 }
 
 async function flushPendingSyncNow(): Promise<void> {
-  if (!syncDebounceTimer) return;
-  clearTimeout(syncDebounceTimer);
-  syncDebounceTimer = undefined;
-  if (bootState.value !== 'authenticated' || !activeChildId.value) return;
-  const targetChildId = activeChildId.value;
-  try {
-    const saved = await savePortalStateWithConflictFallback(
-      targetChildId,
-      portalRevision.value,
-      toPortalCloudState(state.value)
-    );
-    if (bootState.value !== 'authenticated' || activeChildId.value !== targetChildId) return;
-    portalRevision.value = saved.revision;
-    setDirtySync(false);
-    dirtySyncFlag.value = false;
-  } catch {
-    if (bootState.value === 'authenticated' && activeChildId.value === targetChildId) {
-      setDirtySync(true);
-      dirtySyncFlag.value = true;
-    }
+  const hadTimer = Boolean(syncDebounceTimer);
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = undefined;
   }
+  if (bootState.value !== 'authenticated' || !activeChildId.value) return;
+  if (!hadTimer && !inFlightSyncPromise && mutationVersion <= syncedMutationVersion) {
+    return;
+  }
+  if (hadTimer && mutationVersion <= syncedMutationVersion) {
+    mutationVersion += 1;
+  }
+  await triggerCloudSyncNow();
 }
 
 async function handleSelectChild(childId: string) {
@@ -482,6 +585,7 @@ async function handleRefreshAccount(preferredChildId?: string) {
     portalRevision.value = 0;
     pendingRetryChildId.value = '';
     syncErrorNotice.value = '';
+    syncedMutationVersion = mutationVersion;
     setDirtySync(false);
     dirtySyncFlag.value = false;
     writeActiveChildId('');
@@ -554,6 +658,7 @@ async function handleLogout() {
   syncErrorNotice.value = '';
   syncBusy.value = false;
   dirtySyncFlag.value = false;
+  syncedMutationVersion = mutationVersion;
   offlineNoCache.value = false;
   route.value = { name: 'portal' };
   const fresh = createDefaultState();
@@ -564,20 +669,85 @@ async function handleLogout() {
   bootState.value = 'guest';
 }
 
-function handleOpenSubmodule(href: string, label: string) {
+async function handleOpenSubmodule(href: string, label: string) {
   if (bootState.value === 'offline-cached') {
     showOfflineNotice(`当前离线或维护中，「${label}」恢复联网后可用；语文与数学思维可继续学习！`);
     return;
   }
   const safeHref = sanitizeSubjectUrl(href, '/');
-  if (typeof window !== 'undefined' && safeHref !== '/') {
-    window.location.assign(safeHref);
+  if (typeof window === 'undefined' || safeHref === '/' || submoduleNavigating) {
+    return;
   }
+  submoduleNavigating = true;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      flushPendingSyncNow(),
+      new Promise<void>((resolve) => {
+        timeoutId = setTimeout(resolve, FLUSH_BEFORE_NAV_TIMEOUT_MS);
+      })
+    ]);
+  } catch {
+    // 断网或超时兜底不阻塞跳转，localStorage 已持久化最新态与脏标记
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    submoduleNavigating = false;
+  }
+  window.location.assign(safeHref);
+}
+
+function handlePageShow(event: PageTransitionEvent) {
+  if (!event.persisted) return;
+  void (async () => {
+    if (syncDebounceTimer || inFlightSyncPromise) {
+      await flushPendingSyncNow();
+    }
+    await runBootCheck({ silent: true });
+  })();
+}
+
+function handleStorageChange(event: StorageEvent) {
+  if (
+    event.key !== null &&
+    event.key !== CACHED_SESSION_KEY &&
+    event.key !== ACTIVE_CHILD_KEY
+  ) {
+    return;
+  }
+  clearTimeout(crossTabSyncTimer);
+  crossTabSyncTimer = setTimeout(() => {
+    const otherCached = readCachedSession();
+    if (!otherCached) {
+      if (bootState.value !== 'guest' || authUser.value) {
+        clearTimeout(syncDebounceTimer);
+        syncDebounceTimer = undefined;
+        void runBootCheck({ silent: true });
+      }
+      return;
+    }
+    if (
+      bootState.value === 'guest' ||
+      (authUser.value && otherCached.userId !== authUser.value.id)
+    ) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = undefined;
+      void runBootCheck({ silent: true });
+      return;
+    }
+    if (bootState.value === 'authenticated') {
+      const nextChildId = readActiveChildId();
+      if (nextChildId && nextChildId !== activeChildId.value) {
+        void handleRefreshAccount(nextChildId);
+      }
+    }
+  }, 50);
 }
 
 onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('hashchange', handleHashChange);
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('storage', handleStorageChange);
   }
   void runBootCheck();
 });
@@ -585,8 +755,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearTimeout(syncDebounceTimer);
   clearTimeout(offlineNoticeTimer);
+  clearTimeout(crossTabSyncTimer);
   if (typeof window !== 'undefined') {
     window.removeEventListener('hashchange', handleHashChange);
+    window.removeEventListener('pageshow', handlePageShow);
+    window.removeEventListener('storage', handleStorageChange);
   }
 });
 
@@ -617,6 +790,7 @@ watch(
     }
 
     if (bootState.value === 'offline-cached') {
+      mutationVersion += 1;
       setDirtySync(true);
       dirtySyncFlag.value = true;
       return;
@@ -630,6 +804,9 @@ watch(
       return;
     }
 
+    mutationVersion += 1;
+    setDirtySync(true);
+    dirtySyncFlag.value = true;
     clearTimeout(syncDebounceTimer);
     const targetChildId = activeChildId.value;
     syncDebounceTimer = setTimeout(() => {
@@ -637,35 +814,7 @@ watch(
       if (bootState.value !== 'authenticated' || activeChildId.value !== targetChildId) {
         return;
       }
-      syncBusy.value = true;
-      void savePortalStateWithConflictFallback(
-        targetChildId,
-        portalRevision.value,
-        toPortalCloudState(state.value)
-      )
-        .then((saved) => {
-          if (bootState.value !== 'authenticated' || activeChildId.value !== targetChildId) return;
-          portalRevision.value = saved.revision;
-          setDirtySync(false);
-          dirtySyncFlag.value = false;
-          if (saved.mergedFromConflict) {
-            const currentChild = childrenList.value.find((c) => c.id === targetChildId);
-            applyLocalStateSilently(
-              applyPortalCloudState(state.value, saved.state, currentChild?.nickname)
-            );
-          }
-        })
-        .catch(() => {
-          if (activeChildId.value === targetChildId && bootState.value === 'authenticated') {
-            setDirtySync(true);
-            dirtySyncFlag.value = true;
-          }
-        })
-        .finally(() => {
-          if (activeChildId.value === targetChildId || bootState.value !== 'authenticated') {
-            syncBusy.value = false;
-          }
-        });
+      void triggerCloudSyncNow();
     }, 800);
   },
   { deep: true, immediate: true }
@@ -891,6 +1040,7 @@ async function handleImportJson(
         return { ok: false, error: '当前账号或孩子档案已切换，请重试导入。' };
       }
       portalRevision.value = merged.revision;
+      syncedMutationVersion = mutationVersion;
       setDirtySync(false);
       dirtySyncFlag.value = false;
       const currentChild = childrenList.value.find((c) => c.id === targetChildId);
@@ -937,6 +1087,7 @@ async function handleResyncFromCloud() {
   } catch {
     // 忽略存储异常
   }
+  syncedMutationVersion = mutationVersion;
   setDirtySync(false);
   dirtySyncFlag.value = false;
   const child = childrenList.value.find((c) => c.id === activeChildId.value);

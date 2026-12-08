@@ -21,7 +21,12 @@ import {
   type QuizQuestion,
 } from '../english/quiz.js';
 import { textbookTrackNumbers } from '../english/textbook.js';
-import { DAY_MS, isValidHistoryDate, todayBeijing } from '../english/time.js';
+import {
+  DAY_MS,
+  beijingDayStartAfter,
+  isValidHistoryDate,
+  todayBeijing,
+} from '../english/time.js';
 import {
   id,
   requireAuth,
@@ -39,12 +44,23 @@ export type EnglishAssetsConfig = {
 const kinds = ['listen', 'read', 'speak', 'words'] as const;
 type Kind = (typeof kinds)[number];
 
+export interface EnglishVocabItem {
+  id: string;
+  en: string;
+  zh: string;
+  audio?: string;
+  source?: string;
+  mastered?: boolean;
+  addedAt: string;
+}
+
 interface EnglishProfile {
   grade: number;
   schoolTextbook: string;
   readingSeries: string;
   readingLevel: string;
   schoolLesson?: string;
+  vocabBox?: EnglishVocabItem[];
 }
 
 interface EnglishTask {
@@ -68,6 +84,42 @@ const defaultTasks: EnglishTask[] = [
   { id: 'words', title: '表达积累', minutes: 2, points: 10 },
 ];
 
+const MAX_MERGED_EXPRESSIONS_LEN = 2000;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function mergeDailyExpressions(
+  existing: string,
+  incoming: string,
+  maxLen = MAX_MERGED_EXPRESSIONS_LEN,
+): string {
+  const prev = existing.trim();
+  const next = incoming.trim();
+  if (!prev || prev === next) {
+    return (next || prev).slice(0, maxLen);
+  }
+  const seen = new Set<string>();
+  const mergedLines: string[] = [];
+  for (const raw of [...prev.split(/\r?\n/), ...next.split(/\r?\n/)]) {
+    const line = raw.trim();
+    if (!line || seen.has(line)) continue;
+    seen.add(line);
+    mergedLines.push(line);
+  }
+  const combined = mergedLines.join('\n');
+  if (combined.length <= maxLen) return combined;
+
+  const fitted: string[] = [];
+  let currentLen = 0;
+  for (const line of mergedLines) {
+    const addedLen = fitted.length === 0 ? line.length : line.length + 1;
+    if (currentLen + addedLen > maxLen) break;
+    fitted.push(line);
+    currentLen += addedLen;
+  }
+  return fitted.length > 0 ? fitted.join('\n') : combined.slice(0, maxLen);
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -90,6 +142,48 @@ function requireText(value: unknown, label: string, min = 1, max = 80): string {
   return value.trim();
 }
 
+function normalizeVocabBox(raw: unknown): EnglishVocabItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: EnglishVocabItem[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    const en = typeof item.en === 'string' ? item.en.trim().slice(0, 140) : '';
+    const zh = typeof item.zh === 'string' ? item.zh.trim().slice(0, 140) : '';
+    if (!en || !zh) continue;
+    const key = en.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const idVal =
+      typeof item.id === 'string' && item.id.trim()
+        ? item.id.trim().slice(0, 80)
+        : `vb-${key.replace(/[^a-z0-9]+/g, '-').slice(0, 48)}`;
+    const audio =
+      typeof item.audio === 'string' && item.audio.trim().startsWith('/')
+        ? item.audio.trim().slice(0, 180)
+        : undefined;
+    const source =
+      typeof item.source === 'string' && item.source.trim()
+        ? item.source.trim().slice(0, 80)
+        : undefined;
+    const addedAt =
+      typeof item.addedAt === 'string' && item.addedAt.trim()
+        ? item.addedAt.trim().slice(0, 32)
+        : todayBeijing();
+    out.push({
+      id: idVal,
+      en,
+      zh,
+      ...(audio ? { audio } : {}),
+      ...(source ? { source } : {}),
+      mastered: Boolean(item.mastered),
+      addedAt,
+    });
+    if (out.length >= 150) break;
+  }
+  return out;
+}
+
 function normalizeProfile(raw: unknown, childGrade: number): EnglishProfile {
   const source = isPlainObject(raw) ? raw : {};
   const fallbackGrade =
@@ -104,6 +198,7 @@ function normalizeProfile(raw: unknown, childGrade: number): EnglishProfile {
     rawGrade <= 6
       ? rawGrade
       : fallbackGrade;
+  const vocabBox = normalizeVocabBox(source.vocabBox);
 
   return {
     schoolLesson:
@@ -123,6 +218,7 @@ function normalizeProfile(raw: unknown, childGrade: number): EnglishProfile {
       typeof source.readingLevel === 'string'
         ? source.readingLevel
         : defaultProfile.readingLevel,
+    ...(vocabBox.length > 0 ? { vocabBox } : {}),
   };
 }
 
@@ -304,9 +400,25 @@ async function loadLearningOverview(
     db.englishQuizAttempt.findMany({
       where: { childId, familyId, submittedAt: { not: null } },
       orderBy: [{ submittedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        lessonId: true,
+        submittedAt: true,
+        score: true,
+        questions: true,
+        choices: true,
+      },
     }),
     db.englishQuestionReview.findMany({
       where: { childId, familyId },
+      select: {
+        questionKey: true,
+        sourceAttempt: true,
+        stage: true,
+        dueAt: true,
+        reviewedAt: true,
+        version: true,
+      },
     }),
     db.englishLessonCompletion.findMany({
       where: { childId, familyId },
@@ -329,15 +441,59 @@ async function loadLearningOverview(
   const latest = new Map<
     string,
     {
-      row: (typeof attempts)[number];
-      q: QuizQuestion;
+      attemptId: string;
+      lessonId: string;
+      submittedAtMs: number;
+      skill: QuizQuestion['skill'];
       correct: boolean;
+      question: ReturnType<typeof publicQuestionView> | null;
     }
   >();
-  const lessonLatest = new Map<string, (typeof attempts)[number]>();
+  const lessonLatest = new Map<
+    string,
+    { submittedAtMs: number; score: number | null }
+  >();
+  const lessonAttemptCounts = new Map<string, number>();
+  const lessonLearned = new Map<string, string[]>();
+  for (const row of learnedRows) {
+    const list = lessonLearned.get(row.lessonId) ?? [];
+    list.push(row.kind);
+    lessonLearned.set(row.lessonId, list);
+  }
+
+  const activityDateSet = new Set<string>();
+  for (const row of recentCompletions) {
+    if (row.date >= monthStartKey) activityDateSet.add(row.date);
+  }
+
+  let weekQuizzes = 0;
+  const recentTrend: {
+    id: string;
+    lessonId: string;
+    score: number | null;
+    date: number;
+  }[] = [];
 
   for (const row of attempts) {
-    lessonLatest.set(row.lessonId, row);
+    const submittedAtMs = row.submittedAt!.getTime();
+    lessonLatest.set(row.lessonId, { submittedAtMs, score: row.score });
+    lessonAttemptCounts.set(
+      row.lessonId,
+      (lessonAttemptCounts.get(row.lessonId) ?? 0) + 1,
+    );
+    if (submittedAtMs >= weekStartDate.getTime()) weekQuizzes += 1;
+    if (submittedAtMs >= monthStartDate.getTime()) {
+      activityDateSet.add(todayBeijing(row.submittedAt!));
+    }
+
+    recentTrend.push({
+      id: row.id,
+      lessonId: row.lessonId,
+      score: row.score,
+      date: submittedAtMs,
+    });
+    if (recentTrend.length > 10) recentTrend.shift();
+
     const choices = (isPlainObject(row.choices) ? row.choices : {}) as Record<
       string,
       string
@@ -346,49 +502,59 @@ async function loadLearningOverview(
       ? row.questions
       : []) as unknown as QuizQuestion[];
     for (const q of questions) {
+      const correct = choices[q.id] === q.answer;
       latest.set(questionKey(row.lessonId, q), {
-        row,
-        q,
-        correct: choices[q.id] === q.answer,
+        attemptId: row.id,
+        lessonId: row.lessonId,
+        submittedAtMs,
+        skill: q.skill,
+        correct,
+        question: correct ? null : publicQuestionView(q),
       });
     }
   }
 
   const states = new Map(reviewRows.map((row) => [row.questionKey, row]));
   const pending = [...latest]
-    .filter(([, v]) => !v.correct)
-    .map(([key, { row, q }]) => {
+    .filter(([, v]) => !v.correct && v.question !== null)
+    .map(([key, v]) => {
       const saved = states.get(key);
-      const valid = saved?.sourceAttempt === row.id;
+      const valid = saved?.sourceAttempt === v.attemptId;
       const stage = valid ? saved.stage : 0;
-      const dueAt = valid ? saved.dueAt.getTime() : row.submittedAt!.getTime();
+      const dueAt = valid ? saved.dueAt.getTime() : v.submittedAtMs;
       return {
         key,
-        lessonId: row.lessonId,
-        sourceAttempt: row.id,
+        lessonId: v.lessonId,
+        sourceAttempt: v.attemptId,
         stage,
         dueAt,
         version: saved?.version ?? 0,
-        question: publicQuestionView(q),
+        question: v.question!,
       };
     })
     .filter((item) => item.stage < 4)
     .sort((a, b) => a.dueAt - b.dueAt);
 
+  const pendingByLesson = new Map<string, number>();
+  for (const item of pending) {
+    pendingByLesson.set(
+      item.lessonId,
+      (pendingByLesson.get(item.lessonId) ?? 0) + 1,
+    );
+  }
+
   const lessons = chapters.map((chapter) => {
     const row = lessonLatest.get(chapter.id);
-    const wrong = pending.filter((item) => item.lessonId === chapter.id).length;
+    const wrong = pendingByLesson.get(chapter.id) ?? 0;
     return {
       id: chapter.id,
-      completed: learnedRows
-        .filter((v) => v.lessonId === chapter.id)
-        .map((v) => v.kind),
+      completed: lessonLearned.get(chapter.id) ?? [],
       title: chapter.title,
       unit: chapter.unit,
       lesson: chapter.lesson,
-      testedAt: row?.submittedAt ? row.submittedAt.getTime() : null,
+      testedAt: row ? row.submittedAtMs : null,
       score: row?.score ?? null,
-      attempts: attempts.filter((a) => a.lessonId === chapter.id).length,
+      attempts: lessonAttemptCounts.get(chapter.id) ?? 0,
       pending: wrong,
       status: !row
         ? '待测验'
@@ -400,11 +566,18 @@ async function loadLearningOverview(
 
   const skills = (['词汇听辨', '整句听辨', '课文理解'] as const).map(
     (skill) => {
-      const entries = [...latest.values()].filter((v) => v.q.skill === skill);
+      let total = 0;
+      let correct = 0;
+      for (const v of latest.values()) {
+        if (v.skill === skill) {
+          total += 1;
+          if (v.correct) correct += 1;
+        }
+      }
       return {
         skill,
-        total: entries.length,
-        correct: entries.filter((v) => v.correct).length,
+        total,
+        correct,
       };
     },
   );
@@ -415,18 +588,6 @@ async function loadLearningOverview(
       .map((v) => v.lessonId),
   );
 
-  const activityDateSet = new Set<string>();
-  for (const row of recentCompletions) {
-    if (row.date >= monthStartKey) activityDateSet.add(row.date);
-  }
-  for (const attempt of attempts) {
-    if (
-      attempt.submittedAt &&
-      attempt.submittedAt.getTime() >= monthStartDate.getTime()
-    ) {
-      activityDateSet.add(todayBeijing(attempt.submittedAt));
-    }
-  }
   for (const review of reviewRows) {
     if (
       review.reviewedAt &&
@@ -447,17 +608,10 @@ async function loadLearningOverview(
     activityDates,
     week: {
       tasks: taskCount,
-      quizzes: attempts.filter(
-        (a) => a.submittedAt!.getTime() >= weekStartDate.getTime(),
-      ).length,
+      quizzes: weekQuizzes,
       reviews: reviewCount,
     },
-    trend: attempts.slice(-10).map((a) => ({
-      id: a.id,
-      lessonId: a.lessonId,
-      score: a.score,
-      date: a.submittedAt!.getTime(),
-    })),
+    trend: recentTrend,
     serverTime: nowMs,
   };
 }
@@ -572,6 +726,44 @@ export async function registerEnglishRoutes(
     });
   });
 
+  app.put('/api/english/children/:childId/vocab', async (req) => {
+    const { childId, access } = await requireChild(req);
+    const input = requireObjectBody(req);
+    if (!Array.isArray(input.items)) {
+      throw new AppError(400, '请提供有效的生词卡片列表。');
+    }
+    const vocabBox = normalizeVocabBox(input.items);
+
+    const updatedProfile = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM children WHERE id = ${childId}::uuid FOR UPDATE`;
+      const live = await tx.child.findUniqueOrThrow({
+        where: { id: childId },
+        select: { grade: true, englishProfile: true },
+      });
+      const base = normalizeProfile(live.englishProfile, live.grade);
+      const profile: EnglishProfile = {
+        ...base,
+        vocabBox,
+      };
+      await tx.child.update({
+        where: { id: childId },
+        data: {
+          englishProfile: profile as unknown as Prisma.InputJsonValue,
+          updatedAt: new Date(),
+        },
+      });
+      return profile;
+    });
+
+    return {
+      vocabBox: updatedProfile.vocabBox ?? [],
+      state: await loadEnglishState(db, {
+        ...access.child,
+        englishProfile: updatedProfile as unknown as Record<string, unknown>,
+      }),
+    };
+  });
+
   app.post('/api/english/children/:childId/tasks/:kind', async (req) => {
     const { childId, access } = await requireChild(req);
     const rawKind = (req.params as Record<string, string>).kind ?? '';
@@ -593,6 +785,27 @@ export async function registerEnglishRoutes(
 
     const todayStr = todayBeijing();
     await db.$transaction(async (tx) => {
+      let finalExpressions = expressions;
+      if (kind === 'words') {
+        await tx.$queryRaw`SELECT id FROM children WHERE id = ${childId}::uuid FOR UPDATE`;
+        const existing = await tx.englishCompletion.findUnique({
+          where: {
+            childId_date_kind: { childId, date: todayStr, kind },
+          },
+          select: { expressions: true },
+        });
+        if (
+          existing &&
+          existing.expressions.trim() &&
+          existing.expressions !== expressions
+        ) {
+          finalExpressions = mergeDailyExpressions(
+            existing.expressions,
+            expressions,
+          );
+        }
+      }
+
       await tx.englishCompletion.upsert({
         where: {
           childId_date_kind: { childId, date: todayStr, kind },
@@ -602,11 +815,11 @@ export async function registerEnglishRoutes(
           childId,
           date: todayStr,
           kind,
-          expressions,
+          expressions: finalExpressions,
           source: 'learning',
         },
         update: {
-          expressions,
+          expressions: finalExpressions,
         },
       });
 
@@ -919,39 +1132,126 @@ export async function registerEnglishRoutes(
         await tx.$queryRaw`SELECT id FROM children WHERE id = ${childId}::uuid FOR UPDATE`;
 
         const nowMs = Date.now();
-        const overview = await loadLearningOverview(
-          tx,
-          childId,
-          access.familyId,
-          nowMs,
-        );
-        const item = overview.pending.find((entry) => entry.key === key);
-        if (!item) {
+        const existingReview = await tx.englishQuestionReview.findUnique({
+          where: { childId_questionKey: { childId, questionKey: key } },
+          select: {
+            sourceAttempt: true,
+            stage: true,
+            dueAt: true,
+            version: true,
+          },
+        });
+        if (existingReview && existingReview.stage >= 4) {
           throw new AppError(409, '这道题已经完成或记录已变化，请刷新错题本。');
         }
+
+        const targetAttemptId =
+          existingReview?.sourceAttempt ??
+          (typeof input.sourceAttempt === 'string' &&
+          UUID_PATTERN.test(input.sourceAttempt)
+            ? input.sourceAttempt
+            : null);
+        if (!targetAttemptId) {
+          throw new AppError(409, '这道题已经完成或记录已变化，请刷新错题本。');
+        }
+
+        const attemptRow = await tx.englishQuizAttempt.findFirst({
+          where: {
+            id: targetAttemptId,
+            childId,
+            familyId: access.familyId,
+            submittedAt: { not: null },
+          },
+          select: {
+            id: true,
+            lessonId: true,
+            submittedAt: true,
+            createdAt: true,
+            questions: true,
+            choices: true,
+          },
+        });
+        if (!attemptRow || !attemptRow.submittedAt) {
+          throw new AppError(409, '这道题已经完成或记录已变化，请刷新错题本。');
+        }
+
+        const questions = (Array.isArray(attemptRow.questions)
+          ? attemptRow.questions
+          : []) as unknown as QuizQuestion[];
+        const attemptChoices = (
+          isPlainObject(attemptRow.choices) ? attemptRow.choices : {}
+        ) as Record<string, string>;
+        const q = questions.find(
+          (entry) => questionKey(attemptRow.lessonId, entry) === key,
+        );
+        if (!q || attemptChoices[q.id] === q.answer) {
+          throw new AppError(409, '这道题已经完成或记录已变化，请刷新错题本。');
+        }
+
+        // Check only same-lesson submitted attempts at/after target attempt to detect newer overrides without full-table scan.
+        const laterAttempts = await tx.englishQuizAttempt.findMany({
+          where: {
+            childId,
+            familyId: access.familyId,
+            lessonId: attemptRow.lessonId,
+            submittedAt: { not: null, gte: attemptRow.submittedAt },
+          },
+          orderBy: [{ submittedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            submittedAt: true,
+            createdAt: true,
+            questions: true,
+            choices: true,
+          },
+        });
+        const targetSubmittedMs = attemptRow.submittedAt.getTime();
+        const targetCreatedMs = attemptRow.createdAt.getTime();
+        let laterMatchedCorrect: boolean | null = null;
+        for (const later of laterAttempts) {
+          const lSub = later.submittedAt!.getTime();
+          const lCre = later.createdAt.getTime();
+          const isStrictlyAfter =
+            lSub > targetSubmittedMs ||
+            (lSub === targetSubmittedMs &&
+              (lCre > targetCreatedMs ||
+                (lCre === targetCreatedMs && later.id > attemptRow.id)));
+          if (!isStrictlyAfter) continue;
+          const lQuestions = (Array.isArray(later.questions)
+            ? later.questions
+            : []) as unknown as QuizQuestion[];
+          const lMatch = lQuestions.find(
+            (entry) => questionKey(attemptRow.lessonId, entry) === key,
+          );
+          if (!lMatch) continue;
+          const lChoices = (
+            isPlainObject(later.choices) ? later.choices : {}
+          ) as Record<string, string>;
+          laterMatchedCorrect = lChoices[lMatch.id] === lMatch.answer;
+        }
+        if (laterMatchedCorrect === true) {
+          throw new AppError(409, '这道题已经完成或记录已变化，请刷新错题本。');
+        }
+        if (laterMatchedCorrect === false) {
+          throw new AppError(409, '另一台设备已更新复习记录，请重新加载。');
+        }
+
+        const currentVersion = existingReview?.version ?? 0;
+        const currentStage = existingReview?.stage ?? 0;
+        const currentDueAtMs = existingReview
+          ? existingReview.dueAt.getTime()
+          : targetSubmittedMs;
+
         if (
-          input.sourceAttempt !== item.sourceAttempt ||
+          input.sourceAttempt !== attemptRow.id ||
           !Number.isInteger(input.version) ||
-          input.version !== item.version
+          input.version !== currentVersion
         ) {
           throw new AppError(409, '另一台设备已更新复习记录，请重新加载。');
         }
-        if (item.dueAt > nowMs) {
+        if (currentDueAtMs > nowMs) {
           throw new AppError(409, '本题还没到复习时间，请按计划再来。');
         }
-
-        const row = await tx.englishQuizAttempt.findFirst({
-          where: {
-            id: item.sourceAttempt,
-            childId,
-            familyId: access.familyId,
-          },
-        });
-        if (!row) throw new AppError(404, '找不到这次测验。');
-
-        const questions = row.questions as unknown as QuizQuestion[];
-        const q = questions.find((entry) => entry.id === item.question.id);
-        if (!q) throw new AppError(404, '题目不存在。');
 
         if (
           typeof input.choice !== 'string' ||
@@ -961,30 +1261,24 @@ export async function registerEnglishRoutes(
         }
 
         const correct = input.choice === q.answer;
-        const stage = correct ? item.stage + 1 : 0;
+        const stage = correct ? currentStage + 1 : 0;
         const days = REVIEW_INTERVAL_DAYS[stage]!;
-        const dueAtMs = nowMs + days * DAY_MS;
+        const dueAtDate = beijingDayStartAfter(days, new Date(nowMs));
+        const dueAtMs = dueAtDate.getTime();
 
-        const existingReview = await tx.englishQuestionReview.findUnique({
-          where: { childId_questionKey: { childId, questionKey: key } },
-          select: { version: true },
-        });
         if (existingReview) {
-          if (existingReview.version !== item.version) {
-            throw new AppError(409, '另一台设备已更新复习记录，请重新加载。');
-          }
           const updated = await tx.englishQuestionReview.updateMany({
             where: {
               childId,
               questionKey: key,
-              version: item.version,
+              version: currentVersion,
             },
             data: {
-              sourceAttempt: item.sourceAttempt,
+              sourceAttempt: attemptRow.id,
               stage,
-              dueAt: new Date(dueAtMs),
+              dueAt: dueAtDate,
               reviewedAt: new Date(nowMs),
-              version: item.version + 1,
+              version: currentVersion + 1,
             },
           });
           if (updated.count !== 1) {
@@ -996,11 +1290,11 @@ export async function registerEnglishRoutes(
               familyId: access.familyId,
               childId,
               questionKey: key,
-              sourceAttempt: item.sourceAttempt,
+              sourceAttempt: attemptRow.id,
               stage,
-              dueAt: new Date(dueAtMs),
+              dueAt: dueAtDate,
               reviewedAt: new Date(nowMs),
-              version: item.version + 1,
+              version: currentVersion + 1,
             },
           });
         }

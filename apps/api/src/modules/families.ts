@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
 import {
   familyPatchSchema,
   familyTransferOwnerSchema,
@@ -30,6 +31,12 @@ import { AppError } from './errors.js';
 async function lockFamilyMembers(tx: DbClient, familyId: string) {
   await tx.$queryRaw`SELECT user_id FROM family_members WHERE family_id = ${familyId}::uuid ORDER BY user_id ASC FOR UPDATE`;
 }
+
+const familyCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40).optional(),
+  })
+  .strict();
 
 export type SessionCookieConfig = {
   name: string;
@@ -69,6 +76,58 @@ export async function registerFamilies(
   storage: ImageStorage,
   cookieConfig: SessionCookieConfig,
 ) {
+  app.post('/api/families', async (req, reply) => {
+    const ctx = await requireAuth(req, auth);
+    const input = parse(familyCreateSchema, req.body ?? {});
+
+    const createdFamily = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${ctx.user.id}::uuid FOR UPDATE`;
+      const actor = await tx.user.findUnique({
+        where: { id: ctx.user.id },
+        select: { id: true, email: true, nickname: true },
+      });
+      if (!actor) throw new AppError(401, '账号不存在或会话已失效');
+
+      const familyCount = await tx.familyMember.count({
+        where: { userId: ctx.user.id },
+      });
+      if (familyCount >= 3) {
+        throw new AppError(409, '每位家长最多可加入或创建 3 个家庭');
+      }
+
+      const defaultName = `${(actor.nickname || '家长').trim().slice(0, 36)}的家庭`;
+      const family = await tx.family.create({
+        data: { name: input.name ?? defaultName },
+        select: { id: true, name: true },
+      });
+      const member = await tx.familyMember.create({
+        data: {
+          familyId: family.id,
+          userId: actor.id,
+          role: 'owner',
+        },
+        select: { createdAt: true },
+      });
+
+      return {
+        id: family.id,
+        name: family.name,
+        role: 'owner' as const,
+        members: [
+          {
+            userId: actor.id,
+            email: actor.email,
+            nickname: actor.nickname,
+            role: 'owner' as const,
+            createdAt: member.createdAt.toISOString(),
+          },
+        ],
+      };
+    });
+
+    return reply.code(201).send({ family: createdFamily });
+  });
+
   app.get('/api/families/:familyId', async (req) => {
     const ctx = await requireAuth(req, auth);
     const familyId = id(req, 'familyId');
@@ -145,17 +204,24 @@ export async function registerFamilies(
     return { ok: true, revokedCount: result.count };
   });
 
-  app.post('/api/invites/preview', async (req) => {
-    const input = parse(invitePreviewSchema, req.body);
-    const invite = await validateActiveInvite(db, hashToken(input.token), 410);
-    return {
-      familyId: invite.family.id,
-      familyName: invite.family.name,
-      expiresAt: invite.expiresAt.toISOString(),
-    };
-  });
+  app.post(
+    '/api/invites/preview',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
+      const input = parse(invitePreviewSchema, req.body);
+      const invite = await validateActiveInvite(db, hashToken(input.token), 410);
+      return {
+        familyId: invite.family.id,
+        familyName: invite.family.name,
+        expiresAt: invite.expiresAt.toISOString(),
+      };
+    },
+  );
 
-  app.post('/api/invites/accept', async (req, reply) => {
+  app.post(
+    '/api/invites/accept',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req, reply) => {
     const authCtx = await auth(req);
 
     if (authCtx) {
@@ -345,6 +411,14 @@ export async function registerFamilies(
         data: { parentId: ctx.user.id, updatedAt: new Date() },
       });
 
+      await tx.printJob.updateMany({
+        where: {
+          parentId: targetUserId,
+          childIdRef: { familyId },
+        },
+        data: { parentId: ctx.user.id },
+      });
+
       const deleted = await tx.familyMember.deleteMany({
         where: { familyId, userId: targetUserId, role: 'parent' },
       });
@@ -390,6 +464,14 @@ export async function registerFamilies(
       await tx.child.updateMany({
         where: { familyId, parentId: ctx.user.id },
         data: { parentId: ownerMember.userId, updatedAt: new Date() },
+      });
+
+      await tx.printJob.updateMany({
+        where: {
+          parentId: ctx.user.id,
+          childIdRef: { familyId },
+        },
+        data: { parentId: ownerMember.userId },
       });
 
       const deleted = await tx.familyMember.deleteMany({

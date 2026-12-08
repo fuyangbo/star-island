@@ -315,9 +315,17 @@ export async function registerPaperRoutes(
       where: { id: pageId, paperId },
     });
     if (!page) throw new AppError(404, '页面不存在');
-    const original =
-      parse(z.object({ original: z.literal('1').optional() }), req.query)
-        .original === '1';
+    const query = parse(
+      z.object({
+        original: z.literal('1').optional(),
+        v: z.string().min(1).max(64).optional(),
+        rev: z.string().min(1).max(64).optional(),
+        revision: z.string().min(1).max(64).optional(),
+      }),
+      req.query,
+    );
+    const original = query.original === '1';
+    const hasVersionQuery = Boolean(query.v ?? query.revision ?? query.rev);
     const key = original ? page.originalFilePath : page.processingFilePath;
     if (!key) throw new AppError(404, '图片不存在');
     const path = await storage.file(key);
@@ -331,7 +339,12 @@ export async function registerPaperRoutes(
         .send(createReadStream(path));
     }
     reply.type('image/jpeg');
-    if (!page.rotation) return reply.send(createReadStream(path));
+    if (!page.rotation) {
+      if (hasVersionQuery) {
+        reply.header('Cache-Control', 'private, max-age=300');
+      }
+      return reply.send(createReadStream(path));
+    }
     const data = await storage.exclusive(() =>
       compute<{ base64: string }>({
         op: 'rotate',
@@ -339,6 +352,9 @@ export async function registerPaperRoutes(
         rotation: page.rotation,
       }),
     );
+    if (hasVersionQuery) {
+      reply.header('Cache-Control', 'private, max-age=300');
+    }
     return reply.send(Buffer.from(data.base64, 'base64'));
   });
 
@@ -371,6 +387,7 @@ export async function registerPaperRoutes(
     );
     return reply
       .type('image/jpeg')
+      .header('Cache-Control', 'private, max-age=300')
       .header('X-Content-Type-Options', 'nosniff')
       .send(Buffer.from(data.base64, 'base64'));
   });

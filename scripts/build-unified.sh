@@ -21,6 +21,7 @@ VITE_BASE_PATH=/english/ VITE_API_BASE=/api pnpm --filter @star/english build
 
 echo "==> [3/4] 校验并构建数学整卷错题子模块 (@star/math-paper -> /math-paper/ + /api)..."
 pnpm --filter @star/math-paper typecheck
+pnpm --filter @star/math-paper test
 pnpm vitest run tests/web-client-paths.test.ts
 VITE_BASE_PATH=/math-paper/ VITE_API_BASE=/api pnpm --filter @star/math-paper build
 

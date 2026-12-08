@@ -25,6 +25,7 @@ import {
   isOriginalReader,
   originalReaders,
 } from '../apps/api/src/english/readers';
+import { beijingDayStartAfter } from '../apps/api/src/english/time';
 import { testDatabase } from './support/database';
 
 const origin = 'http://127.0.0.1:5186';
@@ -787,9 +788,11 @@ describe('unified english api routes under /api/english/*', () => {
     expect(rev1.data.correct).toBe(true);
     expect(rev1.data.answer).toBe(q0.answer);
     expect(rev1.data.stage).toBe(1);
-    expect(rev1.data.dueAt).toBeGreaterThanOrEqual(
-      beforeStep1 + 86400000 - 1000,
-    );
+    const expectedDue1 = [
+      beijingDayStartAfter(1, new Date(beforeStep1)).getTime(),
+      beijingDayStartAfter(1, new Date()).getTime(),
+    ];
+    expect(expectedDue1).toContain(rev1.data.dueAt);
 
     // Stale version returns 409
     expect(
@@ -843,9 +846,11 @@ describe('unified english api routes under /api/english/*', () => {
       );
       expect(next.status).toBe(200);
       expect(next.data.stage).toBe(expectedStage);
-      expect(next.data.dueAt).toBeGreaterThanOrEqual(
-        before + expectedDays * 86400000 - 1000,
-      );
+      const expectedDue = [
+        beijingDayStartAfter(expectedDays, new Date(before)).getTime(),
+        beijingDayStartAfter(expectedDays, new Date()).getTime(),
+      ];
+      expect(expectedDue).toContain(next.data.dueAt);
     }
 
     // Wrong review resets stage to 0 (+1d) and stage-4 mastered item leaves pending
@@ -1441,5 +1446,144 @@ describe('unified english api routes under /api/english/*', () => {
       (l) => l.status === '测验达标',
     );
     expect(masteredLessons).toHaveLength(0);
+  });
+
+  it('test_beijingDayStartAfter_same_day_words_merge_and_review_override_after_correct_attempt', async () => {
+    // 1. Beijing calendar-day midnight alignment across late-night and year boundary
+    const lateBeijing = new Date('2026-12-08T15:50:00.000Z'); // 2026-12-08 23:50:00+08:00
+    expect(beijingDayStartAfter(1, lateBeijing).toISOString()).toBe(
+      '2026-12-08T16:00:00.000Z',
+    ); // 2026-12-09 00:00:00+08:00
+    expect(beijingDayStartAfter(3, lateBeijing).toISOString()).toBe(
+      '2026-12-10T16:00:00.000Z',
+    ); // 2026-12-11 00:00:00+08:00
+
+    const yearEndBeijing = new Date('2026-12-30T17:10:00.000Z'); // 2026-12-31 01:10:00+08:00
+    expect(beijingDayStartAfter(3, yearEndBeijing).toISOString()).toBe(
+      '2027-01-02T16:00:00.000Z',
+    ); // 2027-01-03 00:00:00+08:00
+
+    // 2. Same-day multi-lesson `words` check-in merges line-by-line with deduplication and <= 2000 char bound
+    await seedUserWithFamily(
+      'dad-merge-words@example.test',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    const dad = await loginAs('dad-merge-words@example.test', ownerPassword);
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小米', grade: 4 },
+    );
+    const childId = childRes.data.child.id;
+    const base = `/api/english/children/${childId}`;
+
+    const words1 = await authedJson<{
+      totalStars: number;
+      records: { expressions: string }[];
+      lessonRecords: { lessonId: string; completed: string[] }[];
+    }>(dad, 'POST', `${base}/tasks/words`, {
+      expressions: 'feel brave\ngrill hamburgers',
+      bookId: '4a-u1-l3',
+    });
+    expect(words1.status).toBe(200);
+    expect(words1.data.totalStars).toBe(10);
+    expect(words1.data.records[0]?.expressions).toBe(
+      'feel brave\ngrill hamburgers',
+    );
+
+    const words2 = await authedJson<{
+      totalStars: number;
+      records: { expressions: string }[];
+      lessonRecords: { lessonId: string; completed: string[] }[];
+    }>(dad, 'POST', `${base}/tasks/words`, {
+      expressions: 'grill hamburgers\nquiet shelf',
+      bookId: 'library',
+    });
+    expect(words2.status).toBe(200);
+    expect(words2.data.totalStars).toBe(10);
+    expect(words2.data.records[0]?.expressions).toBe(
+      'feel brave\ngrill hamburgers\nquiet shelf',
+    );
+    expect(
+      words2.data.lessonRecords
+        .filter((r) => r.completed.includes('words'))
+        .map((r) => r.lessonId)
+        .sort(),
+    ).toEqual(['4a-u1-l3', 'library']);
+
+    // Repeated submissions up to length cap stay bounded <= 2000 chars without truncation crash
+    for (let i = 0; i < 6; i++) {
+      const chunk = Array.from(
+        { length: 10 },
+        (_, j) => `expr-batch-${i}-item-${j}-${'x'.repeat(18)}`,
+      ).join('\n');
+      const res = await authedJson<{ records: { expressions: string }[] }>(
+        dad,
+        'POST',
+        `${base}/tasks/words`,
+        { expressions: chunk, bookId: '4a-u1-l3' },
+      );
+      expect(res.status).toBe(200);
+      expect(res.data.records[0]!.expressions.length).toBeLessThanOrEqual(2000);
+    }
+
+    // 3. Targeted review check still rejects 409 when a later quiz attempt answered the question correctly
+    const a1 = await authedJson<{ id: string; version: number }>(
+      dad,
+      'POST',
+      `${base}/quizzes`,
+      { lessonId: '4a-u1-l3', requestKey: 'override-check-req-1' },
+    );
+    const a1Row = await env.db.englishQuizAttempt.findUniqueOrThrow({
+      where: { id: a1.data.id },
+    });
+    const a1Questions = a1Row.questions as unknown as QuizQuestion[];
+    const a1Comp = a1Questions.find((q) => q.audio.kind === 'textbook')!;
+    const a1Choices = Object.fromEntries(
+      a1Questions.map((q) => [
+        q.id,
+        q.id === a1Comp.id
+          ? q.options.find((o) => o.id !== q.answer)!.id
+          : q.answer,
+      ]),
+    );
+    await authedJson(dad, 'POST', `${base}/quizzes/${a1.data.id}/submit`, {
+      version: a1.data.version,
+      choices: a1Choices,
+    });
+
+    const a2 = await authedJson<{ id: string; version: number }>(
+      dad,
+      'POST',
+      `${base}/quizzes`,
+      { lessonId: '4a-u1-l3', requestKey: 'override-check-req-2' },
+    );
+    const a2Row = await env.db.englishQuizAttempt.findUniqueOrThrow({
+      where: { id: a2.data.id },
+    });
+    const a2Questions = a2Row.questions as unknown as QuizQuestion[];
+    const a2Comp = a2Questions.find((q) => q.audio.kind === 'textbook')!;
+    const a2Choices = Object.fromEntries(
+      a2Questions.map((q) => [q.id, q.answer]),
+    );
+    await authedJson(dad, 'POST', `${base}/quizzes/${a2.data.id}/submit`, {
+      version: a2.data.version,
+      choices: a2Choices,
+    });
+
+    const staleReviewRes = await authedJson(
+      dad,
+      'POST',
+      `${base}/reviews/${questionKey('4a-u1-l3', a1Comp)}`,
+      {
+        choice: a2Comp.answer,
+        sourceAttempt: a1.data.id,
+        version: 0,
+      },
+    );
+    expect(staleReviewRes.status).toBe(409);
   });
 });

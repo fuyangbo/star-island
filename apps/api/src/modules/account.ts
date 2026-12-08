@@ -126,7 +126,10 @@ export async function registerAccount(
       });
   });
 
-  app.delete('/api/math/papers/:id', async (req) => {
+  app.delete(
+    '/api/math/papers/:id',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
     const ctx = await requireAuth(req, auth);
     const target = id(req);
     const input = parse(deleteConfirmSchema, req.body);

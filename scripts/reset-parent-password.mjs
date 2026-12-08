@@ -19,6 +19,7 @@ export const ARGON2_OPTIONS = {
 };
 
 export const MIN_PASSWORD_LENGTH = 8;
+export const MAX_PASSWORD_LENGTH = 128;
 
 /**
  * 解析命令行参数或环境变量中的 email 与 password。
@@ -58,6 +59,9 @@ export async function resetParentPassword(db, { email, password }) {
   }
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
     throw new Error(`新密码长度不能少于 ${MIN_PASSWORD_LENGTH} 位`);
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    throw new Error(`新密码长度不能超过 ${MAX_PASSWORD_LENGTH} 位`);
   }
 
   const user = await db.user.findUnique({

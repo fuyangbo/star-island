@@ -7,9 +7,15 @@ import {
   lockPaper,
   parse,
   requireAuth,
+  requireChildAccess,
   type AuthResolver,
 } from './context.js';
-import { DAY_MS, todayBeijing } from '../english/time.js';
+import {
+  DAY_MS,
+  beijingDayStart,
+  beijingDayStartAfter,
+  formatBeijingDate,
+} from '../utils/beijingTime.js';
 import { AppError } from './errors.js';
 
 const outcomes = z.enum([
@@ -18,6 +24,16 @@ const outcomes = z.enum([
   'needed_help',
   'skipped',
 ]);
+
+const MASTERED_STAGE = 4;
+
+function masteryStateForStage(
+  stage: number,
+): 'learning' | 'reviewing' | 'mastered' {
+  if (stage <= 0) return 'learning';
+  if (stage >= MASTERED_STAGE) return 'mastered';
+  return 'reviewing';
+}
 
 export async function registerReviews(
   app: FastifyInstance,
@@ -34,13 +50,17 @@ export async function registerReviews(
     const ctx = await requireAuth(req, auth);
     const q = parse(z.object({ childId: z.uuid().optional() }), req.query);
     const familyIds = await getUserFamilyIds(db, ctx.user.id);
-    if (!familyIds.length) return { items: [], recentActivityDates: [] };
+    if (!familyIds.length) {
+      return { items: [], recentActivityDates: [], topErrorReasons: [] };
+    }
 
-    const monthStartDate = new Date(Date.now() - 30 * DAY_MS);
-    const [items, recentEvents] = await Promise.all([
+    const now = new Date();
+    const tomorrowStart = beijingDayStartAfter(1, now);
+    const monthStartDate = new Date(now.getTime() - 30 * DAY_MS);
+    const [items, recentEvents, activeMistakeReasons] = await Promise.all([
       db.reviewSchedule.findMany({
         where: {
-          dueAt: { lte: new Date() },
+          dueAt: { lt: tomorrowStart },
           mistakeIdRef: {
             ...familyOwned(familyIds),
             masteryState: { in: ['learning', 'reviewing'] },
@@ -87,11 +107,38 @@ export async function registerReviews(
         select: { performedAt: true },
         take: 200,
       }),
+      db.mistake.findMany({
+        where: {
+          ...familyOwned(familyIds),
+          masteryState: { in: ['learning', 'reviewing'] },
+          questionIdRef: {
+            paperIdRef: {
+              childId: q.childId,
+              childIdRef: { familyId: { in: familyIds } },
+            },
+          },
+        },
+        select: { errorReasons: true },
+        take: 200,
+      }),
     ]);
 
     const recentActivityDates = [
-      ...new Set(recentEvents.map((ev) => todayBeijing(ev.performedAt))),
+      ...new Set(recentEvents.map((ev) => formatBeijingDate(ev.performedAt))),
     ].sort();
+
+    const reasonCounts = new Map<string, number>();
+    for (const row of activeMistakeReasons) {
+      for (const reason of row.errorReasons ?? []) {
+        const clean = reason.trim();
+        if (!clean || clean === '待明确') continue;
+        reasonCounts.set(clean, (reasonCounts.get(clean) ?? 0) + 1);
+      }
+    }
+    const topErrorReasons = [...reasonCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([reason, count]) => ({ reason, count }));
 
     return {
       items: items.map((s) => ({
@@ -102,6 +149,7 @@ export async function registerReviews(
         questionNo: s.mistakeIdRef.questionIdRef.questionNo,
         paperId: s.mistakeIdRef.questionIdRef.paperId,
         title: s.mistakeIdRef.questionIdRef.paperIdRef.title,
+        errorReasons: s.mistakeIdRef.errorReasons ?? [],
         cleanReady: s.mistakeIdRef.questionIdRef.printableStatus === 'ready',
         stemText:
           s.mistakeIdRef.questionIdRef.printableStatus === 'ready'
@@ -109,7 +157,49 @@ export async function registerReviews(
             : null,
       })),
       recentActivityDates,
+      topErrorReasons,
     };
+  });
+
+  app.post('/api/math/reviews/snooze', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const input = parse(
+      z
+        .object({
+          childId: z.uuid(),
+          days: z.number().int().min(1).max(7).default(1),
+        })
+        .strict(),
+      req.body,
+    );
+    return db.$transaction(async (tx) => {
+      const access = await requireChildAccess(tx, ctx.user.id, input.childId);
+      const now = new Date();
+      const tomorrowStart = beijingDayStartAfter(1, now);
+      const nextDueAt = beijingDayStartAfter(input.days, now);
+      const result = await tx.reviewSchedule.updateMany({
+        where: {
+          dueAt: { lt: tomorrowStart },
+          mistakeIdRef: {
+            masteryState: { in: ['learning', 'reviewing'] },
+            questionIdRef: {
+              paperIdRef: {
+                childId: input.childId,
+                childIdRef: { familyId: access.familyId },
+              },
+            },
+          },
+        },
+        data: {
+          dueAt: nextDueAt,
+          updatedAt: now,
+        },
+      });
+      return {
+        snoozedCount: result.count,
+        nextDueAt: nextDueAt.toISOString(),
+      };
+    });
   });
 
   app.get('/api/math/mistakes/:id', async (req) => {
@@ -197,7 +287,8 @@ export async function registerReviews(
         s.dueAt.toISOString() !== input.expectedDueAt
       )
         throw new AppError(409, '复习安排已更新，请刷新');
-      if (s.dueAt.getTime() > Date.now())
+      const now = new Date();
+      if (s.dueAt.getTime() >= beijingDayStartAfter(1, now).getTime())
         throw new AppError(409, '尚未到复习时间');
       const correct = input.outcome === 'independent_correct';
       const stage = correct
@@ -206,7 +297,7 @@ export async function registerReviews(
           ? s.stage
           : 0;
       const days = correct ? ([3, 4, 14, 365][s.stage] ?? 365) : 1;
-      const dueAt = new Date(Date.now() + days * 86400000);
+      const dueAt = beijingDayStartAfter(days, now);
       await tx.reviewEvent.create({
         data: {
           mistakeId: mid,
@@ -222,21 +313,21 @@ export async function registerReviews(
           stage,
           dueAt,
           lastOutcome: input.outcome,
-          updatedAt: new Date(),
+          updatedAt: now,
         },
       });
       await tx.mistake.update({
         where: { id: mid },
         data: {
           masteryState:
-            stage === 4
+            stage === MASTERED_STAGE
               ? 'mastered'
               : correct
                 ? 'reviewing'
                 : input.outcome === 'skipped'
                   ? m.masteryState
                   : 'learning',
-          updatedAt: new Date(),
+          updatedAt: now,
         },
       });
       return { ok: true, replayed: false };
@@ -251,9 +342,13 @@ export async function registerReviews(
         .strict(),
       req.body,
     );
+    const now = new Date();
+    const alignedDueAt = beijingDayStart(new Date(input.dueAt));
+    const todayStart = beijingDayStart(now);
+    const maxDueAt = beijingDayStartAfter(366, now);
     if (
-      new Date(input.dueAt).getTime() < Date.now() - 60000 ||
-      new Date(input.dueAt).getTime() > Date.now() + 366 * 86400000
+      alignedDueAt.getTime() < todayStart.getTime() ||
+      alignedDueAt.getTime() > maxDueAt.getTime()
     )
       throw new AppError(400, '请选择未来一年内的复习时间');
     const mid = id(req);
@@ -267,13 +362,22 @@ export async function registerReviews(
         : null;
       if (!m) throw new AppError(404, '错题不存在');
       await lockPaper(tx, m.questionIdRef.paperId);
+      const schedule = await tx.reviewSchedule.findUnique({
+        where: { mistakeId: m.id },
+      });
+      if (!schedule) throw new AppError(404, '复习安排不存在');
       await tx.reviewSchedule.update({
         where: { mistakeId: m.id },
-        data: { dueAt: new Date(input.dueAt), updatedAt: new Date() },
+        data: { dueAt: alignedDueAt, updatedAt: now },
       });
       await tx.mistake.update({
         where: { id: m.id },
-        data: { masteryState: input.paused ? 'paused' : 'reviewing' },
+        data: {
+          masteryState: input.paused
+            ? 'paused'
+            : masteryStateForStage(schedule.stage),
+          updatedAt: now,
+        },
       });
       return { ok: true };
     });

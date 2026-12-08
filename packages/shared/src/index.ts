@@ -301,3 +301,13 @@ export type MistakeView = {
 };
 
 export type Bbox = z.infer<typeof bboxSchema>;
+
+export {
+  SHARED_EYECARE_KEY,
+  DEFAULT_LEGACY_EYECARE_KEYS,
+  readSharedEyeCare,
+  writeSharedEyeCare,
+  applyEyeCareClass,
+  subscribeEyeCareSync,
+} from './eyeCare.js';
+export type { MinimalStorage } from './eyeCare.js';

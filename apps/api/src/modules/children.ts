@@ -99,7 +99,10 @@ export async function registerChildren(
     return { child: toUnifiedChild(row) };
   });
 
-  app.delete('/api/children/:childId', async (req) => {
+  app.delete(
+    '/api/children/:childId',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
     const ctx = await requireAuth(req, auth);
     const childId = id(req, 'childId');
     const access = await requireChildAccess(db, ctx.user.id, childId);

@@ -1247,4 +1247,204 @@ describe('unified auth, 30d sliding session, csrf, family & children', () => {
       true,
     );
   });
+
+  it('test_zero_family_self_healing_creation_limit_3_and_print_job_reassignment_on_leave_or_remove', async () => {
+    const { user: dad, family: famA } = await seedOwner(
+      'm03-dad@example.test',
+      '甲爸',
+      '主家庭A',
+    );
+    const { user: mom, family: famB } = await seedOwner(
+      'm03-mom@example.test',
+      '妈妈',
+      '妈妈原家B',
+    );
+
+    const dadLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { origin },
+      payload: { email: dad.email, password },
+    });
+    const dadCookie = cookiePair(dadLogin);
+    const dadCsrf = dadLogin.json().csrfToken as string;
+
+    const momLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { origin },
+      payload: { email: mom.email, password },
+    });
+    const momCookie = cookiePair(momLogin);
+    const momCsrf = momLogin.json().csrfToken as string;
+
+    // Unauthenticated POST /api/families -> 401
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/families',
+          headers: { origin },
+          payload: { name: '未登录家' },
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    // Put dad into 0-family state (simulating all memberships removed)
+    await env.db.familyMember.deleteMany({ where: { userId: dad.id } });
+    const zeroMe = await app.inject({
+      url: '/api/auth/me',
+      headers: { cookie: dadCookie },
+    });
+    expect(zeroMe.json().families).toHaveLength(0);
+
+    // 1st family created with default name (0 -> 1) -> self-heals child creation
+    const create1 = await app.inject({
+      method: 'POST',
+      url: '/api/families',
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+      payload: {},
+    });
+    expect(create1.statusCode).toBe(201);
+    const healedFamId = create1.json().family.id as string;
+    expect(create1.json().family.name).toBe('甲爸的家庭');
+    expect(create1.json().family.role).toBe('owner');
+    expect(create1.json().family.members[0].userId).toBe(dad.id);
+
+    const childAfterHeal = await app.inject({
+      method: 'POST',
+      url: '/api/children',
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+      payload: { nickname: '自愈娃', grade: 4 },
+    });
+    expect(childAfterHeal.statusCode).toBe(201);
+    const childAId = childAfterHeal.json().child.id as string;
+
+    // 2nd and 3rd families succeed; 4th family hits < 3 limit (409)
+    const create2 = await app.inject({
+      method: 'POST',
+      url: '/api/families',
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+      payload: { name: '二宝小屋' },
+    });
+    expect(create2.statusCode).toBe(201);
+    expect(create2.json().family.name).toBe('二宝小屋');
+
+    const create3 = await app.inject({
+      method: 'POST',
+      url: '/api/families',
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+      payload: { name: '三宝之家' },
+    });
+    expect(create3.statusCode).toBe(201);
+
+    const create4 = await app.inject({
+      method: 'POST',
+      url: '/api/families',
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+      payload: { name: '超限第四家' },
+    });
+    expect(create4.statusCode).toBe(409);
+
+    // Mom joins dad's healed family, owns printJob in healedFamId AND printJob in her own famB
+    const inv1 = await app.inject({
+      method: 'POST',
+      url: `/api/families/${healedFamId}/invites`,
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+    });
+    expect(inv1.statusCode).toBe(201);
+
+    const join1 = await app.inject({
+      method: 'POST',
+      url: '/api/invites/accept',
+      headers: { origin, cookie: momCookie, 'x-csrf-token': momCsrf },
+      payload: { token: inv1.json().token },
+    });
+    expect(join1.statusCode).toBe(200);
+
+    const childBRes = await app.inject({
+      method: 'POST',
+      url: '/api/children',
+      headers: { origin, cookie: momCookie, 'x-csrf-token': momCsrf },
+      payload: { familyId: famB.id, nickname: 'B家娃', grade: 3 },
+    });
+    expect(childBRes.statusCode).toBe(201);
+    const childBId = childBRes.json().child.id as string;
+
+    const jobA1 = await env.db.printJob.create({
+      data: {
+        parentId: mom.id,
+        childId: childAId,
+        title: 'A家打印单1',
+        questionIds: [],
+      },
+    });
+    const jobB = await env.db.printJob.create({
+      data: {
+        parentId: mom.id,
+        childId: childBId,
+        title: 'B家打印单',
+        questionIds: [],
+      },
+    });
+
+    // Mom leaves healedFamId -> jobA1 reassigned to dad (owner), jobB stays owned by mom
+    const leaveRes = await app.inject({
+      method: 'POST',
+      url: `/api/families/${healedFamId}/leave`,
+      headers: { origin, cookie: momCookie, 'x-csrf-token': momCsrf },
+    });
+    expect(leaveRes.statusCode).toBe(200);
+    expect(
+      (await env.db.printJob.findUniqueOrThrow({ where: { id: jobA1.id } }))
+        .parentId,
+    ).toBe(dad.id);
+    expect(
+      (await env.db.printJob.findUniqueOrThrow({ where: { id: jobB.id } }))
+        .parentId,
+    ).toBe(mom.id);
+
+    // Mom rejoins healedFamId, creates another printJob, then dad removes mom -> jobA2 reassigned to dad
+    const inv2 = await app.inject({
+      method: 'POST',
+      url: `/api/families/${healedFamId}/invites`,
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+    });
+    expect(inv2.statusCode).toBe(201);
+    const join2 = await app.inject({
+      method: 'POST',
+      url: '/api/invites/accept',
+      headers: { origin, cookie: momCookie, 'x-csrf-token': momCsrf },
+      payload: { token: inv2.json().token },
+    });
+    expect(join2.statusCode).toBe(200);
+
+    const jobA2 = await env.db.printJob.create({
+      data: {
+        parentId: mom.id,
+        childId: childAId,
+        title: 'A家打印单2',
+        questionIds: [],
+      },
+    });
+
+    const removeRes = await app.inject({
+      method: 'POST',
+      url: `/api/families/${healedFamId}/members/${mom.id}/remove`,
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+    });
+    expect(removeRes.statusCode).toBe(200);
+    expect(
+      (await env.db.printJob.findUniqueOrThrow({ where: { id: jobA2.id } }))
+        .parentId,
+    ).toBe(dad.id);
+
+    // Even if mom's user row is subsequently deleted, healedFamId print jobs survive cleanly
+    await env.db.user.delete({ where: { id: mom.id } });
+    expect(
+      await env.db.printJob.count({ where: { id: { in: [jobA1.id, jobA2.id] } } }),
+    ).toBe(2);
+    // Unused seeded famA keeps test isolation clean
+    expect(famA.id).toBeTruthy();
+  });
 });

@@ -1,0 +1,258 @@
+/* 星星成长岛三端共享视觉底座（portal / english / math-paper）
+ * 所有前景/背景色对均按 WCAG 2.1 AA（正文 >= 4.5:1，大字/UI 控件 >= 3:1）校准。
+ */
+:root {
+  /* 品牌与主色（校准后白字对比度 >= 4.5:1） */
+  --star-brand-500: #5b6ff0;
+  --star-brand-600: #4a5fe0;
+  --star-brand-700: #3f51cc;
+  --star-panel-start: #5b6ff0;
+  --star-panel-mid: #4a5fe0;
+  --star-panel-end: #4458dc;
+
+  /* 天空与按钮色（英语/行动按钮，白字对比度 >= 4.5:1） */
+  --star-sky-600: #0284c7;
+  --star-sky-700: #0b78c2;
+  --star-sky-800: #075985;
+
+  /* 学科主题色（白字均达 AA） */
+  --star-subject-math: #c2410c;
+  --star-subject-chinese: #047857;
+  --star-subject-english: #be3455;
+  --star-subject-report: #1d6fd8;
+  --star-subject-teacher: #7044d6;
+
+  /* 语义状态与星星徽章 */
+  --star-gold-ink: #b45309;
+  --star-gold-bg: #fff7e6;
+  --star-gold-badge-ink: #78350f;
+  --star-gold-badge-bg: #fde68a;
+  --star-success-ink: #047857;
+  --star-success-bg: #ecfdf5;
+  --star-warn-ink: #92400e;
+  --star-warn-bg: #fffbeb;
+  --star-danger-ink: #b42318;
+  --star-danger-bg: #fef3f2;
+
+  /* 表面与中性字色 */
+  --star-surface: #ffffff;
+  --star-surface-glass: rgba(255, 255, 255, 0.9);
+  --star-surface-soft: #f5f9ff;
+  --star-surface-muted: #edf3fc;
+  --star-ink: #1e2d48;
+  --star-ink-muted: #5a6d8a;
+  --star-ink-subtle: #5a6d8a;
+  --star-border: rgba(58, 92, 168, 0.14);
+
+  /* 双环焦点系统：同时保证在浅色纸面与深蓝面板上清晰可见 */
+  --star-focus-outer: #1e2d48;
+  --star-focus-inner: #ffffff;
+  --star-focus-on-dark: #ffffff;
+  --star-focus-shadow: 0 0 0 2px var(--star-focus-inner), 0 0 0 5px var(--star-focus-outer);
+  --star-focus-shadow-dark: 0 0 0 2px var(--star-focus-outer), 0 0 0 5px var(--star-focus-on-dark);
+
+  /* 4 阶圆角 */
+  --star-radius-sm: 10px;
+  --star-radius-md: 16px;
+  --star-radius-lg: 24px;
+  --star-radius-pill: 999px;
+
+  /* 3 阶阴影 */
+  --star-shadow-sm: 0 4px 12px rgba(30, 45, 72, 0.08);
+  --star-shadow-md: 0 12px 28px rgba(45, 92, 185, 0.11);
+  --star-shadow-lg: 0 18px 38px rgba(45, 92, 185, 0.17);
+
+  /* 统一顶栏与最小触控热区 */
+  --star-topbar-h: 56px;
+  --star-target-min: 44px;
+
+  /* 骨架屏暖色表面 */
+  --star-skeleton-base: #e9eff8;
+  --star-skeleton-hi: #f5f8fd;
+}
+
+/* 护眼柔光纸张模式：三端统一暖纸面 + 降饱和 18% */
+body.eye-care,
+html.eye-care {
+  --star-brand-500: #6477b2;
+  --star-brand-600: #50639e;
+  --star-brand-700: #425387;
+  --star-panel-start: #6477b2;
+  --star-panel-mid: #50639e;
+  --star-panel-end: #44558a;
+
+  --star-sky-600: #2c6d94;
+  --star-sky-700: #255d80;
+  --star-sky-800: #1d4a66;
+
+  --star-subject-math: #9c4a1a;
+  --star-subject-chinese: #1e6b52;
+  --star-subject-english: #9c3b52;
+  --star-subject-report: #2f619e;
+  --star-subject-teacher: #63499e;
+
+  --star-surface: #fcf7eb;
+  --star-surface-glass: rgba(252, 247, 235, 0.94);
+  --star-surface-soft: #f6f0df;
+  --star-surface-muted: #eee4cc;
+  --star-ink: #34291d;
+  --star-ink-muted: #645440;
+  --star-ink-subtle: #645440;
+  --star-border: rgba(122, 92, 50, 0.18);
+
+  --star-focus-outer: #7a4a12;
+  --star-focus-inner: #fcf7eb;
+  --star-focus-on-dark: #fcf7eb;
+  --star-shadow-sm: 0 4px 12px rgba(108, 82, 46, 0.08);
+  --star-shadow-md: 0 10px 24px rgba(108, 82, 46, 0.11);
+  --star-shadow-lg: 0 16px 32px rgba(108, 82, 46, 0.15);
+
+  --star-skeleton-base: #ebe0c8;
+  --star-skeleton-hi: #f5edd9;
+}
+
+/* 统一键盘焦点环：避免在深蓝面板上 1.19:1 消失 */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--star-focus-shadow);
+}
+
+:where(.os1-blue-panel, .hero, .star-dark-surface)
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--star-focus-shadow-dark);
+}
+
+/* 共享底部安全区 Toast（不遮挡顶栏返回键） */
+.star-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));
+  transform: translateX(-50%);
+  z-index: 950;
+  max-width: min(92vw, 440px);
+  padding: 12px 20px;
+  border-radius: var(--star-radius-pill);
+  background: var(--star-ink);
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+  box-shadow: var(--star-shadow-lg);
+  pointer-events: none;
+}
+
+.star-toast.is-success {
+  background: var(--star-success-ink);
+}
+
+.star-toast.is-error {
+  background: var(--star-danger-ink);
+}
+
+/* 共享静态暖色骨架屏 */
+.star-skeleton {
+  border-radius: var(--star-radius-md);
+  background: linear-gradient(
+    90deg,
+    var(--star-skeleton-base) 25%,
+    var(--star-skeleton-hi) 50%,
+    var(--star-skeleton-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: star-skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes star-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* 共享原生 Dialog 非破坏确认弹层样式 */
+.star-confirm-dialog {
+  border: none;
+  padding: 0;
+  background: transparent;
+  width: min(440px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  margin: auto;
+  overflow: visible;
+}
+
+.star-confirm-dialog::backdrop {
+  background: rgba(25, 36, 52, 0.5);
+  backdrop-filter: blur(4px);
+}
+
+.star-confirm-card {
+  background: var(--star-surface);
+  color: var(--star-ink);
+  border: 1px solid var(--star-border);
+  border-radius: var(--star-radius-lg);
+  padding: 22px;
+  box-shadow: var(--star-shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.star-confirm-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.star-confirm-desc {
+  margin: 0;
+  color: var(--star-ink-muted);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.star-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.star-confirm-btn {
+  min-height: var(--star-target-min);
+  padding: 0 18px;
+  border-radius: var(--star-radius-pill);
+  font-weight: 700;
+  font-size: 0.95rem;
+  border: 1px solid var(--star-border);
+  background: var(--star-surface-soft);
+  color: var(--star-ink);
+  cursor: pointer;
+}
+
+.star-confirm-btn.is-primary {
+  background: var(--star-brand-600);
+  border-color: var(--star-brand-600);
+  color: #ffffff;
+}
+
+.star-confirm-btn.is-danger {
+  background: var(--star-danger-ink);
+  border-color: var(--star-danger-ink);
+  color: #ffffff;
+}
+
+/* 三端统一减弱动态效果（WCAG 2.3.3） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

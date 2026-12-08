@@ -7,6 +7,10 @@ import {
   mergePortalStates,
   type PortalCloudState,
 } from '../apps/api/src/portal/merge';
+import {
+  DIRTY_SYNC_KEY,
+  shouldMergeLocalPortalState,
+} from '../apps/portal/src/utils/authClient';
 import { testDatabase } from './support/database';
 
 const origin = 'http://127.0.0.1:5186';
@@ -750,5 +754,143 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       valueOf: '云端原型同名笔记',
       toString: '客户端原型同名笔记',
     });
+  });
+
+  it('test_clean_boot_reads_cloud_without_rollback_and_dirty_boot_merges_offline_progress', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-boot@test.local',
+      '爸爸',
+      '小米家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小米',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-boot@test.local', ownerPassword);
+
+    // Device A initially synced 2 favorites, 1 note, and grade 4 (revision 1)
+    const deviceAStaleLocal: PortalCloudState = {
+      currentGrade: 4,
+      totalStars: 5,
+      teacherRoundsCompleted: 1,
+      completedLevels: {
+        'bal-1': {
+          completedAt: '2026-12-04',
+          attempts: 1,
+          starsEarned: 2,
+        },
+      },
+      chinese: {
+        completedStoryIds: ['walking-tree'],
+        storyNotes: { 'walking-tree': '旧笔记' },
+        favoriteSentences: ['春天的校园', '雨中奔跑'],
+        readingDates: ['2026-12-04'],
+      },
+      dailyPlayDates: ['2026-12-04'],
+      preferences: { soundEnabled: true, eyeCareMode: false },
+    };
+    const put1 = await authedJson<{ revision: number }>(
+      session,
+      'PUT',
+      `/api/portal/children/${child.id}/state`,
+      { baseRevision: 0, state: deviceAStaleLocal },
+    );
+    expect(put1.status).toBe(200);
+    expect(put1.data.revision).toBe(1);
+
+    // Device B explicitly deleted 1 favorite, cleared story note, and switched to grade 5 (revision 2)
+    const deviceBUpdated: PortalCloudState = {
+      ...deviceAStaleLocal,
+      currentGrade: 5,
+      chinese: {
+        ...deviceAStaleLocal.chinese,
+        storyNotes: {},
+        favoriteSentences: ['春天的校园'],
+      },
+    };
+    const put2 = await authedJson<{ revision: number }>(
+      session,
+      'PUT',
+      `/api/portal/children/${child.id}/state`,
+      { baseRevision: 1, state: deviceBUpdated },
+    );
+    expect(put2.status).toBe(200);
+    expect(put2.data.revision).toBe(2);
+
+    const cached = {
+      userId: dad.id,
+      nickname: '爸爸',
+      activeChildId: child.id,
+      childName: '小米',
+    };
+    const createMemoryStore = (init: Record<string, string> = {}) => {
+      const m = new Map(Object.entries(init));
+      return {
+        getItem: (k: string) => m.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          m.set(k, v);
+        },
+        removeItem: (k: string) => {
+          m.delete(k);
+        },
+      };
+    };
+
+    // Clean boot on Device A must choose GET /state instead of POST /merge, preventing removed favorite/note rollback
+    const cleanStore = createMemoryStore();
+    expect(
+      shouldMergeLocalPortalState(cached, dad.id, child.id, cleanStore),
+    ).toBe(false);
+
+    const cleanRead = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'GET', `/api/portal/children/${child.id}/state`);
+    expect(cleanRead.status).toBe(200);
+    expect(cleanRead.data.revision).toBe(2);
+    expect(cleanRead.data.state.currentGrade).toBe(5);
+    expect(cleanRead.data.state.chinese.favoriteSentences).toEqual([
+      '春天的校园',
+    ]);
+    expect(cleanRead.data.state.chinese.storyNotes).toEqual({});
+
+    // Offline mutation on Device A sets DIRTY_SYNC_KEY='1' -> next boot runs POST /merge and preserves both sides
+    const dirtyStore = createMemoryStore({ [DIRTY_SYNC_KEY]: '1' });
+    expect(
+      shouldMergeLocalPortalState(cached, dad.id, child.id, dirtyStore),
+    ).toBe(true);
+
+    const offlineProgress: PortalCloudState = {
+      ...deviceAStaleLocal,
+      totalStars: 8,
+      completedLevels: {
+        ...deviceAStaleLocal.completedLevels,
+        'pot-1': {
+          completedAt: '2026-12-05',
+          attempts: 1,
+          starsEarned: 3,
+        },
+      },
+      dailyPlayDates: ['2026-12-04', '2026-12-05'],
+    };
+    const dirtyMerge = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: offlineProgress,
+    });
+    expect(dirtyMerge.status).toBe(200);
+    expect(dirtyMerge.data.revision).toBe(3);
+    expect(dirtyMerge.data.state.completedLevels['pot-1']).toEqual({
+      completedAt: '2026-12-05',
+      attempts: 1,
+      starsEarned: 3,
+    });
+    expect(dirtyMerge.data.state.totalStars).toBeGreaterThanOrEqual(8);
   });
 });

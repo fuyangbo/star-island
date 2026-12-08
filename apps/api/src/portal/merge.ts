@@ -13,6 +13,7 @@ export interface PortalChineseState {
   storyNotes: Record<string, string>;
   favoriteSentences: string[];
   readingDates: string[];
+  sentenceImitations?: Record<string, string>;
 }
 
 export interface PortalPreferences {
@@ -95,6 +96,14 @@ const chineseStateSchema = z
         '金句收藏内容超出上限',
       ),
     readingDates: z.array(dateStringSchema).max(2000),
+    sentenceImitations: z
+      .record(safeKeySchema, z.string().max(400))
+      .refine((items) => {
+        const entries = Object.entries(items);
+        if (entries.length > 100) return false;
+        return entries.reduce((sum, [, text]) => sum + text.length, 0) <= 20_000;
+      }, '仿写作品内容超出上限')
+      .optional(),
   })
   .strict();
 
@@ -202,6 +211,17 @@ export function normalizePortalCloudState(
     }
   }
 
+  const sentenceImitations: Record<string, string> = {};
+  if (state.chinese.sentenceImitations) {
+    for (const [key, text] of Object.entries(state.chinese.sentenceImitations)) {
+      if (!isSafeKey(key)) continue;
+      const trimmed = text.trim();
+      if (trimmed) {
+        setSafeOwnProperty(sentenceImitations, key, trimmed);
+      }
+    }
+  }
+
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
     totalStars: state.totalStars,
@@ -212,6 +232,9 @@ export function normalizePortalCloudState(
       storyNotes,
       favoriteSentences: dedupeStrings(state.chinese.favoriteSentences),
       readingDates: dedupeSortedDates(state.chinese.readingDates),
+      ...(Object.keys(sentenceImitations).length > 0
+        ? { sentenceImitations }
+        : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -304,6 +327,26 @@ export function mergePortalStates(
     recomputedFloorStars,
   );
 
+  const sentenceImitations: Record<string, string> = {};
+  const imitationKeys = new Set([
+    ...Object.keys(cloud.chinese.sentenceImitations ?? {}),
+    ...Object.keys(incoming.chinese.sentenceImitations ?? {}),
+  ]);
+  for (const key of imitationKeys) {
+    if (!isSafeKey(key)) continue;
+    const cloudVal = (
+      getOwnRecordValue(cloud.chinese.sentenceImitations ?? {}, key) ?? ''
+    ).trim();
+    const incomingVal = (
+      getOwnRecordValue(incoming.chinese.sentenceImitations ?? {}, key) ?? ''
+    ).trim();
+    if (incomingVal) {
+      setSafeOwnProperty(sentenceImitations, key, incomingVal);
+    } else if (cloudVal) {
+      setSafeOwnProperty(sentenceImitations, key, cloudVal);
+    }
+  }
+
   return {
     currentGrade: incoming.currentGrade,
     totalStars,
@@ -314,6 +357,9 @@ export function mergePortalStates(
       storyNotes,
       favoriteSentences,
       readingDates,
+      ...(Object.keys(sentenceImitations).length > 0
+        ? { sentenceImitations }
+        : {}),
     },
     dailyPlayDates,
     preferences: {
