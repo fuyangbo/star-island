@@ -21,6 +21,39 @@ const LEGACY_HOSTS: Record<keyof SubjectLinks, string> = {
   mathMistakes: 'math.7niao.top'
 };
 
+/** 单条金句微仿写的字数上限（后端单条上限 400，这里更克制以便孩子专注写短句） */
+export const MAX_SENTENCE_IMITATION_LENGTH = 200;
+/** 仿写作品最多条数（与后端 portal_states 校验上限保持一致） */
+export const MAX_SENTENCE_IMITATION_COUNT = 100;
+const UNSAFE_IMITATION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function cleanImitationKey(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const key = raw.trim().slice(0, 64);
+  return key && !UNSAFE_IMITATION_KEYS.has(key) ? key : '';
+}
+
+/**
+ * 规整仿写作品映射：去掉空值与危险键、限制单条长度与总条数；无有效内容时返回 undefined。
+ */
+export function normalizeSentenceImitations(
+  raw: unknown
+): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, string> = {};
+  let count = 0;
+  for (const [rawKey, rawValue] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= MAX_SENTENCE_IMITATION_COUNT) break;
+    const key = cleanImitationKey(rawKey);
+    if (!key || typeof rawValue !== 'string') continue;
+    const text = rawValue.trim().slice(0, MAX_SENTENCE_IMITATION_LENGTH);
+    if (!text) continue;
+    result[key] = text;
+    count += 1;
+  }
+  return count > 0 ? result : undefined;
+}
+
 export function createDefaultChineseState(): ChineseReadingState {
   return {
     completedStoryIds: [],
@@ -212,6 +245,55 @@ export function toggleFavoriteSentence(state: StarIslandState, title: string): S
   };
 }
 
+/**
+ * 保存（或覆盖）孩子对某条金句的微仿写；空白内容等同于删除。
+ */
+export function saveSentenceImitation(
+  state: StarIslandState,
+  title: string,
+  text: string
+): StarIslandState {
+  const key = cleanImitationKey(title);
+  if (!key) return state;
+  const cleaned = text.trim().slice(0, MAX_SENTENCE_IMITATION_LENGTH);
+  if (!cleaned) return removeSentenceImitation(state, title);
+  const current = state.chinese.sentenceImitations ?? {};
+  if (current[key] === cleaned) return state;
+  if (!(key in current) && Object.keys(current).length >= MAX_SENTENCE_IMITATION_COUNT) {
+    return state;
+  }
+  return {
+    ...state,
+    chinese: {
+      ...state.chinese,
+      sentenceImitations: { ...current, [key]: cleaned }
+    }
+  };
+}
+
+/**
+ * 删除某条金句的微仿写；清空后不再保留空的 sentenceImitations 字段。
+ */
+export function removeSentenceImitation(
+  state: StarIslandState,
+  title: string
+): StarIslandState {
+  const key = cleanImitationKey(title);
+  const current = state.chinese.sentenceImitations;
+  if (!key || !current || !(key in current)) return state;
+  const rest: Record<string, string> = {};
+  for (const [k, v] of Object.entries(current)) {
+    if (k !== key) rest[k] = v;
+  }
+  const nextChinese: ChineseReadingState = { ...state.chinese };
+  if (Object.keys(rest).length > 0) {
+    nextChinese.sentenceImitations = rest;
+  } else {
+    delete nextChinese.sentenceImitations;
+  }
+  return { ...state, chinese: nextChinese };
+}
+
 export function updateSubjectLinks(
   state: StarIslandState,
   links: Partial<SubjectLinks>
@@ -276,11 +358,13 @@ function parseChineseState(raw: unknown): ChineseReadingState {
       }
     }
   }
+  const sentenceImitations = normalizeSentenceImitations(obj.sentenceImitations);
   return {
     completedStoryIds,
     storyNotes,
     favoriteSentences,
-    readingDates
+    readingDates,
+    ...(sentenceImitations ? { sentenceImitations } : {})
   };
 }
 
@@ -473,6 +557,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     )
   ).slice(0, 200);
 
+  const sentenceImitations = normalizeSentenceImitations(state.chinese.sentenceImitations);
+
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
     totalStars: Math.max(0, Math.min(1_000_000, Math.trunc(state.totalStars || 0))),
@@ -485,7 +571,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       completedStoryIds,
       storyNotes,
       favoriteSentences,
-      readingDates: dedupeValidDates(state.chinese.readingDates)
+      readingDates: dedupeValidDates(state.chinese.readingDates),
+      ...(sentenceImitations ? { sentenceImitations } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -501,6 +588,7 @@ export function applyPortalCloudState(
   childNickname?: string
 ): StarIslandState {
   const cleanedName = childNickname ? childNickname.trim().slice(0, 16) : '';
+  const cloudImitations = normalizeSentenceImitations(cloud.chinese.sentenceImitations);
   return {
     ...base,
     version: 1,
@@ -513,7 +601,8 @@ export function applyPortalCloudState(
       completedStoryIds: [...cloud.chinese.completedStoryIds],
       storyNotes: { ...cloud.chinese.storyNotes },
       favoriteSentences: [...cloud.chinese.favoriteSentences],
-      readingDates: [...cloud.chinese.readingDates]
+      readingDates: [...cloud.chinese.readingDates],
+      ...(cloudImitations ? { sentenceImitations: cloudImitations } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
     soundEnabled: cloud.preferences.soundEnabled !== false,

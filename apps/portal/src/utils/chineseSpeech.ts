@@ -19,6 +19,14 @@ export interface ChineseSpeaker {
   isSupported(): boolean;
   speakParagraphs(paragraphs: readonly string[], options?: ChineseSpeechOptions): boolean;
   stop(): void;
+  /** 解除 `pagehide` 监听；组件卸载时调用，避免监听器泄漏 */
+  dispose(): void;
+}
+
+/** 仅用于 `pagehide` 监听的最小 window 形状，便于测试注入 */
+export interface PageLifecycleTargetLike {
+  addEventListener(type: 'pagehide', listener: () => void): void;
+  removeEventListener(type: 'pagehide', listener: () => void): void;
 }
 
 /**
@@ -37,6 +45,10 @@ export function pickChineseVoice(voices: readonly SpeechSynthesisVoice[]): Speec
 /**
  * Create a safe browser Web Speech API speaker for Chinese reading passages.
  * Uses a monotonic run token so cancelled utterances never trigger stale callbacks.
+ *
+ * - 每个朗读步骤都会懒调用 `getVoices()` 重新挑选 zh-CN 音色：Safari 首次调用常返回空数组，
+ *   空数组不缓存，后续段落会再次尝试，避免永远退回系统默认（英文）音色。
+ * - 监听 `pagehide` 自动 `cancel()`，防止切页 / 进入后台后残留中英混音，并通知界面复位。
  */
 export function createChineseSpeaker(
   synthProvider: () => SpeechSynthesisLike | null = () =>
@@ -46,9 +58,37 @@ export function createChineseSpeaker(
   utteranceProvider: () => UtteranceCtorLike | null = () =>
     typeof window !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function'
       ? window.SpeechSynthesisUtterance
+      : null,
+  lifecycleProvider: () => PageLifecycleTargetLike | null = () =>
+    typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+      ? window
       : null
 ): ChineseSpeaker {
   let runToken = 0;
+  let activeOptions: ChineseSpeechOptions | null = null;
+  let running = false;
+  let lifecycleTarget: PageLifecycleTargetLike | null = null;
+
+  const handlePageHide = () => {
+    if (!running) return;
+    const options = activeOptions;
+    stop();
+    options?.onEnd?.();
+  };
+
+  function ensureLifecycleListener(): void {
+    if (lifecycleTarget) return;
+    const target = lifecycleProvider();
+    if (!target) return;
+    target.addEventListener('pagehide', handlePageHide);
+    lifecycleTarget = target;
+  }
+
+  function dispose(): void {
+    stop();
+    lifecycleTarget?.removeEventListener('pagehide', handlePageHide);
+    lifecycleTarget = null;
+  }
 
   function isSupported(): boolean {
     return Boolean(synthProvider() && utteranceProvider());
@@ -56,6 +96,8 @@ export function createChineseSpeaker(
 
   function stop(): void {
     runToken += 1;
+    running = false;
+    activeOptions = null;
     try {
       synthProvider()?.cancel();
     } catch {
@@ -78,19 +120,31 @@ export function createChineseSpeaker(
     if (validIndices.length === 0) return false;
 
     stop();
+    ensureLifecycleListener();
     const currentRun = runToken;
+    running = true;
+    activeOptions = options;
     const rate =
       typeof options.rate === 'number' && Number.isFinite(options.rate)
         ? Math.min(1.4, Math.max(0.5, options.rate))
         : 0.96;
 
-    const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
-    const zhVoice = pickChineseVoice(voices);
+    // 懒获取：每一步都重新读取可用音色（Safari 首次返回 []，之后才就绪）
+    const resolveVoice = (): SpeechSynthesisVoice | null => {
+      try {
+        const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+        return pickChineseVoice(voices);
+      } catch {
+        return null;
+      }
+    };
 
     const speakStep = (step: number) => {
       if (currentRun !== runToken) return;
       const entry = validIndices[step];
       if (!entry) {
+        running = false;
+        activeOptions = null;
         options.onEnd?.();
         return;
       }
@@ -98,6 +152,7 @@ export function createChineseSpeaker(
       const utterance = new Utterance(entry.text);
       utterance.lang = 'zh-CN';
       utterance.rate = rate;
+      const zhVoice = resolveVoice();
       if (zhVoice) {
         utterance.voice = zhVoice;
       }
@@ -110,6 +165,8 @@ export function createChineseSpeaker(
       };
       utterance.onerror = () => {
         if (currentRun !== runToken) return;
+        running = false;
+        activeOptions = null;
         options.onError?.();
       };
 
@@ -117,6 +174,8 @@ export function createChineseSpeaker(
         synth.speak(utterance);
       } catch {
         if (currentRun === runToken) {
+          running = false;
+          activeOptions = null;
           options.onError?.();
         }
       }
@@ -129,6 +188,7 @@ export function createChineseSpeaker(
   return {
     isSupported,
     speakParagraphs,
-    stop
+    stop,
+    dispose
   };
 }

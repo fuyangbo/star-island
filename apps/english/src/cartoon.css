@@ -19,7 +19,6 @@ body { background: radial-gradient(ellipse at 5% 15%, #fff4d9 0, transparent 36%
 button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button, a { touch-action: manipulation; }
 a { color: #28746a; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #3489a4; outline-offset: 4px; }
 .app-shell { max-width: 1280px; padding: 0 40px; }
 .app-header { height: 100px; gap: 22px; }
 .brand { color: var(--ink); font-weight: 850; font-size: 25px; letter-spacing: .02em; }

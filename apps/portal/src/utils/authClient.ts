@@ -77,6 +77,7 @@ export interface PortalCloudChineseState {
   storyNotes: Record<string, string>;
   favoriteSentences: string[];
   readingDates: string[];
+  sentenceImitations?: Record<string, string>;
 }
 
 export interface PortalCloudState {

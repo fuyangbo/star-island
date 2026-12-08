@@ -94,7 +94,7 @@ body.eye-care .os1-speech-text {
 
 .os1-caret {
   font-size: 0.85rem;
-  color: #5b73f5;
+  color: var(--star-brand-700);
 }
 
 .os1-grade-select-wrap,
@@ -127,12 +127,6 @@ body.eye-care .os1-speech-text {
   border-color: rgba(91, 115, 245, 0.45);
 }
 
-.os1-grade-select:focus-visible,
-.os2-course-select:focus-visible {
-  outline: 3px solid rgba(91, 115, 245, 0.35);
-  outline-offset: 2px;
-}
-
 .os1-select-caret,
 .os2-select-caret {
   position: absolute;
@@ -141,7 +135,7 @@ body.eye-care .os1-speech-text {
   transform: translateY(-50%);
   pointer-events: none;
   font-size: 0.85rem;
-  color: #5b73f5;
+  color: var(--star-brand-700);
   line-height: 1;
 }
 
@@ -179,7 +173,7 @@ body.eye-care .os2-select-caret {
   .os2-course-select::picker-icon {
     content: '▾';
     font-size: 0.85rem;
-    color: #5b73f5;
+    color: var(--star-brand-700);
     transition: rotate 160ms ease;
   }
 
@@ -329,9 +323,9 @@ body.eye-care .os2-select-caret {
   right: -8px;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  background: linear-gradient(135deg, #ffb703, #f59e0b);
-  color: #ffffff;
-  font-size: 0.68rem;
+  background: var(--star-gold-badge-bg);
+  color: var(--star-gold-badge-ink);
+  font-size: 0.72rem;
   font-weight: 900;
   border: 1.5px solid #ffffff;
   white-space: nowrap;
@@ -394,21 +388,17 @@ body.eye-care .os1-rail-item {
 
 .os1-rail-item:hover:not(.active) {
   background: rgba(255, 255, 255, 0.36);
-  color: #3f58e8;
+  color: var(--star-brand-700);
 }
 
 .os1-rail-item.active {
   flex: 1.45;
   border-radius: 24px;
-  background: linear-gradient(180deg, #8a9bff 0%, #5c74f6 100%);
+  background: linear-gradient(180deg, var(--star-brand-600) 0%, var(--star-brand-700) 100%);
   color: #ffffff;
   font-weight: 800;
-  box-shadow: 0 12px 24px rgba(92, 116, 246, 0.36);
+  box-shadow: 0 12px 24px rgba(63, 81, 204, 0.32);
   z-index: 2;
-}
-
-body.eye-care .os1-rail-item.active {
-  background: linear-gradient(180deg, #7f95cf 0%, #5b70ab 100%);
 }
 
 .os1-rail-item.active::before,
@@ -420,11 +410,12 @@ body.eye-care .os1-rail-item.active {
 .os1-blue-panel {
   border-radius: 28px;
   padding: 22px 24px;
+  /* 共享面板色阶（star-tokens.css）：起点色在白字下略浅，故在 14% 处即收束到中段色，保证首行文字 >= 4.5:1 */
   background: linear-gradient(
     160deg,
-    var(--panel-blue-start) 0%,
-    var(--panel-blue-mid) 54%,
-    var(--panel-blue-end) 100%
+    var(--star-panel-start) 0%,
+    var(--star-panel-mid) 14%,
+    var(--star-panel-end) 100%
   );
   border: 1.5px solid rgba(190, 205, 255, 0.42);
   box-shadow:
@@ -452,18 +443,18 @@ body.eye-care .os1-rail-item.active {
 
 .os1-panel-date {
   margin: 4px 0 0;
-  font-size: 0.84rem;
-  color: rgba(255, 255, 255, 0.74);
+  font-size: 0.88rem;
+  color: #ffffff;
   font-weight: 600;
 }
 
 .os1-circle-arrow {
-  width: 34px;
-  height: 34px;
-  min-block-size: 34px;
+  width: 44px;
+  height: 44px;
+  min-block-size: 44px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.86);
-  color: #566ef2;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--star-brand-700);
   font-size: 1.35rem;
   font-weight: 900;
   display: grid;
@@ -474,11 +465,11 @@ body.eye-care .os1-rail-item.active {
 }
 
 .os1-progress-pill {
-  min-height: 36px;
-  padding: 6px 14px;
+  min-height: 44px;
+  padding: 8px 16px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(12, 22, 70, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.46);
   color: #ffffff;
   font-size: 0.86rem;
   font-weight: 700;
@@ -486,7 +477,7 @@ body.eye-care .os1-rail-item.active {
 }
 
 .os1-progress-pill:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(12, 22, 70, 0.46);
 }
 
 /* 第 2 列：今日计划行 */
@@ -521,7 +512,7 @@ body.eye-care .os1-rail-item.active {
 }
 
 .os1-plan-row:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(12, 22, 70, 0.18);
 }
 
 .os1-plan-copy {
@@ -538,7 +529,7 @@ body.eye-care .os1-rail-item.active {
 
 .os1-plan-name {
   font-size: 0.92rem;
-  color: rgba(255, 255, 255, 0.84);
+  color: #ffffff;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -557,7 +548,7 @@ body.eye-care .os1-rail-item.active {
 }
 
 .os1-done-chip.muted {
-  background: rgba(15, 36, 66, 0.28);
+  background: rgba(12, 22, 70, 0.42);
   color: #ffffff;
 }
 
@@ -596,8 +587,8 @@ body.eye-care .os1-rail-item.active {
 .os1-glass-tile {
   border-radius: 22px;
   padding: 16px 14px;
-  background: rgba(255, 255, 255, 0.13);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(16, 26, 92, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.3);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -609,7 +600,7 @@ body.eye-care .os1-rail-item.active {
 }
 
 .os1-glass-tile:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(16, 26, 92, 0.32);
   transform: translateY(-2px);
   box-shadow: 0 12px 24px rgba(24, 42, 134, 0.18);
 }
@@ -617,7 +608,7 @@ body.eye-care .os1-rail-item.active {
 .os1-glass-tile.tall {
   grid-row: span 2;
   gap: 14px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.1) 100%);
+  background: linear-gradient(180deg, rgba(16, 26, 92, 0.26) 0%, rgba(16, 26, 92, 0.2) 100%);
 }
 
 .os1-glass-tile strong {
@@ -630,8 +621,8 @@ body.eye-care .os1-rail-item.active {
 }
 
 .os1-glass-tile small {
-  font-size: 0.84rem;
-  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.86rem;
+  color: #ffffff;
 }
 
 .os1-tile-copy {
@@ -686,7 +677,7 @@ body.eye-care .os1-rail-item.active {
 
 .os1-inline-three {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 14px;
   flex: 1;
 }
@@ -748,7 +739,7 @@ body.eye-care .os1-rail-item.active {
   margin: 0 0 20px;
   font-size: 1rem;
   line-height: 1.6;
-  color: rgba(255, 255, 255, 0.9);
+  color: #ffffff;
   max-width: 520px;
 }
 
@@ -775,8 +766,8 @@ body.eye-care .os1-rail-item.active {
   min-height: 48px;
   padding: 11px 22px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.2);
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: rgba(12, 22, 70, 0.3);
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
   color: #ffffff;
   font-weight: 800;
 }
@@ -784,9 +775,9 @@ body.eye-care .os1-rail-item.active {
 /* 参考图 1 底部：5 枚糖果渐变 3D App Dock */
 .os1-dock {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 146px));
+  grid-template-columns: repeat(4, minmax(0, 168px));
   justify-content: center;
-  gap: 22px;
+  gap: 24px;
   padding: 4px 8px 2px;
 }
 
@@ -888,23 +879,23 @@ body.eye-care .os1-rail-item.active {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #4ec6ff 0%, #1d9bf0 100%);
+  background: linear-gradient(180deg, var(--star-sky-700) 0%, var(--star-sky-800) 100%);
   color: #ffffff;
   font-size: 1.3rem;
   font-weight: 900;
   display: grid;
   place-items: center;
-  box-shadow: 0 6px 14px rgba(29, 155, 240, 0.32);
+  box-shadow: 0 6px 14px rgba(7, 89, 133, 0.3);
   border: 2px solid rgba(255, 255, 255, 0.88);
 }
 
 .os2-back-btn.orange {
-  background: linear-gradient(180deg, #ff9f43 0%, #f97316 100%);
-  box-shadow: 0 6px 14px rgba(249, 115, 22, 0.32);
+  background: linear-gradient(180deg, #c9450e 0%, var(--star-subject-math) 100%);
+  box-shadow: 0 6px 14px rgba(194, 65, 12, 0.3);
 }
 
 .os2-home-chip {
-  min-height: 42px;
+  min-height: 44px;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.85);
@@ -947,7 +938,8 @@ body.eye-care .os1-rail-item.active {
 }
 
 .os2-eye-mini {
-  min-height: 42px;
+  min-height: 44px;
+  min-block-size: 44px;
   padding: 7px 14px;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.78);
@@ -1062,10 +1054,10 @@ body.eye-care .os1-rail-item.active {
 }
 
 .os2-side-tab.active {
-  background: linear-gradient(180deg, #5395ff 0%, #2a6ef4 100%);
-  border-color: #7ab0ff;
+  background: linear-gradient(180deg, var(--star-brand-600) 0%, var(--star-brand-700) 100%);
+  border-color: var(--star-brand-500);
   color: #ffffff;
-  box-shadow: -4px 10px 22px rgba(42, 110, 244, 0.34);
+  box-shadow: -4px 10px 22px rgba(63, 81, 204, 0.3);
   z-index: 2;
 }
 
@@ -1078,11 +1070,6 @@ body.eye-care .os1-rail-item.active {
   width: 4px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.88);
-}
-
-body.eye-care .os2-side-tab.active {
-  background: linear-gradient(180deg, #748bc4 0%, #536aa6 100%);
-  border-color: #93a7d6;
 }
 
 .os2-compass-deco {
@@ -1109,7 +1096,7 @@ body.eye-care .os2-side-tab.active {
 /* 参考图 2 马卡龙渐变竖卡（支持 3 联报告 & 4 联全工坊） */
 .os2-three-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 20px;
   flex: 1;
 }
@@ -1254,7 +1241,7 @@ body.eye-care .os2-pillar.amber {
 }
 
 .stat-cyan {
-  color: #0284c7;
+  color: var(--star-sky-800);
   font-size: 1.06rem;
   font-weight: 900;
 }
@@ -1266,13 +1253,13 @@ body.eye-care .os2-pillar.amber {
 }
 
 .stat-mint {
-  color: #059669;
+  color: var(--star-subject-chinese);
   font-size: 1.06rem;
   font-weight: 900;
 }
 
 .stat-amber {
-  color: #d97706;
+  color: var(--star-warn-ink);
   font-size: 1.06rem;
   font-weight: 900;
 }
@@ -1286,12 +1273,12 @@ body.eye-care .os2-pillar.amber {
 
 .os2-star {
   font-size: 1.24rem;
-  color: #cbd5e1;
+  color: #94a3b8;
 }
 
 .os2-star.lit {
-  color: #f59e0b;
-  text-shadow: 0 2px 6px rgba(245, 158, 11, 0.36);
+  color: var(--star-gold-ink);
+  text-shadow: 0 2px 6px rgba(180, 83, 9, 0.28);
 }
 
 /* 参考图 2 标志性科技感光泽 CTA 按钮 */
@@ -1310,23 +1297,24 @@ body.eye-care .os2-pillar.amber {
 }
 
 .os2-chamfer-btn.cyan {
-  background: linear-gradient(180deg, #43d1ff 0%, #1ea7f2 100%);
-  box-shadow: 0 5px 0 #0284c7, 0 10px 20px rgba(14, 165, 233, 0.3);
+  background: linear-gradient(180deg, var(--star-sky-700) 0%, var(--star-sky-800) 100%);
+  box-shadow: 0 5px 0 #043b5c, 0 10px 20px rgba(7, 89, 133, 0.28);
 }
 
 .os2-chamfer-btn.violet {
-  background: linear-gradient(180deg, #a792ff 0%, #7d64f7 100%);
-  box-shadow: 0 5px 0 #5b21b6, 0 10px 20px rgba(124, 58, 237, 0.28);
+  background: linear-gradient(180deg, #7a4fe0 0%, var(--star-subject-teacher) 100%);
+  box-shadow: 0 5px 0 #43258d, 0 10px 20px rgba(112, 68, 214, 0.28);
 }
 
 .os2-chamfer-btn.mint {
-  background: linear-gradient(180deg, #34d399 0%, #059669 100%);
-  box-shadow: 0 5px 0 #047857, 0 10px 20px rgba(5, 150, 105, 0.28);
+  background: linear-gradient(180deg, #058560 0%, var(--star-subject-chinese) 100%);
+  box-shadow: 0 5px 0 #034d38, 0 10px 20px rgba(4, 120, 87, 0.28);
 }
 
 .os2-chamfer-btn.amber {
   background: linear-gradient(180deg, #ffc44d 0%, #f59e0b 100%);
-  box-shadow: 0 5px 0 #c26508, 0 10px 20px rgba(245, 158, 11, 0.3);
+  color: #3b1b02;
+  box-shadow: 0 5px 0 #a35208, 0 10px 20px rgba(245, 158, 11, 0.3);
 }
 
 .os2-chamfer-btn:active {
@@ -1359,8 +1347,8 @@ body.eye-care .os2-pillar.amber {
 }
 
 .os2-drawer-tab {
-  min-height: 36px;
-  min-block-size: 36px;
+  min-height: 44px;
+  min-block-size: 44px;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
   font-size: 0.88rem;
@@ -1371,8 +1359,8 @@ body.eye-care .os2-pillar.amber {
 
 .os2-drawer-tab.active {
   background: var(--surface);
-  color: #2563eb;
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.14);
+  color: var(--star-brand-700);
+  box-shadow: 0 4px 10px rgba(63, 81, 204, 0.14);
 }
 
 .os2-route-tip {
@@ -1382,9 +1370,12 @@ body.eye-care .os2-pillar.amber {
 }
 
 .os2-parent-mini-link {
-  min-height: 36px;
-  min-block-size: 36px;
-  padding: 5px 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-block-size: 44px;
+  padding: 6px 14px;
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
@@ -1461,7 +1452,7 @@ body.eye-care .os2-pillar.amber {
 
 .os2-metric-tile.amber {
   background: linear-gradient(135deg, #fff7e6, #ffefc7);
-  color: #b45309;
+  color: var(--star-warn-ink);
 }
 
 .os2-metric-tile.emerald {
@@ -1553,3 +1544,334 @@ body.eye-care .os2-pillar.amber {
   flex-wrap: wrap;
 }
 
+
+/* ==========================================================================
+   今日第一步：单一主行动卡片（克制的白卡 + 一键直达）
+   ========================================================================== */
+.os1-first-step {
+  --first-step-accent: var(--star-brand-600);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: 24px;
+  background: var(--surface);
+  border: 1.5px solid var(--star-border);
+  border-left: 6px solid var(--first-step-accent);
+  box-shadow: var(--star-shadow-md);
+}
+
+.os1-first-step.kind-math-review {
+  --first-step-accent: var(--star-subject-math);
+}
+
+.os1-first-step.kind-error-reason-workshop {
+  --first-step-accent: var(--star-gold-ink);
+}
+
+.os1-first-step.kind-chinese-reading {
+  --first-step-accent: var(--star-subject-chinese);
+}
+
+.os1-first-step-emblem {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  background: var(--star-surface-muted);
+}
+
+.os1-first-step-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.os1-first-step-kicker {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--star-brand-700);
+}
+
+.os1-first-step-title {
+  margin: 2px 0 0;
+  font-size: 1.28rem;
+  font-weight: 900;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.os1-first-step-detail {
+  margin: 4px 0 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.os1-first-step-cta {
+  flex-shrink: 0;
+  min-height: 52px;
+  padding: 12px 26px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, var(--star-brand-600) 0%, var(--star-brand-700) 100%);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 4px 0 #2a3797, 0 10px 18px rgba(63, 81, 204, 0.22);
+}
+
+.os1-first-step-cta:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #2a3797;
+}
+
+/* 异步面板加载占位 */
+.panel-loading {
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.panel-loading-text {
+  margin: 0;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+/* ==========================================================================
+   统一 56px 顶栏骨架（TabletTopBar / 独立成长报告页共用）
+   ========================================================================== */
+.os2-topbar {
+  min-height: var(--star-topbar-h, 56px);
+  flex-wrap: nowrap;
+}
+
+.os2-topbar-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.os2-topbar-right {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.os2-topbar .os2-course-pill {
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.os2-topbar .os2-course-pill > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.os2-topbar .os2-back-btn,
+.os2-topbar .os2-avatar-circle,
+.os2-topbar .os2-home-chip,
+.os2-topbar .os2-eye-mini,
+.os2-topbar .os2-badge-pill {
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   响应式断点（自 workshops.css 末尾归位）：
+   1440px 桌面三列 → 1020px 以下 iPad 竖屏（清晰网格，不过早单栏）→ 680px 以下手机
+   ========================================================================== */
+@media (max-width: 1020px) {
+  .os1-stage {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
+
+  .os1-left-rail {
+    position: static;
+    align-self: stretch;
+    height: auto;
+    flex-direction: row;
+    border-radius: 20px;
+  }
+
+  .os1-rail-item {
+    min-height: 56px;
+    flex-direction: row;
+    font-size: 0.94rem;
+  }
+
+  .os1-rail-item + .os1-rail-item::before {
+    display: none;
+  }
+
+  .os1-rail-item.active {
+    border-radius: 18px;
+    flex: 1.25;
+  }
+
+  .os1-subject-preview,
+  .os1-white-stage {
+    grid-column: span 1;
+  }
+
+  /* iPad 竖屏：保持 4 联 → 2×2 清晰网格，三联卡片保持自适应多列 */
+  .os2-four-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .os1-dock {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .os2-body-wrap {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .os2-side-column {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .os2-side-tabs {
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .os2-side-tab {
+    flex: 1;
+    min-height: 62px;
+    border-radius: 18px;
+    border: 1.5px solid rgba(255, 255, 255, 0.92);
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .os2-side-tab.active::before {
+    display: none;
+  }
+
+  .os2-compass-deco {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .app-shell {
+    padding:
+      max(12px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(18px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+
+  .os1-first-step {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+  }
+
+  .os1-first-step-copy {
+    flex-basis: calc(100% - 72px);
+  }
+
+  .os1-first-step-title {
+    font-size: 1.14rem;
+  }
+
+  .os1-first-step-cta {
+    width: 100%;
+  }
+
+  .os1-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+  }
+
+  .os1-glass-tile.tall {
+    grid-column: span 2;
+    grid-row: auto;
+    flex-direction: row;
+    text-align: left;
+    padding: 18px 22px;
+  }
+
+  .os1-dock {
+    gap: 8px;
+    padding-inline: 0;
+  }
+
+  .os1-dock-tile {
+    height: 64px;
+    border-radius: 18px;
+  }
+
+  .os1-dock-label {
+    font-size: 0.84rem;
+  }
+
+  .os1-rail-item {
+    min-height: 48px;
+    padding: 8px 4px;
+    font-size: 0.82rem;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .os1-rail-item.active {
+    flex: 1.15;
+  }
+
+  .os1-rail-item svg {
+    display: none;
+  }
+
+  .os1-subject-hero-glass {
+    flex-direction: column;
+    text-align: center;
+    padding: 20px;
+  }
+
+  .report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .os2-topbar {
+    flex-wrap: wrap;
+  }
+
+  .os2-topbar-left,
+  .os2-topbar-right {
+    flex: 1 1 100%;
+  }
+
+  .os2-topbar-right {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .os1-right-controls {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .os2-four-cards,
+  .os2-upcoming-row {
+    grid-template-columns: 1fr;
+  }
+
+  .os1-white-stage {
+    padding: 16px 14px;
+  }
+}

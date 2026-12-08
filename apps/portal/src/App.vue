@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch
+} from 'vue';
 import AuthGate from './components/AuthGate.vue';
 import PortalHome, { type DesktopRailTab } from './components/PortalHome.vue';
 import TabletIcons from './components/TabletIcons.vue';
@@ -14,12 +22,7 @@ const MathWorkshopHub = defineAsyncComponent(() => import('./components/MathWork
 const ParentCornerDialog = defineAsyncComponent(() => import('./components/ParentCornerDialog.vue'));
 const PotionWorkshop = defineAsyncComponent(() => import('./components/PotionWorkshop.vue'));
 const TeacherMode = defineAsyncComponent(() => import('./components/TeacherMode.vue'));
-import {
-  BALANCE_LEVELS,
-  GEOMETRY_LEVELS,
-  LOGIC_LEVELS,
-  POTION_LEVELS
-} from './data/levels';
+import { getCatalogForGrade } from './data/levelsCatalog';
 import {
   applyPortalCloudState,
   clampPortalGrade,
@@ -29,7 +32,9 @@ import {
   recordChineseStoryNote,
   recordLevelCompletion,
   recordTeacherRound,
+  removeSentenceImitation,
   sanitizeSubjectUrl,
+  saveSentenceImitation,
   saveStateToBrowser,
   STORAGE_KEY,
   toggleEyeCareMode,
@@ -71,7 +76,11 @@ import {
   type MathLiveSummary
 } from './utils/crossSubjectApi';
 import { setSoundEnabled } from './utils/soundEngine';
-import { writeSharedEyeCare } from './utils/eyeCareSync';
+import {
+  applyEyeCareClass,
+  subscribeEyeCareSync,
+  writeSharedEyeCare
+} from './utils/eyeCareSync';
 
 type ViewRoute =
   | { name: 'portal' }
@@ -115,6 +124,7 @@ const englishSummary = ref<EnglishLiveSummary>({ status: 'guest' });
 const mathSummary = ref<MathLiveSummary>({ status: 'guest' });
 
 let suppressNextCloudSync = false;
+let unsubscribeEyeCareSync: (() => void) | null = null;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 let offlineNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 let crossTabSyncTimer: ReturnType<typeof setTimeout> | undefined;
@@ -743,12 +753,22 @@ function handleStorageChange(event: StorageEvent) {
   }, 50);
 }
 
+function handleSharedEyeCareChange(enabled: boolean) {
+  // 其他标签页 / 子应用切换护眼或 BFCache 恢复：只同步本机视觉偏好，不额外制造云端脏标记
+  if (state.value.eyeCareMode === enabled) {
+    applyEyeCareClass(enabled);
+    return;
+  }
+  applyLocalStateSilently({ ...state.value, eyeCareMode: enabled }, { persistToBrowser: false });
+}
+
 onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('hashchange', handleHashChange);
     window.addEventListener('pageshow', handlePageShow);
     window.addEventListener('storage', handleStorageChange);
   }
+  unsubscribeEyeCareSync = subscribeEyeCareSync(handleSharedEyeCareChange);
   void runBootCheck();
 });
 
@@ -756,6 +776,8 @@ onBeforeUnmount(() => {
   clearTimeout(syncDebounceTimer);
   clearTimeout(offlineNoticeTimer);
   clearTimeout(crossTabSyncTimer);
+  unsubscribeEyeCareSync?.();
+  unsubscribeEyeCareSync = null;
   if (typeof window !== 'undefined') {
     window.removeEventListener('hashchange', handleHashChange);
     window.removeEventListener('pageshow', handlePageShow);
@@ -767,9 +789,7 @@ watch(
   state,
   (next) => {
     setSoundEnabled(next.soundEnabled);
-    if (typeof document !== 'undefined') {
-      document.body.classList.toggle('eye-care', next.eyeCareMode);
-    }
+    applyEyeCareClass(next.eyeCareMode);
 
     const canPersistPortalState =
       bootState.value === 'offline-cached' ||
@@ -848,22 +868,54 @@ const stageTitle = computed(() => {
   return '女儿当小老师';
 });
 
-const activeBalanceLevels = computed(() =>
-  BALANCE_LEVELS.filter((l) => l.grade === activeGrade.value)
+// 首屏只依赖轻量目录（id/年级/标题）；完整题库在进入具体工坊时才异步加载
+type FullLevelsModule = typeof import('./data/levels');
+const fullLevels = shallowRef<FullLevelsModule | null>(null);
+const levelsLoadFailed = ref(false);
+let levelsLoadPromise: Promise<void> | null = null;
+
+function ensureFullLevelsLoaded(): Promise<void> {
+  if (fullLevels.value) return Promise.resolve();
+  if (!levelsLoadPromise) {
+    levelsLoadFailed.value = false;
+    levelsLoadPromise = import('./data/levels')
+      .then((mod) => {
+        fullLevels.value = mod;
+      })
+      .catch(() => {
+        levelsLoadFailed.value = true;
+        levelsLoadPromise = null;
+      });
+  }
+  return levelsLoadPromise;
+}
+
+const needsFullLevels = computed(
+  () =>
+    route.value.name === 'balance' ||
+    route.value.name === 'potion' ||
+    route.value.name === 'geometry' ||
+    route.value.name === 'logic'
 );
-const activePotionLevels = computed(() =>
-  POTION_LEVELS.filter((l) => l.grade === activeGrade.value)
+
+watch(
+  needsFullLevels,
+  (needed) => {
+    if (needed) void ensureFullLevelsLoaded();
+  },
+  { immediate: true }
 );
-const activeGeometryLevels = computed(() =>
-  GEOMETRY_LEVELS.filter((l) => l.grade === activeGrade.value)
-);
-const activeLogicLevels = computed(() =>
-  LOGIC_LEVELS.filter((l) => l.grade === activeGrade.value)
-);
+
+const activeBalanceLevels = computed(() => getCatalogForGrade('balance', activeGrade.value));
+const activePotionLevels = computed(() => getCatalogForGrade('potion', activeGrade.value));
+const activeGeometryLevels = computed(() => getCatalogForGrade('geometry', activeGrade.value));
+const activeLogicLevels = computed(() => getCatalogForGrade('logic', activeGrade.value));
 
 const currentBalanceLevel = computed(() => {
   const r = route.value;
-  return r.name === 'balance' ? BALANCE_LEVELS.find((l) => l.id === r.levelId) ?? null : null;
+  return r.name === 'balance'
+    ? fullLevels.value?.BALANCE_LEVELS.find((l) => l.id === r.levelId) ?? null
+    : null;
 });
 const currentBalanceIndex = computed(() =>
   currentBalanceLevel.value
@@ -873,7 +925,9 @@ const currentBalanceIndex = computed(() =>
 
 const currentPotionLevel = computed(() => {
   const r = route.value;
-  return r.name === 'potion' ? POTION_LEVELS.find((l) => l.id === r.levelId) ?? null : null;
+  return r.name === 'potion'
+    ? fullLevels.value?.POTION_LEVELS.find((l) => l.id === r.levelId) ?? null
+    : null;
 });
 const currentPotionIndex = computed(() =>
   currentPotionLevel.value
@@ -883,7 +937,9 @@ const currentPotionIndex = computed(() =>
 
 const currentGeometryLevel = computed(() => {
   const r = route.value;
-  return r.name === 'geometry' ? GEOMETRY_LEVELS.find((l) => l.id === r.levelId) ?? null : null;
+  return r.name === 'geometry'
+    ? fullLevels.value?.GEOMETRY_LEVELS.find((l) => l.id === r.levelId) ?? null
+    : null;
 });
 const currentGeometryIndex = computed(() =>
   currentGeometryLevel.value
@@ -893,7 +949,9 @@ const currentGeometryIndex = computed(() =>
 
 const currentLogicLevel = computed(() => {
   const r = route.value;
-  return r.name === 'logic' ? LOGIC_LEVELS.find((l) => l.id === r.levelId) ?? null : null;
+  return r.name === 'logic'
+    ? fullLevels.value?.LOGIC_LEVELS.find((l) => l.id === r.levelId) ?? null
+    : null;
 });
 const currentLogicIndex = computed(() =>
   currentLogicLevel.value
@@ -1001,6 +1059,14 @@ function handleSaveChineseNote(payload: { storyId: string; note: string }) {
 
 function handleToggleChineseFavorite(title: string) {
   state.value = toggleFavoriteSentence(state.value, title);
+}
+
+function handleSaveSentenceImitation(payload: { title: string; text: string }) {
+  state.value = saveSentenceImitation(state.value, payload.title, payload.text);
+}
+
+function handleRemoveSentenceImitation(title: string) {
+  state.value = removeSentenceImitation(state.value, title);
 }
 
 function handleUpdateProfile(patch: { childName: string; currentGrade: GradeLevel }) {
@@ -1162,6 +1228,8 @@ async function handleResyncFromCloud() {
       @toggle-sound="handleToggleSound"
       @save-chinese-note="handleSaveChineseNote"
       @toggle-chinese-favorite="handleToggleChineseFavorite"
+      @save-sentence-imitation="handleSaveSentenceImitation"
+      @remove-sentence-imitation="handleRemoveSentenceImitation"
       @retry-online="runBootCheck"
       @retry-sync="handleRetrySync"
       @open-submodule="handleOpenSubmodule"
@@ -1246,6 +1314,36 @@ async function handleResyncFromCloud() {
       @next-level="handleNextLogic"
       @open-teacher-mode="route = { name: 'teacher' }"
     />
+
+    <div
+      v-else-if="needsFullLevels"
+      class="boot-skeleton-screen level-loading-screen"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="boot-skeleton-card">
+        <div class="boot-skeleton-bar"></div>
+        <p v-if="levelsLoadFailed">关卡暂时没有加载出来，请检查网络后重试。</p>
+        <p v-else-if="fullLevels">没有找到这个关卡，回到选关台看看吧。</p>
+        <p v-else>正在准备关卡…</p>
+        <button
+          v-if="levelsLoadFailed"
+          type="button"
+          class="btn btn-soft"
+          @click="ensureFullLevelsLoaded"
+        >
+          重新加载关卡
+        </button>
+        <button
+          v-else-if="fullLevels"
+          type="button"
+          class="btn btn-soft"
+          @click="route = { name: 'math-hub' }"
+        >
+          返回选关台
+        </button>
+      </div>
+    </div>
 
     <TeacherMode
       v-else-if="route.name === 'teacher'"

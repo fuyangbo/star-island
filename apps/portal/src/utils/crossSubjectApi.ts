@@ -1,6 +1,12 @@
 import type { DesktopRailTab } from '../components/PortalHome.vue';
 import { sanitizeNextPath, type BootMode } from './authClient';
 
+/** 今日复习题的高频错因统计（后端 `GET /api/math/reviews/today` 的 `topErrorReasons`） */
+export interface MathErrorReasonCount {
+  reason: string;
+  count: number;
+}
+
 export type EnglishLiveSummary =
   | { status: 'loading' }
   | { status: 'guest' }
@@ -29,9 +35,63 @@ export type MathLiveSummary =
       pendingPapers: number;
       dueReviews: number;
       recentActivityDates: string[];
+      topErrorReasons: MathErrorReasonCount[];
     };
 
 const VALID_TABS = new Set<DesktopRailTab>(['ai', 'chinese', 'math', 'english', 'report']);
+
+/**
+ * 把「子应用基础路径 + hash 路由」拼成安全的站内入口，例如 `/math-paper/` + `#/reviews/today`。
+ */
+export function joinSubjectHash(base: string, hash: string): string {
+  const cleanBase = base.replace(/\/+$/, '');
+  const cleanHash = hash.replace(/^\/+/, '');
+  return `${cleanBase}/${cleanHash}`;
+}
+
+const MAX_ERROR_REASONS = 5;
+const MAX_ERROR_REASON_LENGTH = 24;
+
+function normalizeReasonLabel(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim().slice(0, MAX_ERROR_REASON_LENGTH) : '';
+}
+
+/**
+ * 解析 `topErrorReasons`；后端缺字段（旧版本）时，退化为按每题 `errorReasons` 现算。
+ * 结果按次数降序（同次数保持原顺序），最多 5 项，且只保留次数大于 0 的有效错因。
+ */
+export function parseTopErrorReasons(
+  rawTop: unknown,
+  rawItems?: unknown
+): MathErrorReasonCount[] {
+  const merged = new Map<string, number>();
+  const add = (reason: string, count: number) => {
+    if (!reason || !Number.isFinite(count) || count <= 0) return;
+    merged.set(reason, (merged.get(reason) ?? 0) + Math.floor(count));
+  };
+
+  if (Array.isArray(rawTop)) {
+    for (const entry of rawTop) {
+      if (!entry || typeof entry !== 'object') continue;
+      const { reason, count } = entry as { reason?: unknown; count?: unknown };
+      add(normalizeReasonLabel(reason), typeof count === 'number' ? count : 0);
+    }
+  } else if (Array.isArray(rawItems)) {
+    for (const item of rawItems) {
+      if (!item || typeof item !== 'object') continue;
+      const reasons = (item as { errorReasons?: unknown }).errorReasons;
+      if (!Array.isArray(reasons)) continue;
+      for (const reason of new Set(reasons.map(normalizeReasonLabel))) {
+        add(reason, 1);
+      }
+    }
+  }
+
+  return [...merged.entries()]
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, MAX_ERROR_REASONS);
+}
 
 export function parseInviteTokenFromHash(hash: string): string {
   const cleanHash = hash.trim();
@@ -164,7 +224,8 @@ export async function fetchMathSummary(
       paperCount: 0,
       pendingPapers: 0,
       dueReviews: 0,
-      recentActivityDates: []
+      recentActivityDates: [],
+      topErrorReasons: []
     };
   }
 
@@ -193,6 +254,7 @@ export async function fetchMathSummary(
     const reviewsData = (await reviewsRes.json()) as {
       items?: unknown[];
       recentActivityDates?: unknown;
+      topErrorReasons?: unknown;
     };
 
     const papers = Array.isArray(papersData.papers) ? papersData.papers : [];
@@ -208,7 +270,8 @@ export async function fetchMathSummary(
       paperCount: papers.length,
       pendingPapers,
       dueReviews,
-      recentActivityDates
+      recentActivityDates,
+      topErrorReasons: parseTopErrorReasons(reviewsData.topErrorReasons, reviewsData.items)
     };
   } catch {
     return { status: 'offline' };

@@ -1,6 +1,8 @@
 import { createApp } from 'vue';
 import App from './App.vue';
-// 按严格原始级联顺序由 Vite 打包，避免阻塞式 CSS @import
+// 三端共享视觉底座必须最先引入（JS 顺序打包，零 CSS @import，避免阻塞式级联）
+import '../../../packages/shared/styles/star-tokens.css';
+// 按严格原始级联顺序由 Vite 打包
 import './styles/tokens-and-base.css';
 import './styles/portal-home.css';
 import './styles/workshops.css';

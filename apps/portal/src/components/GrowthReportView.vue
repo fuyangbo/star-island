@@ -1,17 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CHINESE_STORIES } from '../data/chineseReading';
+import { CHINESE_STORY_CATALOG } from '../data/chineseCatalog';
 import {
-  BALANCE_LEVELS,
-  GEOMETRY_LEVELS,
   GRADE_META,
-  LOGIC_LEVELS,
-  POTION_LEVELS
-} from '../data/levels';
+  TOTAL_LEVEL_COUNT,
+  getCatalogForGrade
+} from '../data/levelsCatalog';
 import {
   ACTIVITY_SUBJECT_LABELS,
   buildChineseGradeSummaries,
   buildRecentActivityDays,
+  buildWeeklyGrowthSummary,
   countValidCompletedStories,
   type RecentActivityDay
 } from '../engine/portalInsights';
@@ -24,6 +23,8 @@ const props = defineProps<{
   englishSummary?: EnglishLiveSummary;
   mathSummary?: MathLiveSummary;
   offlineMode?: boolean;
+  /** 内嵌到学习机桌面「成长档案」标签页（隐藏独立顶栏，复用桌面左栏与页头） */
+  embedded?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -36,13 +37,17 @@ const emit = defineEmits<{
   openSubmodule: [href: string, label: string];
 }>();
 
-const totalLevels =
-  BALANCE_LEVELS.length +
-  POTION_LEVELS.length +
-  GEOMETRY_LEVELS.length +
-  LOGIC_LEVELS.length;
+const totalLevels = TOTAL_LEVEL_COUNT;
+const totalChineseStories = CHINESE_STORY_CATALOG.length;
 
 const totalDone = computed(() => Object.keys(props.state.completedLevels).length);
+
+const englishDates = computed(() =>
+  props.englishSummary?.status === 'connected' ? props.englishSummary.activityDates : []
+);
+const mathReviewDates = computed(() =>
+  props.mathSummary?.status === 'connected' ? props.mathSummary.recentActivityDates : []
+);
 
 const recentActivity = computed(() =>
   buildRecentActivityDays(
@@ -51,10 +56,8 @@ const recentActivity = computed(() =>
     14,
     new Date(),
     {
-      englishDates:
-        props.englishSummary?.status === 'connected' ? props.englishSummary.activityDates : [],
-      mathReviewDates:
-        props.mathSummary?.status === 'connected' ? props.mathSummary.recentActivityDates : []
+      englishDates: englishDates.value,
+      mathReviewDates: mathReviewDates.value
     }
   )
 );
@@ -76,18 +79,24 @@ const chineseGradeSummaries = computed(() =>
   )
 );
 
+function percentOf(done: number, total: number): number {
+  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+}
+
 const gradeSummaries = computed(() => {
   const chineseByGrade = new Map(chineseGradeSummaries.value.map((item) => [item.grade, item]));
+  const doneIn = (list: readonly { id: string }[]) =>
+    list.filter((l) => Boolean(props.state.completedLevels[l.id])).length;
   return ([4, 5, 6] as const).map((g) => {
-    const bal = BALANCE_LEVELS.filter((l) => l.grade === g);
-    const pot = POTION_LEVELS.filter((l) => l.grade === g);
-    const geo = GEOMETRY_LEVELS.filter((l) => l.grade === g);
-    const log = LOGIC_LEVELS.filter((l) => l.grade === g);
+    const bal = getCatalogForGrade('balance', g);
+    const pot = getCatalogForGrade('potion', g);
+    const geo = getCatalogForGrade('geometry', g);
+    const log = getCatalogForGrade('logic', g);
 
-    const balDone = bal.filter((l) => Boolean(props.state.completedLevels[l.id])).length;
-    const potDone = pot.filter((l) => Boolean(props.state.completedLevels[l.id])).length;
-    const geoDone = geo.filter((l) => Boolean(props.state.completedLevels[l.id])).length;
-    const logDone = log.filter((l) => Boolean(props.state.completedLevels[l.id])).length;
+    const balDone = doneIn(bal);
+    const potDone = doneIn(pot);
+    const geoDone = doneIn(geo);
+    const logDone = doneIn(log);
 
     const total = bal.length + pot.length + geo.length + log.length;
     const done = balDone + potDone + geoDone + logDone;
@@ -102,16 +111,92 @@ const gradeSummaries = computed(() => {
       geoTotal: geo.length,
       logDone,
       logTotal: log.length,
-      percent: total > 0 ? Math.round((done / total) * 100) : 0,
+      percent: percentOf(done, total),
       chinese: chineseByGrade.get(g)!
     };
   });
 });
+
+/* ==================== 本周小勋章 ==================== */
+const weekly = computed(() =>
+  buildWeeklyGrowthSummary({
+    completedLevels: props.state.completedLevels,
+    dailyPlayDates: props.state.dailyPlayDates,
+    chineseReadingDates: props.state.chinese.readingDates,
+    englishDates: englishDates.value,
+    mathReviewDates: mathReviewDates.value,
+    sentenceImitations: props.state.chinese.sentenceImitations
+  })
+);
+
+const weekRangeLabel = computed(
+  () =>
+    `${weekly.value.weekStartKey.slice(5).replace('-', '/')} – ${weekly.value.weekEndKey
+      .slice(5)
+      .replace('-', '/')}`
+);
+
+const weekStatChips = computed(() => [
+  { label: '学习天数', value: `${weekly.value.activeDays} 天` },
+  { label: '新闯关卡', value: `${weekly.value.mathLevelsDone} 关` },
+  { label: '数学星星', value: `${weekly.value.mathStars} 颗` },
+  { label: '语文阅读', value: `${weekly.value.chineseReadDays} 天` }
+]);
+
+/* ==================== 纪念卡（打印 / 另存为 PDF） ==================== */
+const chineseStoryTitleById = new Map(CHINESE_STORY_CATALOG.map((story) => [story.id, story.title]));
+
+function clip(text: string, max: number): string {
+  const clean = text.trim();
+  return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+}
+
+const keepsakeNotes = computed(() =>
+  Object.entries(props.state.chinese.storyNotes)
+    .filter(([, note]) => typeof note === 'string' && note.trim().length > 0)
+    .slice(-3)
+    .map(([storyId, note]) => ({
+      storyId,
+      title: chineseStoryTitleById.get(storyId) ?? '语文精读',
+      note: clip(note, 120)
+    }))
+);
+
+const keepsakeImitations = computed(() =>
+  Object.entries(props.state.chinese.sentenceImitations ?? {})
+    .filter(([, text]) => typeof text === 'string' && text.trim().length > 0)
+    .slice(-4)
+    .map(([title, text]) => ({ title, text: clip(text, 80) }))
+);
+
+const keepsakeEnglishLine = computed(() => {
+  const summary = props.englishSummary;
+  if (summary?.status === 'connected') {
+    return `近 7 天任务 ${summary.weekTasks} 次 · 4A 达标 ${summary.masteredLessons}/16 课 · 绘本 ${summary.readerCompletedCount}/${summary.readerTotalCount} 本`;
+  }
+  return '联网后，这里会汇总英语成长岛的听读足迹';
+});
+
+const keepsakeReviewLine = computed(() => {
+  const summary = props.mathSummary;
+  if (summary?.status === 'connected') {
+    return `试卷 ${summary.paperCount} 份 · 待核对 ${summary.pendingPapers} 份 · 到期复习 ${summary.dueReviews} 题`;
+  }
+  return '联网后，这里会汇总数学错题复习的足迹';
+});
+
+const keepsakeDateLabel = computed(() => new Date().toLocaleDateString('zh-CN'));
+
+function printKeepsake() {
+  if (typeof window !== 'undefined' && typeof window.print === 'function') {
+    window.print();
+  }
+}
 </script>
 
 <template>
-  <div class="os2-screen">
-    <header class="os2-topbar" aria-label="成长档案顶部栏">
+  <div :class="embedded ? 'os1-white-stage report-embedded' : 'os2-screen'">
+    <header v-if="!embedded" class="os2-topbar" aria-label="成长档案顶部栏">
       <div class="os2-topbar-left">
         <button
           type="button"
@@ -169,8 +254,56 @@ const gradeSummaries = computed(() => {
       </div>
     </header>
 
-    <main class="os2-sheet os2-report-sheet" aria-label="学习机成长报告内容">
-      <section class="report-metrics">
+    <component
+      :is="embedded ? 'div' : 'main'"
+      :class="embedded ? 'report-embedded-body' : 'os2-sheet os2-report-sheet'"
+      :aria-label="embedded ? undefined : '学习机成长报告内容'"
+    >
+      <div v-if="embedded" class="os1-white-head">
+        <div>
+          <h2>📊 {{ state.childName }}的成长档案 · 语数外全景记录</h2>
+          <p>
+            数学思维 {{ totalDone }}/{{ totalLevels }} 关 · 语文精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇 · 累计 {{ state.totalStars }} 颗星星
+          </p>
+        </div>
+        <div class="os1-inline-actions">
+          <a
+            class="os2-parent-mini-link"
+            :href="state.subjectLinks.mathMistakes"
+            @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
+          >
+            📄 数学错题与打印 →
+          </a>
+          <button type="button" class="os2-parent-mini-link" @click="emit('openParentCorner')">
+            ⚙️ 家庭与账号中心
+          </button>
+        </div>
+      </div>
+
+      <!-- 孩子视角的「本周小勋章」轻叙事横幅 -->
+      <section
+        class="weekly-badge-banner"
+        :class="`tone-${weekly.badge.id}`"
+        aria-labelledby="weekly-badge-title"
+      >
+        <span class="weekly-badge-medal" aria-hidden="true">{{ weekly.badge.emoji }}</span>
+        <div class="weekly-badge-copy">
+          <p class="weekly-badge-kicker">本周小勋章 · {{ weekRangeLabel }}</p>
+          <h2 id="weekly-badge-title" class="weekly-badge-title">{{ weekly.badge.title }}</h2>
+          <p class="weekly-badge-story">{{ weekly.badge.story }}</p>
+          <ul class="weekly-badge-stats" aria-label="本周学习小数据">
+            <li v-for="chip in weekStatChips" :key="chip.label">
+              <span>{{ chip.label }}</span>
+              <strong>{{ chip.value }}</strong>
+            </li>
+          </ul>
+        </div>
+        <button type="button" class="weekly-print-btn" @click="printKeepsake">
+          🖨️ 打印 / 保存本周成长纪念卡
+        </button>
+      </section>
+
+      <section class="report-metrics" aria-label="学习总览">
         <div class="os2-metric-tile amber">
           <small>⭐ 累计收获星星</small>
           <strong>{{ state.totalStars }}</strong>
@@ -219,7 +352,7 @@ const gradeSummaries = computed(() => {
         <div class="os1-live-pills">
           <strong>🌐 语数外云端同步摘要</strong>
           <span class="os1-live-pill">
-            📖 语文精读：已读 {{ validChineseCompletedCount }} / {{ CHINESE_STORIES.length }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条
+            📖 语文精读：已读 {{ validChineseCompletedCount }} / {{ totalChineseStories }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条
           </span>
           <span class="os1-live-pill">
             🎧 英语成长岛：{{
@@ -270,7 +403,7 @@ const gradeSummaries = computed(() => {
               <div class="progress-bar-track">
                 <div
                   class="progress-bar-fill"
-                  :style="{ width: Math.round((item.balDone / item.balTotal) * 100) + '%' }"
+                  :style="{ width: percentOf(item.balDone, item.balTotal) + '%' }"
                 ></div>
               </div>
             </div>
@@ -283,7 +416,7 @@ const gradeSummaries = computed(() => {
               <div class="progress-bar-track">
                 <div
                   class="progress-bar-fill"
-                  :style="{ width: Math.round((item.potDone / item.potTotal) * 100) + '%' }"
+                  :style="{ width: percentOf(item.potDone, item.potTotal) + '%' }"
                 ></div>
               </div>
             </div>
@@ -296,7 +429,7 @@ const gradeSummaries = computed(() => {
               <div class="progress-bar-track">
                 <div
                   class="progress-bar-fill"
-                  :style="{ width: Math.round((item.geoDone / item.geoTotal) * 100) + '%' }"
+                  :style="{ width: percentOf(item.geoDone, item.geoTotal) + '%' }"
                 ></div>
               </div>
             </div>
@@ -309,7 +442,7 @@ const gradeSummaries = computed(() => {
               <div class="progress-bar-track">
                 <div
                   class="progress-bar-fill"
-                  :style="{ width: Math.round((item.logDone / item.logTotal) * 100) + '%' }"
+                  :style="{ width: percentOf(item.logDone, item.logTotal) + '%' }"
                 ></div>
               </div>
             </div>
@@ -347,7 +480,7 @@ const gradeSummaries = computed(() => {
         </article>
       </section>
 
-      <section class="os2-parent-strip">
+      <section v-if="!embedded" class="os2-parent-strip">
         <div>
           <strong>👨‍👩‍👧 家庭与账号中心</strong>
           <span>
@@ -374,6 +507,73 @@ const gradeSummaries = computed(() => {
           </button>
         </div>
       </section>
-    </main>
+    </component>
+
+    <!-- 本周成长纪念卡：屏幕上隐藏，仅在打印 / 另存为 PDF 时显示（全部为纯文本插值，零 v-html） -->
+    <Teleport to="body">
+      <article class="growth-keepsake" aria-hidden="true">
+        <header class="keepsake-head">
+          <span class="keepsake-medal">{{ weekly.badge.emoji }}</span>
+          <div>
+            <p class="keepsake-kicker">星星成长岛 · 本周成长纪念卡</p>
+            <h1 class="keepsake-title">{{ state.childName }}的 {{ weekRangeLabel }} 小勋章</h1>
+            <p class="keepsake-badge-line">{{ weekly.badge.title }}：{{ weekly.badge.story }}</p>
+          </div>
+        </header>
+
+        <section class="keepsake-section">
+          <h2>四科同行足迹</h2>
+          <ul class="keepsake-grid">
+            <li>
+              <strong>🎮 数学思维</strong>
+              <span>本周新闯 {{ weekly.mathLevelsDone }} 关 · 累计通关 {{ totalDone }}/{{ totalLevels }} 关</span>
+            </li>
+            <li>
+              <strong>📖 语文精读</strong>
+              <span>本周阅读 {{ weekly.chineseReadDays }} 天 · 累计精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇</span>
+            </li>
+            <li>
+              <strong>🎧 英语成长岛</strong>
+              <span>{{ keepsakeEnglishLine }}</span>
+            </li>
+            <li>
+              <strong>📄 数学错题复习</strong>
+              <span>{{ keepsakeReviewLine }}</span>
+            </li>
+          </ul>
+        </section>
+
+        <section class="keepsake-section">
+          <h2>⭐ 数学星星</h2>
+          <p class="keepsake-star-line">
+            本周新点亮 {{ weekly.mathStars }} 颗，累计收获 {{ state.totalStars }} 颗星星，本周学习 {{ weekly.activeDays }} 天。
+          </p>
+        </section>
+
+        <section class="keepsake-section">
+          <h2>📝 语文思考笔记</h2>
+          <ul v-if="keepsakeNotes.length" class="keepsake-list">
+            <li v-for="item in keepsakeNotes" :key="item.storyId">
+              <strong>《{{ item.title }}》</strong>
+              <span>{{ item.note }}</span>
+            </li>
+          </ul>
+          <p v-else class="keepsake-empty">读完一篇故事写下想法后，笔记会出现在这里。</p>
+        </section>
+
+        <section class="keepsake-section">
+          <h2>✍️ 我的金句仿写作品</h2>
+          <ul v-if="keepsakeImitations.length" class="keepsake-list">
+            <li v-for="item in keepsakeImitations" :key="item.title">
+              <strong>仿「{{ item.title }}」</strong>
+              <span>{{ item.text }}</span>
+            </li>
+          </ul>
+          <p v-else class="keepsake-empty">在金句宝盒里「我也写一句」，作品会收藏到这里。</p>
+        </section>
+
+        <footer class="keepsake-foot">生成于 {{ keepsakeDateLabel }} · 每一步进步，都看得见</footer>
+      </article>
+    </Teleport>
   </div>
 </template>

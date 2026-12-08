@@ -36,51 +36,51 @@
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #ffb020 0%, #f97316 100%);
+  background: linear-gradient(180deg, #ffc44d 0%, #f59e0b 100%);
   border: none;
-  color: #ffffff;
-  box-shadow: 0 5px 0 #c2410c, 0 10px 20px rgba(234, 88, 12, 0.24);
+  color: #3b1b02;
+  box-shadow: 0 5px 0 #a35208, 0 10px 20px rgba(234, 88, 12, 0.24);
 }
 
 .btn-primary:active:not(:disabled) {
   transform: translateY(3px);
-  box-shadow: 0 2px 0 #c2410c;
+  box-shadow: 0 2px 0 #a35208;
 }
 
 .btn-sage {
-  background: linear-gradient(180deg, #22c58b 0%, #059669 100%);
+  background: linear-gradient(180deg, #058560 0%, var(--star-subject-chinese) 100%);
   border: none;
   color: #ffffff;
-  box-shadow: 0 5px 0 #047857, 0 10px 20px rgba(5, 150, 105, 0.24);
+  box-shadow: 0 5px 0 #034d38, 0 10px 20px rgba(4, 120, 87, 0.24);
 }
 
 .btn-sage:active:not(:disabled) {
   transform: translateY(3px);
-  box-shadow: 0 2px 0 #047857;
+  box-shadow: 0 2px 0 #034d38;
 }
 
 .btn-berry {
-  background: linear-gradient(180deg, #f472b6 0%, #db2777 100%);
+  background: linear-gradient(180deg, #c42a63 0%, #a81d50 100%);
   border: none;
   color: #ffffff;
-  box-shadow: 0 5px 0 #9d174d, 0 10px 20px rgba(219, 39, 119, 0.24);
+  box-shadow: 0 5px 0 #7a1139, 0 10px 20px rgba(168, 29, 80, 0.24);
 }
 
 .btn-berry:active:not(:disabled) {
   transform: translateY(3px);
-  box-shadow: 0 2px 0 #9d174d;
+  box-shadow: 0 2px 0 #7a1139;
 }
 
 .btn-sky {
-  background: linear-gradient(180deg, #3b9eff 0%, #2563eb 100%);
+  background: linear-gradient(180deg, var(--star-sky-700) 0%, var(--star-sky-800) 100%);
   border: none;
   color: #ffffff;
-  box-shadow: 0 5px 0 #1e40af, 0 10px 20px rgba(37, 99, 235, 0.24);
+  box-shadow: 0 5px 0 #043b5c, 0 10px 20px rgba(7, 89, 133, 0.24);
 }
 
 .btn-sky:active:not(:disabled) {
   transform: translateY(3px);
-  box-shadow: 0 2px 0 #1e40af;
+  box-shadow: 0 2px 0 #043b5c;
 }
 
 .btn-soft {
@@ -89,7 +89,7 @@
 }
 
 .btn-subtle {
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 14px;
   font-size: 0.9rem;
   color: var(--ink-muted);
@@ -396,6 +396,53 @@ body.eye-care .balance-cap-notice {
   color: #065f46;
 }
 
+.feedback-live {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* 通关星章印戳：克制的 1.2s 一次性微动效（reduced-motion 下为静态印章） */
+.star-stamp {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--star-gold-badge-ink);
+  background: var(--star-gold-badge-bg);
+  border: 2px dashed var(--star-gold-ink);
+  transform: rotate(-8deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .star-stamp {
+    animation: star-stamp-press 1.2s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  }
+}
+
+@keyframes star-stamp-press {
+  0% {
+    opacity: 0;
+    transform: scale(1.7) rotate(-18deg);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.94) rotate(-6deg);
+  }
+  62% {
+    transform: scale(1.04) rotate(-8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-8deg);
+  }
+}
+
 /* Potion Workbench */
 .potion-grid {
   display: grid;
@@ -544,7 +591,7 @@ body.eye-care .balance-cap-notice {
   gap: 10px;
   font-weight: 700;
   color: var(--ink-muted);
-  min-height: 36px;
+  min-height: 44px;
 }
 
 .parent-hint-details summary::-webkit-details-marker {
@@ -997,7 +1044,7 @@ body.eye-care .balance-cap-notice {
 .deduce-cell-btn.no {
   background: #f1f5f9;
   border-color: #cbd5e1;
-  color: #94a3b8;
+  color: #5a6d8a;
 }
 
 /* 逻辑侦探社：抢糖果博弈桌游 */
@@ -1025,8 +1072,8 @@ body.eye-care .balance-cap-notice {
 }
 
 .nim-stone.taken {
-  background: linear-gradient(135deg, #60a5fa, #3b82f6);
-  border-color: #2563eb;
+  background: linear-gradient(135deg, var(--star-brand-600), var(--star-brand-700));
+  border-color: var(--star-brand-700);
   color: #ffffff;
 }
 
@@ -1052,110 +1099,12 @@ body.eye-care .balance-cap-notice {
   gap: 8px;
 }
 
-/* ==================== 响应式：iPad 竖屏 & 手机 ==================== */
+/* ==================== 工坊自身的响应式（首页/桌面响应式规则已归位到 portal-home.css） ==================== */
 @media (max-width: 1020px) {
-  .os2-four-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .geo-grid-layout,
   .tea-tracks,
   .pancake-pans-grid {
     grid-template-columns: 1fr;
-  }
-  .os1-stage {
-    grid-template-columns: 1fr;
-    min-height: auto;
-  }
-
-  .os1-left-rail {
-    position: static;
-    align-self: stretch;
-    height: auto;
-    flex-direction: row;
-    border-radius: 20px;
-  }
-
-  .os1-rail-item {
-    min-height: 54px;
-    flex-direction: row;
-    font-size: 0.94rem;
-  }
-
-  .os1-rail-item + .os1-rail-item::before {
-    display: none;
-  }
-
-  .os1-rail-item.active {
-    border-radius: 18px;
-    flex: 1.25;
-  }
-
-  .os1-subject-preview,
-  .os1-white-stage {
-    grid-column: span 1;
-  }
-
-  .os1-inline-three {
-    grid-template-columns: 1fr;
-  }
-
-  .os1-bento-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto;
-  }
-
-  .os1-glass-tile.tall {
-    grid-column: span 2;
-    grid-row: auto;
-    flex-direction: row;
-    text-align: left;
-    padding: 18px 22px;
-  }
-
-  .os1-dock {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .os2-body-wrap {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .os2-side-column {
-    padding: 0;
-    align-items: stretch;
-  }
-
-  .os2-side-tabs {
-    flex-direction: row;
-    gap: 10px;
-  }
-
-  .os2-side-tab {
-    flex: 1;
-    min-height: 62px;
-    border-radius: 18px;
-    border: 1.5px solid rgba(255, 255, 255, 0.92);
-    flex-direction: row;
-    gap: 8px;
-  }
-
-  .os2-side-tab.active::before {
-    display: none;
-  }
-
-  .os2-compass-deco {
-    display: none;
-  }
-
-  .os2-three-cards {
-    grid-template-columns: 1fr;
-  }
-
-  .report-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .pie-layout {
@@ -1164,44 +1113,7 @@ body.eye-care .balance-cap-notice {
 }
 
 @media (max-width: 680px) {
-  .app-shell {
-    padding:
-      max(12px, env(safe-area-inset-top))
-      max(12px, env(safe-area-inset-right))
-      max(18px, env(safe-area-inset-bottom))
-      max(12px, env(safe-area-inset-left));
-  }
-
-  .os1-dock {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .os1-rail-item {
-    min-height: 46px;
-    padding: 8px 4px;
-    font-size: 0.82rem;
-    gap: 3px;
-    white-space: nowrap;
-  }
-
-  .os1-rail-item.active {
-    flex: 1.15;
-  }
-
-  .os1-rail-item svg {
-    display: none;
-  }
-
-  .os1-subject-hero-glass {
-    flex-direction: column;
-    text-align: center;
-    padding: 20px;
-  }
-
-  .os2-upcoming-row,
-  .os2-four-cards,
   .pan-items-grid {
     grid-template-columns: 1fr;
   }
 }
-

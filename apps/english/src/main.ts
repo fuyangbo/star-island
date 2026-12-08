@@ -1,3 +1,4 @@
+import '../../../packages/shared/styles/star-tokens.css';
 import { createApp } from 'vue';
 import App from './App.vue';
 import './style.css';

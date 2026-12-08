@@ -1,18 +1,40 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { BookOpen, ChartNoAxesColumnIncreasing, Home, Leaf, Users, Star, Gamepad2 } from 'lucide-vue-next';
+import {
+  computed,
+  defineAsyncComponent,
+  defineComponent,
+  h,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch
+} from 'vue';
+import {
+  BookmarkCheck,
+  BookOpen,
+  ChartNoAxesColumnIncreasing,
+  Gamepad2,
+  Home,
+  Leaf,
+  Sparkles,
+  Star,
+  Users
+} from 'lucide-vue-next';
+import {
+  applyEyeCareClass,
+  readSharedEyeCare,
+  subscribeEyeCareSync,
+  writeSharedEyeCare
+} from '../../../packages/shared/src/eyeCare.ts';
 import TaskList from './components/TaskList.vue';
 import BookFeature from './components/BookFeature.vue';
-import ParentPanel from './components/ParentPanel.vue';
-import LearningPage from './components/LearningPage.vue';
-import LearningOverview from './components/LearningOverview.vue';
-import QuizPage from './components/QuizPage.vue';
-import CurriculumPage from './components/CurriculumPage.vue';
-import GamePage from './components/GamePage.vue';
 import type { GameId, GameLevel } from './games';
-import AccountPanel from './components/AccountPanel.vue';
-import { account, api } from './account';
-import DailyJourney from './components/DailyJourney.vue';
+import {
+  ACTIVE_CHILD_KEY,
+  CACHED_SESSION_KEY,
+  account,
+  api
+} from './account';
 import type { QuizHistory } from './quiz';
 import {
   books,
@@ -21,20 +43,77 @@ import {
   localDate,
   readerHistoryKinds,
   type ShelfLevelFilter,
-  type TaskKind,
+  type TaskKind
 } from './domain';
 import { assetUrl } from './paths';
 import { useLearning } from './useLearning';
+import { summarizeVocabBox } from './vocabBox';
 
-type Page = 'today' | 'reading' | 'growth' | 'parent' | 'games' | 'curriculum' | 'review';
+const AsyncViewSkeleton = defineComponent({
+  name: 'AsyncViewSkeleton',
+  setup() {
+    return () =>
+      h('div', { class: 'panel async-view-skeleton', role: 'status', 'aria-live': 'polite' }, [
+        h('div', { class: 'star-skeleton async-skeleton-title' }),
+        h('div', { class: 'star-skeleton async-skeleton-line' }),
+        h('div', { class: 'star-skeleton async-skeleton-line is-short' })
+      ]);
+  }
+});
+
+const asyncViewOpts = {
+  loadingComponent: AsyncViewSkeleton,
+  delay: 120
+};
+
+const CurriculumPage = defineAsyncComponent({
+  loader: () => import('./components/CurriculumPage.vue'),
+  ...asyncViewOpts
+});
+const LearningPage = defineAsyncComponent({
+  loader: () => import('./components/LearningPage.vue'),
+  ...asyncViewOpts
+});
+const QuizPage = defineAsyncComponent({
+  loader: () => import('./components/QuizPage.vue'),
+  ...asyncViewOpts
+});
+const GamePage = defineAsyncComponent({
+  loader: () => import('./components/GamePage.vue'),
+  ...asyncViewOpts
+});
+const LearningOverview = defineAsyncComponent({
+  loader: () => import('./components/LearningOverview.vue'),
+  ...asyncViewOpts
+});
+const ParentPanel = defineAsyncComponent({
+  loader: () => import('./components/ParentPanel.vue'),
+  ...asyncViewOpts
+});
+const AccountPanel = defineAsyncComponent({
+  loader: () => import('./components/AccountPanel.vue'),
+  ...asyncViewOpts
+});
+const DailyJourney = defineAsyncComponent({
+  loader: () => import('./components/DailyJourney.vue'),
+  ...asyncViewOpts
+});
+const VocabFlashcards = defineAsyncComponent({
+  loader: () => import('./components/VocabFlashcards.vue'),
+  ...asyncViewOpts
+});
+
+type Page = 'today' | 'reading' | 'vocab' | 'growth' | 'parent' | 'games' | 'curriculum' | 'review';
 const page = ref<Page>('today');
 const nav = [
-  { id: 'curriculum' as const, label: '校内课程', short: '课程', icon: BookOpen },
   { id: 'today' as const, label: '今日任务', short: '今日', icon: Home },
+  { id: 'curriculum' as const, label: '校内课程', short: '课程', icon: BookOpen },
   { id: 'reading' as const, label: '阅读书架', short: '阅读', icon: BookOpen },
+  { id: 'vocab' as const, label: '生词宝盒', short: '宝盒', icon: BookmarkCheck },
   { id: 'growth' as const, label: '成长记录', short: '成长', icon: ChartNoAxesColumnIncreasing },
   { id: 'games' as const, label: '游戏乐园', short: '游戏', icon: Gamepad2 }
 ];
+
 const {
   tasks,
   records,
@@ -51,7 +130,15 @@ const {
   todayGames,
   finishGame,
   selectChapter,
-  lessonRecords
+  lessonRecords,
+  refreshState,
+  vocabBox,
+  vocabSaving,
+  vocabSyncNotice,
+  toggleCollectVocab,
+  addCustomVocab,
+  toggleVocabItemMastered,
+  deleteVocabItem
 } = useLearning();
 
 const chapterNext = ref<'listen' | 'read' | 'quiz' | 'daily'>('listen');
@@ -59,6 +146,7 @@ const journey = ref(false);
 const journeyBook = ref('');
 const dailyStarting = ref(false);
 const accountReturn = ref<Page>('today');
+
 function accountSelected() {
   navigate(accountReturn.value);
 }
@@ -92,34 +180,98 @@ const shelfFilters = computed(() => {
     count: filterReadersByBand(list, band.id).length
   }));
 });
-const featuredBook = computed(() => books.find((book) => book.id === profile.value.schoolLesson) ?? books[0]!);
+
+const featuredBook = computed(
+  () => books.find((book) => book.id === profile.value.schoolLesson) ?? books[0]!
+);
 const dailyLabel = computed(() =>
   lessonDone(featuredBook.value.id).length ? '继续今天的学习' : '开始今天的学习'
 );
-const toast = ref('');
-const SHARED_EYECARE_KEY = 'star-os:eyecare';
-const trailArtStyle = { '--trail-art-bg': `url("${assetUrl('/images/learning-trail-v2.webp')}")` };
-const islandArtSrc = assetUrl('/images/learning-island-v2.webp');
-const eyeCare = ref(false);
+const vocabSummary = computed(() => summarizeVocabBox(vocabBox.value));
 
-function toggleEyeCare() {
-  eyeCare.value = !eyeCare.value;
-  document.body.classList.toggle('eye-care', eyeCare.value);
-  try {
-    localStorage.setItem(SHARED_EYECARE_KEY, eyeCare.value ? '1' : '0');
-    localStorage.setItem('island-eyecare', eyeCare.value ? '1' : '0');
-  } catch {}
+interface HomeOverviewSummary {
+  due: number;
+  pendingCount: number;
+  currentLessonStatus: string;
+  currentLessonScore: number | null;
 }
 
-try {
-  const savedEye = localStorage.getItem(SHARED_EYECARE_KEY) ?? localStorage.getItem('island-eyecare');
-  if (savedEye === '1') {
-    eyeCare.value = true;
-    document.body.classList.add('eye-care');
-  }
-} catch {}
+const homeOverview = ref<HomeOverviewSummary>({
+  due: 0,
+  pendingCount: 0,
+  currentLessonStatus: '待测验',
+  currentLessonScore: null
+});
+let overviewSeq = 0;
 
+async function loadHomeOverviewSummary() {
+  const childId = account.child.value?.id;
+  if (!account.authenticated.value || !childId) {
+    homeOverview.value = {
+      due: 0,
+      pendingCount: 0,
+      currentLessonStatus: '待测验',
+      currentLessonScore: null
+    };
+    return;
+  }
+  const seq = ++overviewSeq;
+  try {
+    const data = await api<{
+      due: number;
+      pending: unknown[];
+      lessons: { id: string; status: string; score: number | null }[];
+    }>('/english/children/' + childId + '/overview');
+    if (seq !== overviewSeq || account.child.value?.id !== childId) return;
+    const matched = data.lessons.find((entry) => entry.id === profile.value.schoolLesson);
+    homeOverview.value = {
+      due: data.due ?? 0,
+      pendingCount: Array.isArray(data.pending) ? data.pending.length : 0,
+      currentLessonStatus: matched?.status ?? '待测验',
+      currentLessonScore: matched?.score ?? null
+    };
+  } catch {
+    // 首页轻量摘要拉取失败时不阻塞主任务区域
+  }
+}
+
+const toast = ref('');
+const toastTone = ref<'' | 'success' | 'error'>('');
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+function showToast(message: string, tone: '' | 'success' | 'error' = '') {
+  toast.value = message;
+  toastTone.value = tone;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.value = '';
+    toastTone.value = '';
+  }, 3500);
+}
+
+const EYE_CARE_FALLBACK_KEYS = ['island-eyecare', 'crg-eyecare', 'math-eyecare'];
+const trailArtStyle = { '--trail-art-bg': `url("${assetUrl('/images/learning-trail-v2.webp')}")` };
+const islandArtSrc = assetUrl('/images/learning-island-v2.webp');
+const eyeCare = ref(readSharedEyeCare(EYE_CARE_FALLBACK_KEYS) === true);
+applyEyeCareClass(eyeCare.value);
+
+function syncEyeCare(next: boolean, persist = false) {
+  eyeCare.value = next;
+  applyEyeCareClass(next);
+  if (persist) {
+    writeSharedEyeCare(next);
+    try {
+      localStorage.setItem('island-eyecare', next ? '1' : '0');
+    } catch {
+      // 忽略隐私模式或存储异常
+    }
+  }
+}
+
+function toggleEyeCare() {
+  syncEyeCare(!eyeCare.value, true);
+}
+
 const dateLabel = computed(() =>
   new Date(localDate() + 'T12:00:00+08:00').toLocaleDateString('zh-CN', {
     month: 'long',
@@ -141,15 +293,57 @@ async function completeTask(kind: TaskKind, expressions: string) {
       else if (kind === 'read') openQuiz(selectedBook.value.id, '', true);
       else navigate('today');
     } else navigate(page.value === 'curriculum' ? 'curriculum' : page.value === 'reading' ? 'reading' : 'today');
-    toast.value = alreadyDone ? '任务记录已保存' : '完成一个小任务，收获 10 颗星星！';
+    showToast(alreadyDone ? '任务记录已保存' : '完成一个小任务，收获 10 颗星星！', 'success');
   } catch (error) {
     storageError.value = error instanceof Error ? error.message : '记录未能保存，请重试。';
-    toast.value = storageError.value;
+    showToast(storageError.value, 'error');
   }
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.value = '';
-  }, 3500);
+}
+
+async function handleToggleVocab(payload: { en: string; zh: string; audio?: string; source?: string }) {
+  const res = await toggleCollectVocab(payload);
+  if (res.error) {
+    showToast(
+      res.added ? `已暂存「${payload.en}」到本机宝盒` : `已从本机宝盒移出「${payload.en}」`,
+      ''
+    );
+  } else {
+    showToast(
+      res.added ? `已将「${payload.en}」收入生词宝盒` : `已从生词宝盒移出「${payload.en}」`,
+      res.added ? 'success' : ''
+    );
+  }
+}
+
+async function handleAddCustomVocab(payload: { en: string; zh: string; source?: string }) {
+  const res = await addCustomVocab(payload);
+  if (!res.added && !res.updated) return;
+  if (res.error) {
+    showToast('已保存到本机生词宝盒（联网后自动同步）', '');
+  } else {
+    showToast(
+      res.added ? `已收入新词卡「${payload.en}」` : `已更新词卡「${payload.en}」`,
+      'success'
+    );
+  }
+}
+
+async function handleToggleVocabMastered(id: string) {
+  const res = await toggleVocabItemMastered(id);
+  const item = vocabBox.value.find((entry) => entry.id === id);
+  if (res.error) {
+    showToast('掌握状态已在本机更新', '');
+  } else if (item) {
+    showToast(
+      item.mastered ? `太棒了，「${item.en}」已标为掌握` : `「${item.en}」已移回待巩固`,
+      'success'
+    );
+  }
+}
+
+async function handleDeleteVocab(id: string) {
+  const res = await deleteVocabItem(id);
+  showToast(res.error ? '已从本机生词宝盒移除' : '已从生词宝盒移除', '');
 }
 
 function navigate(nextPage: Page) {
@@ -184,7 +378,7 @@ function lessonDone(bookId: string) {
     lessonRecords.value,
     today.value.date,
     today.value.completed,
-    bookId,
+    bookId
   );
 }
 
@@ -197,6 +391,34 @@ watch(
   () => {
     if (!activeGame.value && page.value === 'games' && !new URLSearchParams(window.location.hash.split('?')[1]).has('book')) {
       gameBook.value = profile.value.schoolLesson || 'garden';
+    }
+    if (account.authenticated.value && account.child.value) {
+      void loadHomeOverviewSummary();
+    }
+  }
+);
+
+watch(
+  () => [account.child.value?.id, account.authenticated.value] as const,
+  ([childId, authed]) => {
+    if (authed && childId) {
+      void loadHomeOverviewSummary();
+    } else {
+      homeOverview.value = {
+        due: 0,
+        pendingCount: 0,
+        currentLessonStatus: '待测验',
+        currentLessonScore: null
+      };
+    }
+  }
+);
+
+watch(
+  () => [page.value, activeQuiz.value, activeTask.value] as const,
+  ([nextPage, quizId, taskKind]) => {
+    if (nextPage === 'today' && !quizId && !taskKind && account.authenticated.value && account.child.value) {
+      void loadHomeOverviewSummary();
     }
   }
 );
@@ -317,20 +539,106 @@ function applyRoute() {
     activeTask.value = kind as TaskKind;
   } else {
     activeTask.value = null;
-    page.value = ['today', 'reading', 'growth', 'parent', 'games', 'curriculum', 'review'].includes(path?.slice(1) ?? '')
+    page.value = ['today', 'reading', 'vocab', 'growth', 'parent', 'games', 'curriculum', 'review'].includes(path?.slice(1) ?? '')
       ? (path!.slice(1) as Page)
       : 'today';
+  }
+}
+
+let crossPageSyncTimer: ReturnType<typeof setTimeout> | undefined;
+let unsubscribeEyeCare: (() => void) | undefined;
+
+async function syncCrossPageSession() {
+  try {
+    const prevUserId = account.identity.value.user?.id ?? '';
+    const prevChildId = account.child.value?.id ?? '';
+    await account.refresh();
+    const nextUserId = account.identity.value.user?.id ?? '';
+    const nextChildId = account.child.value?.id ?? '';
+    if (account.authenticated.value && nextChildId && prevUserId === nextUserId && prevChildId === nextChildId) {
+      await refreshState(false);
+    }
+    void loadHomeOverviewSummary();
+  } catch {
+    // 异常由 account.serviceError 或 401 重定向处理
+  }
+}
+
+function scheduleCrossPageSync() {
+  clearTimeout(crossPageSyncTimer);
+  crossPageSyncTimer = setTimeout(() => {
+    void syncCrossPageSession();
+  }, 60);
+}
+
+function handlePageShow(event: PageTransitionEvent) {
+  if (event.persisted) {
+    const latestEyeCare = readSharedEyeCare(EYE_CARE_FALLBACK_KEYS);
+    if (latestEyeCare !== null) {
+      syncEyeCare(latestEyeCare, false);
+    }
+    scheduleCrossPageSync();
+  }
+}
+
+function handleStorageChange(event: StorageEvent) {
+  if (event.key === null) {
+    scheduleCrossPageSync();
+    return;
+  }
+  if (event.key === ACTIVE_CHILD_KEY) {
+    const nextChildId = event.newValue ?? '';
+    if (!nextChildId) {
+      scheduleCrossPageSync();
+      return;
+    }
+    if (nextChildId !== account.child.value?.id) {
+      const known = account.children.value.some((entry) => entry.id === nextChildId);
+      if (known) {
+        account.selectChild(nextChildId);
+      } else {
+        scheduleCrossPageSync();
+      }
+    }
+    return;
+  }
+  if (event.key === CACHED_SESSION_KEY) {
+    if (!event.newValue) {
+      scheduleCrossPageSync();
+      return;
+    }
+    try {
+      const parsed = JSON.parse(event.newValue) as { userId?: string; activeChildId?: string };
+      if (
+        parsed.userId !== account.identity.value.user?.id ||
+        (parsed.activeChildId && parsed.activeChildId !== account.child.value?.id)
+      ) {
+        scheduleCrossPageSync();
+      }
+    } catch {
+      scheduleCrossPageSync();
+    }
   }
 }
 
 applyRoute();
 onMounted(() => {
   void account.initialize();
+  unsubscribeEyeCare = subscribeEyeCareSync(
+    (enabled) => syncEyeCare(enabled, false),
+    EYE_CARE_FALLBACK_KEYS
+  );
+  window.addEventListener('pageshow', handlePageShow);
+  window.addEventListener('storage', handleStorageChange);
 });
 window.addEventListener('hashchange', applyRoute);
 onBeforeUnmount(() => {
   clearTimeout(toastTimer);
+  clearTimeout(crossPageSyncTimer);
+  unsubscribeEyeCare?.();
   window.removeEventListener('hashchange', applyRoute);
+  window.removeEventListener('pageshow', handlePageShow);
+  window.removeEventListener('storage', handleStorageChange);
 });
 </script>
 
@@ -345,23 +653,18 @@ onBeforeUnmount(() => {
   >
     <header class="app-header">
       <div class="os-header-left">
-        <a class="os-back-portal" href="/?tab=english" aria-label="返回学习机总桌面" title="返回学习机桌面">←</a>
-        <button class="brand" aria-label="返回今日任务" @click="navigate('today')">
-          <span class="brand-mark"><Leaf :size="20" /></span>英语成长岛
+        <a class="os-back-portal" href="/?tab=english" aria-label="返回成长岛">
+          <span aria-hidden="true">←</span>
+          <span class="os-back-text">返回成长岛</span>
+        </a>
+      </div>
+      <div class="os-header-center">
+        <button type="button" class="brand" aria-label="返回英语成长岛首页" @click="navigate('today')">
+          <span class="brand-mark"><Leaf :size="18" aria-hidden="true" /></span>
+          <span>英语成长岛</span>
         </button>
       </div>
-      <nav v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review'" class="desktop-nav" aria-label="主导航">
-        <button
-          v-for="item in nav"
-          :key="item.id"
-          :class="{ active: page === item.id }"
-          :aria-current="page === item.id ? 'page' : undefined"
-          @click="navigate(item.id)"
-        >
-          <component :is="item.icon" :size="18" aria-hidden="true" />{{ item.label }}
-        </button>
-      </nav>
-      <div v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review'" class="os-header-right">
+      <div class="os-header-right">
         <button
           type="button"
           class="os-eye-btn"
@@ -369,23 +672,54 @@ onBeforeUnmount(() => {
           :aria-pressed="eyeCare"
           @click="toggleEyeCare"
         >
-          🌿 {{ eyeCare ? '护眼开' : '护眼' }}
-        </button>
-        <button class="parent-button" :class="{ active: page === 'parent' }" @click="navigate('parent')">
-          <Users :size="17" /><span>计划与账号</span>
+          <span>🌿 {{ eyeCare ? '护眼开' : '护眼' }}</span>
         </button>
       </div>
     </header>
 
+    <div
+      v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review'"
+      class="english-subnav"
+    >
+      <nav class="desktop-nav" aria-label="主导航">
+        <button
+          v-for="item in nav"
+          :key="item.id"
+          type="button"
+          :class="{ active: page === item.id }"
+          :aria-current="page === item.id ? 'page' : undefined"
+          @click="navigate(item.id)"
+        >
+          <component :is="item.icon" :size="17" aria-hidden="true" />
+          <span>{{ item.label }}</span>
+          <span v-if="item.id === 'vocab' && vocabSummary.total" class="nav-count-badge">
+            {{ vocabSummary.total }}
+          </span>
+        </button>
+      </nav>
+      <button
+        type="button"
+        class="parent-button"
+        :class="{ active: page === 'parent' }"
+        @click="navigate('parent')"
+      >
+        <Users :size="17" aria-hidden="true" />
+        <span>计划与账号</span>
+      </button>
+    </div>
+
     <main>
-      <div v-if="account.authenticated.value && !activeTask && !activeGame && !activeQuiz && page !== 'review'" class="account-banner">
+      <div
+        v-if="account.authenticated.value && !activeTask && !activeGame && !activeQuiz && page !== 'review'"
+        class="account-banner"
+      >
         <span>
           {{ account.family.value?.name || account.identity.value.user?.nickname }}
           {{ account.child.value ? ' · ' + account.child.value.name : '' }}
         </span>
-        <div style="display: flex; gap: 12px; align-items: center;">
-          <button class="text-button" @click="navigate('parent')">切换孩子 / 计划</button>
-          <button class="text-button" @click="account.logout()">退出登录</button>
+        <div class="account-banner-actions">
+          <button type="button" class="text-button" @click="navigate('parent')">切换孩子 / 计划</button>
+          <button type="button" class="text-button" @click="account.logout()">退出登录</button>
         </div>
       </div>
 
@@ -412,7 +746,7 @@ onBeforeUnmount(() => {
           >
             {{ account.loading.value ? '正在重连…' : '重新连接' }}
           </button>
-          <a class="button secondary" href="/?tab=english">← 返回学习机桌面</a>
+          <a class="button secondary" href="/?tab=english">← 返回成长岛</a>
         </div>
       </section>
 
@@ -440,7 +774,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else-if="page === 'review'">
-        <button class="text-button" @click="navigate('curriculum')">← 返回校内课程</button>
+        <button type="button" class="task-back" @click="navigate('curriculum')">← 返回校内课程</button>
         <LearningOverview mode="review" :daily-flow="journey" @done="navigate('today')" />
       </template>
 
@@ -462,11 +796,13 @@ onBeforeUnmount(() => {
         :selected="profile.schoolLesson ?? ''"
         :saving="saving"
         :select-chapter="selectChapter"
+        :vocab-items="vocabBox"
         @daily="startDaily"
         @study="startChapterTask"
         @games="openChapterGames"
         @quiz="openQuiz"
         @review="navigate('review')"
+        @toggle-vocab="handleToggleVocab"
       />
 
       <GamePage
@@ -497,16 +833,54 @@ onBeforeUnmount(() => {
         :submit-error="storageError"
         :draft-scope="account.child.value.id"
         :return-label="page === 'reading' ? '阅读书架' : page === 'curriculum' ? '校内课程' : '今日任务'"
+        :vocab-items="vocabBox"
         @close="navigate(page)"
         @finish="completeTask"
         @quiz="openQuiz"
+        @toggle-vocab="handleToggleVocab"
+      />
+
+      <VocabFlashcards
+        v-else-if="page === 'vocab'"
+        :items="vocabBox"
+        :saving="vocabSaving"
+        :sync-hint="vocabSyncNotice"
+        @add="handleAddCustomVocab"
+        @toggle-mastered="handleToggleVocabMastered"
+        @remove="handleDeleteVocab"
+        @go-reading="navigate('reading')"
+        @back="navigate('today')"
       />
 
       <template v-else-if="page === 'today'">
-        <section class="hero">
+        <section class="hero home-hero-compact">
           <div class="hero-copy">
-            <h1>每天一小步，<br class="mobile-break" />英语更进一步</h1>
-            <p>听一个故事，读一本书，说说你的发现。</p>
+            <span class="hero-eyebrow-pill">
+              {{ dateLabel }} · {{ profile.grade }} 年级 · 每日约 {{ totalMinutes }} 分钟 · ⭐ {{ totalStars }}
+            </span>
+            <h1>
+              {{
+                featuredBook.unit
+                  ? `U${featuredBook.unit} · L${featuredBook.lesson} ${featuredBook.title}`
+                  : '每天一小步，英语更进一步'
+              }}
+            </h1>
+            <p>
+              {{
+                featuredBook.unit
+                  ? `${featuredBook.subtitle} · ${featuredBook.description}`
+                  : '听一个故事，读一本书，积累你的个人生词闪卡。'
+              }}
+            </p>
+            <div class="hero-actions">
+              <button type="button" class="button hero-primary-cta" :disabled="dailyStarting" @click="startDaily()">
+                <Sparkles :size="17" aria-hidden="true" />
+                <span>{{ dailyStarting ? '正在安排…' : dailyLabel }}</span>
+              </button>
+              <button type="button" class="button secondary" @click="navigate('curriculum')">
+                {{ featuredBook.unit ? '切换章节' : '选择章节' }}
+              </button>
+            </div>
           </div>
           <img
             class="island-art"
@@ -515,65 +889,99 @@ onBeforeUnmount(() => {
           />
         </section>
 
-        <section class="daily-start panel">
-          <div>
-            <h2>今天，沿着小岛学一圈</h2>
-            <p>听课本 → 读原页 → 做测验 → 复习错题，中途离开也能继续。</p>
-          </div>
-          <button class="button" :disabled="dailyStarting" @click="startDaily()">
-            {{ dailyStarting ? '正在安排…' : dailyLabel }}
-          </button>
-        </section>
-
-        <div class="home-course-map">
-          <section class="panel school-entry">
-            <div>
-              <span class="game-eyebrow">本学期 · WUCHANG SHIYAN 4A</span>
-              <h2>
-                <span class="desktop-course-title">{{
-                  featuredBook.unit
-                    ? 'Unit ' + featuredBook.unit + ' · Lesson ' + featuredBook.lesson + ' · ' + featuredBook.title
-                    : '本学期 · WUCHANG SHIYAN 4A'
-                }}</span>
-                <span class="mobile-course-title">{{
-                  featuredBook.unit
-                    ? 'U' + featuredBook.unit + ' · L' + featuredBook.lesson + ' · ' + featuredBook.subtitle
-                    : '本学期英语 · 4A'
-                }}</span>
-              </h2>
-              <p>{{ featuredBook.unit ? featuredBook.description : '四个单元、十六课，按学校进度自由选择。' }}</p>
-            </div>
-            <button class="button secondary" @click="navigate('curriculum')">
-              {{ featuredBook.unit ? '选择 / 切换章节' : '选择学习章节' }}
+        <section class="home-focus-strip" aria-label="首屏核心学习入口">
+          <article class="panel home-focus-card is-action">
+            <span class="focus-card-eyebrow">今日推荐行动 · {{ lessonDone(featuredBook.id).length }}/4 项</span>
+            <h2>{{ featuredBook.unit ? featuredBook.subtitle : featuredBook.title }}</h2>
+            <p>按「听音频 → 读原页 → 做测验」顺序完成今日打卡。</p>
+            <button
+              type="button"
+              class="button"
+              @click="startTask(lessonDone(featuredBook.id).includes('listen') ? 'read' : 'listen')"
+            >
+              {{ lessonDone(featuredBook.id).includes('listen') ? '继续读与练' : '去听本课音频' }}
             </button>
-          </section>
-          <LearningOverview
-            mode="route"
-            :lesson-id="profile.schoolLesson"
-            @study="startChapterTask"
-            @quiz="openQuiz"
-            @review="navigate('review')"
-          />
-        </div>
+          </article>
 
-        <div class="daily-caption">
-          <span>{{ dateLabel }} · {{ profile.grade }} 年级</span>
-          <span>今天约 {{ totalMinutes }} 分钟</span>
-        </div>
+          <article class="panel home-focus-card is-review">
+            <span class="focus-card-eyebrow">到期测验复习 · {{ homeOverview.currentLessonStatus }}</span>
+            <h2>
+              {{
+                homeOverview.due > 0
+                  ? `${homeOverview.due} 题到期复习`
+                  : homeOverview.pendingCount > 0
+                    ? `${homeOverview.pendingCount} 题待到点巩固`
+                    : '错题记忆很稳固'
+              }}
+            </h2>
+            <p>
+              {{
+                homeOverview.currentLessonScore !== null
+                  ? `本课最近测验 ${homeOverview.currentLessonScore} 分，按 1 / 3 / 7 天巩固`
+                  : '完成本课听读与测验后，错题会自动安排间隔复习'
+              }}
+            </p>
+            <button
+              type="button"
+              class="button secondary"
+              @click="homeOverview.due > 0 ? navigate('review') : featuredBook.unit ? openQuiz(featuredBook.id) : navigate('curriculum')"
+            >
+              {{ homeOverview.due > 0 ? '立即去复习 →' : featuredBook.unit ? '进入本课测验 →' : '选课去做测验 →' }}
+            </button>
+          </article>
+
+          <article class="panel home-focus-card is-vocab">
+            <span class="focus-card-eyebrow">我的生词宝盒 · 闪卡自测</span>
+            <h2>
+              {{ vocabSummary.total > 0 ? `${vocabSummary.total} 张个人词卡` : '开启个人生词宝盒' }}
+            </h2>
+            <p>
+              {{
+                vocabSummary.total > 0
+                  ? `待巩固 ${vocabSummary.pending} 张 · 已掌握 ${vocabSummary.mastered} 张`
+                  : '收藏课本与绘本重点词句，支持听音猜义与看中想英'
+              }}
+            </p>
+            <button type="button" class="button" @click="navigate('vocab')">
+              打开闪卡宝盒 →
+            </button>
+          </article>
+        </section>
 
         <div class="content-grid">
           <TaskList :tasks="tasks" :completed="lessonDone(featuredBook.id)" @start="startTask" />
-          <BookFeature :book="featuredBook" :stars="totalStars" show-reward @read="startTask('read')" @rewards="navigate('growth')" />
+          <BookFeature
+            :book="featuredBook"
+            :stars="totalStars"
+            show-reward
+            @read="startTask('read')"
+            @rewards="navigate('growth')"
+          />
         </div>
 
-        <section class="home-games panel">
-          <span class="home-game-icon" aria-hidden="true">🌱</span>
-          <div>
-            <h2>今天，来玩一小局</h2>
-            <p>{{ todayGames.length ? '游戏已打卡，继续探索也很棒。' : '四个英语小游戏，任选一个完成得 10 颗星星。' }}</p>
-          </div>
-          <button class="button secondary" @click="openChapterGames(featuredBook.id)">去游戏乐园 →</button>
-        </section>
+        <div class="home-extend-grid">
+          <section class="home-games panel home-extend-card">
+            <span class="home-game-icon" aria-hidden="true">🌱</span>
+            <div>
+              <h2>英语游戏乐园</h2>
+              <p>{{ todayGames.length ? `今天已完成 ${todayGames.length} 局游戏，继续探索也很棒。` : '四个英语小游戏，任选一个完成得 10 颗星星。' }}</p>
+            </div>
+            <button type="button" class="button secondary" @click="openChapterGames(featuredBook.id)">
+              去玩一局 →
+            </button>
+          </section>
+
+          <section class="panel home-extend-card is-shelf">
+            <span class="home-game-icon" aria-hidden="true">📚</span>
+            <div>
+              <h2>分级绘本书架</h2>
+              <p>收录 {{ originalReaderBooks.length }} 本 Level 1–6 逐词高亮绘本，随读随收重点词句。</p>
+            </div>
+            <button type="button" class="button secondary" @click="navigate('reading')">
+              去逛书架 →
+            </button>
+          </section>
+        </div>
       </template>
 
       <template v-else-if="page === 'reading'">
@@ -582,7 +990,7 @@ onBeforeUnmount(() => {
           <p>读懂一点，再试着用自己的话讲出来。</p>
         </section>
         <div class="reading-context">
-          <BookOpen :size="20" />
+          <BookOpen :size="20" aria-hidden="true" />
           <div>
             <strong>{{ profile.readingSeries || '尚未选择阅读体系' }}{{ profile.readingLevel ? ' · ' + profile.readingLevel : '' }}</strong>
             <p>下方为 {{ originalReaderBooks.length }} 本逐词高亮分级绘本（Level 1 – Level 6）；牛津阅读树书目可从官方书库选择。</p>
@@ -634,7 +1042,7 @@ onBeforeUnmount(() => {
         </section>
         <LearningOverview mode="report" @quiz="openQuiz" @review="navigate('review')" />
         <div class="growth-summary">
-          <Star :size="44" class="gold-star" />
+          <Star :size="44" class="gold-star" aria-hidden="true" />
           <div>
             <strong>{{ totalStars }} 颗星星</strong>
             <p>
@@ -683,13 +1091,24 @@ onBeforeUnmount(() => {
       <button
         v-for="item in nav"
         :key="item.id"
+        type="button"
         :class="{ active: page === item.id }"
         :aria-current="page === item.id ? 'page' : undefined"
         @click="navigate(item.id)"
       >
-        <component :is="item.icon" :size="22" /><span>{{ item.short }}</span>
+        <component :is="item.icon" :size="20" aria-hidden="true" />
+        <span>{{ item.short }}</span>
       </button>
     </nav>
-    <div v-if="toast" class="toast" role="status">{{ toast }}</div>
+
+    <div
+      v-if="toast"
+      class="star-toast"
+      :class="toastTone ? 'is-' + toastTone : ''"
+      role="status"
+      aria-live="polite"
+    >
+      {{ toast }}
+    </div>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   CHINESE_DAILY_TASKS,
   CHINESE_GRADE_META,
@@ -9,7 +9,7 @@ import {
   type ChineseStory,
   type SentenceCategory
 } from '../data/chineseReading';
-import { GRADE_META } from '../data/levels';
+import { GRADE_META } from '../data/levelsCatalog';
 import {
   buildRubySegments,
   buildSentenceReciteSegments,
@@ -28,6 +28,7 @@ import {
 import type { ChineseReadingState, GradeLevel } from '../types/game';
 import { createChineseSpeaker } from '../utils/chineseSpeech';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
+import { MAX_SENTENCE_IMITATION_LENGTH } from '../store/progressStore';
 import {
   playCelebrationSound,
   playMagicSound,
@@ -46,6 +47,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   saveStoryNote: [payload: { storyId: string; note: string }];
   toggleFavorite: [title: string];
+  saveSentenceImitation: [payload: { title: string; text: string }];
+  removeSentenceImitation: [title: string];
   consumedAutoOpen: [];
 }>();
 
@@ -65,6 +68,13 @@ const noteDraft = ref('');
 const showEvidenceHint = ref(false);
 const selectedCheckIndex = ref<0 | 1 | 2 | null>(null);
 const savedBanner = ref('');
+/** 每次首次打卡 +1，用作印戳元素的 key 以重新触发 1.2s 微动效 */
+const stampKey = ref(0);
+const showStamp = ref(false);
+/** 每条金句的微仿写草稿（未保存前不写回状态） */
+const imitationDrafts = ref<Record<string, string>>({});
+const imitationNotice = ref('');
+const imitationMaxLength = MAX_SENTENCE_IMITATION_LENGTH;
 
 const storyReciteMode = ref(false);
 const revealedStoryKeys = ref<Set<string>>(new Set());
@@ -221,6 +231,81 @@ const highlightEvidence = computed(
     isStoryCompleted(activeStory.value.id)
 );
 
+/** 打卡后的顺滑引导：本年级下一篇未读的篇目（当前篇除外） */
+const nextUnreadStory = computed(
+  () =>
+    getStoriesForGrade(activeStory.value.grade).find(
+      (story) => story.id !== activeStory.value.id && !completedStorySet.value.has(story.id)
+    ) ?? null
+);
+
+const savedImitationCount = computed(
+  () => Object.keys(props.chineseState.sentenceImitations ?? {}).length
+);
+
+function savedImitationOf(title: string): string {
+  return props.chineseState.sentenceImitations?.[title] ?? '';
+}
+
+function imitationDraftOf(title: string): string {
+  return imitationDrafts.value[title] ?? savedImitationOf(title);
+}
+
+function onImitationInput(title: string, event: Event) {
+  const value = (event.target as HTMLTextAreaElement).value.slice(0, imitationMaxLength);
+  imitationDrafts.value = { ...imitationDrafts.value, [title]: value };
+}
+
+function clearImitationDraft(title: string) {
+  const { [title]: _dropped, ...rest } = imitationDrafts.value;
+  void _dropped;
+  imitationDrafts.value = rest;
+}
+
+function saveImitation(title: string) {
+  const text = imitationDraftOf(title).trim();
+  if (!text) {
+    imitationNotice.value = '先写下一句话，再点「保存这句」哦～';
+    return;
+  }
+  emit('saveSentenceImitation', { title, text });
+  clearImitationDraft(title);
+  imitationNotice.value = `「${title}」的仿写已收进你的作品集 ✓`;
+  playCelebrationSound();
+}
+
+function clearImitation(title: string) {
+  playTapSound();
+  emit('removeSentenceImitation', title);
+  clearImitationDraft(title);
+  imitationNotice.value = `已清空「${title}」的仿写，可以重新写一句。`;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function goNextStory() {
+  const next = nextUnreadStory.value;
+  if (!next) return;
+  selectStoryInDialog(next);
+  void nextTick(() => {
+    lessonBodyRef.value?.scrollTo({
+      top: 0,
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+    });
+  });
+}
+
+function goSentencesFromLesson() {
+  closeStoryLesson();
+  openSentencesDialog();
+}
+
 function isStoryCompleted(storyId: string): boolean {
   return completedStorySet.value.has(storyId);
 }
@@ -364,6 +449,7 @@ function loadStoryIntoModal(story: ChineseStory) {
   selectedCheckIndex.value = null;
   showEvidenceHint.value = isStoryCompleted(story.id);
   savedBanner.value = '';
+  showStamp.value = false;
   showRuby.value = false;
   resetStoryReciteState();
   if (lessonBodyRef.value) {
@@ -409,11 +495,13 @@ function openSentencesDialog() {
 }
 
 function onSentencesDialogClose() {
+  imitationNotice.value = '';
   sentenceQuery.value = '';
   resetSentenceReciteState();
 }
 
 function closeSentencesDialog() {
+  imitationNotice.value = '';
   sentenceQuery.value = '';
   resetSentenceReciteState();
   const el = sentencesDialogRef.value;
@@ -459,6 +547,8 @@ function submitStoryNote() {
   savedBanner.value = firstTime
     ? '回答已同步保存到成长档案，额外点亮 +3 颗星星！'
     : '最新思考已同步保存到成长档案 ✓';
+  showStamp.value = firstTime;
+  if (firstTime) stampKey.value += 1;
   playCelebrationSound();
 }
 
@@ -533,6 +623,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopStorySpeech();
+  speaker.dispose();
   while (dialogCleanups.length > 0) {
     dialogCleanups.pop()?.();
   }
@@ -685,7 +776,7 @@ onBeforeUnmount(() => {
               <template v-if="speechSupported">
                 <button
                   type="button"
-                  class="cn-recite-toggle cn-speech-btn"
+                  class="cn-recite-toggle cn-speech-btn cn-story-audio-btn"
                   :class="{ active: isSpeaking }"
                   :aria-pressed="isSpeaking"
                   @click="toggleStorySpeech"
@@ -852,7 +943,37 @@ onBeforeUnmount(() => {
               <small>{{ activeStory.parentTip }}</small>
             </div>
 
-            <p v-if="savedBanner" class="cn-saved-banner" role="status">{{ savedBanner }}</p>
+            <div
+              v-if="savedBanner"
+              class="cn-saved-banner"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              <span
+                v-if="showStamp"
+                :key="stampKey"
+                class="cn-stamp"
+                aria-hidden="true"
+              >★</span>
+              <span class="cn-saved-text">{{ savedBanner }}</span>
+            </div>
+
+            <div v-if="savedBanner" class="cn-next-guide" aria-label="接下来可以做什么">
+              <span class="cn-next-guide-label">接下来：</span>
+              <button
+                v-if="nextUnreadStory"
+                type="button"
+                class="cn-next-guide-btn"
+                @click="goNextStory"
+              >
+                读下一篇《{{ nextUnreadStory.title }}》 →
+              </button>
+              <span v-else class="cn-next-guide-done">本年级精读全部打卡啦 🎉</span>
+              <button type="button" class="cn-next-guide-btn ghost" @click="goSentencesFromLesson">
+                去金句宝盒写一句 →
+              </button>
+            </div>
 
             <div class="cn-lesson-actions">
               <button type="button" class="os2-chamfer-btn mint" @click="submitStoryNote">
@@ -890,6 +1011,10 @@ onBeforeUnmount(() => {
 
         <div class="dialog-body">
           <p class="cn-intro">读懂好句、拆解写法，再借着仿写支架写出自己的精彩句子。</p>
+          <p class="cn-imitation-live" role="status" aria-live="polite">
+            <template v-if="imitationNotice">{{ imitationNotice }}</template>
+            <template v-else-if="savedImitationCount > 0">我的作品集：已写 {{ savedImitationCount }} 句仿写 ✨</template>
+          </p>
 
           <div class="cn-sentence-toolbar">
             <div class="os2-drawer-tabs" role="group" aria-label="金句年级范围">
@@ -1004,7 +1129,7 @@ onBeforeUnmount(() => {
 
           <div v-else class="cn-sentence-grid">
             <article
-              v-for="item in filteredSentences"
+              v-for="(item, itemIdx) in filteredSentences"
               :key="item.title"
               class="cn-sentence-card"
             >
@@ -1036,6 +1161,47 @@ onBeforeUnmount(() => {
                   >{{ revealedSentenceKeys.has(seg.key) ? seg.text : '点击看这句' }}</button><template v-else>{{ seg.text }}</template></template>”
               </blockquote>
               <blockquote v-else>“{{ item.text }}”</blockquote>
+              <p v-if="savedImitationOf(item.title)" class="cn-my-imitation-saved">
+                <span class="cn-my-imitation-badge">我的仿写</span>
+                <span class="cn-my-imitation-text">{{ savedImitationOf(item.title) }}</span>
+              </p>
+              <details class="cn-my-imitation">
+                <summary>✍️ 我也写一句（微仿写）</summary>
+                <div class="cn-my-imitation-body">
+                  <label :for="`cn-imitation-${item.grade}-${itemIdx}`" class="cn-my-imitation-label">
+                    照着「{{ item.title }}」的写法，写一句关于你自己生活的句子
+                  </label>
+                  <textarea
+                    :id="`cn-imitation-${item.grade}-${itemIdx}`"
+                    class="cn-textarea cn-my-imitation-input"
+                    rows="2"
+                    :maxlength="imitationMaxLength"
+                    :value="imitationDraftOf(item.title)"
+                    placeholder="写一句就好，不用很长～"
+                    @input="onImitationInput(item.title, $event)"
+                  ></textarea>
+                  <div class="cn-my-imitation-actions">
+                    <span class="cn-my-imitation-count">
+                      {{ imitationDraftOf(item.title).length }}/{{ imitationMaxLength }}
+                    </span>
+                    <button
+                      type="button"
+                      class="cn-recite-action"
+                      :disabled="!savedImitationOf(item.title) && !imitationDraftOf(item.title)"
+                      @click="clearImitation(item.title)"
+                    >
+                      清空
+                    </button>
+                    <button
+                      type="button"
+                      class="cn-recite-toggle active"
+                      @click="saveImitation(item.title)"
+                    >
+                      保存这句
+                    </button>
+                  </div>
+                </div>
+              </details>
               <details class="cn-tip-details">
                 <summary>✨ 这句话可以怎么学与仿写？</summary>
                 <p>{{ item.tip }}</p>

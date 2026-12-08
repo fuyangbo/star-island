@@ -92,9 +92,9 @@
   padding: 32px 30px;
   background: linear-gradient(
     160deg,
-    var(--panel-blue-start) 0%,
-    var(--panel-blue-mid) 54%,
-    var(--panel-blue-end) 100%
+    var(--star-panel-start) 0%,
+    var(--star-panel-mid) 14%,
+    var(--star-panel-end) 100%
   );
   border: 1.5px solid rgba(190, 205, 255, 0.45);
   box-shadow:
@@ -110,8 +110,8 @@
   width: 110px;
   height: 110px;
   border-radius: 28px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  background: rgba(12, 22, 70, 0.26);
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
   display: grid;
   place-items: center;
 }
@@ -120,8 +120,8 @@
   align-self: flex-start;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(12, 22, 70, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.46);
   font-size: 0.86rem;
   font-weight: 800;
 }
@@ -137,7 +137,7 @@
   margin: 0;
   font-size: 0.98rem;
   line-height: 1.65;
-  color: rgba(255, 255, 255, 0.92);
+  color: #ffffff;
 }
 
 .auth-feature-list {
@@ -152,8 +152,8 @@
 .auth-feature-list li {
   padding: 10px 14px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(12, 22, 70, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.36);
   font-weight: 700;
   font-size: 0.94rem;
 }
@@ -255,8 +255,8 @@
 .auth-pwd-toggle {
   position: absolute;
   right: 6px;
-  min-height: 36px;
-  min-block-size: 36px;
+  min-height: 44px;
+  min-block-size: 44px;
   padding: 4px 12px;
   border-radius: 10px;
   background: var(--surface);
@@ -423,7 +423,7 @@
   font-weight: 800;
   font-size: 0.92rem;
   color: var(--ink-muted);
-  min-height: 36px;
+  min-height: 44px;
   display: flex;
   align-items: center;
 }
@@ -540,31 +540,22 @@
 }
 
 .grade-pill.active {
-  background: linear-gradient(180deg, #3b9eff 0%, #2563eb 100%);
-  border-color: #1d4ed8;
+  background: linear-gradient(180deg, var(--star-brand-600) 0%, var(--star-brand-700) 100%);
+  border-color: var(--star-brand-700);
   color: #ffffff;
   font-weight: 900;
   box-shadow:
-    0 4px 0 #1e40af,
-    0 10px 18px rgba(37, 99, 235, 0.24);
+    0 4px 0 #2a3797,
+    0 10px 18px rgba(63, 81, 204, 0.24);
 }
 
 .grade-pill.active small {
-  color: rgba(255, 255, 255, 0.92);
+  color: #ffffff;
 }
 
 body.eye-care .grade-pill:hover {
   background: #f9eed8;
   border-color: rgba(154, 108, 46, 0.45);
-}
-
-body.eye-care .grade-pill.active {
-  background: linear-gradient(180deg, #687db8 0%, #4f639d 100%);
-  border-color: #3f5184;
-  color: #ffffff;
-  box-shadow:
-    0 4px 0 #374775,
-    0 8px 16px rgba(79, 99, 157, 0.24);
 }
 
 @media (max-width: 900px) {
@@ -675,9 +666,9 @@ body.eye-care .grade-pill.active {
 }
 
 .activity-day-cell.today {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
-  color: #1e40af;
+  border-color: var(--star-brand-700);
+  box-shadow: 0 0 0 2px rgba(63, 81, 204, 0.16);
+  color: var(--star-brand-700);
 }
 
 .activity-day-cell.today .activity-day-label {
@@ -839,5 +830,304 @@ body.eye-care .report-secondary-btn:hover {
   .os2-pillar .report-card-actions .report-secondary-btn {
     padding: 8px 6px;
     font-size: 0.82rem;
+  }
+}
+
+/* ==========================================================================
+   成长档案：本周小勋章叙事横幅 + 内嵌模式
+   ========================================================================== */
+.report-embedded {
+  min-width: 0;
+}
+
+.report-embedded-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.os2-report-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.weekly-badge-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, var(--star-gold-bg) 0%, #ffefc7 100%);
+  border: 1.5px solid rgba(180, 83, 9, 0.28);
+  color: var(--star-ink);
+}
+
+.weekly-badge-banner.tone-waiting {
+  background: linear-gradient(135deg, var(--star-surface-soft) 0%, var(--star-surface-muted) 100%);
+  border-color: var(--star-border);
+}
+
+.weekly-badge-medal {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 34px;
+  background: var(--star-gold-badge-bg);
+  border: 3px solid #ffffff;
+  box-shadow: var(--star-shadow-sm);
+}
+
+.weekly-badge-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.weekly-badge-kicker {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--star-warn-ink);
+}
+
+.weekly-badge-title {
+  margin: 0;
+  font-size: 1.24rem;
+  font-weight: 900;
+  color: var(--star-gold-badge-ink);
+}
+
+.weekly-badge-story {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--star-ink);
+}
+
+.weekly-badge-stats {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.weekly-badge-stats li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(180, 83, 9, 0.2);
+  font-size: 0.82rem;
+}
+
+.weekly-badge-stats li span {
+  font-weight: 700;
+  color: var(--star-ink-muted);
+}
+
+.weekly-badge-stats li strong {
+  font-weight: 900;
+  color: var(--star-ink);
+}
+
+.weekly-print-btn {
+  flex-shrink: 0;
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1.5px solid rgba(180, 83, 9, 0.4);
+  color: var(--star-gold-badge-ink);
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.weekly-print-btn:hover {
+  background: #ffffff;
+  border-color: var(--star-gold-ink);
+}
+
+body.eye-care .weekly-badge-banner {
+  background: linear-gradient(135deg, #f8edcf 0%, #f2e1b6 100%);
+}
+
+body.eye-care .weekly-badge-stats li {
+  background: rgba(252, 247, 235, 0.92);
+}
+
+@media (max-width: 680px) {
+  .weekly-badge-banner {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+  }
+
+  .weekly-badge-copy {
+    flex-basis: calc(100% - 80px);
+  }
+
+  .weekly-print-btn {
+    width: 100%;
+  }
+}
+
+/* ==========================================================================
+   本周成长纪念卡：屏幕隐藏，仅打印 / 另存为 PDF 时展示
+   ========================================================================== */
+.growth-keepsake {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #1e2d48 !important;
+  }
+
+  /* 仅当成长档案已挂载纪念卡时，打印只输出纪念卡；其他页面的打印行为不受影响 */
+  body:has(> .growth-keepsake) > *:not(.growth-keepsake) {
+    display: none !important;
+  }
+
+  .growth-keepsake {
+    display: block;
+    max-width: 182mm;
+    margin: 0 auto;
+    padding: 10mm 10mm 8mm;
+    border: 2.5px solid #b45309;
+    border-radius: 6mm;
+    background: #fffdf5;
+    color: #1e2d48;
+    font-size: 11pt;
+    line-height: 1.6;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    break-inside: avoid-page;
+  }
+
+  .keepsake-head {
+    display: flex;
+    align-items: center;
+    gap: 5mm;
+    padding-bottom: 5mm;
+    border-bottom: 1.5px dashed #b45309;
+  }
+
+  .keepsake-medal {
+    flex-shrink: 0;
+    width: 20mm;
+    height: 20mm;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 30pt;
+    background: #fde68a;
+    border: 1.5px solid #b45309;
+  }
+
+  .keepsake-kicker {
+    margin: 0;
+    font-size: 9pt;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: #92400e;
+  }
+
+  .keepsake-title {
+    margin: 1mm 0;
+    font-size: 17pt;
+    font-weight: 900;
+    color: #78350f;
+  }
+
+  .keepsake-badge-line {
+    margin: 0;
+    font-size: 10.5pt;
+    color: #1e2d48;
+  }
+
+  .keepsake-section {
+    margin-top: 5mm;
+    break-inside: avoid;
+  }
+
+  .keepsake-section h2 {
+    margin: 0 0 2mm;
+    font-size: 12.5pt;
+    font-weight: 900;
+    color: #3f51cc;
+  }
+
+  .keepsake-grid,
+  .keepsake-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 2mm;
+  }
+
+  .keepsake-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .keepsake-grid li,
+  .keepsake-list li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5mm;
+    padding: 2.5mm 3mm;
+    border-radius: 3mm;
+    background: #ffffff;
+    border: 1px solid rgba(58, 92, 168, 0.3);
+    break-inside: avoid;
+  }
+
+  .keepsake-grid li strong,
+  .keepsake-list li strong {
+    font-size: 10.5pt;
+    font-weight: 900;
+  }
+
+  .keepsake-grid li span,
+  .keepsake-list li span {
+    font-size: 10pt;
+    color: #3d5070;
+  }
+
+  .keepsake-star-line,
+  .keepsake-empty {
+    margin: 0;
+    font-size: 10.5pt;
+    color: #3d5070;
+  }
+
+  .keepsake-foot {
+    margin-top: 6mm;
+    padding-top: 3mm;
+    border-top: 1px dashed #b45309;
+    font-size: 9pt;
+    text-align: center;
+    color: #5a6d8a;
   }
 }

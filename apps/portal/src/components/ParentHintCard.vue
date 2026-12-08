@@ -21,6 +21,9 @@ defineProps<{
         </ul>
       </div>
       <div
+        class="parent-hint-praise"
+        role="status"
+        aria-live="polite"
         style="padding: 10px 14px; border-radius: 12px; background: #ecfdf5; color: #065f46; font-weight: 700;"
       >
         🌟 {{ solved ? '现在可以这样夸她：' : '通关后可以这样夸她：' }}{{ guide.encouragement }}

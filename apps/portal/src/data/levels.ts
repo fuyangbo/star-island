@@ -1,26 +1,8 @@
-import type { BalanceLevel, GradeLevel, PotionLevel } from '../types/game';
+import type { BalanceLevel, PotionLevel } from '../types/game';
 export { GEOMETRY_LEVELS, LOGIC_LEVELS } from './extraLevels';
 
-export const GRADE_META: Record<
-  GradeLevel,
-  { label: string; badge: string; focus: string }
-> = {
-  4: {
-    label: '四年级',
-    badge: '当前主修',
-    focus: '凑整巧算 · 等量代换 · 平移割补 · 周期与统筹'
-  },
-  5: {
-    label: '五年级',
-    badge: '向上进阶',
-    focus: '天平方程 x · 小数分数 · 多边形面积推导 · 推理博弈'
-  },
-  6: {
-    label: '六年级+',
-    badge: '高阶探索',
-    focus: '比例建模 · 百分数 · 阴影割补与展开图 · 必胜策略'
-  }
-};
+// 年级元信息已迁移到首屏轻量目录 levelsCatalog.ts，此处保持向后兼容的再导出
+export { GRADE_META } from './levelsCatalog';
 
 export const BALANCE_LEVELS: BalanceLevel[] = [
   // ==================== 四年级（8关） ====================

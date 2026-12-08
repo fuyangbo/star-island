@@ -10,9 +10,14 @@
   gap: 20px;
   padding: 20px 24px;
   border-radius: 24px;
-  background: linear-gradient(135deg, #4b73ef 0%, #6d89f8 58%, #38bdf8 100%);
+  background: linear-gradient(
+    135deg,
+    var(--star-brand-700) 0%,
+    var(--star-brand-600) 58%,
+    var(--star-sky-700) 100%
+  );
   color: #ffffff;
-  box-shadow: 0 12px 28px rgba(79, 108, 232, 0.22);
+  box-shadow: 0 12px 28px rgba(63, 81, 204, 0.22);
 }
 
 .cn-hero-copy {
@@ -320,7 +325,7 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: #10b981;
+  background: var(--star-subject-chinese);
   color: #ffffff;
   display: grid;
   place-items: center;
@@ -381,11 +386,11 @@
 }
 
 .cn-phase-card.complete .cn-phase-marker {
-  background: #10b981;
+  background: var(--star-subject-chinese);
 }
 
 .cn-phase-card.upcoming .cn-phase-marker {
-  background: #94a3b8;
+  background: #5a6d8a;
 }
 
 .cn-phase-emoji {
@@ -432,7 +437,7 @@
 }
 
 .cn-cat-pill.active {
-  background: linear-gradient(135deg, #4b73ef, #6d89f8);
+  background: linear-gradient(135deg, var(--star-brand-700), var(--star-brand-600));
   color: #ffffff;
   border-color: transparent;
 }
@@ -464,7 +469,8 @@
 }
 
 .cn-heart-btn {
-  min-height: 36px;
+  min-height: 44px;
+  min-block-size: 44px;
   padding: 4px 12px;
   border-radius: var(--radius-pill);
   border: 1.5px solid rgba(244, 63, 94, 0.28);
@@ -476,7 +482,7 @@
 }
 
 .cn-heart-btn.saved {
-  background: #f43f5e;
+  background: var(--star-danger-ink);
   color: #ffffff;
   border-color: transparent;
 }
@@ -603,8 +609,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
-  min-block-size: 40px;
+  min-height: 44px;
+  min-block-size: 44px;
   max-width: 100%;
   padding: 6px 12px;
   border-radius: var(--radius-pill);
@@ -627,7 +633,7 @@
 }
 
 .cn-story-chip.active {
-  background: linear-gradient(135deg, #4b73ef, #6d89f8);
+  background: linear-gradient(135deg, var(--star-brand-700), var(--star-brand-600));
   border-color: transparent;
   color: #ffffff;
   box-shadow: 0 6px 14px rgba(79, 108, 232, 0.22);
@@ -644,7 +650,7 @@
 }
 
 .cn-story-chip.active .cn-chip-genre {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(12, 22, 70, 0.32);
   color: #ffffff;
 }
 
@@ -790,7 +796,7 @@ body.eye-care .cn-speaking-para {
 .cn-ruby rt {
   font-size: 0.66em;
   font-weight: 700;
-  color: #2563eb;
+  color: var(--star-brand-700);
   letter-spacing: 0.03em;
   padding-inline: 0.08em;
 }
@@ -820,9 +826,7 @@ body.eye-care .cn-ruby rt {
 }
 
 .cn-sentence-search-input:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-  border-color: #2563eb;
+  border-color: var(--star-brand-700);
 }
 
 body.eye-care .cn-sentence-search-input {
@@ -870,8 +874,8 @@ body.eye-care .cn-sentence-search-input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 30px;
-  min-block-size: 30px;
+  min-height: 44px;
+  min-block-size: 44px;
   max-width: 100%;
   padding: 2px 10px;
   margin: 2px 3px;
@@ -905,13 +909,6 @@ body.eye-care .cn-sentence-search-input {
   background: #d1fae5;
 }
 
-.cn-recite-toggle:focus-visible,
-.cn-recite-action:focus-visible,
-.cn-recite-blank:focus-visible {
-  outline: 3px solid #1d4ed8;
-  outline-offset: 2px;
-}
-
 .cn-translation-box {
   background: #fffbeb;
   border: 1.5px solid rgba(245, 158, 11, 0.28);
@@ -929,7 +926,7 @@ body.eye-care .cn-sentence-search-input {
   font-size: 0.9rem;
   font-weight: 800;
   color: #92400e;
-  min-height: 36px;
+  min-height: 44px;
 }
 
 .cn-translation-box summary::before {
@@ -1058,13 +1055,13 @@ body.eye-care .cn-sentence-search-input {
 }
 
 .cn-check-option.correct .cn-option-letter {
-  background: #10b981;
+  background: var(--star-subject-chinese);
   color: #ffffff;
 }
 
 .cn-check-option.gentle .cn-option-letter {
-  background: #f59e0b;
-  color: #ffffff;
+  background: var(--star-gold-badge-bg);
+  color: var(--star-gold-badge-ink);
 }
 
 .cn-option-text {
@@ -1186,7 +1183,7 @@ body.eye-care .cn-sentence-search-input {
 }
 
 .cn-fav-filter-btn.active {
-  background: #f43f5e;
+  background: var(--star-danger-ink);
   border-color: transparent;
   color: #ffffff;
 }
@@ -1293,8 +1290,8 @@ body.eye-care .cn-sentence-search-input {
 
 .cn-phase-story-btn {
   width: 100%;
-  min-height: 40px;
-  min-block-size: 40px;
+  min-height: 44px;
+  min-block-size: 44px;
   padding: 6px 10px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.9);
@@ -1395,6 +1392,9 @@ body.eye-care .cn-sentence-search-input {
   color: #92400e;
   font-size: 0.86rem;
   font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .cn-lesson-actions {
@@ -1550,7 +1550,7 @@ body.eye-care .cn-option-letter {
 
 body.eye-care .cn-story-chip.active .cn-chip-genre,
 body.eye-care .cn-story-chip.done.active .cn-chip-genre {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(12, 22, 70, 0.32);
   color: #ffffff;
 }
 
@@ -1565,8 +1565,8 @@ body.eye-care .cn-check-option.correct .cn-option-letter {
 }
 
 body.eye-care .cn-check-option.gentle .cn-option-letter {
-  background: #b87b24;
-  color: #ffffff;
+  background: var(--star-gold-badge-bg);
+  color: var(--star-gold-badge-ink);
 }
 
 body.eye-care .cn-phase-story-btn.done .cn-phase-story-genre {
@@ -1625,13 +1625,6 @@ body.eye-care .cn-recite-blank.revealed {
 
 body.eye-care .cn-recite-blank.revealed:hover {
   background: #cfe0c8;
-}
-
-body.eye-care .cn-recite-toggle:focus-visible,
-body.eye-care .cn-recite-action:focus-visible,
-body.eye-care .cn-recite-blank:focus-visible {
-  outline: 3px solid #2d3d6e;
-  outline-offset: 2px;
 }
 
 @media (max-width: 960px) {
@@ -1716,3 +1709,230 @@ body.eye-care .cn-recite-blank:focus-visible {
   }
 }
 
+
+/* ==========================================================================
+   朗读按钮：44px 触控高度（含 .cn-story-audio-btn / .cn-speech-btn）
+   ========================================================================== */
+.cn-story-audio-btn,
+.cn-speech-btn {
+  min-height: 44px;
+  min-block-size: 44px;
+}
+
+/* ==========================================================================
+   精读打卡：克制的 1.2s 星章印戳 + 顺滑下一篇 / 金句引导条
+   ========================================================================== */
+.cn-stamp {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1.15rem;
+  line-height: 1;
+  color: var(--star-gold-badge-ink);
+  background: var(--star-gold-badge-bg);
+  border: 2px dashed var(--star-gold-ink);
+  box-shadow: 0 2px 0 rgba(120, 53, 15, 0.22);
+  transform: rotate(-8deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cn-stamp {
+    animation: cn-stamp-press 1.2s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  }
+}
+
+@keyframes cn-stamp-press {
+  0% {
+    opacity: 0;
+    transform: scale(1.7) rotate(-18deg);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.94) rotate(-6deg);
+  }
+  62% {
+    transform: scale(1.04) rotate(-8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-8deg);
+  }
+}
+
+.cn-next-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--star-surface-soft);
+  border: 1.5px dashed rgba(58, 92, 168, 0.28);
+}
+
+.cn-next-guide-label {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--star-ink-muted);
+}
+
+.cn-next-guide-btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--star-subject-chinese);
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.cn-next-guide-btn.ghost {
+  background: var(--surface);
+  color: var(--star-ink);
+  border: 1.5px solid rgba(58, 92, 168, 0.3);
+}
+
+.cn-next-guide-done {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--star-subject-chinese);
+}
+
+/* ==========================================================================
+   金句微仿写：「我也写一句」轻巧编辑区 + 「我的仿写」徽标
+   ========================================================================== */
+.cn-imitation-live {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--star-subject-chinese);
+}
+
+.cn-my-imitation-saved {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--star-success-bg);
+  border: 1.5px solid rgba(4, 120, 87, 0.28);
+  color: var(--star-ink);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.cn-my-imitation-badge {
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--star-subject-chinese);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cn-my-imitation-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+.cn-my-imitation {
+  border-radius: 12px;
+  border: 1.5px dashed rgba(58, 92, 168, 0.28);
+  padding: 4px 12px;
+}
+
+.cn-my-imitation summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--star-brand-700);
+}
+
+.cn-my-imitation-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.cn-my-imitation-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--star-ink-muted);
+}
+
+.cn-my-imitation-input {
+  min-height: 72px;
+}
+
+.cn-my-imitation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cn-my-imitation-count {
+  margin-right: auto;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--star-ink-muted);
+}
+
+body.eye-care .cn-my-imitation-saved {
+  background: #e8efdc;
+  border-color: rgba(74, 120, 82, 0.34);
+}
+
+body.eye-care .cn-next-guide {
+  background: #f5ebd5;
+  border-color: rgba(122, 92, 50, 0.3);
+}
+
+/* ==========================================================================
+   手机（390px）：适度放大古文正文与注音行距，保证 ruby 不挤压相邻行
+   ========================================================================== */
+@media (max-width: 480px) {
+  .cn-story-paper {
+    font-size: 1.1rem;
+    line-height: 2;
+  }
+
+  .cn-story-paper.is-poem p {
+    font-size: 1.16rem;
+    line-height: 2.1;
+  }
+
+  .cn-story-paper p:has(.cn-ruby) {
+    line-height: 2.55;
+  }
+
+  .cn-ruby rt {
+    font-size: 0.62em;
+    line-height: 1.2;
+  }
+
+  .cn-my-imitation-actions .cn-recite-action,
+  .cn-my-imitation-actions .cn-recite-toggle {
+    flex: 1 1 auto;
+  }
+
+  .cn-next-guide-btn {
+    flex: 1 1 100%;
+  }
+}

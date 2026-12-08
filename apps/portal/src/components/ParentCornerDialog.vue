@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { BALANCE_LEVELS, GRADE_META, POTION_LEVELS } from '../data/levels';
+import { BALANCE_CATALOG, GRADE_META, POTION_CATALOG } from '../data/levelsCatalog';
 import { DEFAULT_SUBJECT_LINKS, exportStateJson } from '../store/progressStore';
 import type { GradeLevel, StarIslandState, SubjectLinks } from '../types/game';
 import {
   changePassword,
   createChild,
+  createFamily,
   createFamilyInvite,
   deleteChild,
   leaveFamily,
@@ -57,6 +58,7 @@ const mathMistakesUrl = ref(props.state.subjectLinks.mathMistakes);
 
 const parentNicknameInput = ref(props.user?.nickname ?? '');
 const familyNameInput = ref('');
+const newFamilyName = ref('');
 const newChildName = ref('');
 const newChildGrade = ref(4);
 const currentPasswordInput = ref('');
@@ -187,6 +189,18 @@ async function saveFamilyName() {
     await renameFamily(activeFamily.value!.id, familyNameInput.value);
     emit('refreshAccount');
     statusNotice.value = '家庭名称已更新。';
+  });
+}
+
+/** 零家庭家长：创建新家庭空间（POST /api/families），成功后刷新会话状态 */
+async function handleCreateFamily() {
+  const name = newFamilyName.value.trim();
+  if (isOffline.value || props.families.length > 0 || !name) return;
+  await runAction(async () => {
+    const res = await createFamily(name);
+    newFamilyName.value = '';
+    emit('refreshAccount');
+    statusNotice.value = `家庭「${res.family.name}」已创建，现在可以添加孩子档案、邀请另一位家长了。`;
   });
 }
 
@@ -371,16 +385,16 @@ async function onImportFileChange(event: Event) {
 }
 
 const balanceDoneCount = computed(
-  () => BALANCE_LEVELS.filter((l) => Boolean(props.state.completedLevels[l.id])).length
+  () => BALANCE_CATALOG.filter((l) => Boolean(props.state.completedLevels[l.id])).length
 );
 const potionDoneCount = computed(
-  () => POTION_LEVELS.filter((l) => Boolean(props.state.completedLevels[l.id])).length
+  () => POTION_CATALOG.filter((l) => Boolean(props.state.completedLevels[l.id])).length
 );
 const balancePercent = computed(() =>
-  Math.round((balanceDoneCount.value / BALANCE_LEVELS.length) * 100)
+  Math.round((balanceDoneCount.value / BALANCE_CATALOG.length) * 100)
 );
 const potionPercent = computed(() =>
-  Math.round((potionDoneCount.value / POTION_LEVELS.length) * 100)
+  Math.round((potionDoneCount.value / POTION_CATALOG.length) * 100)
 );
 </script>
 
@@ -408,6 +422,43 @@ const potionPercent = computed(() =>
             重试同步
           </button>
         </div>
+
+        <!-- 0. 零家庭家长：创建新家庭空间 -->
+        <section
+          v-if="!isOffline && families.length === 0"
+          class="setting-group fc-create-family"
+          aria-labelledby="fc-create-family-title"
+        >
+          <div class="fc-group-head">
+            <h2 id="fc-create-family-title">🏡 创建新家庭空间</h2>
+            <span class="pill-badge star">第一步</span>
+          </div>
+          <p class="fc-create-family-tip">
+            您的账号还没有加入任何家庭。先给家庭起个名字，就可以添加孩子档案，并邀请另一位家长一起陪伴学习。
+          </p>
+          <form class="fc-inline-form" @submit.prevent="handleCreateFamily">
+            <div class="field-row" style="flex: 1; min-width: 180px;">
+              <label for="new-family-name">家庭名称</label>
+              <input
+                id="new-family-name"
+                v-model="newFamilyName"
+                class="text-input"
+                type="text"
+                maxlength="40"
+                required
+                autocomplete="off"
+                placeholder="如：小米家"
+              />
+            </div>
+            <button
+              type="submit"
+              class="btn btn-sage"
+              :disabled="busy || !newFamilyName.trim()"
+            >
+              创建家庭空间
+            </button>
+          </form>
+        </section>
 
         <!-- 1. 当前家长账号与家庭信息 -->
         <section class="setting-group">
@@ -723,7 +774,7 @@ const potionPercent = computed(() =>
             <div>
               <div style="display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px;">
                 <span>⚖️ 魔法天平屋（等量 · 代换 · 方程 · 比例）</span>
-                <span>{{ balanceDoneCount }} / {{ BALANCE_LEVELS.length }} 关</span>
+                <span>{{ balanceDoneCount }} / {{ BALANCE_CATALOG.length }} 关</span>
               </div>
               <div class="progress-bar-track">
                 <div class="progress-bar-fill" :style="{ width: balancePercent + '%' }"></div>
@@ -733,7 +784,7 @@ const potionPercent = computed(() =>
             <div>
               <div style="display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px;">
                 <span>🧪 魔药拆拼台（凑整 · 运算律 · 小数分数 · 百分数）</span>
-                <span>{{ potionDoneCount }} / {{ POTION_LEVELS.length }} 关</span>
+                <span>{{ potionDoneCount }} / {{ POTION_CATALOG.length }} 关</span>
               </div>
               <div class="progress-bar-track">
                 <div class="progress-bar-fill" :style="{ width: potionPercent + '%' }"></div>

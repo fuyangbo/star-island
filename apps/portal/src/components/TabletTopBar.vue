@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { GRADE_META } from '../data/levels';
+import { GRADE_META } from '../data/levelsCatalog';
 import type { GradeLevel, StarIslandState } from '../types/game';
 import TabletIcons from './TabletIcons.vue';
 

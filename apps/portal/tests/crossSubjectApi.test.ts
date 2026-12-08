@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   fetchEnglishSummary,
   fetchMathSummary,
+  joinSubjectHash,
+  parseTopErrorReasons,
   resolveEntryAction
 } from '../src/utils/crossSubjectApi';
 
@@ -163,8 +165,69 @@ describe('crossSubjectApi & entry routing', () => {
       paperCount: 2,
       pendingPapers: 1,
       dueReviews: 3,
-      recentActivityDates: ['2026-12-07', '2026-12-08']
+      recentActivityDates: ['2026-12-07', '2026-12-08'],
+      topErrorReasons: []
     });
+  });
+
+  it('parses topErrorReasons from the reviews endpoint, sorted by count and sanitized', async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url === '/api/math/papers?childId=c1') {
+        return jsonResponse({ papers: [] });
+      }
+      if (url === '/api/math/reviews/today?childId=c1') {
+        return jsonResponse({
+          items: [
+            { id: 'r1', errorReasons: ['计算'] },
+            { id: 'r2', errorReasons: ['计算', '审题'] }
+          ],
+          topErrorReasons: [
+            { reason: '审题', count: 1 },
+            { reason: '  计算  ', count: 4 },
+            { reason: '', count: 9 },
+            { reason: '单位', count: 0 },
+            { reason: 7, count: 3 },
+            null
+          ]
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const result = await fetchMathSummary('c1', '小米', 'authenticated', fetcher as unknown as typeof fetch);
+    expect(result).toMatchObject({
+      status: 'connected',
+      topErrorReasons: [
+        { reason: '计算', count: 4 },
+        { reason: '审题', count: 1 }
+      ]
+    });
+  });
+
+  it('falls back to counting per-item errorReasons when the backend omits topErrorReasons', () => {
+    expect(
+      parseTopErrorReasons(undefined, [
+        { errorReasons: ['计算', '计算'] },
+        { errorReasons: ['计算', '应用题关系'] },
+        { errorReasons: ['应用题关系'] },
+        { errorReasons: 'bad' },
+        'noise'
+      ])
+    ).toEqual([
+      { reason: '计算', count: 2 },
+      { reason: '应用题关系', count: 2 }
+    ]);
+    expect(parseTopErrorReasons(undefined, undefined)).toEqual([]);
+    expect(
+      parseTopErrorReasons(
+        Array.from({ length: 8 }, (_, i) => ({ reason: `错因${i}`, count: 10 - i }))
+      )
+    ).toHaveLength(5);
+  });
+
+  it('joins subject base paths and hash routes without duplicate slashes', () => {
+    expect(joinSubjectHash('/math-paper/', '#/reviews/today')).toBe('/math-paper/#/reviews/today');
+    expect(joinSubjectHash('/math-paper', '/#/review')).toBe('/math-paper/#/review');
   });
 
   it('degrades cleanly on 401 or 502 from unified Math endpoints', async () => {

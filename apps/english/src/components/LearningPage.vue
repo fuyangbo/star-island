@@ -1,14 +1,80 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowLeft, Mic, Square } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ArrowLeft, BookmarkPlus, Check, Mic, Square } from 'lucide-vue-next';
 import { localDate, type Book, type TaskKind } from '../domain';
 import { reviewRetelling } from '../retelling';
 import { account } from '../account';
+import {
+  hasVocabItem,
+  resolveSentenceAudioPath,
+  resolveWordAudioPath,
+  type EnglishVocabItem
+} from '../vocabBox';
 import TextbookPages from './TextbookPages.vue';
 import TextbookAudio from './TextbookAudio.vue';
 import SyncedNarration from './SyncedNarration.vue';
-const props = defineProps<{ kind: TaskKind; book: Book; done: boolean; expressions: string; returnLabel: string; saving?: boolean; submitError?: string; draftScope: string; grade?: number; nextLabel?: string; rewardAvailable?: boolean }>();
-const emit = defineEmits<{ close: []; finish: [kind: TaskKind, expressions: string]; quiz: [bookId: string] }>();
+const props = defineProps<{
+  kind: TaskKind;
+  book: Book;
+  done: boolean;
+  expressions: string;
+  returnLabel: string;
+  saving?: boolean;
+  submitError?: string;
+  draftScope: string;
+  grade?: number;
+  nextLabel?: string;
+  rewardAvailable?: boolean;
+  vocabItems?: EnglishVocabItem[];
+}>();
+const emit = defineEmits<{
+  close: [];
+  finish: [kind: TaskKind, expressions: string];
+  quiz: [bookId: string];
+  'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }];
+}>();
+
+const vocabSource = computed(() =>
+  props.book.unit
+    ? `4A U${props.book.unit}L${props.book.lesson} · ${props.book.title}`
+    : props.book.title
+);
+
+function firstBoundedSentence(text: string, sepPattern: RegExp): string {
+  const clean = text.trim().replace(/\s+/g, ' ');
+  if (clean.length <= 140) return clean;
+  const match = clean.match(sepPattern);
+  if (match && match[0].length <= 140) return match[0].trim();
+  return '';
+}
+
+function findSentenceAudio(en: string): string | undefined {
+  const easyIndex = props.book.easySentences?.indexOf(en) ?? -1;
+  if (easyIndex >= 0) return resolveSentenceAudioPath(props.book.id, 'easy', easyIndex);
+  const challengeIndex = props.book.sentences?.indexOf(en) ?? -1;
+  if (challengeIndex >= 0) return resolveSentenceAudioPath(props.book.id, 'challenge', challengeIndex);
+  return undefined;
+}
+
+const collectibleSentences = computed(() => {
+  const list: { en: string; zh: string; audio?: string }[] = [];
+  const paragraphs = props.book.paragraphs ?? [];
+  const translations = props.book.translations ?? [];
+  for (let i = 0; i < Math.min(3, paragraphs.length); i++) {
+    const rawEn = paragraphs[i] ?? '';
+    const rawZh = translations[i] ?? '';
+    const en = firstBoundedSentence(rawEn, /^[^.!?]+[.!?]/);
+    const zh = firstBoundedSentence(rawZh, /^[^。！？]+[。！？]/);
+    if (en && zh) {
+      list.push({ en, zh, audio: findSentenceAudio(en) });
+    }
+  }
+  return list;
+});
+
+function isInVocab(en: string): boolean {
+  return hasVocabItem(props.vocabItems ?? [], en);
+}
 const titles = { listen: '听故事', read: '一起读故事', speak: '说说你的发现', words: '记下新表达' };
 const audioMode = ref(props.book.unit && account.authenticated.value ? 'textbook' : 'practice');
 const expressionDraft = ref(props.expressions);
@@ -156,6 +222,58 @@ onBeforeUnmount(() => {
       <p v-else-if="book.unit" class="muted">4A Unit {{ book.unit }} · Lesson {{ book.lesson }} · {{ book.title }} · {{ book.subtitle }}</p>
       <p v-if="book.words" class="game-hint">本课表达：{{ book.words.map(word => word.en + '（' + word.zh + '）').join(' · ') }}</p><p class="muted">记下今天想用起来的 1–2 个英文表达。</p><label class="field"><span>我的新表达</span><textarea v-model="expressionDraft" rows="5" maxlength="500" placeholder="例如：a whole small world — 一个完整的小世界" /></label>
     </template>
+    <section
+      v-if="(kind === 'listen' || kind === 'read' || kind === 'words') && (book.words?.length || collectibleSentences.length)"
+      class="panel lesson-vocab-card"
+      aria-label="重点词句一键收入生词宝盒"
+    >
+      <div class="section-heading">
+        <h3>重点词句 · 收入生词宝盒</h3>
+        <span class="muted">点一下收藏，自动带上原声与课名</span>
+      </div>
+      <div v-if="book.words?.length" class="lesson-vocab-grid">
+        <button
+          v-for="(word, idx) in book.words"
+          :key="word.en"
+          type="button"
+          class="lesson-vocab-chip"
+          :class="{ collected: isInVocab(word.en) }"
+          :aria-pressed="isInVocab(word.en)"
+          @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: resolveWordAudioPath(book.id, idx), source: vocabSource })"
+        >
+          <span class="lesson-vocab-text">
+            <strong>{{ word.en }}</strong>
+            <small>{{ word.zh }}</small>
+          </span>
+          <span class="lesson-vocab-action">
+            <Check v-if="isInVocab(word.en)" :size="15" aria-hidden="true" />
+            <BookmarkPlus v-else :size="15" aria-hidden="true" />
+            <span>{{ isInVocab(word.en) ? '已在宝盒' : '+ 收入宝盒' }}</span>
+          </span>
+        </button>
+      </div>
+      <div v-if="collectibleSentences.length" class="lesson-sentence-list">
+        <div
+          v-for="sent in collectibleSentences"
+          :key="sent.en"
+          class="lesson-sentence-row"
+        >
+          <div class="lesson-sentence-copy">
+            <strong>{{ sent.en }}</strong>
+            <small>{{ sent.zh }}</small>
+          </div>
+          <button
+            type="button"
+            class="book-quick-btn lesson-sentence-btn"
+            :class="{ done: isInVocab(sent.en) }"
+            :aria-pressed="isInVocab(sent.en)"
+            @click="emit('toggle-vocab', { en: sent.en, zh: sent.zh, audio: sent.audio, source: vocabSource })"
+          >
+            {{ isInVocab(sent.en) ? '✓ 已在宝盒' : '+ 收好句' }}
+          </button>
+        </div>
+      </div>
+    </section>
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
     <p v-if="submitError" class="error-message" role="alert">{{ submitError }}</p>
     <div class="task-page-footer"><button class="button secondary" :disabled="saving" @click="emit('close')">稍后再做</button><button class="button" :disabled="saving || recording || recognizing || preparing || (kind === 'words' && !expressionDraft.trim())" @click="finish">{{ saving ? '正在保存…' : nextLabel ? nextLabel : done ? '保存并返回' : rewardAvailable === false ? '我完成了 · 保存本课记录' : '我完成了 · +10 星星' }}</button></div>

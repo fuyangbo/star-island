@@ -3,7 +3,9 @@ import { createSSRApp, h } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { books } from './domain';
 import BookFeature from './components/BookFeature.vue';
+import CurriculumPage from './components/CurriculumPage.vue';
 import LearningPage from './components/LearningPage.vue';
+import VocabFlashcards from './components/VocabFlashcards.vue';
 
 const originalWindow = (globalThis as { window?: unknown }).window;
 if (!originalWindow) {
@@ -166,5 +168,88 @@ describe('BookFeature and LearningPage reader UI', () => {
     expect(readHtml).toContain('Level 6 · 高阶挑战');
     expect(readHtml).toContain('tone-amber');
     expect(listenHtml).toContain('synced-narration');
+  });
+
+  it('renders one-click vocab collection buttons on LearningPage and CurriculumPage', async () => {
+    const garden = books.find((b) => b.id === 'garden')!;
+    const learningHtml = await renderComponent(LearningPage, {
+      kind: 'read',
+      book: garden,
+      done: false,
+      expressions: '',
+      returnLabel: '阅读书架',
+      draftScope: 'child-1',
+      vocabItems: [
+        {
+          id: 'vb-garden',
+          en: 'garden',
+          zh: '花园',
+          audio: '/audio/games/garden-word-0.m4a',
+          source: 'A Day in the Garden',
+          mastered: false,
+          addedAt: '2026-12-08'
+        }
+      ]
+    });
+    expect(learningHtml).toContain('重点词句 · 收入生词宝盒');
+    expect(learningHtml).toContain('已在宝盒');
+    expect(learningHtml).toContain('+ 收入宝盒');
+
+    const curriculumHtml = await renderComponent(CurriculumPage, {
+      selected: '4a-u1-l1',
+      lessonRecords: [],
+      saving: false,
+      selectChapter: async () => {},
+      vocabItems: [
+        {
+          id: 'vb-climb',
+          en: 'climb',
+          zh: '攀爬',
+          mastered: false,
+          addedAt: '2026-12-08'
+        }
+      ]
+    });
+    expect(curriculumHtml).toContain('本课重点词（点按收入宝盒）');
+    expect(curriculumHtml).toContain('✓ 已收');
+    expect(curriculumHtml).toContain('+ 宝盒');
+  });
+
+  it('renders VocabFlashcards with modes, filters, and empty/non-empty states without v-html', async () => {
+    const emptyHtml = await renderComponent(VocabFlashcards, {
+      items: []
+    });
+    expect(emptyHtml).toContain('个人生词好句闪卡宝盒');
+    expect(emptyHtml).toContain('宝盒里还没有词卡');
+    expect(emptyHtml).toContain('去阅读绘本收词');
+
+    const populatedHtml = await renderComponent(VocabFlashcards, {
+      items: [
+        {
+          id: 'vb-bee',
+          en: 'bee',
+          zh: '蜜蜂',
+          audio: '/audio/games/garden-word-3.m4a',
+          source: 'A Day in the Garden',
+          mastered: false,
+          addedAt: '2026-12-08'
+        },
+        {
+          id: 'vb-leaf',
+          en: 'leaf',
+          zh: '叶子',
+          mastered: true,
+          addedAt: '2026-12-07'
+        }
+      ]
+    });
+    expect(populatedHtml).toContain('🎧 听音猜义');
+    expect(populatedHtml).toContain('👀 看中想英');
+    expect(populatedHtml).toContain('全部（2）');
+    expect(populatedHtml).toContain('待巩固（1）');
+    expect(populatedHtml).toContain('已掌握（1）');
+    expect(populatedHtml).toContain('播放发音，猜猜意思');
+    expect(populatedHtml).toContain('原声词句音频');
+    expect(populatedHtml).toContain('标记已掌握');
   });
 });

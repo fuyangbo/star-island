@@ -78,10 +78,19 @@ const serviceError = ref('');
 
 let selection = 0;
 let initialization: Promise<void> | undefined;
+let csrfRefreshPromise: Promise<boolean> | null = null;
+
+export function isCsrfErrorMessage(message?: string): boolean {
+  if (typeof message !== 'string' || !message) return false;
+  return /csrf|安全令牌/i.test(message);
+}
 
 export function redirectToPortalLogin() {
-  if (typeof window === 'undefined') return;
-  const next = window.location.pathname + window.location.search + window.location.hash;
+  if (typeof window === 'undefined' || !window.location?.replace) return;
+  const next =
+    (window.location.pathname ?? '') +
+    (window.location.search ?? '') +
+    (window.location.hash ?? '');
   window.location.replace('/?next=' + encodeURIComponent(next));
 }
 
@@ -127,8 +136,72 @@ function writeActiveChildPref(childId: string) {
   }
 }
 
-export async function api<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
+function clearAuthIdentity() {
+  identity.value = {
+    authenticated: false,
+    user: null,
+    families: [],
+    children: [],
+    csrfToken: ''
+  };
+  child.value = null;
+  family.value = null;
+}
+
+async function refreshCsrfIdentity(): Promise<boolean> {
+  if (csrfRefreshPromise) {
+    return csrfRefreshPromise;
+  }
+  csrfRefreshPromise = (async () => {
+    const response = await fetch(apiUrl('/auth/me'), {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        'X-Island-Request': '1'
+      }
+    });
+    if (response.status === 401) {
+      clearAuthIdentity();
+      redirectToPortalLogin();
+      throw new RequestError(401, '登录状态已过期，正在前往统一登录页…');
+    }
+    if (!response.ok) {
+      return false;
+    }
+    const value = (await response.json().catch(() => null)) as Identity | null;
+    if (!value || !value.authenticated || !value.user) {
+      clearAuthIdentity();
+      redirectToPortalLogin();
+      throw new RequestError(401, '登录状态已过期，正在前往统一登录页…');
+    }
+    identity.value = value;
+    const currentChildExists =
+      child.value && value.children.some((entry) => entry.id === child.value?.id);
+    if (!currentChildExists) {
+      const preferredChildId = readActiveChildPref();
+      const chosen =
+        value.children.find((entry) => entry.id === preferredChildId) ??
+        value.children[0] ??
+        null;
+      applySelectedChild(chosen);
+    }
+    return Boolean(value.csrfToken);
+  })().finally(() => {
+    csrfRefreshPromise = null;
+  });
+
+  return csrfRefreshPromise;
+}
+
+async function requestApi<T>(
+  path: string,
+  method = 'GET',
+  payload?: unknown,
+  retried = false
+): Promise<T> {
   const upperMethod = method.toUpperCase();
+  const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(upperMethod);
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'X-Island-Request': '1'
@@ -138,7 +211,7 @@ export async function api<T>(path: string, method = 'GET', payload?: unknown): P
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(payload);
   }
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(upperMethod) && identity.value.csrfToken) {
+  if (isMutating && identity.value.csrfToken) {
     headers['X-CSRF-Token'] = identity.value.csrfToken;
   }
 
@@ -150,15 +223,7 @@ export async function api<T>(path: string, method = 'GET', payload?: unknown): P
   });
 
   if (response.status === 401) {
-    identity.value = {
-      authenticated: false,
-      user: null,
-      families: [],
-      children: [],
-      csrfToken: ''
-    };
-    child.value = null;
-    family.value = null;
+    clearAuthIdentity();
     redirectToPortalLogin();
     throw new RequestError(401, '登录状态已过期，正在前往统一登录页…');
   }
@@ -171,10 +236,27 @@ export async function api<T>(path: string, method = 'GET', payload?: unknown): P
     message: '服务暂时不可用，请稍后重试。'
   }))) as { message?: string };
 
+  if (
+    response.status === 403 &&
+    isMutating &&
+    !retried &&
+    path !== '/auth/me' &&
+    isCsrfErrorMessage(result.message)
+  ) {
+    const refreshed = await refreshCsrfIdentity();
+    if (refreshed && identity.value.csrfToken) {
+      return requestApi<T>(path, method, payload, true);
+    }
+  }
+
   if (!response.ok) {
     throw new RequestError(response.status, result.message ?? '请求未能完成。');
   }
   return result as T;
+}
+
+export async function api<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
+  return requestApi<T>(path, method, payload, false);
 }
 
 function applySelectedChild(chosen: UnifiedChild | null) {
@@ -212,15 +294,7 @@ async function refresh() {
     const value = await api<Identity>('/auth/me');
     if (version !== selection) return;
     if (!value.authenticated || !value.user) {
-      identity.value = {
-        authenticated: false,
-        user: null,
-        families: [],
-        children: [],
-        csrfToken: ''
-      };
-      child.value = null;
-      family.value = null;
+      clearAuthIdentity();
       redirectToPortalLogin();
       return;
     }
@@ -260,17 +334,9 @@ async function logout() {
     // 忽略退出异常，依然执行彻底清理并跳转统一登录页
   } finally {
     ++selection;
-    child.value = null;
-    family.value = null;
-    identity.value = {
-      authenticated: false,
-      user: null,
-      families: [],
-      children: [],
-      csrfToken: ''
-    };
+    clearAuthIdentity();
     wipeSharedAuthCaches();
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && window.location?.replace) {
       window.location.replace('/');
     }
   }

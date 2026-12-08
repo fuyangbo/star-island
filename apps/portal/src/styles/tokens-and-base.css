@@ -20,9 +20,6 @@
   --shadow-card: 0 12px 28px rgba(45, 92, 185, 0.11);
   --shadow-hover: 0 18px 36px rgba(45, 92, 185, 0.17);
 
-  --panel-blue-start: #6a83fb;
-  --panel-blue-mid: #5a72f4;
-  --panel-blue-end: #4e66ec;
   --rail-bg: rgba(215, 224, 248, 0.78);
 
   --amber: #f59e0b;
@@ -42,13 +39,8 @@
   --radius-lg: 22px;
   --radius-md: 16px;
   --radius-pill: 999px;
-  --target-size: 40px;
-}
-
-@media (pointer: coarse) {
-  :root {
-    --target-size: 44px;
-  }
+  /* 所有可点按钮至少 44px 触控高度（与共享 --star-target-min 对齐，不再区分粗/细指针） */
+  --target-size: var(--star-target-min, 44px);
 }
 
 /* 护眼柔光纸张模式：夜间降低蓝光刺激，同时保留学习机清晰层次 */
@@ -66,9 +58,6 @@ body.eye-care {
   --ink-muted: #6c5d49;
   --border-soft: rgba(122, 92, 50, 0.16);
   --shadow-card: 0 10px 24px rgba(120, 92, 52, 0.1);
-  --panel-blue-start: #687db8;
-  --panel-blue-mid: #5b70ab;
-  --panel-blue-end: #4f639d;
   --rail-bg: rgba(227, 216, 192, 0.84);
 }
 
@@ -149,9 +138,21 @@ button:disabled {
   cursor: not-allowed;
 }
 
-:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 3px solid #2563eb;
-  outline-offset: 3px;
+/*
+ * 统一键盘焦点环：移除旧的单一 #2563eb 外框，改用 star-tokens.css 的双环焦点系统
+ *（白内环 + 深外环；深蓝面板内自动切换为深内环 + 白外环）。
+ * 使用 :is() 提升特异性并 !important，确保不被组件自带的 box-shadow（如 3D 按钮）覆盖；
+ * 透明 outline 用于 Windows 高对比度模式下仍然可见。
+ */
+:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--star-focus-shadow) !important;
+}
+
+:is(.os1-blue-panel, .auth-hero-card, .star-dark-surface)
+  :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  box-shadow: var(--star-focus-shadow-dark) !important;
 }
 
 a {

@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import {
-  BALANCE_LEVELS,
-  GEOMETRY_LEVELS,
-  LOGIC_LEVELS,
-  POTION_LEVELS
-} from '../data/levels';
+import { TOTAL_LEVEL_COUNT } from '../data/levelsCatalog';
 import {
   acceptInviteAuthenticated,
   acceptInviteRegister,
@@ -14,8 +9,7 @@ import {
 } from '../utils/authClient';
 import TabletIcons from './TabletIcons.vue';
 
-const totalMathLevels =
-  BALANCE_LEVELS.length + POTION_LEVELS.length + GEOMETRY_LEVELS.length + LOGIC_LEVELS.length;
+const totalMathLevels = TOTAL_LEVEL_COUNT;
 
 const props = defineProps<{
   inviteToken: string;

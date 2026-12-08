@@ -1,42 +1,11 @@
-export const SHARED_EYECARE_KEY = 'star-os:eyecare';
-
-type MinimalStorage = Pick<Storage, 'getItem' | 'setItem'>;
-
-function resolveStorage(storage?: MinimalStorage): MinimalStorage | null {
-  if (storage) return storage;
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage;
-  }
-  return null;
-}
-
-export function readSharedEyeCare(
-  fallbackKeys: string[] = ['crg-eyecare', 'island-eyecare', 'math-eyecare'],
-  storage?: MinimalStorage
-): boolean | null {
-  const store = resolveStorage(storage);
-  if (!store) return null;
-  try {
-    const shared = store.getItem(SHARED_EYECARE_KEY);
-    if (shared === '1') return true;
-    if (shared === '0') return false;
-    for (const key of fallbackKeys) {
-      const legacy = store.getItem(key);
-      if (legacy === '1') return true;
-      if (legacy === '0') return false;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeSharedEyeCare(enabled: boolean, storage?: MinimalStorage): void {
-  const store = resolveStorage(storage);
-  if (!store) return;
-  try {
-    store.setItem(SHARED_EYECARE_KEY, enabled ? '1' : '0');
-  } catch {
-    // 忽略隐私模式或配额限制
-  }
-}
+/**
+ * 门户护眼同步：统一复用三端共享底座（packages/shared/src/eyeCare.ts），
+ * 保证 `body` 与 `html` 同步 `.eye-care`，并监听 `storage`（跨标签页）与 `pageshow`（BFCache 恢复）联动。
+ */
+export {
+  SHARED_EYECARE_KEY,
+  applyEyeCareClass,
+  readSharedEyeCare,
+  subscribeEyeCareSync,
+  writeSharedEyeCare
+} from '../../../../packages/shared/src/eyeCare';

@@ -6,8 +6,9 @@ import { audioSections } from '../../../api/src/english/textbook.ts';
 import { BookOpen, Check } from 'lucide-vue-next';
 import { chapters, units, textbook } from '../../../api/src/english/curriculum.ts';
 import type { TaskKind, LessonRecord } from '../domain';
-const props = defineProps<{ nextAction?: 'listen' | 'read' | 'quiz' | 'daily'; selected: string; lessonRecords: LessonRecord[]; saving: boolean; selectChapter: (id: string) => Promise<void> }>();
-const emit = defineEmits<{ study: [kind: TaskKind, bookId: string]; games: [bookId: string]; quiz: [bookId: string]; review: []; daily: [id:string] }>();
+import { hasVocabItem, resolveWordAudioPath, type EnglishVocabItem } from '../vocabBox';
+const props = defineProps<{ nextAction?: 'listen' | 'read' | 'quiz' | 'daily'; selected: string; lessonRecords: LessonRecord[]; saving: boolean; selectChapter: (id: string) => Promise<void>; vocabItems?: EnglishVocabItem[] }>();
+const emit = defineEmits<{ study: [kind: TaskKind, bookId: string]; games: [bookId: string]; quiz: [bookId: string]; review: []; daily: [id:string]; 'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }] }>();
 const error = ref(''); const choosing = ref('');
 const current = computed(() => chapters.find(chapter => chapter.id === props.selected));
 const activeUnit=ref(chapters.find(chapter=>chapter.id===props.selected)?.unit??1);
@@ -26,7 +27,36 @@ async function choose(id: string) {
   <section class="curriculum-page">
     <div class="page-heading"><span class="game-eyebrow">本学期 · 校内同步</span><h1>{{ textbook.title }}</h1><p>先选单元和课次，再按本课内容听、读、说、练。</p></div>
     <p v-if="!selected || nextAction==='daily' || nextAction==='read' || nextAction==='quiz'" class="account-notice" role="status">请选择一课，接着{{ nextAction==='daily'?'按听、读、测验和复习的顺序学习':nextAction==='read'?'阅读本课':nextAction==='quiz'?'进入本课测验':'收听本课' }}。</p>
-    <section v-if="current" class="panel current-chapter"><span class="game-badge">当前章节</span><h2>Unit {{ current.unit }} · Lesson {{ current.lesson }}</h2><h3>{{ current.title }} · {{ current.subtitle }}</h3><p>{{ current.focus }}</p><div class="account-actions"><button class="button" @click="emit('study', 'listen', current.id)">听本课音频</button><button class="button secondary" @click="emit('study', 'read', current.id)">阅读课本原页</button><button class="button secondary" @click="emit('study', 'speak', current.id)">口语复述</button><button class="button secondary" @click="emit('games', current.id)">本课小游戏</button><button class="button" @click="emit('quiz', current.id)">听写选择与评分</button></div></section>
+    <section v-if="current" class="panel current-chapter">
+      <span class="game-badge">当前章节</span>
+      <h2>Unit {{ current.unit }} · Lesson {{ current.lesson }}</h2>
+      <h3>{{ current.title }} · {{ current.subtitle }}</h3>
+      <p>{{ current.focus }}</p>
+      <div class="account-actions">
+        <button class="button" @click="emit('study', 'listen', current.id)">听本课音频</button>
+        <button class="button secondary" @click="emit('study', 'read', current.id)">阅读课本原页</button>
+        <button class="button secondary" @click="emit('study', 'speak', current.id)">口语复述</button>
+        <button class="button secondary" @click="emit('games', current.id)">本课小游戏</button>
+        <button class="button" @click="emit('quiz', current.id)">听写选择与评分</button>
+      </div>
+      <div v-if="current.words?.length" class="chapter-vocab-strip" aria-label="本课核心词一键收藏">
+        <span class="chapter-vocab-title">本课重点词（点按收入宝盒）：</span>
+        <div class="chapter-vocab-chips">
+          <button
+            v-for="(word, idx) in current.words"
+            :key="word.en"
+            type="button"
+            class="book-quick-btn chapter-vocab-btn"
+            :class="{ done: hasVocabItem(vocabItems ?? [], word.en) }"
+            :aria-pressed="hasVocabItem(vocabItems ?? [], word.en)"
+            @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: resolveWordAudioPath(current.id, idx), source: `4A U${current.unit}L${current.lesson} · ${current.title}` })"
+          >
+            <span>{{ word.en }} · {{ word.zh }}</span>
+            <span>{{ hasVocabItem(vocabItems ?? [], word.en) ? '✓ 已收' : '+ 宝盒' }}</span>
+          </button>
+        </div>
+      </div>
+    </section>
     <LearningOverview mode="route" :lesson-id="selected" @study="(kind,id)=>emit('study',kind,id)" @quiz="id=>emit('quiz',id)" @review="emit('review')" />
     <details class="curriculum-help"><summary>教材与录音说明</summary><p class="footnote curriculum-note">课本原音频已按 CD 编号关联到各课；自编同步练习另有入口。原课本已内嵌，可边看原页边听录音，完成后进入听写测验。牛津阅读树在阅读书架单独安排。</p></details>
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>

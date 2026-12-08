@@ -79,7 +79,16 @@ async function answer(){const item=current.value;const id=account.child.value?.i
 </section>
 </template>
 <style scoped>
-.learning-overview{margin:20px 0}.review-question audio{max-width:100%;width:100%;margin:12px 0}.review-options{display:grid;gap:12px;margin:20px 0}.review-options button{white-space:normal;text-align:left;justify-content:flex-start}.review-options .chosen{background:#dcefdc;border-color:#327747}.learning-overview summary{cursor:pointer;padding:18px 0}.learning-overview h3{margin-top:20px}
+.learning-overview{margin:20px 0}.review-question audio{max-width:100%;width:100%;margin:12px 0}.review-options{display:grid;gap:12px;margin:20px 0}.review-options button{white-space:normal;text-align:left;justify-content:flex-start;min-height:44px}.review-options .chosen{background:#dcefdc;border-color:#327747}.learning-overview summary{cursor:pointer;padding:18px 0}.learning-overview h3{margin-top:20px}
 .review-toolbar{display:flex;align-items:center;gap:24px;margin:20px 0;padding:18px;background:#f1f7ed;border-radius:20px}.review-toolbar .field{flex:1;min-width:0;margin:0}.review-toolbar select{max-width:100%;width:100%;min-height:44px;font-size:16px}.review-session{font-weight:700;flex:1;margin:0}.review-session span{display:block;font-size:14px;font-weight:400;margin-top:6px}.report-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}.report-stats>div{display:grid;gap:6px;padding:18px 12px;border-radius:18px;background:#f1f7ed;text-align:center}.report-stats>div:nth-child(even){background:#fff2d1}.report-stats strong{font-size:26px;color:#244d4d}.report-stats span{font-size:14px}.report-advice{padding:16px;border-left:4px solid #e6b957;background:#fff9e8;border-radius:12px;line-height:1.7}.skill-mastery{margin:18px 0}.skill-mastery>div{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px}.skill-mastery progress{display:block;width:100%;height:12px;accent-color:#438b71;border:0;border-radius:8px;overflow:hidden;background:#e8eedf}.skill-mastery progress::-webkit-progress-bar{background:#e8eedf;border-radius:8px}.skill-mastery progress::-webkit-progress-value{background:#438b71;border-radius:8px}
+:global(body.eye-care) .review-toolbar{background:#f2ead8;border:1px solid rgba(122,92,50,.18)}
+:global(body.eye-care) .report-stats>div{background:#f2ead8;border:1px solid rgba(122,92,50,.14)}
+:global(body.eye-care) .report-stats>div:nth-child(even){background:#efe3c8}
+:global(body.eye-care) .report-stats strong{color:#34291d}
+:global(body.eye-care) .report-advice{background:#f6edd6;border-left-color:#9e7738;color:#34291d}
+:global(body.eye-care) .review-options .chosen{background:#e4edd9;border-color:#3b5e3f;color:#263d28}
+:global(body.eye-care) .skill-mastery progress{background:#e6dcc3}
+:global(body.eye-care) .skill-mastery progress::-webkit-progress-bar{background:#e6dcc3}
+:global(body.eye-care) .skill-mastery progress::-webkit-progress-value{background:#4d6b52}
 @media(max-width:680px){.review-toolbar{display:block;padding:14px}.review-session{margin-top:14px}.report-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.report-stats>div{padding:14px 8px}.report-stats strong{font-size:24px}.skill-mastery>div{font-size:14px}.review-question .button{min-height:48px}}
 </style>

@@ -474,14 +474,17 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
     </template>
 
     <!-- Zero-shame Live Feedback & Next Level -->
-    <div class="feedback-banner" :class="{ success: isSolved }" role="status" aria-live="polite">
-      <div>
-        <span>{{ isSolved ? '🎉 ' : '💬 ' }}{{ level.mode === 'equation' ? eqFeedback : evaluation.message }}</span>
+    <div class="feedback-banner" :class="{ success: isSolved }">
+      <div class="feedback-live" role="status" aria-live="polite" aria-atomic="true">
+        <span v-if="isSolved" :key="level.id" class="star-stamp" aria-hidden="true">★</span>
+        <div>
+          <span>{{ isSolved ? '🎉 ' : '💬 ' }}{{ level.mode === 'equation' ? eqFeedback : evaluation.message }}</span>
         <div
           v-if="isSolved && level.unknownAnswer !== undefined"
           style="margin-top: 4px; font-size: 0.94rem;"
         >
           真相揭晓：神秘答案正好是 <strong>{{ formatWeight(level.unknownAnswer) }}</strong>！
+        </div>
         </div>
       </div>
 

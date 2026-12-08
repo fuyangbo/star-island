@@ -245,6 +245,8 @@ export interface ChineseReadingState {
   storyNotes: Record<string, string>;
   favoriteSentences: string[];
   readingDates: string[];
+  /** 孩子的金句微仿写作品：键为金句标题，值为孩子自己写的句子（可选，云端与本地均兼容缺省） */
+  sentenceImitations?: Record<string, string>;
 }
 
 export interface LevelCompletionRecord {

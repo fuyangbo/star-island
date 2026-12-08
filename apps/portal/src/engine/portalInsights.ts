@@ -1,13 +1,18 @@
-import { CHINESE_SENTENCES, CHINESE_STORIES } from '../data/chineseReading';
+// 首屏只依赖轻量目录元数据；完整题库与课文全文由异步工坊按需加载
 import {
-  BALANCE_LEVELS,
-  GEOMETRY_LEVELS,
+  CHINESE_SENTENCE_CATALOG,
+  CHINESE_STORY_CATALOG,
+  getRecommendedCatalogStory
+} from '../data/chineseCatalog';
+import {
   GRADE_META,
-  LOGIC_LEVELS,
-  POTION_LEVELS
-} from '../data/levels';
+  LEVEL_CATALOG,
+  WORKSHOP_ORDER,
+  getCatalogForGrade
+} from '../data/levelsCatalog';
 import { getLocalDateKey } from '../store/progressStore';
 import type { GradeLevel, LevelCompletionRecord, WorkshopId } from '../types/game';
+import { joinSubjectHash, type MathErrorReasonCount } from '../utils/crossSubjectApi';
 
 export const WORKSHOP_LABELS: Record<WorkshopId, string> = {
   balance: '魔法天平屋',
@@ -102,12 +107,10 @@ export function getRecommendedMathLevel(
   const buckets: ReadonlyArray<{
     workshopId: WorkshopId;
     levels: ReadonlyArray<{ id: string; grade: GradeLevel; title: string }>;
-  }> = [
-    { workshopId: 'balance', levels: BALANCE_LEVELS.filter((l) => l.grade === grade) },
-    { workshopId: 'potion', levels: POTION_LEVELS.filter((l) => l.grade === grade) },
-    { workshopId: 'geometry', levels: GEOMETRY_LEVELS.filter((l) => l.grade === grade) },
-    { workshopId: 'logic', levels: LOGIC_LEVELS.filter((l) => l.grade === grade) }
-  ];
+  }> = WORKSHOP_ORDER.map((workshopId) => ({
+    workshopId,
+    levels: getCatalogForGrade(workshopId, grade)
+  }));
 
   let gradeTotal = 0;
   let gradeDone = 0;
@@ -140,7 +143,7 @@ export function getRecommendedMathLevel(
     };
   }
 
-  const fallbackLevel = buckets[0]?.levels[0] ?? BALANCE_LEVELS[0]!;
+  const fallbackLevel = buckets[0]?.levels[0] ?? LEVEL_CATALOG.balance[0]!;
   return {
     workshopId: 'balance',
     workshopLabel: WORKSHOP_LABELS.balance,
@@ -248,7 +251,7 @@ export function buildRecentActivityDays(
   };
 }
 
-const VALID_STORY_IDS = new Set(CHINESE_STORIES.map((story) => story.id));
+const VALID_STORY_IDS = new Set(CHINESE_STORY_CATALOG.map((story) => story.id));
 
 /**
  * Count unique completed story IDs that belong to the current catalog.
@@ -280,8 +283,8 @@ export function buildChineseGradeSummaries(
   );
 
   return GRADE_ORDER.map((grade) => {
-    const gradeStories = CHINESE_STORIES.filter((story) => story.grade === grade);
-    const gradeSentences = CHINESE_SENTENCES.filter((sentence) => sentence.grade === grade);
+    const gradeStories = CHINESE_STORY_CATALOG.filter((story) => story.grade === grade);
+    const gradeSentences = CHINESE_SENTENCE_CATALOG.filter((sentence) => sentence.grade === grade);
     const totalCount = gradeStories.length;
     const doneCount = gradeStories.filter((story) => completedSet.has(story.id)).length;
     const totalSentences = gradeSentences.length;
@@ -299,4 +302,373 @@ export function buildChineseGradeSummaries(
       totalSentences
     };
   });
+}
+
+/* ==========================================================================
+   「今日第一步」：错因靶向推荐 + 单一主行动计算（纯函数，便于单测）
+   ========================================================================== */
+
+export interface ErrorReasonRecommendation {
+  /** 触发推荐的错因（原样来自后端） */
+  reason: string;
+  /** 该错因出现次数 */
+  count: number;
+  workshopId: WorkshopId;
+  workshopLabel: string;
+  /** 面向孩子/家长的一句话说明，例如「计算」错得多，去魔药拆拼台练凑整巧算 */
+  hint: string;
+}
+
+interface ReasonRule {
+  keywords: readonly string[];
+  workshopId: WorkshopId;
+  practice: string;
+}
+
+/** 规则按优先级从上到下匹配：先识别「审题/步骤」类，再「应用题关系」，再「计算」，最后「知识/单位」 */
+const REASON_RULES: readonly ReasonRule[] = [
+  {
+    keywords: ['审题', '步骤', '遗漏', '漏', '条件', '读题'],
+    workshopId: 'logic',
+    practice: '练习抓条件、理步骤'
+  },
+  {
+    keywords: ['应用题', '关系', '数量', '等量', '代换', '方程'],
+    workshopId: 'balance',
+    practice: '练习等量关系'
+  },
+  {
+    keywords: ['计算', '口算', '运算', '算错', '粗心', '进位', '退位'],
+    workshopId: 'potion',
+    practice: '练习凑整巧算'
+  },
+  {
+    keywords: ['知识', '单位', '概念', '公式', '图形', '几何', '周长', '面积'],
+    workshopId: 'geometry',
+    practice: '练习图形与单位直觉'
+  }
+];
+
+/**
+ * 把后端的高频错因映射到最对口的数学思维工坊；无法识别时返回 null（调用方回退到综合推荐）。
+ */
+export function mapErrorReasonToWorkshop(
+  reason: string
+): Pick<ErrorReasonRecommendation, 'workshopId' | 'workshopLabel' | 'hint'> | null {
+  const text = typeof reason === 'string' ? reason.trim() : '';
+  if (!text) return null;
+  for (const rule of REASON_RULES) {
+    if (rule.keywords.some((keyword) => text.includes(keyword))) {
+      const workshopLabel = WORKSHOP_LABELS[rule.workshopId];
+      return {
+        workshopId: rule.workshopId,
+        workshopLabel,
+        hint: `最近「${text}」错得多，去${workshopLabel}${rule.practice}`
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * 在高频错因里按次数从高到低找第一个能映射到工坊的错因；没有可靠映射则返回 null。
+ */
+export function recommendWorkshopByErrorReasons(
+  topErrorReasons: readonly MathErrorReasonCount[] | undefined
+): ErrorReasonRecommendation | null {
+  if (!topErrorReasons || topErrorReasons.length === 0) return null;
+  const ranked = topErrorReasons
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item && typeof item.reason === 'string' && item.count > 0)
+    .sort((a, b) => b.item.count - a.item.count || a.index - b.index);
+  for (const { item } of ranked) {
+    const mapped = mapErrorReasonToWorkshop(item.reason);
+    if (mapped) {
+      return { reason: item.reason.trim(), count: item.count, ...mapped };
+    }
+  }
+  return null;
+}
+
+export type TodayFirstStepKind =
+  | 'math-review'
+  | 'error-reason-workshop'
+  | 'chinese-reading'
+  | 'math-level';
+
+export type TodayFirstStepTarget =
+  | { type: 'submodule'; href: string; label: string }
+  | { type: 'math-level'; workshopId: WorkshopId; levelId: string }
+  | { type: 'chinese-story'; storyId: string };
+
+export interface TodayFirstStep {
+  kind: TodayFirstStepKind;
+  emoji: string;
+  estimateLabel: string;
+  title: string;
+  detail: string;
+  actionLabel: string;
+  target: TodayFirstStepTarget;
+  /** 次要的错因靶向提示（今日第一步是错题复习时，也会在副标题里带上） */
+  errorReason: ErrorReasonRecommendation | null;
+}
+
+export interface TodayFirstStepInput {
+  grade: GradeLevel;
+  completedLevels: Record<string, LevelCompletionRecord>;
+  completedStoryIds: readonly string[];
+  readingDates: readonly string[];
+  /** 数学错题本今日到期题数（未联网/未登录传 0） */
+  dueMathReviews: number;
+  topErrorReasons?: readonly MathErrorReasonCount[];
+  /** 数学错题本入口（通常来自 state.subjectLinks.mathMistakes） */
+  mathMistakesHref: string;
+  /** 注入当前日期键，便于单测；默认今天 */
+  todayKey?: string;
+}
+
+function pickWorkshopLevel(
+  workshopId: WorkshopId,
+  grade: GradeLevel,
+  completedLevels: Record<string, LevelCompletionRecord>
+): { levelId: string; levelTitle: string; allDone: boolean } | null {
+  const levels = getCatalogForGrade(workshopId, grade);
+  if (levels.length === 0) return null;
+  const next = levels.find((level) => !isCompleted(completedLevels, level.id));
+  const picked = next ?? levels[0]!;
+  return { levelId: picked.id, levelTitle: picked.title, allDone: !next };
+}
+
+/**
+ * 计算「今日第一步」唯一主行动，优先级：
+ * 到期数学错题 > 高频错因靶向工坊 > 未完成语文精读 > 推荐数学关卡。
+ */
+export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep {
+  const todayKey = input.todayKey ?? getLocalDateKey();
+  const errorReason = recommendWorkshopByErrorReasons(input.topErrorReasons);
+  const dueCount = Number.isFinite(input.dueMathReviews)
+    ? Math.max(0, Math.trunc(input.dueMathReviews))
+    : 0;
+
+  if (dueCount > 0) {
+    return {
+      kind: 'math-review',
+      emoji: '📄',
+      estimateLabel: '5 分钟',
+      title: `先复习今天到期的 ${dueCount} 道数学错题`,
+      detail: errorReason
+        ? `趁热打铁最有效 · ${errorReason.hint}`
+        : '趁热打铁最有效，错题越早回看越容易记牢',
+      actionLabel: '开始错题复习',
+      target: {
+        type: 'submodule',
+        href: joinSubjectHash(input.mathMistakesHref, '#/reviews/today'),
+        label: '数学今日错题复习'
+      },
+      errorReason
+    };
+  }
+
+  if (errorReason) {
+    const picked = pickWorkshopLevel(errorReason.workshopId, input.grade, input.completedLevels);
+    if (picked) {
+      return {
+        kind: 'error-reason-workshop',
+        emoji: '🎯',
+        estimateLabel: '5 分钟',
+        title: `去${errorReason.workshopLabel}玩《${picked.levelTitle}》`,
+        detail: errorReason.hint,
+        actionLabel: `进入${errorReason.workshopLabel}`,
+        target: {
+          type: 'math-level',
+          workshopId: errorReason.workshopId,
+          levelId: picked.levelId
+        },
+        errorReason
+      };
+    }
+  }
+
+  const completedStories = new Set(input.completedStoryIds);
+  const recommendedStory = getRecommendedCatalogStory(input.grade, input.completedStoryIds);
+  const readToday = input.readingDates.some((date) => date.trim() === todayKey);
+  if (!completedStories.has(recommendedStory.id) && !readToday) {
+    return {
+      kind: 'chinese-reading',
+      emoji: '📖',
+      estimateLabel: recommendedStory.durationLabel,
+      title: `今天先读一篇《${recommendedStory.title}》`,
+      detail: `${recommendedStory.genre} · 读完写一句想法，就能点亮今天的星星`,
+      actionLabel: '开始精读',
+      target: { type: 'chinese-story', storyId: recommendedStory.id },
+      errorReason: null
+    };
+  }
+
+  const math = getRecommendedMathLevel(input.grade, input.completedLevels);
+  return {
+    kind: 'math-level',
+    emoji: '🎮',
+    estimateLabel: '5 分钟',
+    title: `玩一局${math.workshopLabel}《${math.levelTitle}》`,
+    detail: math.allGradeDone
+      ? '本年级已全部通关，来重玩一关巩固思路吧'
+      : `本年级已点亮 ${math.gradeDone}/${math.gradeTotal} 关，继续向前一步`,
+    actionLabel: '开始闯关',
+    target: { type: 'math-level', workshopId: math.workshopId, levelId: math.levelId },
+    errorReason: null
+  };
+}
+
+/* ==========================================================================
+   每周成长纪念：孩子视角的「本周小勋章」叙事（纯函数，便于单测）
+   ========================================================================== */
+
+export type WeeklyBadgeId = 'steady' | 'thinker' | 'reader' | 'writer' | 'starter' | 'waiting';
+
+export interface WeeklyBadge {
+  id: WeeklyBadgeId;
+  emoji: string;
+  title: string;
+  story: string;
+}
+
+export interface WeeklyGrowthSummary {
+  /** 本自然周（周一至周日）起止日期键 */
+  weekStartKey: string;
+  weekEndKey: string;
+  /** 本周四科合计的活跃天数 */
+  activeDays: number;
+  mathLevelsDone: number;
+  mathStars: number;
+  chineseReadDays: number;
+  englishActiveDays: number;
+  mathReviewDays: number;
+  /** 累计金句仿写数（仿写没有时间戳，按累计展示） */
+  imitationCount: number;
+  badge: WeeklyBadge;
+}
+
+export interface WeeklyGrowthInput {
+  completedLevels: Record<string, LevelCompletionRecord>;
+  dailyPlayDates: readonly string[];
+  chineseReadingDates: readonly string[];
+  englishDates?: readonly string[];
+  mathReviewDates?: readonly string[];
+  sentenceImitations?: Record<string, string>;
+}
+
+/** 以 `reference` 所在的本地自然周（周一至周日）返回起止日期键。 */
+export function getLocalWeekRange(reference: Date = new Date()): {
+  startKey: string;
+  endKey: string;
+} {
+  const anchor = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate());
+  const daysSinceMonday = anchor.getDay() === 0 ? 6 : anchor.getDay() - 1;
+  const monday = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - daysSinceMonday);
+  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+  return { startKey: getLocalDateKey(monday), endKey: getLocalDateKey(sunday) };
+}
+
+function pickWeeklyBadge(summary: Omit<WeeklyGrowthSummary, 'badge'>): WeeklyBadge {
+  if (summary.activeDays >= 5) {
+    return {
+      id: 'steady',
+      emoji: '🏅',
+      title: '坚持同行小勋章',
+      story: `这周有 ${summary.activeDays} 天你都来学习啦，天天出现的你，真了不起！`
+    };
+  }
+  if (summary.mathLevelsDone >= 3) {
+    return {
+      id: 'thinker',
+      emoji: '🧠',
+      title: '思维小达人勋章',
+      story: `这周你闯过了 ${summary.mathLevelsDone} 个新关卡，脑袋转得又快又灵活！`
+    };
+  }
+  if (summary.chineseReadDays >= 3) {
+    return {
+      id: 'reader',
+      emoji: '📖',
+      title: '阅读小书虫勋章',
+      story: `这周有 ${summary.chineseReadDays} 天你都在读故事，字里行间的小秘密都被你找到啦！`
+    };
+  }
+  if (summary.imitationCount >= 1) {
+    return {
+      id: 'writer',
+      emoji: '✍️',
+      title: '句子小作家勋章',
+      story: `你已经写下了 ${summary.imitationCount} 句自己的句子，每一句都是独一无二的作品！`
+    };
+  }
+  if (summary.activeDays >= 1) {
+    return {
+      id: 'starter',
+      emoji: '⭐',
+      title: '启航小星星勋章',
+      story: '这周的学习已经出发啦，再多点亮几天，勋章就会升级哦！'
+    };
+  }
+  return {
+    id: 'waiting',
+    emoji: '🌙',
+    title: '本周勋章等你来点亮',
+    story: '玩一局数学、读一篇故事或听一段英语，今天就能拿到第一枚小勋章！'
+  };
+}
+
+/**
+ * 汇总本自然周的四科足迹并给出「本周小勋章」。
+ */
+export function buildWeeklyGrowthSummary(
+  input: WeeklyGrowthInput,
+  today: Date = new Date()
+): WeeklyGrowthSummary {
+  const { startKey, endKey } = getLocalWeekRange(today);
+  const inWeek = (raw: unknown): raw is string => {
+    if (typeof raw !== 'string') return false;
+    const key = isValidCalendarDateKey(raw);
+    return key !== null && key >= startKey && key <= endKey;
+  };
+  const uniqueInWeek = (dates: readonly string[] | undefined): Set<string> => {
+    const set = new Set<string>();
+    for (const raw of dates ?? []) {
+      if (inWeek(raw)) set.add(raw.trim());
+    }
+    return set;
+  };
+
+  const mathDays = uniqueInWeek(input.dailyPlayDates);
+  const chineseDays = uniqueInWeek(input.chineseReadingDates);
+  const englishDays = uniqueInWeek(input.englishDates);
+  const reviewDays = uniqueInWeek(input.mathReviewDates);
+  const activeSet = new Set<string>([...mathDays, ...chineseDays, ...englishDays, ...reviewDays]);
+
+  let mathLevelsDone = 0;
+  let mathStars = 0;
+  for (const record of Object.values(input.completedLevels)) {
+    if (record && typeof record.completedAt === 'string' && inWeek(record.completedAt.slice(0, 10))) {
+      mathLevelsDone += 1;
+      mathStars += Math.max(0, Math.trunc(record.starsEarned || 0));
+    }
+  }
+
+  const imitationCount = Object.values(input.sentenceImitations ?? {}).filter(
+    (text) => typeof text === 'string' && text.trim().length > 0
+  ).length;
+
+  const base = {
+    weekStartKey: startKey,
+    weekEndKey: endKey,
+    activeDays: activeSet.size,
+    mathLevelsDone,
+    mathStars,
+    chineseReadDays: chineseDays.size,
+    englishActiveDays: englishDays.size,
+    mathReviewDays: reviewDays.size,
+    imitationCount
+  };
+  return { ...base, badge: pickWeeklyBadge(base) };
 }

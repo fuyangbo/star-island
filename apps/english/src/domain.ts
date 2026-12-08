@@ -1,6 +1,7 @@
 import { chapters } from '../../api/src/english/curriculum.ts';
 import { originalReaders } from '../../api/src/english/readers.ts';
 import { assetUrl } from './paths';
+import type { EnglishVocabItem } from './vocabBox';
 export type TaskKind = 'listen' | 'read' | 'speak' | 'words';
 export interface Task {
   id: TaskKind;
@@ -30,6 +31,8 @@ export interface Book {
   source?: string;
   focus?: string;
   words?: { en: string; zh: string }[];
+  easySentences?: string[];
+  sentences?: string[];
   unit?: number;
   lesson?: number;
   level?: number;
@@ -42,6 +45,7 @@ export interface LearningProfile {
   readingSeries: string;
   readingLevel: string;
   schoolLesson?: string;
+  vocabBox?: EnglishVocabItem[];
 }
 export const initialProfile: LearningProfile = {
   grade: 4,

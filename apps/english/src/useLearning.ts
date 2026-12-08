@@ -12,6 +12,18 @@ import {
 import type { GameId, GameRecord, GameSubmission } from './games';
 import { isChapter } from '../../api/src/english/curriculum.ts';
 import { account, api, RequestError } from './account';
+import {
+  hasVocabItem,
+  normalizeVocabList,
+  readLocalVocabBox,
+  removeVocabItem,
+  sortVocabItems,
+  toggleVocabMastered,
+  upsertVocabItem,
+  writeLocalVocabBox,
+  type EnglishVocabItem,
+  type VocabInput
+} from './vocabBox';
 
 interface CloudState {
   profile: LearningProfile;
@@ -34,6 +46,9 @@ export function useLearning() {
   const saving = ref(false);
   const cloudReady = ref(false);
   const cloudStars = ref(0);
+  const vocabBox = ref<EnglishVocabItem[]>([]);
+  const vocabSaving = ref(false);
+  const vocabSyncNotice = ref('');
 
   let version = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -57,6 +72,12 @@ export function useLearning() {
     records.value = value.records;
     cloudStars.value = value.totalStars;
     currentDate.value = value.serverDate;
+    const normalizedVocab = sortVocabItems(
+      normalizeVocabList(value.profile.vocabBox, value.serverDate)
+    );
+    vocabBox.value = normalizedVocab;
+    vocabSyncNotice.value = '';
+    writeLocalVocabBox(account.child.value?.id ?? 'guest', normalizedVocab);
     cloudReady.value = true;
   }
 
@@ -67,6 +88,8 @@ export function useLearning() {
     lessonRecords.value = [];
     gameRecords.value = [];
     cloudStars.value = 0;
+    vocabBox.value = [];
+    vocabSyncNotice.value = '';
     cloudReady.value = false;
   }
 
@@ -75,7 +98,10 @@ export function useLearning() {
     const selected = account.child.value;
     if (reset) clearState();
     storageError.value = '';
-    if (!account.authenticated.value || !selected) return;
+    if (!account.authenticated.value || !selected) {
+      vocabBox.value = readLocalVocabBox('guest');
+      return;
+    }
 
     try {
       const result = await api<CloudState>('/english/children/' + selected.id + '/state');
@@ -89,6 +115,8 @@ export function useLearning() {
       if (error instanceof RequestError && error.status === 403) {
         clearState();
         await account.refresh().catch(() => {});
+      } else if (!vocabBox.value.length) {
+        vocabBox.value = readLocalVocabBox(selected.id);
       }
     }
   }
@@ -175,6 +203,7 @@ export function useLearning() {
     if (!selected || !account.authenticated.value) {
       throw Error('请先选择孩子。');
     }
+    const preservedVocab = [...vocabBox.value];
     saving.value = true;
     try {
       const result = await api<CloudState>(
@@ -183,11 +212,96 @@ export function useLearning() {
         { tasks: nextTasks, profile: nextProfile }
       );
       if (selected.id === account.child.value?.id) {
-        assignCloud(result);
+        if (preservedVocab.length > 0 && !(result.profile.vocabBox?.length)) {
+          const restored = await api<{ vocabBox: EnglishVocabItem[]; state: CloudState }>(
+            '/english/children/' + selected.id + '/vocab',
+            'PUT',
+            { items: preservedVocab }
+          );
+          if (selected.id === account.child.value?.id) {
+            assignCloud(restored.state);
+          }
+        } else {
+          assignCloud(result);
+        }
       }
     } finally {
       saving.value = false;
     }
+  }
+
+  async function persistVocabBox(
+    nextItems: readonly EnglishVocabItem[]
+  ): Promise<{ synced: boolean; error?: string }> {
+    const sorted = sortVocabItems(normalizeVocabList(nextItems, currentDate.value));
+    const selected = account.child.value;
+    const scope = selected?.id ?? 'guest';
+    vocabBox.value = sorted;
+    writeLocalVocabBox(scope, sorted);
+    vocabSyncNotice.value = '';
+
+    if (!account.authenticated.value || !selected) {
+      vocabSyncNotice.value = '已暂存到本机生词宝盒，登录后将同步到家庭云端。';
+      return { synced: false };
+    }
+
+    vocabSaving.value = true;
+    try {
+      const result = await api<{ vocabBox: EnglishVocabItem[]; state: CloudState }>(
+        '/english/children/' + selected.id + '/vocab',
+        'PUT',
+        { items: sorted }
+      );
+      if (selected.id === account.child.value?.id && result.state) {
+        assignCloud(result.state);
+      }
+      return { synced: true };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : '生词宝盒暂未同步到云端，已先保存在本机。';
+      vocabSyncNotice.value = '当前网络较慢或离线，已先保存到本机生词宝盒。';
+      return { synced: false, error: message };
+    } finally {
+      vocabSaving.value = false;
+    }
+  }
+
+  async function toggleCollectVocab(
+    input: VocabInput
+  ): Promise<{ added: boolean; synced: boolean; error?: string }> {
+    if (hasVocabItem(vocabBox.value, input.en)) {
+      const next = removeVocabItem(vocabBox.value, input.en);
+      const outcome = await persistVocabBox(next);
+      return { added: false, ...outcome };
+    }
+    const { items } = upsertVocabItem(vocabBox.value, input, currentDate.value);
+    const outcome = await persistVocabBox(items);
+    return { added: true, ...outcome };
+  }
+
+  async function addCustomVocab(
+    input: VocabInput
+  ): Promise<{ added: boolean; updated: boolean; synced: boolean; error?: string }> {
+    const { items, added, updated } = upsertVocabItem(
+      vocabBox.value,
+      input,
+      currentDate.value
+    );
+    if (!added && !updated) {
+      return { added: false, updated: false, synced: false };
+    }
+    const outcome = await persistVocabBox(items);
+    return { added, updated, ...outcome };
+  }
+
+  async function toggleVocabItemMastered(id: string) {
+    const next = toggleVocabMastered(vocabBox.value, id);
+    return persistVocabBox(next);
+  }
+
+  async function deleteVocabItem(id: string) {
+    const next = removeVocabItem(vocabBox.value, id);
+    return persistVocabBox(next);
   }
 
   function resume() {
@@ -224,6 +338,14 @@ export function useLearning() {
     todayGames,
     finishGame,
     selectChapter,
-    lessonRecords
+    lessonRecords,
+    refreshState,
+    vocabBox,
+    vocabSaving,
+    vocabSyncNotice,
+    toggleCollectVocab,
+    addCustomVocab,
+    toggleVocabItemMastered,
+    deleteVocabItem
   };
 }

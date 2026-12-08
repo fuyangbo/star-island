@@ -343,8 +343,11 @@ const pieGradient = computed(() => {
     </template>
 
     <!-- Zero-shame Live Feedback & Next Level -->
-    <div class="feedback-banner" :class="{ success: isSolved }" role="status" aria-live="polite">
-      <span>{{ isSolved ? '🎉 ' : '💬 ' }}{{ feedbackText }}</span>
+    <div class="feedback-banner" :class="{ success: isSolved }">
+      <div class="feedback-live" role="status" aria-live="polite" aria-atomic="true">
+        <span v-if="isSolved" :key="level.id" class="star-stamp" aria-hidden="true">★</span>
+        <span>{{ isSolved ? '🎉 ' : '💬 ' }}{{ feedbackText }}</span>
+      </div>
 
       <div v-if="isSolved" style="display: flex; gap: 10px; flex-wrap: wrap;">
         <button type="button" class="btn btn-berry" @click="emit('openTeacherMode')">
