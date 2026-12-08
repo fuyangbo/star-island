@@ -5010,3 +5010,264 @@ body.eye-care .grade-pill.active {
     padding: 24px 20px;
   }
 }
+
+/* ==================== 跨科成长档案：近 14 天同行足迹与语数双轨卡片 ==================== */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.activity-strip-card {
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--surface-soft);
+  border: 1.5px solid rgba(58, 92, 168, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.os1-white-stage .activity-strip-card {
+  padding: 10px 14px;
+  gap: 7px;
+}
+
+.activity-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.activity-strip-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.activity-strip-meta {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #3657c9;
+}
+
+.activity-dots-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.activity-day-cell {
+  min-width: 0;
+  padding: 5px 2px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1.5px solid rgba(58, 92, 168, 0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  color: #3d5070;
+}
+
+.activity-day-dot {
+  font-size: 0.78rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.activity-day-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.activity-day-cell.active {
+  background: linear-gradient(180deg, #d1fae5 0%, #a7f3d0 100%);
+  border-color: #059669;
+  color: #064e3b;
+}
+
+.activity-day-cell.today {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+  color: #1e40af;
+}
+
+.activity-day-cell.today .activity-day-label {
+  font-weight: 900;
+}
+
+.activity-day-cell.active.today {
+  background: linear-gradient(180deg, #047857 0%, #065f46 100%);
+  border-color: #064e3b;
+  box-shadow: 0 0 0 2px rgba(4, 120, 87, 0.24);
+  color: #ffffff;
+}
+
+.os1-white-stage .report-pillar.compact {
+  padding: 14px 14px 16px;
+  gap: 8px;
+}
+
+.report-chinese-mini {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(58, 92, 168, 0.16);
+  color: #273859;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-align: left;
+}
+
+.report-chinese-mini .report-bar-label {
+  margin-bottom: 0;
+  font-size: 0.8rem;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.report-card-actions {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.report-card-actions .os2-chamfer-btn,
+.report-card-actions .report-secondary-btn {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 0.88rem;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+}
+
+.report-secondary-btn {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid rgba(58, 92, 168, 0.24);
+  color: #1e2d48;
+}
+
+.report-secondary-btn:hover {
+  background: #ffffff;
+  border-color: rgba(58, 92, 168, 0.42);
+}
+
+body.eye-care .activity-strip-card {
+  background: #f5ebd5;
+  border-color: rgba(154, 108, 46, 0.28);
+}
+
+body.eye-care .activity-strip-title {
+  color: #34291d;
+}
+
+body.eye-care .activity-strip-meta {
+  color: #6b4d1e;
+}
+
+body.eye-care .activity-day-cell {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.3);
+  color: #4f412e;
+}
+
+body.eye-care .activity-day-cell.active {
+  background: #dce8d7;
+  border-color: #4a7852;
+  color: #1f4024;
+}
+
+body.eye-care .activity-day-cell.today {
+  border-color: #4f639d;
+  box-shadow: 0 0 0 2px rgba(79, 99, 157, 0.22);
+  color: #35477d;
+}
+
+body.eye-care .activity-day-cell.active.today {
+  background: #2f5b37;
+  border-color: #214527;
+  box-shadow: 0 0 0 2px rgba(47, 91, 55, 0.28);
+  color: #ffffff;
+}
+
+body.eye-care .report-chinese-mini {
+  background: rgba(252, 247, 235, 0.88);
+  border-color: rgba(122, 92, 50, 0.24);
+  color: #3b2e1f;
+}
+
+body.eye-care .report-secondary-btn {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.34);
+  color: #34291d;
+}
+
+body.eye-care .report-secondary-btn:hover {
+  background: #f5ebd5;
+  border-color: rgba(122, 92, 50, 0.52);
+}
+
+@media (max-width: 760px) {
+  .os1-white-stage,
+  .os2-report-sheet {
+    padding: 16px 14px;
+  }
+
+  .activity-strip-card {
+    padding: 10px 12px;
+  }
+
+  .activity-dots-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .activity-day-cell {
+    padding: 5px 2px;
+  }
+
+  .activity-day-label {
+    font-size: 0.66rem;
+  }
+
+  .report-card-actions {
+    gap: 6px;
+  }
+
+  .report-card-actions .os2-chamfer-btn,
+  .report-card-actions .report-secondary-btn {
+    padding: 8px 6px;
+    font-size: 0.82rem;
+  }
+}

@@ -37,7 +37,7 @@ import {
   updateChildProfile,
   updateSubjectLinks
 } from './store/progressStore';
-import type { GradeLevel, StarIslandState, SubjectLinks } from './types/game';
+import type { GradeLevel, StarIslandState, SubjectLinks, WorkshopId } from './types/game';
 import {
   fetchAuthMe,
   getPortalState,
@@ -785,6 +785,29 @@ function handleSelectGrade(nextGrade: GradeLevel) {
   }
 }
 
+function openMathLevelDirect(workshop: WorkshopId, levelId: string) {
+  switch (workshop) {
+    case 'balance':
+      route.value = { name: 'balance', levelId };
+      break;
+    case 'potion':
+      route.value = { name: 'potion', levelId };
+      break;
+    case 'geometry':
+      route.value = { name: 'geometry', levelId };
+      break;
+    case 'logic':
+      route.value = { name: 'logic', levelId };
+      break;
+  }
+}
+
+function openGradeChineseFromReport(grade: GradeLevel) {
+  handleSelectGrade(grade);
+  desktopTab.value = 'chinese';
+  route.value = { name: 'portal' };
+}
+
 function handleToggleEyeCare() {
   state.value = toggleEyeCareMode(state.value);
 }
@@ -975,6 +998,7 @@ async function handleResyncFromCloud() {
       :sync-error="syncErrorNotice"
       @select-grade="handleSelectGrade"
       @enter-math-full="route = { name: 'math-hub' }"
+      @open-math-level="openMathLevelDirect"
       @open-balance-quick="openQuickBalance"
       @open-potion-quick="openQuickPotion"
       @open-geometry-quick="openQuickGeometry"
@@ -1015,6 +1039,7 @@ async function handleResyncFromCloud() {
       :offline-mode="bootState === 'offline-cached'"
       @back-home="route = { name: 'portal' }"
       @open-grade-math="(g) => { handleSelectGrade(g); route = { name: 'math-hub' }; }"
+      @open-grade-chinese="openGradeChineseFromReport"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { CHINESE_STORIES } from '../data/chineseReading';
 import {
   BALANCE_LEVELS,
   GEOMETRY_LEVELS,
@@ -7,6 +8,10 @@ import {
   LOGIC_LEVELS,
   POTION_LEVELS
 } from '../data/levels';
+import {
+  buildChineseGradeSummaries,
+  buildRecentActivityDays
+} from '../engine/portalInsights';
 import type { GradeLevel, StarIslandState } from '../types/game';
 import type { EnglishLiveSummary, MathLiveSummary } from '../utils/crossSubjectApi';
 import TabletIcons from './TabletIcons.vue';
@@ -21,6 +26,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   backHome: [];
   openGradeMath: [grade: GradeLevel];
+  openGradeChinese: [grade: GradeLevel];
   openParentCorner: [];
   toggleEyeCare: [];
   toggleSound: [];
@@ -35,8 +41,20 @@ const totalLevels =
 
 const totalDone = computed(() => Object.keys(props.state.completedLevels).length);
 
-const gradeSummaries = computed(() =>
-  ([4, 5, 6] as const).map((g) => {
+const recentActivity = computed(() =>
+  buildRecentActivityDays(props.state.dailyPlayDates, props.state.chinese.readingDates)
+);
+
+const chineseGradeSummaries = computed(() =>
+  buildChineseGradeSummaries(
+    props.state.chinese.completedStoryIds,
+    props.state.chinese.favoriteSentences
+  )
+);
+
+const gradeSummaries = computed(() => {
+  const chineseByGrade = new Map(chineseGradeSummaries.value.map((item) => [item.grade, item]));
+  return ([4, 5, 6] as const).map((g) => {
     const bal = BALANCE_LEVELS.filter((l) => l.grade === g);
     const pot = POTION_LEVELS.filter((l) => l.grade === g);
     const geo = GEOMETRY_LEVELS.filter((l) => l.grade === g);
@@ -60,10 +78,11 @@ const gradeSummaries = computed(() =>
       geoTotal: geo.length,
       logDone,
       logTotal: log.length,
-      percent: total > 0 ? Math.round((done / total) * 100) : 0
+      percent: total > 0 ? Math.round((done / total) * 100) : 0,
+      chinese: chineseByGrade.get(g)!
     };
-  })
-);
+  });
+});
 </script>
 
 <template>
@@ -146,11 +165,37 @@ const gradeSummaries = computed(() =>
         </div>
       </section>
 
+      <section class="activity-strip-card" aria-labelledby="report-activity-heading">
+        <div class="activity-strip-head">
+          <h2 id="report-activity-heading" class="activity-strip-title">🗓️ 近 14 天同行足迹</h2>
+          <span class="activity-strip-meta">
+            近 14 天活跃 {{ recentActivity.activeDaysCount }}/14 天 · 连续 {{ recentActivity.currentStreak }} 天
+          </span>
+        </div>
+        <ol class="activity-dots-grid" role="list">
+          <li
+            v-for="day in recentActivity.days"
+            :key="day.dateKey"
+            class="activity-day-cell"
+            :class="{ active: day.active, today: day.isToday }"
+            :title="`${day.dateKey}（周${day.weekdayLabel}）${day.active ? '已学习' : '未打卡'}`"
+          >
+            <span class="activity-day-dot" aria-hidden="true">{{ day.active ? '✓' : '·' }}</span>
+            <span class="activity-day-label" aria-hidden="true">
+              {{ day.isToday ? '今天' : day.shortLabel }}
+            </span>
+            <span class="visually-hidden">
+              {{ day.dateKey }} 星期{{ day.weekdayLabel }} {{ day.active ? '已学习' : '未打卡' }}{{ day.isToday ? '（今天）' : '' }}
+            </span>
+          </li>
+        </ol>
+      </section>
+
       <section class="os1-live-strip light" aria-label="语数外跨科云端同步摘要">
         <div class="os1-live-pills">
           <strong>🌐 语数外云端同步摘要</strong>
           <span class="os1-live-pill">
-            📖 语文精读：已读 {{ state.chinese.completedStoryIds.length }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条
+            📖 语文精读：已读 {{ state.chinese.completedStoryIds.length }} / {{ CHINESE_STORIES.length }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条
           </span>
           <span class="os1-live-pill">
             🎧 英语成长岛：{{
@@ -244,16 +289,37 @@ const gradeSummaries = computed(() =>
                 ></div>
               </div>
             </div>
+            <div class="report-chinese-mini">
+              <div class="report-bar-label">
+                <span>📖 语文精读</span>
+                <strong>{{ item.chinese.doneCount }}/{{ item.chinese.totalCount }} 篇 · 金句 {{ item.chinese.favoriteCount }}/{{ item.chinese.totalSentences }} 条</strong>
+              </div>
+              <div class="progress-bar-track">
+                <div
+                  class="progress-bar-fill"
+                  :style="{ width: item.chinese.percent + '%' }"
+                ></div>
+              </div>
+            </div>
           </div>
 
-          <button
-            type="button"
-            class="os2-chamfer-btn"
-            :class="idx === 0 ? 'cyan' : idx === 1 ? 'violet' : 'amber'"
-            @click="emit('openGradeMath', item.grade)"
-          >
-            进入{{ item.meta.label }}
-          </button>
+          <div class="report-card-actions">
+            <button
+              type="button"
+              class="os2-chamfer-btn"
+              :class="idx === 0 ? 'cyan' : idx === 1 ? 'violet' : 'amber'"
+              @click="emit('openGradeMath', item.grade)"
+            >
+              进入{{ item.meta.label }}数学
+            </button>
+            <button
+              type="button"
+              class="btn btn-soft report-secondary-btn"
+              @click="emit('openGradeChinese', item.grade)"
+            >
+              去读{{ item.meta.label }}语文
+            </button>
+          </div>
         </article>
       </section>
 

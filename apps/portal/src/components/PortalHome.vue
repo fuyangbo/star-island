@@ -9,8 +9,13 @@ import {
 } from '../data/levels';
 import { CHINESE_STORIES } from '../data/chineseReading';
 import { getRecommendedChineseStory, getStoriesForGrade } from '../engine/chineseProgress';
+import {
+  buildChineseGradeSummaries,
+  buildRecentActivityDays,
+  getRecommendedMathLevel
+} from '../engine/portalInsights';
 import { getLocalDateKey } from '../store/progressStore';
-import type { GradeLevel, StarIslandState } from '../types/game';
+import type { GradeLevel, StarIslandState, WorkshopId } from '../types/game';
 import type { BootMode } from '../utils/authClient';
 import type { EnglishLiveSummary, MathLiveSummary } from '../utils/crossSubjectApi';
 import ChineseStudio from './ChineseStudio.vue';
@@ -33,6 +38,7 @@ const emit = defineEmits<{
   'update:railTab': [tab: DesktopRailTab];
   selectGrade: [grade: GradeLevel];
   enterMathFull: [];
+  openMathLevel: [workshop: WorkshopId, levelId: string];
   openBalanceQuick: [];
   openPotionQuick: [];
   openGeometryQuick: [];
@@ -124,8 +130,31 @@ const allTotalLevels =
   BALANCE_LEVELS.length + POTION_LEVELS.length + GEOMETRY_LEVELS.length + LOGIC_LEVELS.length;
 const allDoneLevels = computed(() => Object.keys(props.state.completedLevels).length);
 
-const gradeSummaries = computed(() =>
-  ([4, 5, 6] as const).map((g) => {
+const WORKSHOP_ICONS: Record<WorkshopId, string> = {
+  balance: '⚖️',
+  potion: '🧪',
+  geometry: '📐',
+  logic: '🕵️'
+};
+
+const recommendedMath = computed(() =>
+  getRecommendedMathLevel(props.activeGrade, props.state.completedLevels)
+);
+
+const recentActivity = computed(() =>
+  buildRecentActivityDays(props.state.dailyPlayDates, props.state.chinese.readingDates)
+);
+
+const chineseGradeSummaries = computed(() =>
+  buildChineseGradeSummaries(
+    props.state.chinese.completedStoryIds,
+    props.state.chinese.favoriteSentences
+  )
+);
+
+const gradeSummaries = computed(() => {
+  const chineseByGrade = new Map(chineseGradeSummaries.value.map((item) => [item.grade, item]));
+  return ([4, 5, 6] as const).map((g) => {
     const bal = BALANCE_LEVELS.filter((l) => l.grade === g);
     const pot = POTION_LEVELS.filter((l) => l.grade === g);
     const geo = GEOMETRY_LEVELS.filter((l) => l.grade === g);
@@ -136,6 +165,7 @@ const gradeSummaries = computed(() =>
     const logD = log.filter((l) => Boolean(props.state.completedLevels[l.id])).length;
     const total = bal.length + pot.length + geo.length + log.length;
     const done = balD + potD + geoD + logD;
+    const chinese = chineseByGrade.get(g)!;
     return {
       grade: g,
       meta: GRADE_META[g],
@@ -145,10 +175,11 @@ const gradeSummaries = computed(() =>
       logText: `${logD}/${log.length}`,
       done,
       total,
-      percent: total > 0 ? Math.round((done / total) * 100) : 0
+      percent: total > 0 ? Math.round((done / total) * 100) : 0,
+      chinese
     };
-  })
-);
+  });
+});
 
 const playedToday = computed(() =>
   props.state.dailyPlayDates.includes(getLocalDateKey())
@@ -328,7 +359,9 @@ function getStarsLit(done: number, total: number): number {
           <div class="os1-panel-head">
             <div>
               <h2>今日计划</h2>
-              <p class="os1-panel-date">{{ todayLabel }} · 语数外轻伴学</p>
+              <p class="os1-panel-date">
+                {{ todayLabel }} · 语数外轻伴学{{ recentActivity.currentStreak > 0 ? ` · 连续 ${recentActivity.currentStreak} 天` : '' }}
+              </p>
             </div>
             <button
               type="button"
@@ -341,15 +374,23 @@ function getStarsLit(done: number, total: number): number {
           </div>
 
           <div class="os1-plan-list">
-            <button type="button" class="os1-plan-row" @click="setRail('math')">
+            <button
+              type="button"
+              class="os1-plan-row"
+              @click="emit('openMathLevel', recommendedMath.workshopId, recommendedMath.levelId)"
+            >
               <div class="os1-plan-copy">
                 <strong class="os1-plan-time">5 分钟</strong>
                 <span class="os1-plan-name">
-                  数学思维 4 大工坊
-                  <em v-if="playedToday" class="os1-done-chip">已玩 ✓</em>
+                  数学思维 · {{ recommendedMath.workshopLabel }}《{{ recommendedMath.levelTitle }}》
+                  <em v-if="recommendedMath.allGradeDone" class="os1-done-chip">本年级全通关 ✓</em>
+                  <em v-else-if="playedToday" class="os1-done-chip">今日已玩 ✓</em>
+                  <em v-else class="os1-done-chip muted">
+                    本年级 {{ recommendedMath.gradeDone }}/{{ recommendedMath.gradeTotal }} 关
+                  </em>
                 </span>
               </div>
-              <span class="os1-plan-emblem white" aria-hidden="true">⚖️</span>
+              <span class="os1-plan-emblem white" aria-hidden="true">{{ WORKSHOP_ICONS[recommendedMath.workshopId] }}</span>
             </button>
 
             <button type="button" class="os1-plan-row" @click="openChineseReadingDirect">
@@ -373,12 +414,18 @@ function getStarsLit(done: number, total: number): number {
               <div class="os1-plan-copy">
                 <strong class="os1-plan-time">10 分钟</strong>
                 <span class="os1-plan-name">
-                  英语成长岛听读
+                  英语成长岛听读 · 12 本分级绘本
                   <em
                     v-if="englishSummary.status === 'connected' && englishSummary.dueReviews > 0"
                     class="os1-done-chip"
                   >
                     待巩固 {{ englishSummary.dueReviews }}
+                  </em>
+                  <em
+                    v-else-if="englishSummary.status === 'connected' && englishSummary.weekTasks > 0"
+                    class="os1-done-chip"
+                  >
+                    近 7 天 {{ englishSummary.weekTasks }} 次
                   </em>
                   <em v-else-if="bootMode === 'offline-cached'" class="os1-offline-chip">
                     恢复联网后可用
@@ -617,7 +664,7 @@ function getStarsLit(done: number, total: number): number {
             <div class="os2-pillar-art"><TabletIcons name="report" :size="96" /></div>
             <h3 class="os2-pillar-title">英语阅读书架</h3>
             <div class="os2-pillar-stats">
-              <p>8 本逐词高亮分级绘本 + 牛津树书库</p>
+              <p>12 本逐词高亮分级绘本（L1–L6）+ 牛津树书库</p>
               <p>每天轻松磨耳朵</p>
             </div>
             <span class="os2-chamfer-btn violet">去看书架 →</span>
@@ -708,6 +755,32 @@ function getStarsLit(done: number, total: number): number {
           </div>
         </div>
 
+        <section class="activity-strip-card" aria-labelledby="portal-activity-heading">
+          <div class="activity-strip-head">
+            <h3 id="portal-activity-heading" class="activity-strip-title">🗓️ 近 14 天同行足迹</h3>
+            <span class="activity-strip-meta">
+              近 14 天活跃 {{ recentActivity.activeDaysCount }}/14 天 · 连续 {{ recentActivity.currentStreak }} 天
+            </span>
+          </div>
+          <ol class="activity-dots-grid" role="list">
+            <li
+              v-for="day in recentActivity.days"
+              :key="day.dateKey"
+              class="activity-day-cell"
+              :class="{ active: day.active, today: day.isToday }"
+              :title="`${day.dateKey}（周${day.weekdayLabel}）${day.active ? '已学习' : '未打卡'}`"
+            >
+              <span class="activity-day-dot" aria-hidden="true">{{ day.active ? '✓' : '·' }}</span>
+              <span class="activity-day-label" aria-hidden="true">
+                {{ day.isToday ? '今天' : day.shortLabel }}
+              </span>
+              <span class="visually-hidden">
+                {{ day.dateKey }} 星期{{ day.weekdayLabel }} {{ day.active ? '已学习' : '未打卡' }}{{ day.isToday ? '（今天）' : '' }}
+              </span>
+            </li>
+          </ol>
+        </section>
+
         <div class="os1-inline-three">
           <article
             v-for="(item, idx) in gradeSummaries"
@@ -731,14 +804,26 @@ function getStarsLit(done: number, total: number): number {
             <div class="progress-bar-track" style="position: relative; z-index: 1;">
               <div class="progress-bar-fill" :style="{ width: item.percent + '%' }"></div>
             </div>
-            <button
-              type="button"
-              class="os2-chamfer-btn"
-              :class="idx === 0 ? 'cyan' : idx === 1 ? 'violet' : 'amber'"
-              @click="emit('selectGrade', item.grade); setRail('math')"
-            >
-              去玩{{ item.meta.label }}
-            </button>
+            <div class="report-chinese-mini">
+              <span>📖 语文精读 {{ item.chinese.doneCount }}/{{ item.chinese.totalCount }} 篇 · 金句 {{ item.chinese.favoriteCount }}/{{ item.chinese.totalSentences }} 条</span>
+            </div>
+            <div class="report-card-actions">
+              <button
+                type="button"
+                class="os2-chamfer-btn"
+                :class="idx === 0 ? 'cyan' : idx === 1 ? 'violet' : 'amber'"
+                @click="emit('selectGrade', item.grade); setRail('math')"
+              >
+                去玩数学
+              </button>
+              <button
+                type="button"
+                class="btn btn-soft report-secondary-btn"
+                @click="emit('selectGrade', item.grade); setRail('chinese')"
+              >
+                去读语文
+              </button>
+            </div>
           </article>
         </div>
       </section>
