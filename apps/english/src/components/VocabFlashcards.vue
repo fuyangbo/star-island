@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="page-heading vocab-heading">
-      <span class="game-eyebrow">F-02 · PERSONAL FLASHCARD BOX</span>
+      <span class="game-eyebrow">PERSONAL FLASHCARD BOX · 随身闪卡</span>
       <h1 id="vocab-box-title">个人生词好句闪卡宝盒</h1>
       <p>随时收藏课本和绘本里的好词好句，用听音猜义和看中想英两种方式反复巩固。</p>
       <div class="vocab-stats-strip" role="status" aria-live="polite">
@@ -843,51 +843,6 @@ onBeforeUnmount(() => {
   color: var(--star-danger-ink, #b42318);
 }
 
-:global(body.eye-care) .vocab-flashcard {
-  background: linear-gradient(155deg, #f8f2e2 0%, #f1e6cc 100%);
-  border-color: rgba(122, 92, 50, 0.25);
-}
-
-:global(body.eye-care) .vocab-flashcard.is-flipped {
-  background: linear-gradient(155deg, #eef2e1 0%, #e1ead2 100%);
-  border-color: rgba(54, 87, 59, 0.35);
-}
-
-:global(body.eye-care) .vocab-face-tag {
-  background: #fcf7eb;
-  color: #5e4f3c;
-}
-
-:global(body.eye-care) .vocab-stat-pill {
-  background: #f6f0df;
-  border-color: rgba(122, 92, 50, 0.22);
-  color: #34291d;
-}
-
-:global(body.eye-care) .vocab-stat-pill.is-pending {
-  background: #f5ebd1;
-  color: #784b14;
-}
-
-:global(body.eye-care) .vocab-stat-pill.is-mastered {
-  background: #e6eedd;
-  color: #2f5234;
-}
-
-:global(body.eye-care) .vocab-list-row {
-  background: #f6f0df;
-  border-color: rgba(122, 92, 50, 0.18);
-}
-
-:global(body.eye-care) .vocab-list-row.active {
-  background: #efe3c8;
-  border-color: #6b4e24;
-}
-
-:global(body.eye-care) .vocab-list-row.mastered {
-  background: #eaf0df;
-}
-
 @media (max-width: 760px) {
   .vocab-form-grid {
     grid-template-columns: 1fr;
@@ -906,5 +861,52 @@ onBeforeUnmount(() => {
   .vocab-row-actions {
     justify-content: flex-end;
   }
+}
+</style>
+
+<style>
+body.eye-care .vocab-page .vocab-flashcard {
+  background: linear-gradient(155deg, #f8f2e2 0%, #f1e6cc 100%);
+  border-color: rgba(122, 92, 50, 0.25);
+}
+
+body.eye-care .vocab-page .vocab-flashcard.is-flipped {
+  background: linear-gradient(155deg, #eef2e1 0%, #e1ead2 100%);
+  border-color: rgba(54, 87, 59, 0.35);
+}
+
+body.eye-care .vocab-page .vocab-face-tag {
+  background: #fcf7eb;
+  color: #5e4f3c;
+}
+
+body.eye-care .vocab-page .vocab-stat-pill {
+  background: #f6f0df;
+  border-color: rgba(122, 92, 50, 0.22);
+  color: #34291d;
+}
+
+body.eye-care .vocab-page .vocab-stat-pill.is-pending {
+  background: #f5ebd1;
+  color: #784b14;
+}
+
+body.eye-care .vocab-page .vocab-stat-pill.is-mastered {
+  background: #e6eedd;
+  color: #2f5234;
+}
+
+body.eye-care .vocab-page .vocab-list-row {
+  background: #f6f0df;
+  border-color: rgba(122, 92, 50, 0.18);
+}
+
+body.eye-care .vocab-page .vocab-list-row.active {
+  background: #efe3c8;
+  border-color: #6b4e24;
+}
+
+body.eye-care .vocab-page .vocab-list-row.mastered {
+  background: #eaf0df;
 }
 </style>

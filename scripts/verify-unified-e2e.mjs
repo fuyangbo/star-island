@@ -450,12 +450,12 @@ try {
   // 语文精读笔记
   await page.locator('.os1-rail-item', { hasText: '语文' }).click();
   await page
-    .getByText('小米，今天也给自己 20 分钟')
+    .getByRole('heading', { name: /语文成长岛/ })
     .waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: /开始今天的阅读/ }).click();
+  await page.getByRole('button', { name: /开始今日精读/ }).click();
   await page.locator('#cn-lesson-dialog-title').waitFor({ state: 'visible' });
   const testNote = '树叶跟着小鹿走过森林和小溪，我也学会了找关键句！';
-  await page.locator('.cn-textarea').fill(testNote);
+  await page.locator('dialog[open] .cn-textarea').fill(testNote);
   await page.getByRole('button', { name: /保存想法/ }).click();
   await page.locator('.cn-saved-banner').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: '关闭阅读弹窗' }).click();
@@ -482,8 +482,8 @@ try {
 
   await page.getByRole('button', { name: '🏠 桌面' }).click();
   await page.locator('.os1-rail-item', { hasText: 'AI智学' }).click();
-  await page.getByText('已玩 ✓').waitFor({ state: 'visible' });
-  await page.getByText('已读 ✓').waitFor({ state: 'visible' });
+  await page.getByText('今日已玩 ✓').waitFor({ state: 'visible' });
+  await page.getByText(/本年级已读 1\//).waitFor({ state: 'visible' });
   await page.screenshot({
     path: join(screenshotDir, '02-portal-desktop-ipad.png'),
     fullPage: false,
@@ -491,21 +491,22 @@ try {
 
   // 刷新与清 localStorage['star-island:v1'] 后云端还原
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByText('已玩 ✓').waitFor({ state: 'visible' });
-  await page.getByText('已读 ✓').waitFor({ state: 'visible' });
+  await page.getByText('今日已玩 ✓').waitFor({ state: 'visible' });
+  await page.getByText(/本年级已读 1\//).waitFor({ state: 'visible' });
 
   await page.evaluate(() => localStorage.removeItem('star-island:v1'));
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByText('已玩 ✓').waitFor({ state: 'visible' });
-  await page.getByText('已读 ✓').waitFor({ state: 'visible' });
+  await page.getByText('今日已玩 ✓').waitFor({ state: 'visible' });
+  await page.getByText(/本年级已读 1\//).waitFor({ state: 'visible' });
   await page.locator('.os1-rail-item', { hasText: '语文' }).click();
-  await page.getByRole('button', { name: /重温今日精读/ }).click();
-  const restoredNote = await page.locator('.cn-textarea').inputValue();
+  await page.getByRole('button', { name: /开始今日精读|重温今日精读/ }).click();
+  await page.locator('dialog[open] .cn-story-chip.done').first().click();
+  const restoredNote = await page.locator('dialog[open] .cn-textarea').inputValue();
   assert.equal(restoredNote, testNote, '清缓存后语文笔记未从云端还原');
   await page.getByRole('button', { name: '关闭阅读弹窗' }).click();
   await page.locator('.os1-rail-item', { hasText: '成长档案' }).click();
   await page
-    .getByText('数学思维 1/54 关 · 语文精读 1 篇')
+    .getByText(/数学思维 1\/\d+ 关 · 语文精读 1\//)
     .waitFor({ state: 'visible' });
 
   // 家庭与账号中心弹窗截图
@@ -536,8 +537,10 @@ try {
 
   // 离线状态继续语文收藏 + 数学思维第 2 关（36g - 10g = 20 + 5 + 1）
   await page.locator('.os1-rail-item', { hasText: '语文' }).click();
-  await page.locator('.cn-heart-btn').first().click();
-  await page.getByText('♥ 已藏').first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: /去看金句/ }).click();
+  await page.locator('dialog[open] .cn-heart-btn').first().click();
+  await page.locator('dialog[open]').getByText('♥ 已藏').first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: '关闭金句弹窗' }).click();
 
   await page.locator('.os1-rail-item', { hasText: '数学' }).click();
   await page.getByRole('button', { name: '去玩天平' }).click();

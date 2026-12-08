@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import {
   confirmState,
   resolveConfirmDialog,
@@ -7,19 +7,24 @@ import {
   type ConfirmTone,
 } from '../utils/confirm';
 
-const props = defineProps<{
-  open?: boolean;
-  title?: string;
-  description?: string;
-  mode?: ConfirmMode;
-  tone?: ConfirmTone;
-  confirmText?: string;
-  cancelText?: string;
-  inputLabel?: string;
-  inputPlaceholder?: string;
-  requiredMessage?: string;
-  initialValue?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open?: boolean;
+    title?: string;
+    description?: string;
+    mode?: ConfirmMode;
+    tone?: ConfirmTone;
+    confirmText?: string;
+    cancelText?: string;
+    inputLabel?: string;
+    inputPlaceholder?: string;
+    requiredMessage?: string;
+    initialValue?: string;
+  }>(),
+  {
+    open: undefined,
+  },
+);
 
 const emit = defineEmits<{
   confirm: [value: boolean | string];
@@ -122,6 +127,12 @@ watch(
   { flush: 'post' },
 );
 
+onMounted(() => {
+  if (activeOpen.value) {
+    syncDialogOpen(true);
+  }
+});
+
 onBeforeUnmount(() => {
   resetTransientState();
 });
@@ -191,7 +202,6 @@ function onPointerUp(event: PointerEvent) {
   <dialog
     ref="dialogRef"
     class="star-confirm-dialog"
-    :open="activeOpen ? true : undefined"
     :aria-labelledby="titleId"
     :aria-describedby="activeDescription ? descId : undefined"
     @cancel.prevent="handleCancel"
