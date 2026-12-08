@@ -185,6 +185,10 @@ await cp(
   join(root, 'scripts/migrate-english-sqlite.mjs'),
   join(stage, 'scripts/migrate-english-sqlite.mjs'),
 );
+await cp(
+  join(root, 'scripts/reset-parent-password.mjs'),
+  join(stage, 'scripts/reset-parent-password.mjs'),
+);
 
 const prismaOverlayDir = join(stage, 'prisma-client-overlay/.prisma/client');
 await mkdir(prismaOverlayDir, { recursive: true });
@@ -256,6 +260,7 @@ const requiredOutputs = [
   'prisma/seed.ts',
   'prisma/migrations/202612040001_unified_backend_sso/migration.sql',
   'scripts/migrate-english-sqlite.mjs',
+  'scripts/reset-parent-password.mjs',
   'prisma-client-overlay/.prisma/client/index.js',
   'prisma-client-overlay/.prisma/client/default.js',
   'prisma-client-overlay/.prisma/client/libquery_engine-debian-openssl-3.0.x.so.node',

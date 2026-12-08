@@ -13,7 +13,16 @@ import { testDatabase } from './support/database';
 const binary =
   process.env.TEST_REDIS_BINARY ??
   spawnSync('which', ['redis-server'], { encoding: 'utf8' }).stdout.trim();
-it('real Redis/BullMQ deduplicates jobs and commits only pending AI suggestions', async () => {
+const requireRedis =
+  process.env.CI === 'true' || process.env.REQUIRE_REDIS_TEST === '1';
+if (!binary && !requireRedis) {
+  console.warn(
+    '[queue.test] 本地未检测到 redis-server，已跳过真实 Redis/BullMQ 测试（设置 TEST_REDIS_BINARY 或 REQUIRE_REDIS_TEST=1 可强制执行）',
+  );
+}
+it.skipIf(!binary && !requireRedis)(
+  'real Redis/BullMQ deduplicates jobs and commits only pending AI suggestions',
+  async () => {
   if (!binary)
     throw new Error(
       '请安装本地redis-server或设置TEST_REDIS_BINARY后运行真实队列测试',
