@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import {
+  buildTeacherHint,
   clampTeacherRightCount,
   evaluateTeacherGuess,
   formatWeight,
@@ -84,7 +85,6 @@ const itemCount = ref(3);
 const rightItemCount = ref(0);
 const itemUnitWeight = ref(6);
 const extraLeftWeight = ref(4);
-const hintText = ref('先把多出来的小砝码拿走，再平分哦！');
 
 const parentGuessInput = ref<number | null>(null);
 const parentFeedback = ref('');
@@ -105,6 +105,16 @@ const clampedRightCount = computed(() =>
 const unitWeightOptions = computed(() =>
   props.grade === 4 ? [3, 4, 5, 6, 7, 8, 9, 10] : [4, 6, 7, 8, 9, 11, 12, 15]
 );
+
+const activePreset = computed(() => GRADE_QUICK_PRESETS.find((preset) => isPresetActive(preset)));
+
+const hintText = computed(() => {
+  const item = ITEM_PRESETS[selectedItemIdx.value] ?? ITEM_PRESETS[0];
+  return (
+    activePreset.value?.hintText ??
+    buildTeacherHint(item.label, itemCount.value, clampedRightCount.value, extraLeftWeight.value)
+  );
+});
 
 const puzzle = computed<TeacherPuzzle>(() => {
   const preset = ITEM_PRESETS[selectedItemIdx.value] ?? ITEM_PRESETS[0];
@@ -144,7 +154,6 @@ function applyQuickPreset(preset: TeacherQuickPreset) {
   rightItemCount.value = clampTeacherRightCount(preset.itemCount, preset.rightItemCount);
   itemUnitWeight.value = preset.itemUnitWeight;
   extraLeftWeight.value = preset.extraLeftWeight;
-  hintText.value = preset.hintText;
 }
 
 function pickRightItemCount(cnt: number) {

@@ -241,3 +241,37 @@ export function evaluateTeacherGuess(
         : `这个数偏小了一点！如果每个${puzzle.itemLabel}是 ${formatWeight(guess)} 克，左边只有 ${formatWeight(leftGuessTotal)} 克，托不起右边的 ${formatWeight(rightGuessTotal)} 克哦——小老师快来指点一下！`
   };
 }
+
+/** 根据小老师题面参数动态生成分步教学提示 */
+export function buildTeacherHint(
+  itemLabel: string,
+  itemCount: number,
+  rightItemCount: number,
+  extraLeftWeight: number
+): string {
+  const safeRight = clampTeacherRightCount(itemCount, rightItemCount);
+  const netLeft = Math.max(1, itemCount - safeRight);
+  const hasExtra = extraLeftWeight > EPSILON;
+  const extraText = formatWeight(extraLeftWeight);
+
+  if (safeRight > 0) {
+    if (netLeft === 1) {
+      return hasExtra
+        ? `先两边同时拿走 ${safeRight} 个${itemLabel}，再拿走 ${extraText} 克，就能直接算出 1 个${itemLabel}多重啦！`
+        : `先两边同时拿走 ${safeRight} 个${itemLabel}，就能直接看出 1 个${itemLabel}多重啦！`;
+    }
+    return hasExtra
+      ? `先两边同时拿走 ${safeRight} 个${itemLabel}，再拿走 ${extraText} 克，最后平分成 ${netLeft} 份！`
+      : `先两边同时拿走 ${safeRight} 个${itemLabel}，再把剩下的平分成 ${netLeft} 份！`;
+  }
+
+  if (netLeft === 1) {
+    return hasExtra
+      ? `先两边同时拿走 ${extraText} 克小砝码，就能直接看出 1 个${itemLabel}多重啦！`
+      : `左边只有 1 个${itemLabel}，直接看右盘总重量就知道答案啦！`;
+  }
+
+  return hasExtra
+    ? `先两边同时拿走 ${extraText} 克小砝码，再平分成 ${netLeft} 份！`
+    : `右边正好对应 ${netLeft} 个${itemLabel}，直接把右盘平分成 ${netLeft} 份就能算出 1 个${itemLabel}多重啦！`;
+}

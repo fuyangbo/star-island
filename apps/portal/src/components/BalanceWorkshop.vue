@@ -13,7 +13,12 @@ import type {
   BalanceStepOp,
   EquationState
 } from '../types/game';
-import { playCelebrationSound, playMagicSound, playTapSound } from '../utils/soundEngine';
+import {
+  playCelebrationSound,
+  playMagicSound,
+  playSoftNudgeSound,
+  playTapSound
+} from '../utils/soundEngine';
 import ParentHintCard from './ParentHintCard.vue';
 
 const props = defineProps<{
@@ -38,11 +43,13 @@ const rightAdded = ref<PlacedItem[]>([]);
 const eqState = ref<EquationState | null>(null);
 const eqFeedback = ref('');
 const hasReportedComplete = ref(false);
+const capNotice = ref('');
 let uidCounter = 0;
 
 function initLevel(lv: BalanceLevel) {
   rightAdded.value = [];
   hasReportedComplete.value = false;
+  capNotice.value = '';
   eqFeedback.value = '';
 
   if (lv.mode === 'equation') {
@@ -156,13 +163,19 @@ watch(isSolved, (solved) => {
 
 function addWeight(item: BalanceItem) {
   if (isSolved.value) return;
-  if (rightAdded.value.length >= 12) return;
+  if (rightAdded.value.length >= 12) {
+    playSoftNudgeSound();
+    capNotice.value = '右盘最多放 12 件物品啦！点一点盘里的物品拿走几个，或换更大面额的砝码试试～';
+    return;
+  }
+  capNotice.value = '';
   playTapSound();
   uidCounter += 1;
   rightAdded.value = [...rightAdded.value, { ...item, uid: `${item.id}-${uidCounter}` }];
 }
 
 function removeWeight(uid: string) {
+  capNotice.value = '';
   playTapSound();
   rightAdded.value = rightAdded.value.filter((i) => i.uid !== uid);
 }
@@ -268,7 +281,7 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
         <span v-if="clue.note" class="clue-note">✨ {{ clue.note }}</span>
       </div>
     </div>
-    <div v-else-if="level.ratioHint" class="clue-board" aria-label="比例线索卡">
+    <div v-if="level.ratioHint" class="clue-board" aria-label="比例线索卡">
       <div class="clue-item">
         <span class="clue-note">✨ {{ level.ratioHint }}</span>
       </div>
@@ -442,20 +455,23 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
       </button>
     </div>
 
-    <div v-else class="palette-bar">
-      <strong style="margin-right: 4px;">🧰 点击放进右盘（点盘里道具可拿走）：</strong>
-      <button
-        v-for="item in level.palette"
-        :key="item.id"
-        type="button"
-        class="weight-btn"
-        :disabled="isSolved"
-        @click="addWeight(item)"
-      >
-        <span>{{ item.emoji }}</span>
-        <span>{{ item.label }}</span>
-      </button>
-    </div>
+    <template v-else>
+      <p v-if="capNotice" class="balance-cap-notice" role="status">💡 {{ capNotice }}</p>
+      <div class="palette-bar">
+        <strong style="margin-right: 4px;">🧰 点击放进右盘（点盘里道具可拿走）：</strong>
+        <button
+          v-for="item in level.palette"
+          :key="item.id"
+          type="button"
+          class="weight-btn"
+          :disabled="isSolved"
+          @click="addWeight(item)"
+        >
+          <span>{{ item.emoji }}</span>
+          <span>{{ item.label }}</span>
+        </button>
+      </div>
+    </template>
 
     <!-- Zero-shame Live Feedback & Next Level -->
     <div class="feedback-banner" :class="{ success: isSolved }" role="status" aria-live="polite">

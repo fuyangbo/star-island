@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyEquationStep,
+  buildTeacherHint,
   clampTeacherRightCount,
   createEquationState,
   evaluateBalance,
@@ -174,5 +175,33 @@ describe('balanceEngine', () => {
     expect(clampTeacherRightCount(3)).toBe(0);
     expect(getTeacherRightTotal(invalid)).toBe(6);
     expect(evaluateTeacherGuess(invalid, 6).isCorrect).toBe(true);
+  });
+
+  it('builds dynamic teacher hints across two-sided, single-sided, zero-extra, and net-1 boundaries', () => {
+    const twoSidedWithExtra = buildTeacherHint('火箭模型', 4, 1, 4);
+    expect(twoSidedWithExtra).toContain('拿走 1 个火箭模型');
+    expect(twoSidedWithExtra).toContain('4 克');
+    expect(twoSidedWithExtra).toContain('平分成 3 份');
+
+    const twoSidedNoExtra = buildTeacherHint('草莓盒', 5, 2, 0);
+    expect(twoSidedNoExtra).toContain('拿走 2 个草莓盒');
+    expect(twoSidedNoExtra).toContain('平分成 3 份');
+    expect(twoSidedNoExtra).not.toContain('0 克');
+
+    const singleSidedWithExtra = buildTeacherHint('熊猫积木', 3, 0, 6);
+    expect(singleSidedWithExtra).toContain('6 克小砝码');
+    expect(singleSidedWithExtra).toContain('平分成 3 份');
+
+    const singleSidedNoExtra = buildTeacherHint('小蛋糕', 2, 0, 0);
+    expect(singleSidedNoExtra).toContain('平分成 2 份');
+    expect(singleSidedNoExtra).toContain('小蛋糕');
+    expect(singleSidedNoExtra).not.toContain('0 克');
+
+    expect(buildTeacherHint('绘本套装', 3, 9, 2)).toBe(
+      '先两边同时拿走 2 个绘本套装，再拿走 2 克，就能直接算出 1 个绘本套装多重啦！'
+    );
+    expect(buildTeacherHint('绘本套装', 3, 9, 0)).toBe(
+      '先两边同时拿走 2 个绘本套装，就能直接看出 1 个绘本套装多重啦！'
+    );
   });
 });
