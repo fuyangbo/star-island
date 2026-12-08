@@ -14,7 +14,15 @@ import AccountPanel from './components/AccountPanel.vue';
 import { account, api } from './account';
 import DailyJourney from './components/DailyJourney.vue';
 import type { QuizHistory } from './quiz';
-import { books, lessonDoneForDate, localDate, readerHistoryKinds, type TaskKind } from './domain';
+import {
+  books,
+  filterReadersByBand,
+  lessonDoneForDate,
+  localDate,
+  readerHistoryKinds,
+  type ShelfLevelFilter,
+  type TaskKind,
+} from './domain';
 import { assetUrl } from './paths';
 import { useLearning } from './useLearning';
 
@@ -66,6 +74,24 @@ const gameBook = ref('garden');
 const gameLevel = ref<GameLevel>('easy');
 const activeTask = ref<TaskKind | null>(null);
 const selectedBook = ref(books[0]!);
+const shelfBand = ref<ShelfLevelFilter>('all');
+const originalReaderBooks = computed(() => books.filter((book) => !book.unit));
+const filteredReaderBooks = computed(() =>
+  filterReadersByBand(originalReaderBooks.value, shelfBand.value)
+);
+const shelfFilters = computed(() => {
+  const list = originalReaderBooks.value;
+  const bands: { id: ShelfLevelFilter; label: string }[] = [
+    { id: 'all', label: '全部' },
+    { id: '1-2', label: 'L1–L2 起步' },
+    { id: '3-4', label: 'L3–L4 进阶' },
+    { id: '5-6', label: 'L5–L6 高阶' }
+  ];
+  return bands.map((band) => ({
+    ...band,
+    count: filterReadersByBand(list, band.id).length
+  }));
+});
 const featuredBook = computed(() => books.find((book) => book.id === profile.value.schoolLesson) ?? books[0]!);
 const dailyLabel = computed(() =>
   lessonDone(featuredBook.value.id).length ? '继续今天的学习' : '开始今天的学习'
@@ -559,7 +585,7 @@ onBeforeUnmount(() => {
           <BookOpen :size="20" />
           <div>
             <strong>{{ profile.readingSeries || '尚未选择阅读体系' }}{{ profile.readingLevel ? ' · ' + profile.readingLevel : '' }}</strong>
-            <p>下方为 8 本逐词高亮分级绘本（Level 1 – Level 4）；牛津阅读树书目可从官方书库选择。</p>
+            <p>下方为 {{ originalReaderBooks.length }} 本逐词高亮分级绘本（Level 1 – Level 6）；牛津阅读树书目可从官方书库选择。</p>
           </div>
         </div>
         <section class="panel">
@@ -573,15 +599,27 @@ onBeforeUnmount(() => {
           >打开 Oxford Owl 官方书库 ↗</a>
           <p class="footnote">将在新页面打开，外部阅读进度暂不自动同步。年级与阅读级别分别记录。</p>
         </section>
+        <div class="shelf-filter-bar" role="group" aria-label="按阅读等级筛选绘本">
+          <button
+            v-for="item in shelfFilters"
+            :key="item.id"
+            type="button"
+            class="shelf-filter-btn"
+            :class="{ active: shelfBand === item.id }"
+            :aria-pressed="shelfBand === item.id"
+            @click="shelfBand = item.id"
+          >
+            {{ item.label }}（{{ item.count }}）
+          </button>
+        </div>
         <div class="book-grid">
           <BookFeature
-            v-for="book in books.filter((book) => !book.unit)"
+            v-for="book in filteredReaderBooks"
             :key="book.id"
             :book="book"
             show-quick-actions
             :completed-kinds="readerHistory(book.id)"
             @listen="startTask('listen', book)"
-            @read="startTask('read', book)"
             @speak="startTask('speak', book)"
             @words="startTask('words', book)"
             @games="openChapterGames(book.id)"

@@ -30,7 +30,50 @@
 .original-pages{margin:26px 0;padding:24px;background:white;border:1px solid var(--line);border-radius:16px}.original-pages>.footnote{margin-top:12px}.original-pages>.account-notice{margin-top:20px}.page-reader-controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:22px 0;font-size:13px}.page-reader-controls .field{margin:0}.page-reader-controls>a{color:var(--green)}.page-image-scroll{overflow:auto;border:1px solid var(--line);border-radius:8px;touch-action:pan-x pan-y;max-width:100%}.page-image-scroll img{max-width:none;display:block;height:auto}.quiz-intro,.quiz-board,.quiz-score,.quiz-analysis,.quiz-review,.quiz-history{margin:24px 0}.quiz-intro>p{margin:18px 0;color:var(--muted)}.quiz-board>progress{width:100%;height:8px;accent-color:var(--green);margin-top:18px}.quiz-board>audio{width:100%;margin-top:18px}.quiz-options{display:grid;gap:12px;margin:24px 0}.quiz-options>button{display:flex;align-items:center;gap:14px;text-align:left;background:white;border:1px solid #cbded5;border-radius:12px;min-height:58px;padding:14px 18px;line-height:1.7}.quiz-options>button.selected{border-color:var(--green);background:var(--mint)}.quiz-options>button>span{display:grid;place-items:center;border-radius:50%;background:#eef5f0;width:28px;height:28px;flex-shrink:0;font-size:13px;color:var(--green)}.quiz-question-nav{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}.quiz-question-nav>button{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:white}.quiz-question-nav>button.answered{background:var(--mint)}.quiz-question-nav>button.current{border-color:var(--green);font-weight:700}.quiz-score{text-align:center;background:var(--mint)}.quiz-score>strong{display:block;font-size:64px;color:var(--green);margin:18px 0}.quiz-score>strong>small{font-size:20px}.quiz-skills{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.quiz-skills>span{padding:10px 13px;background:#eef5f0;border-radius:10px;font-size:13px}.quiz-analysis li{margin:14px 0;line-height:1.9;font-size:15px}.quiz-review-item{padding:24px 0;border-top:1px solid var(--line);margin-top:20px}.quiz-review-item>p{margin-top:12px;font-size:14px}.quiz-your-answer{color:#96672e}.quiz-correct-answer{color:var(--green);font-weight:650}.quiz-review-item>audio{width:100%;margin-top:18px}.quiz-history ul{list-style:none;padding:0}.quiz-history li{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-top:1px solid var(--line);padding:18px 0;font-size:14px}@media(max-width:680px){.original-pages{padding:20px 14px}.page-reader-controls{gap:12px}.page-reader-controls .button{font-size:12px;padding:10px 12px}.quiz-board,.quiz-analysis,.quiz-review{padding:22px 18px}.quiz-board .section-heading{flex-wrap:wrap}.quiz-options>button{font-size:15px}.quiz-review .section-heading{flex-direction:column;align-items:flex-start}.quiz-board .account-actions .button{flex:1}.quiz-score>strong{font-size:54px}}
 
 
-/* Graded reading shelf cards, cover tones, badges, quick actions, and eye-care harmony */
+/* Graded reading shelf filter bar, cards, cover tones, badges, quick actions, and eye-care harmony */
+.shelf-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  margin: 22px 0 0;
+}
+.shelf-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(58, 92, 168, 0.22);
+  background: #f8fbff;
+  color: #1e2d48;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s, transform .15s;
+}
+.shelf-filter-btn:hover:not(.active) {
+  background: #edf5ff;
+  border-color: rgba(37, 99, 235, 0.45);
+  color: #1e3a8a;
+}
+.shelf-filter-btn:active {
+  transform: translateY(1px);
+}
+.shelf-filter-btn:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+.shelf-filter-btn.active {
+  background: linear-gradient(180deg, #2563eb 0%, #1d5ed6 100%);
+  border-color: #1d5ed6;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(29, 94, 214, 0.24);
+}
 .reading-shelf-card .book-feature {
   margin-top: 16px;
   margin-bottom: 0;
@@ -270,7 +313,42 @@ body.eye-care .book-quick-btn.done {
   border-color: #a9c49d;
   color: #314f34;
 }
+body.eye-care .shelf-filter-btn {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #34291d;
+}
+body.eye-care .shelf-filter-btn:hover:not(.active) {
+  background: #f2e7cf;
+  border-color: rgba(122, 92, 50, 0.48);
+  color: #34291d;
+}
+body.eye-care .shelf-filter-btn:focus-visible {
+  outline: 3px solid #6b4e24;
+  outline-offset: 2px;
+}
+body.eye-care .shelf-filter-btn.active {
+  background: #36573b;
+  border-color: #2b472f;
+  color: #fcf7eb;
+  box-shadow: 0 4px 12px rgba(54, 87, 59, 0.2);
+}
+@media(pointer:coarse) {
+  .shelf-filter-btn {
+    min-height: 44px;
+    padding: 9px 15px;
+  }
+}
 @media(max-width:680px) {
+  .shelf-filter-bar {
+    gap: 8px;
+    margin-top: 18px;
+  }
+  .shelf-filter-btn {
+    min-height: 44px;
+    padding: 9px 14px;
+    font-size: 13px;
+  }
   .reading-shelf-card .book-feature {
     margin-top: 14px;
     gap: 14px;

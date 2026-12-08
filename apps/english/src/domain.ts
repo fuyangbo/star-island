@@ -111,3 +111,29 @@ export function readerHistoryKinds(
   }
   return [...done];
 }
+
+export type ShelfLevelFilter = 'all' | '1-2' | '3-4' | '5-6';
+
+const SHELF_BAND_RANGES: Record<
+  Exclude<ShelfLevelFilter, 'all'>,
+  readonly [number, number]
+> = {
+  '1-2': [1, 2],
+  '3-4': [3, 4],
+  '5-6': [5, 6],
+};
+
+/**
+ * Filter graded reader books by difficulty band (`all`, `1-2`, `3-4`, or `5-6`).
+ */
+export function filterReadersByBand(
+  list: Book[],
+  band: ShelfLevelFilter,
+): Book[] {
+  if (band === 'all') return [...list];
+  const [min, max] = SHELF_BAND_RANGES[band];
+  return list.filter(
+    (book) =>
+      typeof book.level === 'number' && book.level >= min && book.level <= max,
+  );
+}

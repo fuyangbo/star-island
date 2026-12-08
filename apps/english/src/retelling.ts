@@ -40,6 +40,102 @@ const points: Record<string, Point[]> = {
     { label: '看见白鸭或休息时看到太阳能船', groups: [['duck', 'ducks', 'tree', 'trees', 'willow', 'boat', 'solar', 'bench'], ['see', 'sees', 'saw', 'watch', 'watches', 'watched', 'swim', 'swam', 'past', 'rest', 'rests', 'rested', 'stop', 'stops', 'stopped', 'glide', 'glides', 'glided', 'water']], example: 'She passes white ducks by the willow trees and watches a solar boat glide by.' },
     { label: '到达石桥回家或体会绿色出行', groups: [['bridge', 'clean', 'air', 'healthier', 'healthy', 'home', 'stone']], example: 'She reaches the stone bridge, rides home, and knows biking keeps the air clean.' },
   ],
+  greenhouse: [
+    {
+      label: 'Hannah 和科学社团去校园温室',
+      groups: [['hannah', 'she'], ['greenhouse', 'glasshouse']],
+      example: 'Hannah visits the school greenhouse with her science club.',
+    },
+    {
+      label: '检查温湿度、浇水并用日志本记录生长',
+      groups: [
+        ['thermometer', 'moisture', 'soil', 'seedling', 'seedlings', 'plant', 'plants', 'leaf', 'leaves', 'root', 'roots', 'stem', 'stems', 'blossom', 'blossoms', 'height', 'sunlight'],
+        ['check', 'checks', 'checked', 'water', 'waters', 'watered', 'watering', 'splash', 'write', 'writes', 'wrote', 'record', 'records', 'recorded', 'update', 'updates', 'updated', 'measure', 'measures', 'measured', 'logbook', 'ruler', 'chart', 'note', 'notes', 'grow', 'grows', 'grew'],
+      ],
+      example: 'She checks the soil moisture, waters the dry seedlings, and updates her logbook.',
+    },
+    {
+      label: '与低年级同学分享观察记录并品尝小番茄',
+      groups: [
+        ['tomato', 'tomatoes', 'cherry', 'fruit', 'younger', 'student', 'students', 'friday'],
+        ['share', 'shares', 'shared', 'taste', 'tastes', 'tasted', 'eat', 'eats', 'ate', 'talk', 'talks', 'talked', 'note', 'notes', 'proud'],
+      ],
+      example: 'The team shares their logbook notes and fresh cherry tomatoes with younger students.',
+    },
+  ],
+  bridge: [
+    {
+      label: 'Ethan 和 Noah 决定用木棒搭建一座桥',
+      groups: [
+        ['ethan', 'noah', 'he', 'they', 'boys'],
+        ['bridge', 'bridges'],
+        ['wood', 'wooden', 'stick', 'sticks', 'glue', 'build', 'builds', 'built', 'make', 'makes', 'made', 'plan', 'plans', 'planned', 'decide', 'decides', 'decided', 'design', 'designs', 'designed', 'festival', 'desk', 'desks', 'craft'],
+      ],
+      example: 'Ethan and Noah build a wooden bridge with craft sticks for the science festival.',
+    },
+    {
+      label: '第一次平铺木板压弯了，改用三角形支撑加固',
+      groups: [
+        ['flat', 'plank', 'square', 'squares', 'triangle', 'triangles', 'truss', 'brace', 'braces', 'diagonal', 'frame', 'middle'],
+        ['bend', 'bends', 'bent', 'bending', 'twist', 'twists', 'twisted', 'snap', 'snapped', 'downward', 'add', 'adds', 'added', 'support', 'supports', 'supported', 'strong', 'stronger', 'stiffer', 'shape', 'spread', 'weight'],
+      ],
+      example: 'Their first flat design bends, so they add triangle braces to make the frame stronger.',
+    },
+    {
+      label: '第二座桥托住八本厚书，从测试中学会改进',
+      groups: [
+        ['textbook', 'textbooks', 'eight', 'second', 'final', 'test', 'tests', 'tested', 'testing', 'judge', 'judges', 'engineer', 'engineers', 'mistake', 'mistakes'],
+        ['hold', 'holds', 'held', 'carry', 'carries', 'carried', 'support', 'supports', 'supported', 'praise', 'praised', 'teamwork', 'improve', 'improved', 'improvement', 'learn', 'learns', 'learned', 'smart', 'smarter', 'pass', 'passed', 'without'],
+      ],
+      example: 'Their second bridge holds eight heavy textbooks without bending.',
+    },
+  ],
+  lighthouse: [
+    {
+      label: 'Claire 登上海岸边的老灯塔',
+      groups: [['claire', 'she'], ['lighthouse']],
+      example: 'Claire climbs the stone stairs of the old coastal lighthouse.',
+    },
+    {
+      label: '了解守塔人点油灯的过去与玻璃透镜聚光原理',
+      groups: [
+        ['keeper', 'keepers', 'oil', 'lamp', 'brass', 'bell', 'fog', 'soot', 'lens', 'lenses', 'prism', 'prisms', 'glass', 'curved', 'lantern'],
+        ['carry', 'carries', 'carried', 'clean', 'cleaned', 'ring', 'rings', 'rang', 'lit', 'light', 'lights', 'beam', 'beams', 'ray', 'rays', 'bend', 'bends', 'bent', 'shine', 'shines', 'shone', 'bright', 'mile', 'miles', 'hand', 'ago', 'past', 'old', 'used'],
+      ],
+      example: 'She learns how keepers lit the oil lamp and how the curved glass lens bends light into a beam.',
+    },
+    {
+      label: '现在用太阳能板供电并继续指引水手平安归航',
+      groups: [
+        ['solar', 'panel', 'panels', 'battery', 'batteries', 'automatic', 'beacon', 'sailor', 'sailors', 'ship', 'ships'],
+        ['power', 'powers', 'powered', 'charge', 'charges', 'charged', 'guide', 'guides', 'guided', 'safe', 'safely', 'home', 'today', 'now', 'modern', 'night', 'every', 'grateful', 'signal', 'signals', 'check', 'protect'],
+      ],
+      example: 'Today solar panels power the beacon and guide sailors safely home.',
+    },
+  ],
+  orchestra: [
+    {
+      label: 'Sophia 带小提琴来到户外星空音乐会后台',
+      groups: [['sophia', 'she'], ['violin', 'orchestra', 'concert', 'stage', 'backstage']],
+      example: 'Sophia carries her violin backstage for the outdoor orchestra concert.',
+    },
+    {
+      label: '看人群时感到紧张，深呼吸并想起团队伙伴',
+      groups: [
+        ['nervous', 'afraid', 'scared', 'worried', 'worry', 'fear', 'shaky', 'crowd', 'rehearsal', 'breath', 'breaths', 'breathe', 'breathing', 'conductor', 'cello'],
+        ['feel', 'feels', 'felt', 'take', 'takes', 'took', 'slow', 'deep', 'remember', 'remembers', 'remembered', 'team', 'forty', 'musician', 'musicians', 'listen', 'listening', 'miss', 'note', 'drum', 'cold', 'alone'],
+      ],
+      example: 'She feels nervous looking at the crowd, takes slow breaths, and remembers her team.',
+    },
+    {
+      label: '随指挥平稳拉琴合奏，收获满满喜悦',
+      groups: [
+        ['melody', 'music', 'string', 'strings', 'bow', 'baton', 'flute', 'flutes', 'horn', 'horns', 'cellos', 'joy', 'happy', 'happily', 'joyful'],
+        ['play', 'plays', 'played', 'playing', 'draw', 'drew', 'blend', 'blends', 'blended', 'calm', 'calms', 'calmed', 'calmly', 'smooth', 'smoothly', 'raise', 'raises', 'raised', 'together', 'fill', 'fills', 'filled', 'pure', 'warm'],
+      ],
+      example: 'She plays calmly with the orchestra and turns her fear into pure joy.',
+    },
+  ],
 };
 export function reviewRetelling(bookId: string, transcript: string, grade = 4) {
   const words = transcript.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) ?? [];

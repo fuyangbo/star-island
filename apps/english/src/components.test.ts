@@ -131,4 +131,40 @@ describe('BookFeature and LearningPage reader UI', () => {
     });
     expect(unitReadHtml).not.toContain('synced-narration');
   });
+
+  it('renders Level 6 reader orchestra on BookFeature and LearningPage listen/read tasks', async () => {
+    const orchestra = books.find((b) => b.id === 'orchestra')!;
+
+    const shelfHtml = await renderComponent(BookFeature, {
+      book: orchestra,
+      showQuickActions: true,
+      completedKinds: [],
+    });
+    expect(shelfHtml).toContain('Level 6 · 高阶挑战');
+    expect(shelfHtml).toContain('tone-amber');
+    expect(shelfHtml).toContain('LEVEL 6 · STAR ISLAND');
+    expect(shelfHtml).toContain('待开启');
+
+    const readHtml = await renderComponent(LearningPage, {
+      kind: 'read',
+      book: orchestra,
+      done: false,
+      expressions: '',
+      returnLabel: '阅读书架',
+      draftScope: 'child-1',
+    });
+    const listenHtml = await renderComponent(LearningPage, {
+      kind: 'listen',
+      book: orchestra,
+      done: false,
+      expressions: '',
+      returnLabel: '阅读书架',
+      draftScope: 'child-1',
+    });
+
+    expect(readHtml).toContain('synced-narration');
+    expect(readHtml).toContain('Level 6 · 高阶挑战');
+    expect(readHtml).toContain('tone-amber');
+    expect(listenHtml).toContain('synced-narration');
+  });
 });

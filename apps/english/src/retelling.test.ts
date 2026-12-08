@@ -43,6 +43,26 @@ describe('transparent retelling checklist', () => {
       'Chloe wears her helmet and rides her bicycle along the river trail. She passes white ducks and watches a solar boat glide by. She reaches the stone bridge and knows biking keeps the air clean.',
       'Chloe rides her bicycle on the river trail.',
     ],
+    [
+      'greenhouse',
+      'Hannah visits the school greenhouse with her science club. She checks the soil moisture, waters the dry seedlings, and records plant height in her logbook. On Friday, the team shares their notes and tastes fresh cherry tomatoes with younger students.',
+      'Hannah visits the school greenhouse.',
+    ],
+    [
+      'bridge',
+      'Ethan and Noah build a wooden bridge with craft sticks for the science festival. Their first flat design bends under heavy books, so they add triangle braces to make the frame stronger. The second bridge holds eight textbooks without bending, and Ethan learns from testing mistakes.',
+      'Ethan and Noah build a wooden bridge.',
+    ],
+    [
+      'lighthouse',
+      'Claire climbs the stone stairs of the old white lighthouse on the coast. She learns how keepers carried oil cans long ago and how a curved glass lens bends light into a bright beam. Today, solar panels power the automatic beacon to guide sailors safely home.',
+      'Claire climbs the old coastal lighthouse.',
+    ],
+    [
+      'orchestra',
+      'Sophia carries her wooden violin backstage for the outdoor orchestra concert under the stars. She feels nervous looking at the crowd, so she takes three slow breaths and remembers her team is listening. When the conductor raises his baton, she plays calmly with the orchestra and feels pure joy.',
+      'Sophia carries her violin backstage for the concert.',
+    ],
   ])(
     'covers 3 checklist points and partial prompts for graded reader %s',
     (bookId, fullSample, partialSample) => {

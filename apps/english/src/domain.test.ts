@@ -6,6 +6,7 @@ import {
 import {
   books,
   complete,
+  filterReadersByBand,
   initialTasks,
   lessonDoneForDate,
   localDate,
@@ -143,5 +144,29 @@ describe('graded readers catalog (12 books across Level 1-6)', () => {
         expect(count).toBeLessThanOrEqual(10);
       }
     }
+  });
+
+  it('filters graded readers by level band (all, 1-2, 3-4, 5-6)', () => {
+    const readers = books.filter((book) => !book.unit);
+
+    expect(filterReadersByBand(readers, 'all')).toHaveLength(12);
+    expect(filterReadersByBand(readers, '1-2').map((b) => b.id)).toEqual([
+      'garden',
+      'rain',
+      'library',
+      'market',
+    ]);
+    expect(filterReadersByBand(readers, '3-4').map((b) => b.id)).toEqual([
+      'stargazing',
+      'baking',
+      'museum',
+      'bicycle',
+    ]);
+    expect(filterReadersByBand(readers, '5-6').map((b) => b.id)).toEqual([
+      'greenhouse',
+      'bridge',
+      'lighthouse',
+      'orchestra',
+    ]);
   });
 });
