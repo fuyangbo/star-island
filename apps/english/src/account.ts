@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { apiUrl } from './paths';
+import { wipeAllLocalVocabStorage } from './vocabBox';
 
 export const ACTIVE_CHILD_KEY = 'star-os:active-child';
 export const CACHED_SESSION_KEY = 'star-os:cached-session';
@@ -104,6 +105,7 @@ export function wipeSharedAuthCaches() {
     ]) {
       localStorage.removeItem(key);
     }
+    wipeAllLocalVocabStorage(localStorage);
   } catch {
     // 忽略隐私模式或存储异常
   }

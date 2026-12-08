@@ -3,7 +3,8 @@ export const CACHED_SESSION_KEY = 'star-os:cached-session';
 export const DIRTY_SYNC_KEY = 'star-os:dirty-sync';
 export const PORTAL_STORAGE_KEY = 'star-island:v1';
 
-export type MinimalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export type MinimalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> &
+  Partial<Pick<Storage, 'length' | 'key'>>;
 
 export interface AuthUser {
   id: string;
@@ -115,6 +116,11 @@ export class ApiError extends Error {
 }
 
 let inMemoryCsrfToken = '';
+let csrfRefreshPromise: Promise<boolean> | null = null;
+
+function isCsrfErrorMessage(message?: string): boolean {
+  return typeof message === 'string' && /csrf|安全令牌/i.test(message);
+}
 
 export function getCsrfToken(): string {
   return inMemoryCsrfToken;
@@ -278,6 +284,25 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
       // 忽略单键清理失败
     }
   }
+  try {
+    const keys = new Set<string>(Object.keys(store));
+    if (typeof store.length === 'number' && typeof store.key === 'function') {
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (k) keys.add(k);
+      }
+    }
+    for (const key of keys) {
+      if (
+        key.startsWith('star-os:english-vocab:') ||
+        key.startsWith('star-os:english-vocab-dirty:')
+      ) {
+        store.removeItem(key);
+      }
+    }
+  } catch {
+    // 忽略枚举存储键失败
+  }
 }
 
 export function resolveBootMode(
@@ -324,6 +349,18 @@ export function shouldMergeLocalPortalState(
     : isDirtySync(dirtyOrStorage);
 }
 
+async function refreshCsrfTokenOnce(fetcher: typeof fetch): Promise<boolean> {
+  if (!csrfRefreshPromise) {
+    csrfRefreshPromise = fetchAuthMe(fetcher)
+      .then((outcome) => Boolean(outcome.ok && outcome.data.authenticated && outcome.data.csrfToken))
+      .catch(() => false)
+      .finally(() => {
+        csrfRefreshPromise = null;
+      });
+  }
+  return csrfRefreshPromise;
+}
+
 async function apiFetch<T>(
   url: string,
   options: {
@@ -332,6 +369,7 @@ async function apiFetch<T>(
     csrf?: boolean;
     timeoutMs?: number;
     fetcher?: typeof fetch;
+    _retriedCsrf?: boolean;
   } = {}
 ): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
@@ -370,13 +408,23 @@ async function apiFetch<T>(
       | (Record<string, unknown> & { message?: string })
       | null;
     if (!response.ok) {
-      throw new ApiError(
-        response.status,
+      const errorMessage =
         typeof payload?.message === 'string' && payload.message
           ? payload.message
-          : '服务暂时不可用，请稍后重试',
-        payload
-      );
+          : '服务暂时不可用，请稍后重试';
+      if (
+        response.status === 403 &&
+        isMutating &&
+        options.csrf !== false &&
+        !options._retriedCsrf &&
+        isCsrfErrorMessage(errorMessage)
+      ) {
+        const refreshed = await refreshCsrfTokenOnce(fetcher);
+        if (refreshed) {
+          return apiFetch<T>(url, { ...options, _retriedCsrf: true });
+        }
+      }
+      throw new ApiError(response.status, errorMessage, payload);
     }
     return payload as T;
   } finally {

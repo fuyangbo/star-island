@@ -20,6 +20,10 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
   const map = new Map<string, string>(Object.entries(initial));
   return {
     map,
+    get length() {
+      return map.size;
+    },
+    key: (index: number) => [...map.keys()][index] ?? null,
     getItem: (key: string) => map.get(key) ?? null,
     setItem: (key: string, value: string) => {
       map.set(key, value);
@@ -304,6 +308,8 @@ describe('authClient', () => {
       [PORTAL_STORAGE_KEY]: '{"version":1,"totalStars":9}',
       [DIRTY_SYNC_KEY]: '1',
       [ACTIVE_CHILD_KEY]: 'c1',
+      'star-os:english-vocab:c1': '[{"id":"vb-1","en":"hi","zh":"你好","addedAt":"2026-12-08"}]',
+      'star-os:english-vocab-dirty:c1': '1',
       'star-os:eyecare': '1'
     });
     writeCachedSession(cached, storage);
@@ -319,6 +325,67 @@ describe('authClient', () => {
     expect(storage.getItem(PORTAL_STORAGE_KEY)).toBeNull();
     expect(storage.getItem(DIRTY_SYNC_KEY)).toBeNull();
     expect(storage.getItem(ACTIVE_CHILD_KEY)).toBeNull();
+    expect(storage.getItem('star-os:english-vocab:c1')).toBeNull();
+    expect(storage.getItem('star-os:english-vocab-dirty:c1')).toBeNull();
     expect(storage.getItem('star-os:eyecare')).toBe('1');
+  });
+
+  it('test_mutating_403_csrf_refreshes_auth_me_and_retries_once', async () => {
+    setCsrfToken('stale-csrf');
+    const localState = samplePortalCloudState({ totalStars: 12 });
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url === '/api/auth/me') {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            user: { id: 'u1', email: 'dad@example.com', nickname: '爸爸', role: 'parent' },
+            families: [],
+            children: [],
+            csrfToken: 'fresh-csrf'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === '/api/portal/children/c1/state' && headers['X-CSRF-Token'] === 'stale-csrf') {
+        return new Response(JSON.stringify({ message: '安全令牌无效，请刷新页面后重试' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      if (url === '/api/portal/children/c1/state' && headers['X-CSRF-Token'] === 'fresh-csrf') {
+        return new Response(
+          JSON.stringify({ state: localState, revision: 3, updatedAt: '2026-12-08T00:00:00.000Z' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const saved = await savePortalStateWithConflictFallback(
+      'c1',
+      2,
+      localState,
+      fetcher as unknown as typeof fetch
+    );
+    expect(saved.revision).toBe(3);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+
+    // Non-CSRF 403 must not call /api/auth/me
+    const nonCsrfFetcher = vi.fn(async () =>
+      new Response(JSON.stringify({ message: '无权访问该孩子档案' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+    await expect(
+      savePortalStateWithConflictFallback(
+        'c1',
+        3,
+        localState,
+        nonCsrfFetcher as unknown as typeof fetch
+      )
+    ).rejects.toMatchObject({ status: 403 });
+    expect(nonCsrfFetcher).toHaveBeenCalledTimes(1);
   });
 });

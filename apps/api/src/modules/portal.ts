@@ -94,6 +94,17 @@ function rowToPortalCloudState(
     }
   }
 
+  const rawImitations = isPlainObject(rawChinese.sentenceImitations)
+    ? rawChinese.sentenceImitations
+    : {};
+  const sentenceImitations: Record<string, string> = {};
+  for (const [title, text] of Object.entries(rawImitations)) {
+    if (!isSafeKey(title)) continue;
+    if (typeof text === 'string' && text.trim()) {
+      setSafeOwnProperty(sentenceImitations, title, text.trim().slice(0, 400));
+    }
+  }
+
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
 
   return normalizePortalCloudState({
@@ -106,6 +117,9 @@ function rowToPortalCloudState(
       storyNotes,
       favoriteSentences: toStringArray(rawChinese.favoriteSentences),
       readingDates: toStringArray(rawChinese.readingDates),
+      ...(Object.keys(sentenceImitations).length > 0
+        ? { sentenceImitations }
+        : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
     preferences: {

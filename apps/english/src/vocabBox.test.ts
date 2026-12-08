@@ -1,19 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildVocabId,
+  clearLocalVocabBox,
   filterVocabItems,
   hasVocabItem,
+  isVocabBoxDirty,
+  LOCAL_VOCAB_DIRTY_PREFIX,
+  LOCAL_VOCAB_STORAGE_PREFIX,
   MAX_VOCAB_ITEMS,
+  mergeVocabLists,
   normalizeVocabAudio,
   normalizeVocabList,
   readLocalVocabBox,
   removeVocabItem,
   resolveSentenceAudioPath,
   resolveWordAudioPath,
+  setVocabBoxDirty,
   sortVocabItems,
   summarizeVocabBox,
   toggleVocabMastered,
   upsertVocabItem,
+  wipeAllLocalVocabStorage,
   writeLocalVocabBox,
   type EnglishVocabItem
 } from './vocabBox';
@@ -151,5 +158,51 @@ describe('vocabBox pure logic', () => {
     const loaded = readLocalVocabBox('child-1', mockStorage);
     expect(loaded.map((item) => item.en)).toEqual(['snail', 'rainbow']);
     expect(readLocalVocabBox('child-2', mockStorage)).toEqual([]);
+  });
+
+  it('tracks per-child dirty flags, merges guest/cloud lists cleanly, and wipes all vocab keys on logout', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      get length() {
+        return store.size;
+      },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      }
+    };
+
+    expect(isVocabBoxDirty('child-1', mockStorage)).toBe(false);
+    setVocabBoxDirty('child-1', true, mockStorage);
+    expect(isVocabBoxDirty('child-1', mockStorage)).toBe(true);
+    expect(isVocabBoxDirty('child-2', mockStorage)).toBe(false);
+
+    const merged = mergeVocabLists(
+      [{ id: 'vb-curious', en: 'curious', zh: '好奇的', mastered: false, addedAt: '2026-12-06' }],
+      [
+        { id: 'vb-curious', en: 'Curious', zh: '好奇的', mastered: true, addedAt: '2026-12-08' },
+        { id: 'vb-brave', en: 'brave', zh: '勇敢的', mastered: false, addedAt: '2026-12-08' }
+      ]
+    );
+    expect(merged).toHaveLength(2);
+    expect(merged.find((item) => item.en.toLowerCase() === 'curious')?.mastered).toBe(true);
+    expect(merged.find((item) => item.en === 'brave')?.mastered).toBe(false);
+
+    writeLocalVocabBox('child-1', merged, mockStorage);
+    writeLocalVocabBox('guest', merged.slice(0, 1), mockStorage);
+    store.set('star-os:eye-care', '1');
+
+    clearLocalVocabBox('guest', mockStorage);
+    expect(store.has(LOCAL_VOCAB_STORAGE_PREFIX + 'guest')).toBe(false);
+    expect(store.has(LOCAL_VOCAB_STORAGE_PREFIX + 'child-1')).toBe(true);
+
+    wipeAllLocalVocabStorage(mockStorage);
+    expect(store.has(LOCAL_VOCAB_STORAGE_PREFIX + 'child-1')).toBe(false);
+    expect(store.has(LOCAL_VOCAB_DIRTY_PREFIX + 'child-1')).toBe(false);
+    expect(store.get('star-os:eye-care')).toBe('1');
   });
 });

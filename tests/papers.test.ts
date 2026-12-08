@@ -508,10 +508,17 @@ it('serves only owner-authorized question crops after page rotation', async () =
     headers,
   });
   expect(response.statusCode).toBe(200);
-  expect(response.headers['cache-control']).toBe('private, max-age=300');
+  expect(response.headers['cache-control']).toBe('no-store');
   const metadata = await sharp(response.rawPayload).metadata();
   expect(metadata.width).toBe(700);
   expect(metadata.height).toBe(200);
+
+  const versionedCrop = await app.inject({
+    url: `/api/math/questions/${qid}/image?v=1`,
+    headers,
+  });
+  expect(versionedCrop.statusCode).toBe(200);
+  expect(versionedCrop.headers['cache-control']).toBe('private, max-age=300');
 
   const versionedPagePreview = await app.inject({
     url: `/api/math/papers/${paperId}/pages/${pageId}/image?v=1`,
@@ -541,7 +548,7 @@ it('queues concurrent question image requests cleanly and enforces bounded exclu
   const concurrentImages = await Promise.all(
     Array.from({ length: 5 }, () =>
       app.inject({
-        url: `/api/math/questions/${qid}/image`,
+        url: `/api/math/questions/${qid}/image?v=1`,
         headers,
       }),
     ),

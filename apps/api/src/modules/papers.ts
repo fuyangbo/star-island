@@ -362,6 +362,15 @@ export async function registerPaperRoutes(
     const userId = await actor(req);
     const familyIds = await getUserFamilyIds(db, userId);
     const q = await findAccessibleQuestion(db, id(req), familyIds);
+    const query = parse(
+      z.object({
+        v: z.string().min(1).max(64).optional(),
+        rev: z.string().min(1).max(64).optional(),
+        revision: z.string().min(1).max(64).optional(),
+      }),
+      req.query,
+    );
+    const hasVersionQuery = Boolean(query.v ?? query.revision ?? query.rev);
     const page = await db.paperPage.findUniqueOrThrow({
       where: { id: q.pageId },
     });
@@ -385,11 +394,13 @@ export async function registerPaperRoutes(
         },
       }),
     );
-    return reply
+    reply
       .type('image/jpeg')
-      .header('Cache-Control', 'private, max-age=300')
-      .header('X-Content-Type-Options', 'nosniff')
-      .send(Buffer.from(data.base64, 'base64'));
+      .header('X-Content-Type-Options', 'nosniff');
+    if (hasVersionQuery) {
+      reply.header('Cache-Control', 'private, max-age=300');
+    }
+    return reply.send(Buffer.from(data.base64, 'base64'));
   });
 
   app.patch('/api/math/papers/:id/pages/order', async (req) => {

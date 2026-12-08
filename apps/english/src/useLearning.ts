@@ -13,10 +13,14 @@ import type { GameId, GameRecord, GameSubmission } from './games';
 import { isChapter } from '../../api/src/english/curriculum.ts';
 import { account, api, RequestError } from './account';
 import {
+  clearLocalVocabBox,
   hasVocabItem,
+  isVocabBoxDirty,
+  mergeVocabLists,
   normalizeVocabList,
   readLocalVocabBox,
   removeVocabItem,
+  setVocabBoxDirty,
   sortVocabItems,
   toggleVocabMastered,
   upsertVocabItem,
@@ -64,7 +68,7 @@ export function useLearning() {
   const totalStars = computed(() => cloudStars.value);
   const totalMinutes = computed(() => tasks.value.reduce((sum, t) => sum + t.minutes, 0));
 
-  function assignCloud(value: CloudState) {
+  function assignCloud(value: CloudState, options: { preserveDirtyVocab?: boolean } = {}) {
     lessonRecords.value = value.lessonRecords ?? [];
     gameRecords.value = value.gameRecords ?? [];
     profile.value = value.profile;
@@ -72,12 +76,19 @@ export function useLearning() {
     records.value = value.records;
     cloudStars.value = value.totalStars;
     currentDate.value = value.serverDate;
-    const normalizedVocab = sortVocabItems(
-      normalizeVocabList(value.profile.vocabBox, value.serverDate)
-    );
-    vocabBox.value = normalizedVocab;
-    vocabSyncNotice.value = '';
-    writeLocalVocabBox(account.child.value?.id ?? 'guest', normalizedVocab);
+    const scope = account.child.value?.id ?? 'guest';
+    if (options.preserveDirtyVocab && isVocabBoxDirty(scope)) {
+      vocabBox.value = readLocalVocabBox(scope);
+      vocabSyncNotice.value = '存在待同步的本机生词改动，恢复联网后将自动上云。';
+    } else {
+      const normalizedVocab = sortVocabItems(
+        normalizeVocabList(value.profile.vocabBox, value.serverDate)
+      );
+      vocabBox.value = normalizedVocab;
+      vocabSyncNotice.value = '';
+      writeLocalVocabBox(scope, normalizedVocab);
+      setVocabBoxDirty(scope, false);
+    }
     cloudReady.value = true;
   }
 
@@ -104,10 +115,58 @@ export function useLearning() {
     }
 
     try {
-      const result = await api<CloudState>('/english/children/' + selected.id + '/state');
-      if (current === version && selected.id === account.child.value?.id) {
-        assignCloud(result);
+      const hasDirtyLocal = isVocabBoxDirty(selected.id);
+      const guestVocab = readLocalVocabBox('guest');
+
+      // 若存在未上云的本机脏生词，先尝试以本机快照同步云端，失败则绝不用旧云端覆盖本机改动
+      if (hasDirtyLocal) {
+        const pendingLocal = readLocalVocabBox(selected.id);
+        const payloadItems = guestVocab.length
+          ? mergeVocabLists(pendingLocal, guestVocab, currentDate.value)
+          : pendingLocal;
+        try {
+          const synced = await api<{ vocabBox: EnglishVocabItem[]; state: CloudState }>(
+            '/english/children/' + selected.id + '/vocab',
+            'PUT',
+            { items: payloadItems }
+          );
+          if (current !== version || selected.id !== account.child.value?.id) return;
+          setVocabBoxDirty(selected.id, false);
+          if (guestVocab.length) clearLocalVocabBox('guest');
+          if (synced.state) {
+            assignCloud(synced.state);
+            return;
+          }
+        } catch {
+          // 补同步失败时继续拉取其余学习记录，但保留本机脏生词与脏标记
+        }
       }
+
+      const result = await api<CloudState>('/english/children/' + selected.id + '/state');
+      if (current !== version || selected.id !== account.child.value?.id) return;
+
+      if (!isVocabBoxDirty(selected.id) && guestVocab.length > 0) {
+        const cloudVocab = normalizeVocabList(result.profile.vocabBox, result.serverDate);
+        const merged = mergeVocabLists(cloudVocab, guestVocab, result.serverDate);
+        try {
+          const migrated = await api<{ vocabBox: EnglishVocabItem[]; state: CloudState }>(
+            '/english/children/' + selected.id + '/vocab',
+            'PUT',
+            { items: merged }
+          );
+          if (current !== version || selected.id !== account.child.value?.id) return;
+          clearLocalVocabBox('guest');
+          if (migrated.state) {
+            assignCloud(migrated.state);
+            return;
+          }
+        } catch {
+          writeLocalVocabBox(selected.id, merged);
+          setVocabBoxDirty(selected.id, true);
+        }
+      }
+
+      assignCloud(result, { preserveDirtyVocab: true });
     } catch (error) {
       if (current !== version) return;
       storageError.value =
@@ -238,6 +297,7 @@ export function useLearning() {
     const scope = selected?.id ?? 'guest';
     vocabBox.value = sorted;
     writeLocalVocabBox(scope, sorted);
+    setVocabBoxDirty(scope, true);
     vocabSyncNotice.value = '';
 
     if (!account.authenticated.value || !selected) {
@@ -252,6 +312,7 @@ export function useLearning() {
         'PUT',
         { items: sorted }
       );
+      setVocabBoxDirty(scope, false);
       if (selected.id === account.child.value?.id && result.state) {
         assignCloud(result.state);
       }

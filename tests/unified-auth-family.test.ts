@@ -1346,6 +1346,28 @@ describe('unified auth, 30d sliding session, csrf, family & children', () => {
     });
     expect(create4.statusCode).toBe(409);
 
+    // Dad already belongs to 3 families -> accepting an invite to a 4th family must also fail 409 without consuming the invite
+    const momInvForDad = await app.inject({
+      method: 'POST',
+      url: `/api/families/${famB.id}/invites`,
+      headers: { origin, cookie: momCookie, 'x-csrf-token': momCsrf },
+    });
+    expect(momInvForDad.statusCode).toBe(201);
+    const dadAccept4th = await app.inject({
+      method: 'POST',
+      url: '/api/invites/accept',
+      headers: { origin, cookie: dadCookie, 'x-csrf-token': dadCsrf },
+      payload: { token: momInvForDad.json().token },
+    });
+    expect(dadAccept4th.statusCode).toBe(409);
+    const invitePreviewStillValid = await app.inject({
+      method: 'POST',
+      url: '/api/invites/preview',
+      headers: { origin },
+      payload: { token: momInvForDad.json().token },
+    });
+    expect(invitePreviewStillValid.statusCode).toBe(200);
+
     // Mom joins dad's healed family, owns printJob in healedFamId AND printJob in her own famB
     const inv1 = await app.inject({
       method: 'POST',

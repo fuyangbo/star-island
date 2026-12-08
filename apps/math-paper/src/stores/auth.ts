@@ -45,6 +45,18 @@ function wipeSharedAuthCaches() {
     }
   }
   try {
+    for (const key of Object.keys(localStorage)) {
+      if (
+        key.startsWith('star-os:english-vocab:') ||
+        key.startsWith('star-os:english-vocab-dirty:')
+      ) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // 忽略存储异常
+  }
+  try {
     for (const key of Object.keys(sessionStorage)) {
       if (key.startsWith('math-child-')) {
         sessionStorage.removeItem(key);

@@ -69,10 +69,14 @@ async function seedUserWithFamily(
   return { user, family };
 }
 
+let loginClientCounter = 1;
+
 async function loginAs(email: string, rawPassword: string) {
+  const ipOctet = (loginClientCounter++ % 200) + 10;
   const res = await app.inject({
     method: 'POST',
     url: '/api/auth/login',
+    remoteAddress: `127.0.0.${ipOctet}`,
     headers: { origin },
     payload: { email, password: rawPassword },
   });
@@ -892,5 +896,94 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       starsEarned: 3,
     });
     expect(dirtyMerge.data.state.totalStars).toBeGreaterThanOrEqual(8);
+  });
+
+  it('test_sentenceImitations_survive_GET_state_and_POST_merge_roundtrip', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-imitations@test.local',
+      '爸爸',
+      '仿写之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小米',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-imitations@test.local', ownerPassword);
+
+    const initialState: PortalCloudState = {
+      currentGrade: 4,
+      totalStars: 4,
+      teacherRoundsCompleted: 0,
+      completedLevels: {},
+      chinese: {
+        completedStoryIds: ['walking-tree'],
+        storyNotes: { 'walking-tree': '很有想象力' },
+        favoriteSentences: ['春天的校园'],
+        readingDates: ['2026-12-08'],
+        sentenceImitations: {
+          春天的校园: '春风吹过操场，柳树抽出嫩绿的细芽。',
+        },
+      },
+      dailyPlayDates: ['2026-12-08'],
+      preferences: { soundEnabled: true, eyeCareMode: false },
+    };
+
+    const putRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: initialState,
+    });
+    expect(putRes.status).toBe(200);
+    expect(putRes.data.state.chinese.sentenceImitations).toEqual({
+      春天的校园: '春风吹过操场，柳树抽出嫩绿的细芽。',
+    });
+
+    const getRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'GET', `/api/portal/children/${child.id}/state`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.data.state.chinese.sentenceImitations).toEqual({
+      春天的校园: '春风吹过操场，柳树抽出嫩绿的细芽。',
+    });
+
+    // POST /merge without the cloud imitation must preserve existing cloud imitation AND merge new one
+    const mergeRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...initialState,
+        chinese: {
+          ...initialState.chinese,
+          sentenceImitations: {
+            雨中奔跑: '细雨打在伞面上，像奏响一首轻快的歌。',
+          },
+        },
+      },
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.data.state.chinese.sentenceImitations).toEqual({
+      春天的校园: '春风吹过操场，柳树抽出嫩绿的细芽。',
+      雨中奔跑: '细雨打在伞面上，像奏响一首轻快的歌。',
+    });
+
+    const afterMergeGet = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(afterMergeGet.status).toBe(200);
+    expect(afterMergeGet.data.state.chinese.sentenceImitations).toEqual({
+      春天的校园: '春风吹过操场，柳树抽出嫩绿的细芽。',
+      雨中奔跑: '细雨打在伞面上，像奏响一首轻快的歌。',
+    });
   });
 });

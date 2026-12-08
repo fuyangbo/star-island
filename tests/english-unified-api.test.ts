@@ -1585,5 +1585,52 @@ describe('unified english api routes under /api/english/*', () => {
       },
     );
     expect(staleReviewRes.status).toBe(409);
+
+    // 4. PUT /vocab saves vocabBox, and subsequent PUT /plan atomically preserves vocabBox without wiping it
+    const vocabSave = await authedJson<{
+      vocabBox: { en: string; zh: string; mastered: boolean }[];
+    }>(dad, 'PUT', `${base}/vocab`, {
+      items: [
+        { en: 'curious', zh: '好奇的', source: '4A Unit 1', mastered: false },
+        { en: 'gentle breeze', zh: '微风', source: '绘本', mastered: true },
+      ],
+    });
+    expect(vocabSave.status).toBe(200);
+    expect(vocabSave.data.vocabBox).toHaveLength(2);
+
+    const planRes = await authedJson<{
+      profile: {
+        grade: number;
+        vocabBox?: { en: string; zh: string; mastered: boolean }[];
+      };
+    }>(dad, 'PUT', `${base}/plan`, {
+      profile: {
+        grade: 5,
+        schoolTextbook: 'WUCHANG SHIYAN 4A',
+        readingSeries: '牛津阅读树',
+        readingLevel: 'L3',
+      },
+      tasks: [
+        { id: 'listen', minutes: 6 },
+        { id: 'read', minutes: 10 },
+        { id: 'speak', minutes: 5 },
+        { id: 'words', minutes: 4 },
+      ],
+    });
+    expect(planRes.status).toBe(200);
+    expect(planRes.data.profile.grade).toBe(5);
+    expect(planRes.data.profile.vocabBox?.map((v) => v.en)).toEqual([
+      'curious',
+      'gentle breeze',
+    ]);
+
+    const stateAfterPlan = await authedJson<{
+      profile: { vocabBox?: { en: string; zh: string }[] };
+    }>(dad, 'GET', `${base}/state`);
+    expect(stateAfterPlan.status).toBe(200);
+    expect(stateAfterPlan.data.profile.vocabBox?.map((v) => v.en)).toEqual([
+      'curious',
+      'gentle breeze',
+    ]);
   });
 });

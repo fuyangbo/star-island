@@ -662,14 +662,24 @@ export async function registerEnglishRoutes(
   app.put('/api/english/children/:childId/plan', async (req) => {
     const { ctx, childId, access } = await requireChild(req);
     const input = requireObjectBody(req);
-    const profile = validateProfile(input.profile);
+    const validatedProfile = validateProfile(input.profile);
     const tasks = validateTasks(input.tasks);
 
-    await db.$transaction(async (tx) => {
+    const savedProfile = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM children WHERE id = ${childId}::uuid FOR UPDATE`;
+      const live = await tx.child.findUniqueOrThrow({
+        where: { id: childId },
+        select: { grade: true, englishProfile: true },
+      });
+      const existing = normalizeProfile(live.englishProfile, live.grade);
+      const mergedProfile: EnglishProfile = {
+        ...validatedProfile,
+        ...(existing.vocabBox?.length ? { vocabBox: existing.vocabBox } : {}),
+      };
       await tx.child.update({
         where: { id: childId },
         data: {
-          englishProfile: profile as unknown as Prisma.InputJsonValue,
+          englishProfile: mergedProfile as unknown as Prisma.InputJsonValue,
           englishTasks: tasks as unknown as Prisma.InputJsonValue,
           updatedAt: new Date(),
         },
@@ -682,11 +692,12 @@ export async function registerEnglishRoutes(
           targetId: childId,
         },
       });
+      return mergedProfile;
     });
 
     return loadEnglishState(db, {
       ...access.child,
-      englishProfile: profile as unknown as Record<string, unknown>,
+      englishProfile: savedProfile as unknown as Record<string, unknown>,
       englishTasks: tasks as unknown[],
     });
   });

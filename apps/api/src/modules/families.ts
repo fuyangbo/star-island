@@ -251,6 +251,14 @@ export async function registerFamilies(
           return { familyId: invite.familyId, alreadyMember: true };
         }
 
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${authCtx.user.id}::uuid FOR UPDATE`;
+        const familyCount = await tx.familyMember.count({
+          where: { userId: authCtx.user.id },
+        });
+        if (familyCount >= 3) {
+          throw new AppError(409, '每位家长最多可加入或创建 3 个家庭');
+        }
+
         const now = new Date();
         const consumed = await tx.familyInvite.updateMany({
           where: { tokenHash, usedAt: null, expiresAt: { gt: now } },

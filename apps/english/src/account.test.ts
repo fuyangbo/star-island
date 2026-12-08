@@ -190,4 +190,39 @@ describe('account.ts 403 CSRF auto-refresh and retry', () => {
     expect(account.identity.value.csrfToken).toBe('');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('wipes local english vocab caches and dirty markers on logout', async () => {
+    const localMap = new Map<string, string>([
+      ['star-os:cached-session', '{"userId":"u1"}'],
+      ['star-os:english-vocab:c1', '[{"id":"vb-1","en":"hi","zh":"你好","addedAt":"2026-12-08"}]'],
+      ['star-os:english-vocab-dirty:c1', '1'],
+      ['star-os:eye-care', '1']
+    ]);
+    vi.stubGlobal('localStorage', {
+      get length() {
+        return localMap.size;
+      },
+      key: (i: number) => [...localMap.keys()][i] ?? null,
+      getItem: (k: string) => localMap.get(k) ?? null,
+      setItem: (k: string, v: string) => localMap.set(k, v),
+      removeItem: (k: string) => localMap.delete(k)
+    });
+    vi.stubGlobal('sessionStorage', {
+      get length() {
+        return 0;
+      },
+      key: () => null,
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {}
+    });
+
+    const { wipeSharedAuthCaches } = await import('./account');
+    wipeSharedAuthCaches();
+
+    expect(localMap.has('star-os:cached-session')).toBe(false);
+    expect(localMap.has('star-os:english-vocab:c1')).toBe(false);
+    expect(localMap.has('star-os:english-vocab-dirty:c1')).toBe(false);
+    expect(localMap.get('star-os:eye-care')).toBe('1');
+  });
 });

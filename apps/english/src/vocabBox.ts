@@ -24,6 +24,7 @@ export interface VocabInput {
 
 export const MAX_VOCAB_ITEMS = 150;
 export const LOCAL_VOCAB_STORAGE_PREFIX = 'star-os:english-vocab:';
+export const LOCAL_VOCAB_DIRTY_PREFIX = 'star-os:english-vocab-dirty:';
 
 export function normalizeVocabEn(en: string): string {
   return en.trim().replace(/\s+/g, ' ').slice(0, 140);
@@ -275,5 +276,115 @@ export function writeLocalVocabBox(
     );
   } catch {
     // 忽略隐私模式或配额限制
+  }
+}
+
+export function clearLocalVocabBox(
+  scope: string,
+  storage?: Pick<Storage, 'removeItem'>,
+): void {
+  const store = resolveBrowserStorage<'removeItem'>(storage);
+  if (!store) return;
+  try {
+    store.removeItem(LOCAL_VOCAB_STORAGE_PREFIX + (scope || 'guest'));
+    store.removeItem(LOCAL_VOCAB_DIRTY_PREFIX + (scope || 'guest'));
+  } catch {
+    // 忽略存储异常
+  }
+}
+
+export function isVocabBoxDirty(
+  scope: string,
+  storage?: Pick<Storage, 'getItem'>,
+): boolean {
+  const store = resolveBrowserStorage<'getItem'>(storage);
+  if (!store) return false;
+  try {
+    return store.getItem(LOCAL_VOCAB_DIRTY_PREFIX + (scope || 'guest')) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setVocabBoxDirty(
+  scope: string,
+  dirty: boolean,
+  storage?: Pick<Storage, 'setItem' | 'removeItem'>,
+): void {
+  const store = resolveBrowserStorage<'setItem' | 'removeItem'>(storage);
+  if (!store) return;
+  try {
+    const key = LOCAL_VOCAB_DIRTY_PREFIX + (scope || 'guest');
+    if (dirty) {
+      store.setItem(key, '1');
+    } else {
+      store.removeItem(key);
+    }
+  } catch {
+    // 忽略存储异常
+  }
+}
+
+/**
+ * 合并两组生词列表（如访客暂存与云端词库），按英文小写去重并保留已掌握标记与较新元数据。
+ */
+export function mergeVocabLists(
+  base: readonly EnglishVocabItem[],
+  incoming: readonly EnglishVocabItem[],
+  fallbackDate = localDate(),
+): EnglishVocabItem[] {
+  const byKey = new Map<string, EnglishVocabItem>();
+  for (const item of normalizeVocabList(base, fallbackDate)) {
+    byKey.set(vocabKey(item.en), item);
+  }
+  for (const item of normalizeVocabList(incoming, fallbackDate)) {
+    const key = vocabKey(item.en);
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, item);
+      continue;
+    }
+    byKey.set(key, {
+      ...existing,
+      zh: item.zh || existing.zh,
+      audio: existing.audio ?? item.audio,
+      source: existing.source ?? item.source,
+      mastered: Boolean(existing.mastered || item.mastered),
+      addedAt:
+        item.addedAt > existing.addedAt ? item.addedAt : existing.addedAt,
+    });
+  }
+  return sortVocabItems([...byKey.values()].slice(0, MAX_VOCAB_ITEMS));
+}
+
+export function wipeAllLocalVocabStorage(
+  storage?: Pick<Storage, 'removeItem'> &
+    Partial<Pick<Storage, 'length' | 'key'>> &
+    Record<string, unknown>,
+): void {
+  const store = resolveBrowserStorage<'removeItem'>(storage) as
+    | (Pick<Storage, 'removeItem'> &
+        Partial<Pick<Storage, 'length' | 'key'>> &
+        Record<string, unknown>)
+    | null;
+  if (!store) return;
+  try {
+    const keys = new Set<string>(Object.keys(store));
+    if (typeof store.length === 'number' && typeof store.key === 'function') {
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (k) keys.add(k);
+      }
+    }
+    for (const key of keys) {
+      if (
+        key.startsWith(LOCAL_VOCAB_STORAGE_PREFIX) ||
+        key.startsWith(LOCAL_VOCAB_DIRTY_PREFIX)
+      ) {
+        store.removeItem(key);
+      }
+    }
+  } catch {
+    // 忽略存储异常
   }
 }
