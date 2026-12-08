@@ -5159,8 +5159,8 @@ body.eye-care .grade-pill.active {
   gap: 8px;
 }
 
-.report-card-actions .os2-chamfer-btn,
-.report-card-actions .report-secondary-btn {
+.os2-pillar .report-card-actions .os2-chamfer-btn,
+.os2-pillar .report-card-actions .report-secondary-btn {
   min-width: 0;
   width: 100%;
   min-height: 44px;
@@ -5265,8 +5265,8 @@ body.eye-care .report-secondary-btn:hover {
     gap: 6px;
   }
 
-  .report-card-actions .os2-chamfer-btn,
-  .report-card-actions .report-secondary-btn {
+  .os2-pillar .report-card-actions .os2-chamfer-btn,
+  .os2-pillar .report-card-actions .report-secondary-btn {
     padding: 8px 6px;
     font-size: 0.82rem;
   }
