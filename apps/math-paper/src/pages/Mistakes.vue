@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue';
-import type { MistakeView } from '@math/shared';
+import { onMounted, ref } from 'vue';
 import { apiUrl } from '../api/client';
-import { getMistakes } from '../api/papers';
-import { useAuth } from '../stores/auth';
+import SkeletonBlock from '../components/SkeletonBlock.vue';
+import { useMistakesList } from '../composables/useMistakesList';
+
 const revealed = ref<string[]>([]);
 const stateLabels: Record<string, string> = {
   learning: '待理解',
@@ -11,50 +11,34 @@ const stateLabels: Record<string, string> = {
   mastered: '已掌握',
   paused: '暂停',
 };
-const auth = useAuth(),
-  items = ref<MistakeView[]>([]),
-  search = ref(''),
-  reason = ref(''),
-  state = ref(''),
-  page = ref(1),
-  total = ref(0),
-  error = ref(''),
-  busy = ref(false);
-let sequence = 0;
-async function load() {
-  const own = ++sequence;
-  busy.value = true;
-  error.value = '';
-  try {
-    const q = new URLSearchParams({
-      search: search.value,
-      page: String(page.value),
-    });
-    if (auth.selectedId) q.set('childId', auth.selectedId);
-    if (reason.value) q.set('reason', reason.value);
-    if (state.value) q.set('state', state.value);
-    const result = await getMistakes(q);
-    if (own !== sequence) return;
-    items.value = result.items;
-    total.value = result.total;
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    if (own === sequence) busy.value = false;
-  }
+
+const {
+  auth,
+  childFilter,
+  items,
+  search,
+  reason,
+  state,
+  page,
+  total,
+  error,
+  busy,
+  setChildFilter,
+  load,
+  init,
+} = useMistakesList();
+
+function onChildFilterChange(event: Event) {
+  const target = event.target as HTMLSelectElement;
+  setChildFilter(target.value);
+  void load();
 }
-onMounted(async () => {
-  await auth.loadChildren().catch(() => {});
-  await load();
+
+onMounted(() => {
+  void init();
 });
-watch(
-  () => auth.selectedId,
-  () => {
-    page.value = 1;
-    void load();
-  },
-);
 </script>
+
 <template>
   <section class="page-heading">
     <div>
@@ -70,8 +54,12 @@ watch(
     "
   >
     <div>
-      <label for="mistake-child">孩子</label
-      ><select id="mistake-child" v-model="auth.selectedId">
+      <label for="mistake-child">孩子</label>
+      <select
+        id="mistake-child"
+        :value="childFilter"
+        @change="onChildFilterChange"
+      >
         <option value="">全部孩子</option>
         <option v-for="c in auth.children" :key="c.id" :value="c.id">
           {{ c.nickname }}
@@ -79,12 +67,12 @@ watch(
       </select>
     </div>
     <div>
-      <label for="mistake-search">搜索题干</label
-      ><input id="mistake-search" v-model="search" maxlength="100" />
+      <label for="mistake-search">搜索题干</label>
+      <input id="mistake-search" v-model="search" maxlength="100" />
     </div>
     <div>
-      <label for="mistake-reason">错误原因</label
-      ><select id="mistake-reason" v-model="reason">
+      <label for="mistake-reason">错误原因</label>
+      <select id="mistake-reason" v-model="reason">
         <option value="">全部原因</option>
         <option
           v-for="r in [
@@ -103,8 +91,8 @@ watch(
       </select>
     </div>
     <div>
-      <label for="mistake-state">掌握状态</label
-      ><select id="mistake-state" v-model="state">
+      <label for="mistake-state">掌握状态</label>
+      <select id="mistake-state" v-model="state">
         <option value="">全部状态</option>
         <option value="learning">待理解</option>
         <option value="reviewing">复习中</option>
@@ -112,11 +100,14 @@ watch(
         <option value="paused">暂停</option>
       </select>
     </div>
-    <button class="primary-link" :disabled="busy">筛选</button>
+    <button type="submit" class="primary-link" :disabled="busy">筛选</button>
   </form>
+
   <p v-if="error" role="alert" class="error">{{ error }}</p>
-  <p role="status">{{ busy ? '正在加载…' : `共 ${total} 道确认错题` }}</p>
-  <div class="mistake-grid">
+  <p v-if="!busy" role="status">共 {{ total }} 道确认错题</p>
+  <SkeletonBlock v-if="busy" variant="cards" :count="2" label="正在加载错题列表…" />
+
+  <div v-else class="mistake-grid">
     <article v-for="item in items" :key="item.id" class="editor-panel">
       <h2>第{{ item.questionNo }}题</h2>
       <RouterLink :to="`/mistakes/${item.id}`">错题详情与复习记录</RouterLink>
@@ -128,17 +119,16 @@ watch(
             : revealed.push(item.id)
         "
       >
-        {{
-          revealed.includes(item.id) ? '隐藏原卷题图' : '查看原卷题图'
-        }}</button
-      ><template v-if="revealed.includes(item.id)"
-        ><img
+        {{ revealed.includes(item.id) ? '隐藏原卷题图' : '查看原卷题图' }}
+      </button>
+      <template v-if="revealed.includes(item.id)">
+        <img
           class="mistake-crop"
           :src="apiUrl(item.imageUrl)"
           :alt="`第${item.questionNo}题原卷裁图`"
         />
-        <p class="small">原卷可能含孩子旧答案，不能直接用于打印。</p></template
-      >
+        <p class="small">原卷可能含孩子旧答案，不能直接用于打印。</p>
+      </template>
       <p>{{ item.stemText }}</p>
       <p class="small">
         来源：{{ item.title }} · 原因：{{
@@ -160,15 +150,18 @@ watch(
   </p>
   <div class="actions">
     <button
+      type="button"
       :disabled="busy || page === 1"
       @click="
         page--;
         load();
       "
     >
-      上一页</button
-    ><span>第{{ page }}页</span
-    ><button
+      上一页
+    </button>
+    <span>第{{ page }}页</span>
+    <button
+      type="button"
       :disabled="busy || page * 20 >= total"
       @click="
         page++;

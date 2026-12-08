@@ -1,36 +1,43 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { PaperDetail, PaperPageView } from '@math/shared';
-import { useAuth } from '../stores/auth';
+import { analysisConsent, startPaperAnalysis } from '../api/analysis';
 import { apiUrl, request } from '../api/client';
 import { getPaper, uploadPage } from '../api/papers';
-import { analysisConsent, startPaperAnalysis } from '../api/analysis';
 import RecognitionSteps from '../components/RecognitionSteps.vue';
+import { useAuth } from '../stores/auth';
+import { confirmAction } from '../utils/confirm';
+import { formatShanghaiDate } from '../utils/date';
+import { showToast } from '../utils/toast';
+
 const life = { active: true };
 onBeforeUnmount(() => {
   life.active = false;
 });
-const auth = useAuth(),
-  route = useRoute(),
-  router = useRouter();
-const detail = ref<PaperDetail | null>(null),
-  title = ref('数学练习卷'),
-  date = ref(''),
-  mode = ref('mixed'),
-  childId = ref(''),
-  busy = ref(false),
-  error = ref(''),
-  message = ref('');
+
+const auth = useAuth();
+const route = useRoute();
+const router = useRouter();
+const detail = ref<PaperDetail | null>(null);
+const title = ref('数学练习卷');
+const date = ref('');
+const mode = ref('mixed');
+const childId = ref('');
+const busy = ref(false);
+const error = ref('');
+const message = ref('');
 const cameraInput = ref<HTMLInputElement | null>(null);
 const albumInput = ref<HTMLInputElement | null>(null);
 let analysisKey = crypto.randomUUID();
 const clientKey = crypto.randomUUID();
 const queue = ref<{ file: File; state: string; error: string }[]>([]);
+
 async function load() {
   if (!detail.value) return;
   detail.value = await getPaper(detail.value.id);
 }
+
 onMounted(async () => {
   try {
     await auth.loadChildren();
@@ -38,7 +45,7 @@ onMounted(async () => {
     if (typeof route.query.draft === 'string') {
       detail.value = await getPaper(route.query.draft);
       title.value = detail.value.title;
-      date.value = detail.value.takenOn?.slice(0, 10) ?? '';
+      date.value = formatShanghaiDate(detail.value.takenOn);
       mode.value = detail.value.correctionMode;
       childId.value = detail.value.childId;
     }
@@ -46,6 +53,7 @@ onMounted(async () => {
     error.value = (e as Error).message;
   }
 });
+
 function metadata() {
   return {
     title: title.value,
@@ -53,6 +61,7 @@ function metadata() {
     correctionMode: mode.value,
   };
 }
+
 async function save() {
   auth.selectedId = childId.value;
   if (!childId.value) throw new Error('请先在设置中创建孩子档案');
@@ -66,11 +75,12 @@ async function save() {
       }),
     });
     detail.value = await getPaper(result.paper.id);
-    if (life.active)
+    if (life.active) {
       await router.replace({
         path: '/papers/new',
         query: { draft: result.paper.id },
       });
+    }
   } else {
     await request(`/math/papers/${detail.value.id}`, {
       method: 'PATCH',
@@ -79,6 +89,7 @@ async function save() {
     await load();
   }
 }
+
 async function action(task: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
@@ -92,6 +103,7 @@ async function action(task: () => Promise<void>) {
     busy.value = false;
   }
 }
+
 async function sendQueue() {
   await save();
   for (const item of queue.value.filter(
@@ -109,35 +121,46 @@ async function sendQueue() {
     }
   }
   message.value = '上传结果已更新。失败的图片可重试；已保存页面不会重复创建。';
+  showToast('上传队列已更新', 'success');
 }
+
 function choose(e: Event) {
   const input = e.target as HTMLInputElement;
   const files = Array.from(input.files ?? []);
   input.value = '';
   if (!files.length || busy.value) return;
-  for (const file of files)
+  for (const file of files) {
     queue.value.push({ file, state: '待上传', error: '' });
+  }
   void action(sendQueue);
 }
+
 async function analyze() {
-  if (!detail.value?.pages.length || busy.value || !confirm(analysisConsent))
-    return;
+  if (!detail.value?.pages.length || busy.value) return;
+  const ok = await confirmAction({
+    title: '确认开始整卷 AI 识别',
+    description: analysisConsent,
+    confirmText: '确认并开始识别',
+    cancelText: '再检查一下',
+  });
+  if (!ok) return;
   await action(async () => {
-    // A lost POST response may hide an already queued task. Check before
-    // mutating the draft or submitting again.
     const current = await getPaper(detail.value!.id);
     if (['queued', 'processing'].includes(current.status)) {
-      if (life.active)
+      if (life.active) {
         await router.push(`/papers/${current.id}/progress?follow=1`);
+      }
       return;
     }
     await save();
     await startPaperAnalysis(detail.value!.id, analysisKey);
     analysisKey = crypto.randomUUID();
-    if (life.active)
+    if (life.active) {
       await router.push(`/papers/${detail.value!.id}/progress?follow=1`);
+    }
   });
 }
+
 async function rotate(page: PaperPageView) {
   await request(`/math/papers/${detail.value!.id}/pages/${page.id}`, {
     method: 'PATCH',
@@ -147,7 +170,9 @@ async function rotate(page: PaperPageView) {
     }),
   });
   await load();
+  showToast(`第 ${page.pageNo} 页已旋转`, 'success');
 }
+
 async function reorder(index: number, delta: number) {
   const ids = detail.value!.pages.map((p) => p.id);
   [ids[index], ids[index + delta]] = [ids[index + delta]!, ids[index]!];
@@ -157,15 +182,25 @@ async function reorder(index: number, delta: number) {
   });
   await load();
 }
+
 async function remove(page: PaperPageView) {
-  if (!confirm('删除这一页？已有题目的页面不能删除。')) return;
+  const ok = await confirmAction({
+    title: `删除第 ${page.pageNo} 页？`,
+    description: '删除后需要重新选择图片上传；已有题目的页面不能删除。',
+    tone: 'danger',
+    confirmText: '确认删除此页',
+    cancelText: '取消',
+  });
+  if (!ok) return;
   await request(`/math/papers/${detail.value!.id}/pages/${page.id}`, {
     method: 'DELETE',
     body: JSON.stringify({ revision: page.revision }),
   });
   await load();
+  showToast('页面已删除', 'success');
 }
 </script>
+
 <template>
   <section class="page-heading">
     <div>
@@ -176,12 +211,12 @@ async function remove(page: PaperPageView) {
   </section>
   <RecognitionSteps :step="detail?.pages.length ? 2 : 1" />
   <p v-if="error" role="alert" class="error">{{ error }}</p>
-  <p v-if="message" role="status">{{ message }}</p>
+  <p v-if="message" role="status" class="success-banner">{{ message }}</p>
   <div class="work-columns upload-flow">
     <section class="editor-panel">
       <h2>拍照或选择照片</h2>
-      <label for="upload-child">孩子</label
-      ><select id="upload-child" v-model="childId" :disabled="!!detail || busy">
+      <label for="upload-child">孩子</label>
+      <select id="upload-child" v-model="childId" :disabled="!!detail || busy">
         <option value="">请选择孩子</option>
         <option
           v-for="child in auth.children"
@@ -194,8 +229,8 @@ async function remove(page: PaperPageView) {
       <RouterLink v-if="!auth.children.length" to="/settings"
         >先创建孩子档案</RouterLink
       >
-      <label for="paper-title">试卷名称</label
-      ><input
+      <label for="paper-title">试卷名称</label>
+      <input
         id="paper-title"
         v-model="title"
         maxlength="100"
@@ -250,12 +285,13 @@ async function remove(page: PaperPageView) {
       <p v-if="busy" role="status">正在处理，请稍候…</p>
       <ul class="upload-queue">
         <li v-for="(item, i) in queue" :key="i">
-          {{ item.file.name }}：{{ item.state
-          }}<span v-if="item.error" class="error">{{ item.error }}</span>
+          {{ item.file.name }}：{{ item.state }}
+          <span v-if="item.error" class="error">{{ item.error }}</span>
         </li>
       </ul>
       <button
         v-if="queue.some((q) => q.state === '失败')"
+        type="button"
         :disabled="busy"
         @click="action(sendQueue)"
       >
@@ -263,21 +299,23 @@ async function remove(page: PaperPageView) {
       </button>
       <details class="settings-details">
         <summary>其他试卷信息<span>日期、批改情况与保存草稿</span></summary>
-        <label for="paper-date">考试日期（可选）</label
-        ><input id="paper-date" v-model="date" type="date" :disabled="busy" />
-        <label for="correction-mode">批改情况</label
-        ><select id="correction-mode" v-model="mode" :disabled="busy">
+        <label for="paper-date">考试日期（可选）</label>
+        <input id="paper-date" v-model="date" type="date" :disabled="busy" />
+        <label for="correction-mode">批改情况</label>
+        <select id="correction-mode" v-model="mode" :disabled="busy">
           <option value="marked">已批改</option>
           <option value="unmarked">未批改</option>
           <option value="mixed">混合批改</option>
           <option value="unknown">不确定</option>
         </select>
         <button
+          type="button"
           :disabled="busy"
           @click="
             action(async () => {
               await save();
               message = '草稿已保存';
+              showToast('草稿已保存', 'success');
             })
           "
         >
@@ -299,8 +337,10 @@ async function remove(page: PaperPageView) {
         class="page-upload"
       >
         <h3>第 {{ page.pageNo }} 页</h3>
-        <a :href="apiUrl(page.originalUrl)" target="_blank" rel="noopener">查看原图</a
-        ><img
+        <a :href="apiUrl(page.originalUrl)" target="_blank" rel="noopener"
+          >查看原图</a
+        >
+        <img
           :src="apiUrl(page.imageUrl) + '?v=' + page.revision"
           :alt="`第${page.pageNo}页预览`"
         />
@@ -309,18 +349,28 @@ async function remove(page: PaperPageView) {
         </p>
         <div class="actions">
           <button
+            type="button"
             :disabled="busy || i === 0"
             @click="action(() => reorder(i, -1))"
           >
-            上移</button
-          ><button
+            上移
+          </button>
+          <button
+            type="button"
             :disabled="busy || i === (detail?.pages.length ?? 0) - 1"
             @click="action(() => reorder(i, 1))"
           >
-            下移</button
-          ><button :disabled="busy" @click="action(() => rotate(page))">
-            旋转90°</button
-          ><button :disabled="busy" @click="action(() => remove(page))">
+            下移
+          </button>
+          <button type="button" :disabled="busy" @click="action(() => rotate(page))">
+            旋转90°
+          </button>
+          <button
+            type="button"
+            class="danger"
+            :disabled="busy"
+            @click="action(() => remove(page))"
+          >
             删除此页
           </button>
         </div>
@@ -334,6 +384,7 @@ async function remove(page: PaperPageView) {
         >
         <button
           v-else
+          type="button"
           class="primary-link upload-start"
           :disabled="
             busy || queue.some((q) => !['已上传', '重复图片'].includes(q.state))

@@ -7,13 +7,15 @@ import {
   setCsrfToken,
 } from '../api/client';
 import { useAuth } from '../stores/auth';
+import { promptPassword } from '../utils/confirm';
+import { showToast } from '../utils/toast';
 
-const auth = useAuth(),
-  current = ref(''),
-  next = ref(''),
-  error = ref(''),
-  message = ref(''),
-  busy = ref(false);
+const auth = useAuth();
+const current = ref('');
+const next = ref('');
+const error = ref('');
+const message = ref('');
+const busy = ref(false);
 
 async function password() {
   busy.value = true;
@@ -37,8 +39,10 @@ async function password() {
     next.value = '';
     await auth.load();
     message.value = '密码已修改，其他设备登录已自动退出';
+    showToast(message.value, 'success');
   } catch (e) {
     error.value = (e as Error).message;
+    showToast(error.value, 'error');
   } finally {
     busy.value = false;
   }
@@ -46,11 +50,16 @@ async function password() {
 
 async function deleteChild(id: string) {
   if (!auth.isFamilyOwner) return;
-  if (
-    !confirm('永久删除这个孩子的全部试卷、错题、复习及关联打印文件？无法恢复。')
-  )
-    return;
-  const pwd = prompt('请输入当前登录密码确认删除：');
+  const pwd = await promptPassword({
+    title: '永久删除孩子全部数据',
+    description:
+      '将永久删除这个孩子的全部试卷、错题、复习及关联打印文件，且无法恢复。',
+    tone: 'danger',
+    confirmText: '确认永久删除',
+    cancelText: '取消',
+    inputLabel: '当前登录密码（安全核验）',
+    inputPlaceholder: '请输入当前登录密码',
+  });
   if (!pwd) return;
   busy.value = true;
   error.value = '';
@@ -62,8 +71,10 @@ async function deleteChild(id: string) {
     });
     await auth.loadChildren();
     message.value = '孩子数据已删除';
+    showToast(message.value, 'success');
   } catch (e) {
     error.value = (e as Error).message;
+    showToast(error.value, 'error');
   } finally {
     busy.value = false;
   }
@@ -92,8 +103,10 @@ async function exportData() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     message.value = '家庭学习数据已导出';
+    showToast(message.value, 'success');
   } catch (e) {
     error.value = (e as Error).message;
+    showToast(error.value, 'error');
   } finally {
     busy.value = false;
   }
@@ -104,17 +117,18 @@ async function exportData() {
   <section class="editor-panel settings-card">
     <h2>账号与数据</h2>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <p v-if="message" role="status">{{ message }}</p>
+    <p v-if="message" role="status" class="success-banner">{{ message }}</p>
     <form @submit.prevent="password">
-      <label for="current-password">当前密码</label
-      ><input
+      <label for="current-password">当前密码</label>
+      <input
         id="current-password"
         v-model="current"
         type="password"
         autocomplete="current-password"
         required
-      /><label for="new-password">新密码</label
-      ><input
+      />
+      <label for="new-password">新密码</label>
+      <input
         id="new-password"
         v-model="next"
         type="password"
@@ -122,7 +136,8 @@ async function exportData() {
         minlength="8"
         maxlength="128"
         required
-      /><button :disabled="busy" class="primary-link settings-submit">
+      />
+      <button type="submit" :disabled="busy" class="primary-link settings-submit">
         更改密码（其他设备将退出登录）
       </button>
     </form>
@@ -141,11 +156,18 @@ async function exportData() {
       v-if="auth.isFamilyOwner && auth.children.length"
       class="settings-details settings-danger"
     >
-      <summary>删除孩子数据<span>仅家庭创建者可操作，永久删除不可恢复</span></summary>
+      <summary>
+        删除孩子数据<span>仅家庭创建者可操作，永久删除不可恢复</span>
+      </summary>
       <ul class="children-list settings-delete-list">
         <li v-for="c in auth.children" :key="c.id">
-          <span>{{ c.nickname }}</span
-          ><button class="danger" :disabled="busy" @click="deleteChild(c.id)">
+          <span>{{ c.nickname }}</span>
+          <button
+            type="button"
+            class="danger"
+            :disabled="busy"
+            @click="deleteChild(c.id)"
+          >
             删除孩子全部数据
           </button>
         </li>

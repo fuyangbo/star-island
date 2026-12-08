@@ -1,26 +1,15 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 import { redirectToPortalLogin } from '../api/client';
 import { useAuth } from '../stores/auth';
-import Login from '../pages/Login.vue';
-import Home from '../pages/Home.vue';
-import Upload from '../pages/Upload.vue';
-import PaperReview from '../pages/PaperReview.vue';
-import QuestionReview from '../pages/QuestionReview.vue';
-import Mistakes from '../pages/Mistakes.vue';
-import Progress from '../pages/Progress.vue';
-import Reviews from '../pages/Reviews.vue';
-import Print from '../pages/Print.vue';
-import MistakeDetail from '../pages/MistakeDetail.vue';
-import Settings from '../pages/Settings.vue';
 
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/login', component: Login },
-    { path: '/', component: Home },
+    { path: '/login', component: () => import('../pages/Login.vue') },
+    { path: '/', component: () => import('../pages/Home.vue') },
     {
       path: '/papers/new',
-      component: Upload,
+      component: () => import('../pages/Upload.vue'),
       meta: {
         title: '上传试卷',
         description: '支持已批改、未批改及混合试卷。',
@@ -28,7 +17,7 @@ export const router = createRouter({
     },
     {
       path: '/papers/:id/progress',
-      component: Progress,
+      component: () => import('../pages/Progress.vue'),
       meta: {
         title: '分析进度',
         description: '查看整卷自动识别进度。',
@@ -36,7 +25,7 @@ export const router = createRouter({
     },
     {
       path: '/papers/:id/review',
-      component: PaperReview,
+      component: () => import('../pages/PaperReview.vue'),
       meta: {
         title: '整卷核对',
         description: '家长可逐题确认，并检查整卷是否漏题。',
@@ -44,7 +33,7 @@ export const router = createRouter({
     },
     {
       path: '/papers/:id/questions/:qid',
-      component: QuestionReview,
+      component: () => import('../pages/QuestionReview.vue'),
       meta: {
         title: '单题核对',
         description: '题干、老师标记、AI 建议与家长决定分别展示。',
@@ -52,7 +41,7 @@ export const router = createRouter({
     },
     {
       path: '/mistakes',
-      component: Mistakes,
+      component: () => import('../pages/Mistakes.vue'),
       meta: {
         title: '错题库',
         description: '只有家长确认为错的题目才会进入这里。',
@@ -60,7 +49,7 @@ export const router = createRouter({
     },
     {
       path: '/mistakes/:id',
-      component: MistakeDetail,
+      component: () => import('../pages/MistakeDetail.vue'),
       meta: {
         title: '错题详情',
         description: '题干、旧解法和正确解析分开展示。',
@@ -68,7 +57,7 @@ export const router = createRouter({
     },
     {
       path: '/reviews/today',
-      component: Reviews,
+      component: () => import('../pages/Reviews.vue'),
       meta: {
         title: '今日复习',
         description: '先由孩子独立作答，再由家长核验。',
@@ -76,14 +65,14 @@ export const router = createRouter({
     },
     {
       path: '/print',
-      component: Print,
+      component: () => import('../pages/Print.vue'),
       meta: {
         title: 'A4 打印',
         description:
           '只打印经过确认的清洁题面，孩子练习卷与家长答案页分别生成。',
       },
     },
-    { path: '/settings', component: Settings },
+    { path: '/settings', component: () => import('../pages/Settings.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

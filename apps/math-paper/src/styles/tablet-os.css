@@ -1,14 +1,14 @@
-/* ==================== 学习机平板 OS 统一视觉皮肤（同步 star.7niao.top，仅屏幕态生效，保留纯净打印） ==================== */
+/* ==================== 学习机平板 OS 统一视觉皮肤（绑定 --star-* Token，保留纯净打印） ==================== */
 @media screen {
   :root {
     --os-bg:
-      radial-gradient(circle at 10% 10%, rgba(164, 198, 255, 0.44), transparent 36%),
-      radial-gradient(circle at 90% 16%, rgba(186, 194, 255, 0.36), transparent 38%),
+      radial-gradient(circle at 10% 10%, rgba(164, 198, 255, 0.42), transparent 36%),
+      radial-gradient(circle at 90% 16%, rgba(186, 194, 255, 0.34), transparent 38%),
       linear-gradient(145deg, #e7efff 0%, #eef2ff 50%, #e4ecff 100%);
-    --accent: #2a6ef4;
-    --muted: #5a6d8a;
-    color: #1e2d48;
-    background: #e7efff;
+    --accent: var(--star-brand-600, #4a5fe0);
+    --muted: var(--star-ink-muted, #5a6d8a);
+    color: var(--star-ink, #1e2d48);
+    background: var(--star-surface-soft, #f5f9ff);
     font-family:
       'PingFang SC',
       'Hiragino Sans GB',
@@ -20,16 +20,18 @@
 
   body {
     background: var(--os-bg);
-    color: #1e2d48;
+    color: var(--star-ink, #1e2d48);
     transition: background 220ms ease-out;
   }
 
-  body.eye-care {
+  body.eye-care,
+  html.eye-care {
     --os-bg:
-      radial-gradient(circle at 12% 14%, rgba(240, 214, 162, 0.34), transparent 40%),
+      radial-gradient(circle at 12% 14%, rgba(232, 204, 150, 0.34), transparent 40%),
       linear-gradient(145deg, #f5ecd8 0%, #f6efde 52%, #efe4cc 100%);
-    color: #34291d;
-    --muted: #6c5d49;
+    --accent: var(--star-brand-600, #50639e);
+    --muted: var(--star-ink-muted, #645440);
+    color: var(--star-ink, #34291d);
   }
 
   .app {
@@ -39,33 +41,34 @@
     align-items: stretch;
   }
 
-  /* 左侧半透明蓝紫竖排学习机栏（致敬参考图 1） */
+  /* 左侧学习机栏：绑定共享玻璃表面与边框 Token */
   .sidebar {
     width: 196px;
     height: calc(100dvh - 32px);
     top: 16px;
-    border-radius: 28px;
-    background: rgba(215, 224, 248, 0.78);
-    border: 1.5px solid rgba(255, 255, 255, 0.86);
-    box-shadow: 0 14px 30px rgba(84, 110, 210, 0.13);
+    border-radius: var(--star-radius-lg, 24px);
+    background: var(--star-surface-glass, rgba(255, 255, 255, 0.9));
+    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+    box-shadow: var(--star-shadow-md, 0 12px 28px rgba(45, 92, 185, 0.11));
     backdrop-filter: blur(10px);
     padding: 24px 14px;
   }
 
   body.eye-care .sidebar {
-    background: rgba(227, 216, 192, 0.86);
+    background: var(--star-surface-glass, rgba(252, 247, 235, 0.94));
+    border-color: var(--star-border, rgba(122, 92, 50, 0.18));
   }
 
   .brand {
     font-size: 20px;
     font-weight: 900;
-    color: #1e2d48;
+    color: var(--star-ink, #1e2d48);
     padding: 0 8px;
   }
 
   .brand span {
     font-size: 12px;
-    color: #5a6d8a;
+    color: var(--star-ink-muted, #5a6d8a);
     margin-top: 6px;
   }
 
@@ -75,41 +78,48 @@
   }
 
   .sidebar nav a {
-    padding: 12px 16px;
-    border-radius: 18px;
+    padding: 10px 16px;
+    border-radius: var(--star-radius-md, 16px);
     font-weight: 800;
-    color: #2f3e63;
-    transition: transform 140ms ease-out, background 150ms ease-out;
+    color: var(--star-ink, #1e2d48);
+    transition:
+      transform 140ms ease-out,
+      background 150ms ease-out;
   }
 
   .sidebar nav a:hover:not(.router-link-exact-active) {
-    background: rgba(255, 255, 255, 0.45);
-    color: #2a6ef4;
+    background: var(--star-surface-soft, #f5f9ff);
+    color: var(--star-brand-600, #4a5fe0);
   }
 
   .sidebar nav a.router-link-exact-active {
-    background: linear-gradient(180deg, #8a9bff 0%, #5c74f6 100%);
+    background: linear-gradient(
+      180deg,
+      var(--star-brand-500, #5b6ff0) 0%,
+      var(--star-brand-600, #4a5fe0) 100%
+    );
     color: #ffffff;
-    box-shadow: 0 10px 20px rgba(92, 116, 246, 0.32);
+    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
   }
 
   .os-portal-back {
     margin-top: 12px;
-    padding: 11px 14px;
-    border-radius: 16px;
-    background: rgba(255, 255, 255, 0.86);
-    border: 1.5px solid #ffffff;
-    color: #2a6ef4;
+    min-height: var(--star-target-min, 44px);
+    padding: 10px 14px;
+    border-radius: var(--star-radius-md, 16px);
+    background: var(--star-surface, #ffffff);
+    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+    color: var(--star-brand-600, #4a5fe0);
     font-weight: 800;
     font-size: 13px;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    box-shadow: 0 6px 14px rgba(42, 108, 196, 0.1);
+    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
   }
 
-  /* 右侧纯白超大圆角画布（致敬参考图 2） */
+  /* 右侧画布区域 */
   .workspace {
     display: flex;
     flex-direction: column;
@@ -117,51 +127,42 @@
   }
 
   .topbar {
-    height: auto;
-    min-height: 62px;
-    padding: 10px 18px;
-    border-radius: 22px;
-    background: rgba(255, 255, 255, 0.86);
-    border: 1.5px solid rgba(255, 255, 255, 0.96);
-    box-shadow: 0 10px 24px rgba(42, 108, 196, 0.1);
+    min-height: var(--star-topbar-h, 56px);
+    padding: 6px 18px;
+    border-radius: var(--star-radius-lg, 24px);
+    background: var(--star-surface-glass, rgba(255, 255, 255, 0.9));
+    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
     backdrop-filter: blur(10px);
     gap: 10px;
   }
 
-  body.eye-care .topbar {
-    background: rgba(252, 247, 235, 0.94);
-  }
-
-  .topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
   .os-top-pill {
-    min-height: 40px;
+    min-height: var(--star-target-min, 44px);
     padding: 6px 14px;
-    border-radius: 999px;
-    background: #ffffff;
-    border: 1.5px solid rgba(58, 92, 168, 0.12);
-    color: #1e2d48;
+    border-radius: var(--star-radius-pill, 999px);
+    background: var(--star-surface, #ffffff);
+    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+    color: var(--star-ink, #1e2d48);
     font-size: 13px;
     font-weight: 800;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
     cursor: pointer;
+    white-space: nowrap;
   }
 
   .os-top-pill.active {
-    background: #fef3c7;
-    border-color: #f59e0b;
-    color: #92400e;
+    background: var(--star-gold-bg, #fff7e6);
+    border-color: var(--star-gold-ink, #b45309);
+    color: var(--star-warn-ink, #92400e);
   }
 
   .pad-title {
     font-weight: 900;
-    color: #1e2d48;
+    color: var(--star-ink, #1e2d48);
     font-size: 16px;
   }
 
@@ -169,75 +170,109 @@
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 26px 28px;
-    border-radius: 30px;
-    background: #ffffff;
-    border: 1.5px solid rgba(255, 255, 255, 0.96);
-    box-shadow: 0 18px 40px rgba(42, 108, 196, 0.12);
+    padding: 24px 26px;
+    border-radius: var(--star-radius-lg, 24px);
+    background: var(--star-surface, #ffffff);
+    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+    box-shadow: var(--star-shadow-md, 0 12px 28px rgba(45, 92, 185, 0.11));
     flex: 1;
-  }
-
-  body.eye-care main {
-    background: #fcf7eb;
-    border-color: rgba(122, 92, 50, 0.15);
   }
 
   .child-strip,
   .today,
   .settings-form,
-  .login-card {
-    border-radius: 22px;
-    border: 1.5px solid rgba(58, 92, 168, 0.12);
-    box-shadow: 0 8px 20px rgba(42, 108, 196, 0.06);
+  .editor-panel,
+  .login-form {
+    border-radius: var(--star-radius-md, 16px);
+    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
   }
 
   .child-strip {
-    background: linear-gradient(90deg, #eff6ff 0%, #f5f3ff 100%);
+    background: var(--star-surface-soft, #f5f9ff);
   }
 
   .primary-link,
   .settings-submit {
-    background: linear-gradient(180deg, #5395ff 0%, #2a6ef4 100%) !important;
-    border: 2px solid rgba(255, 255, 255, 0.65) !important;
-    border-radius: 14px !important;
-    box-shadow: 0 5px 0 #1d4ed8, 0 10px 18px rgba(42, 110, 244, 0.24) !important;
-    color: #ffffff !important;
+    background: linear-gradient(
+      180deg,
+      var(--star-brand-500, #5b6ff0) 0%,
+      var(--star-brand-600, #4a5fe0) 100%
+    );
+    border: 1.5px solid var(--star-brand-700, #3f51cc);
+    border-radius: var(--star-radius-md, 16px);
+    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
+    color: #ffffff;
     font-weight: 800;
   }
 
   .secondary-link {
-    border-radius: 14px;
-    border: 1.5px solid rgba(42, 110, 244, 0.28);
-    background: #f4f9ff;
-    color: #2563eb;
+    border-radius: var(--star-radius-md, 16px);
+    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.2));
+    background: var(--star-surface-soft, #f5f9ff);
+    color: var(--star-brand-600, #4a5fe0);
     font-weight: 800;
   }
 
   .paper-symbol {
-    background: linear-gradient(135deg, #bae6fd, #ddd6fe);
-    color: #1d4ed8;
-    border-radius: 16px;
+    background: var(--star-surface-muted, #edf3fc);
+    color: var(--star-brand-600, #4a5fe0);
+    border-radius: var(--star-radius-md, 16px);
   }
 
   .bottom-nav {
-    background: rgba(255, 255, 255, 0.94);
-    border-top: 1.5px solid rgba(255, 255, 255, 0.96);
-    box-shadow: 0 -10px 26px rgba(42, 108, 196, 0.14);
+    background: var(--star-surface-glass, rgba(255, 255, 255, 0.94));
+    border-top: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+    box-shadow: var(--star-shadow-md, 0 12px 28px rgba(45, 92, 185, 0.11));
   }
 
   .bottom-nav a.router-link-exact-active {
-    color: #2a6ef4;
+    background: var(--star-surface-muted, #edf3fc);
+    color: var(--star-brand-600, #4a5fe0);
     font-weight: 800;
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 1024px) {
     .app {
-      padding: 12px 12px 84px;
+      padding: 12px 14px;
+      gap: 14px;
     }
 
     main {
-      padding: 20px 16px;
-      border-radius: 24px;
+      padding: 22px 20px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .app {
+      padding: 10px 12px calc(76px + env(safe-area-inset-bottom));
+    }
+
+    main {
+      padding: 18px 16px;
+      border-radius: var(--star-radius-lg, 24px);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .app {
+      padding: 8px 8px calc(74px + env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+
+    .topbar {
+      padding: 8px 12px;
+      border-radius: var(--star-radius-md, 16px);
+    }
+
+    .os-top-pill {
+      padding: 4px 10px;
+      font-size: 12px;
+    }
+
+    main {
+      padding: 16px 12px;
+      border-radius: var(--star-radius-md, 16px);
     }
   }
 }

@@ -2,6 +2,8 @@
 import { ref, onMounted } from 'vue';
 import { request } from '../api/client';
 import { useAuth } from '../stores/auth';
+import SkeletonBlock from './SkeletonBlock.vue';
+import { showToast } from '../utils/toast';
 
 type Config = {
   enabled: boolean;
@@ -73,8 +75,10 @@ async function save() {
     apiKey.value = '';
     await load();
     message.value = 'AI设置已保存';
+    showToast(message.value, 'success');
   } catch (e) {
     error.value = (e as Error).message;
+    showToast(error.value, 'error');
   } finally {
     busy.value = false;
   }
@@ -94,8 +98,12 @@ async function save() {
       当前为家庭家长账号（只读预览），仅家庭创建者可修改 AI 服务与 API 密钥。
     </p>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <p v-if="message" role="status">{{ message }}</p>
-    <p v-if="!config && !error" role="status">正在加载设置…</p>
+    <p v-if="message" role="status" class="success-banner">{{ message }}</p>
+    <SkeletonBlock
+      v-if="!config && !error"
+      variant="form"
+      label="正在加载 AI 设置…"
+    />
     <form
       v-if="config"
       @submit.prevent="save"

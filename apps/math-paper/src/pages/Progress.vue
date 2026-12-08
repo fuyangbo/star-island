@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { request } from '../api/client';
 import { analysisConsent, startPaperAnalysis } from '../api/analysis';
+import { request } from '../api/client';
 import RecognitionSteps from '../components/RecognitionSteps.vue';
+import SkeletonBlock from '../components/SkeletonBlock.vue';
+import { confirmAction } from '../utils/confirm';
+
 type Progress = {
   status: string;
   state?: string;
@@ -14,23 +17,27 @@ type Progress = {
   coverageNotes: string[];
   reservedUsd?: string;
 };
-const route = useRoute(),
-  router = useRouter(),
-  data = ref<Progress>(),
-  error = ref(''),
-  busy = ref(false);
+
+const route = useRoute();
+const router = useRouter();
+const data = ref<Progress>();
+const error = ref('');
+const busy = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let alive = true;
 let returnToReview = route.query.follow === '1';
 let requestKey = crypto.randomUUID();
 let loadFailures = 0;
+
 const errorText = computed(() => {
-  if (data.value?.errorCode === 'NO_QUESTIONS_DETECTED')
+  if (data.value?.errorCode === 'NO_QUESTIONS_DETECTED') {
     return '整卷未识别出题目。请检查图片清晰度、方向，以及所选模型是否支持图片，再重新识别。';
+  }
   return data.value?.errorCode
     ? `识别未完成（${data.value.errorCode}），请检查 AI 服务配置或稍后重试。`
     : '';
 });
+
 async function load() {
   clearTimeout(timer);
   try {
@@ -52,17 +59,27 @@ async function load() {
   } catch (e) {
     if (!alive) return;
     error.value =
-      '暂时无法更新进度，可重新加载；不会重复提交识别。' + (e as Error).message;
+      '暂时无法更新进度，可重新加载；不会重复提交识别。' +
+      (e as Error).message;
     if (returnToReview && ++loadFailures <= 3) timer = setTimeout(load, 5000);
   }
 }
+
 onMounted(load);
 onBeforeUnmount(() => {
   alive = false;
   clearTimeout(timer);
 });
+
 async function analyze() {
-  if (busy.value || !confirm(analysisConsent)) return;
+  if (busy.value) return;
+  const ok = await confirmAction({
+    title: '确认开始整卷 AI 识别',
+    description: analysisConsent,
+    confirmText: '确认并开始识别',
+    cancelText: '再检查一下',
+  });
+  if (!ok) return;
   busy.value = true;
   error.value = '';
   try {
@@ -76,11 +93,17 @@ async function analyze() {
     busy.value = false;
   }
 }
+
 async function cancel() {
-  if (
-    !confirm('取消后将不采纳尚未提交的AI建议，已发出的请求可能仍计费。继续？')
-  )
-    return;
+  const ok = await confirmAction({
+    title: '取消当前自动识别？',
+    description:
+      '取消后将不采纳尚未提交的 AI 建议，已发出的请求可能仍计费。确定继续？',
+    tone: 'danger',
+    confirmText: '确认取消并转手工核对',
+    cancelText: '继续等待',
+  });
+  if (!ok) return;
   busy.value = true;
   error.value = '';
   try {
@@ -97,6 +120,7 @@ async function cancel() {
   }
 }
 </script>
+
 <template>
   <section class="page-heading">
     <div>
@@ -105,7 +129,9 @@ async function cancel() {
         直接识别每张完整试卷，自动拆分题目、提取题干和作答，无需先手动框选。识别结果由家长核对。
       </p>
     </div>
-    <RouterLink :to="`/papers/${route.params.id}/review`"
+    <RouterLink
+      :to="`/papers/${route.params.id}/review`"
+      class="secondary-link"
       >返回试卷 / 手动补漏</RouterLink
     >
   </section>
@@ -119,9 +145,16 @@ async function cancel() {
     "
   />
   <p v-if="error" role="alert" class="error">{{ error }}</p>
-  <button v-if="error" class="secondary-link" @click="load">
+  <button v-if="error" type="button" class="secondary-link" @click="load">
     重新加载进度
   </button>
+
+  <SkeletonBlock
+    v-if="!data && !error"
+    variant="form"
+    label="正在加载整卷识别进度…"
+  />
+
   <section v-if="data" class="editor-panel">
     <h2>
       {{
@@ -172,6 +205,7 @@ async function cancel() {
     <div class="actions">
       <button
         v-if="!['queued', 'processing'].includes(data.status)"
+        type="button"
         class="primary-link"
         :disabled="busy || !data.pagesTotal"
         @click="analyze"
@@ -182,9 +216,12 @@ async function cancel() {
             : data.state === 'completed'
               ? '补充识别漏题'
               : '开始整卷识别'
-        }}</button
-      ><button v-else :disabled="busy" @click="cancel">取消并转手工核对</button
-      ><RouterLink to="/settings">AI服务与预算设置</RouterLink>
+        }}
+      </button>
+      <button v-else type="button" :disabled="busy" @click="cancel">
+        取消并转手工核对
+      </button>
+      <RouterLink to="/settings">AI服务与预算设置</RouterLink>
     </div>
     <p class="small">
       识别会把整页图片发送给已配置的视觉模型，可能产生费用。请先检查姓名、学校等隐私遮挡。完成后自动进入核对，保留手动补漏；模糊题不会自动判为正确，重新识别不会覆盖人工结论。
