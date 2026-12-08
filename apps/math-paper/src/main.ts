@@ -1,6 +1,5 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import 'vant/lib/index.css';
 import './styles/main.css';
 import './styles/tablet-os.css';
 import App from './App.vue';

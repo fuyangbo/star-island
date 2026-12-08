@@ -2,7 +2,6 @@
 import { onMounted, ref } from 'vue';
 import AiSettings from '../components/AiSettings.vue';
 import DataSettings from '../components/DataSettings.vue';
-import { Button as VanButton } from 'vant';
 import { useAuth } from '../stores/auth';
 import { request } from '../api/client';
 const auth = useAuth();
@@ -112,13 +111,14 @@ async function save() {
           </select>
           <p v-if="error" role="alert" class="error">{{ error }}</p>
           <p v-if="message" role="status">{{ message }}</p>
-          <VanButton
-            class="settings-submit"
-            native-type="submit"
-            type="primary"
-            :loading="busy"
-            >添加孩子</VanButton
+          <button
+            type="submit"
+            class="primary-link settings-submit"
+            :disabled="busy"
+            :aria-busy="busy"
           >
+            {{ busy ? '正在添加…' : '添加孩子' }}
+          </button>
         </form>
       </section>
     </div>

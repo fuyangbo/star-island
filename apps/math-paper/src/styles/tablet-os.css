@@ -7,8 +7,6 @@
       linear-gradient(145deg, #e7efff 0%, #eef2ff 50%, #e4ecff 100%);
     --accent: #2a6ef4;
     --muted: #5a6d8a;
-    --van-primary-color: #2a6ef4;
-    --van-button-border-radius: 14px;
     color: #1e2d48;
     background: #e7efff;
     font-family:
@@ -198,11 +196,12 @@
   }
 
   .primary-link,
-  .van-button--primary {
+  .settings-submit {
     background: linear-gradient(180deg, #5395ff 0%, #2a6ef4 100%) !important;
     border: 2px solid rgba(255, 255, 255, 0.65) !important;
     border-radius: 14px !important;
     box-shadow: 0 5px 0 #1d4ed8, 0 10px 18px rgba(42, 110, 244, 0.24) !important;
+    color: #ffffff !important;
     font-weight: 800;
   }
 

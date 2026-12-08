@@ -8,8 +8,6 @@
   line-height: 1.65;
   --accent: #176b56;
   --muted: #657a72;
-  --van-primary-color: #176b56;
-  --van-button-border-radius: 10px;
 }
 * {
   box-sizing: border-box;
@@ -81,10 +79,17 @@ label {
   margin: 18px 0 7px;
   font-weight: 600;
 }
-form .van-button {
+form .settings-submit {
   margin-top: 25px;
   min-height: 48px;
+  width: 100%;
   font-size: 16px;
+  color: #ffffff;
+  cursor: pointer;
+}
+form .settings-submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 .app {
   max-width: 1600px;
