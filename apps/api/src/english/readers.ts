@@ -6,7 +6,7 @@ export type ReaderCoverTone =
  */
 export interface OriginalReader {
   id: string;
-  level: 1 | 2 | 3 | 4;
+  level: 1 | 2 | 3 | 4 | 5 | 6;
   levelLabel: string;
   coverTone: ReaderCoverTone;
   title: string;
@@ -23,7 +23,7 @@ export interface OriginalReader {
 }
 
 /**
- * Canonical list of 8 graded English readers (Level 1 to Level 4).
+ * Canonical list of 12 graded English readers (Level 1 to Level 6).
  * NOTE: Do not modify `garden` or `rain` title/paragraphs/audioSrc/timingsSrc,
  * as existing word-level audio timing files rely on exact character offsets.
  */
@@ -402,6 +402,198 @@ export const originalReaders: OriginalReader[] = [
     ],
     audioSrc: '/audio/bicycle-follow.m4a',
     timingsSrc: '/audio/bicycle-follow.json',
+  },
+  {
+    id: 'greenhouse',
+    level: 5,
+    levelLabel: 'Level 5 · 五年级进阶',
+    coverTone: 'mint',
+    title: 'The School Greenhouse',
+    subtitle: '校园温室实验',
+    description:
+      '走进校园温室观察番茄幼苗成长，记录光照与湿度日志，并和伙伴分享科学收获。',
+    paragraphs: [
+      'Every Tuesday afternoon, Hannah visits the school greenhouse with her science club. Warm sunlight shines through the tall glass roof, and rows of green plants fill the wooden tables. Each student cares for a small tray of young tomato seedlings.',
+      'Before watering, Hannah checks the thermometer and the soil moisture meter. Yesterday, the bright afternoon sun made the air dry, so the leaves drooped slightly. She wrote that observation in her blue logbook and gave the roots a gentle splash of water.',
+      'Today, the stems stand tall and new yellow blossoms appear near the top. Hannah measures the height of each plant with a wooden ruler and records the sunlight hours on a wall chart. Working carefully helps the whole garden grow healthy and strong.',
+      'On Friday morning, the team shares their greenhouse notes with younger students. Everyone tastes fresh cherry tomatoes and talks about how light and water shape living things. Watching tiny seeds turn into fruit makes Hannah proud of their steady work.',
+    ],
+    translations: [
+      '每周二下午，汉娜都会和科学社团一起去校园温室。温暖的阳光穿透高高的玻璃屋顶，一排排绿植摆满了木桌。每位同学都照料着一小盘嫩绿的番茄幼苗。',
+      '浇水之前，汉娜会先查看温度计和土壤湿度仪。昨天午后强烈的阳光让空气变得干燥，叶子微微耷拉下来。她把这个观察结果记进蓝色日志本，然后轻轻给植物根部浇了些水。',
+      '今天，茎干挺得笔直，顶端还长出了嫩黄的花苞。汉娜用木尺量出每株植物的高度，并把每天的光照时长记录在墙上的表格里。细心照料让整座温室的植物都长得健壮起来。',
+      '星期五早上，小组成员向低年级的同学们分享温室观察记录。大家品尝了新鲜的小番茄，还一起讨论光和水如何影响生命成长。看着小小的种子长出果实，汉娜为团队坚持不懈的努力感到自豪。',
+    ],
+    words: [
+      { en: 'greenhouse', zh: '温室' },
+      { en: 'sunlight', zh: '阳光' },
+      { en: 'moisture', zh: '湿度' },
+      { en: 'logbook', zh: '日志本' },
+      { en: 'seedlings', zh: '幼苗' },
+      { en: 'blossoms', zh: '花苞' },
+    ],
+    easySentences: [
+      'Hannah visits the school greenhouse.',
+      'She checks the soil moisture.',
+      'The young plants grow tall.',
+    ],
+    sentences: [
+      'Warm sunlight shines through the tall glass roof.',
+      'Hannah wrote her plant observation in a blue logbook.',
+      'The science club shares fresh tomatoes with younger students.',
+    ],
+    steps: [
+      'Hannah visits the school greenhouse with her science club.',
+      'She checks the thermometer and waters the dry seedlings.',
+      'She measures each stem and updates the sunlight chart.',
+      'The team shares their logbook notes and fresh tomatoes.',
+    ],
+    audioSrc: '/audio/greenhouse-follow.m4a',
+    timingsSrc: '/audio/greenhouse-follow.json',
+  },
+  {
+    id: 'bridge',
+    level: 5,
+    levelLabel: 'Level 5 · 六年级衔接',
+    coverTone: 'sky',
+    title: 'The Wooden Bridge',
+    subtitle: '木桥小工程师',
+    description:
+      '在校园科技节用木棒搭建承重桥，用三角形结构改进实验并比较承重表现。',
+    paragraphs: [
+      'For the school science festival, Ethan and his partner Noah decided to build a wooden bridge using thin craft sticks and white glue. Their goal was to create a light bridge that could cross a wide gap between two desks.',
+      'At first, they laid flat sticks side by side like a simple plank. When they placed three heavy books in the center, the middle bent downward and nearly snapped. Ethan noticed that flat squares could twist easily under weight.',
+      'Because triangles hold their shape better than squares, the boys added diagonal braces along both sides of the bridge. This new truss design spread the weight toward the desks, making the frame much stiffer and stronger than their first model.',
+      'During the afternoon test, their second bridge held eight thick textbooks without bending at all. The judges praised their clear teamwork and careful improvement. Ethan learned that testing mistakes helps engineers build smarter structures.',
+    ],
+    translations: [
+      '为了参加学校科技节，伊桑和搭档诺亚决定用细木棒和白胶搭建一座木桥。他们的目标是做出一座轻巧的桥，能够稳稳架在两张课桌之间的宽缝上。',
+      '起初，他们像搭普通木板一样把木棒平铺并排粘在一起。当他们在桥中央放上三本厚书时，桥身中间向下弯曲，差点断掉。伊桑发现，扁平的方形结构在承重时很容易扭曲变形。',
+      '因为三角形比正方形更能保持形状稳定，两个男孩在桥的两侧加上了斜向支撑杆。这种新的桁架设计把重量分散到两侧课桌上，让桥身比第一版模型更加坚固挺括。',
+      '在下午的承重测试中，他们的第二座木桥稳稳托住了八本厚教科书，丝毫没有弯曲。评委表扬了他们清晰的团队协作和用心的改进。伊桑明白了，在测试中发现失误能帮助工程师造出更巧妙的结构。',
+    ],
+    words: [
+      { en: 'bridge', zh: '桥梁' },
+      { en: 'sticks', zh: '木棒' },
+      { en: 'weight', zh: '重量' },
+      { en: 'triangles', zh: '三角形' },
+      { en: 'frame', zh: '框架' },
+      { en: 'engineers', zh: '工程师' },
+    ],
+    easySentences: [
+      'Ethan builds a wooden bridge.',
+      'The flat bridge bends downward.',
+      'Triangles make the frame strong.',
+    ],
+    sentences: [
+      'Ethan and Noah build a bridge with wooden sticks.',
+      'Triangles hold their shape much better than flat squares.',
+      'Their second bridge held eight heavy textbooks without bending.',
+    ],
+    steps: [
+      'Ethan and Noah plan a wooden bridge for the science festival.',
+      'Their first flat design bends under three heavy books.',
+      'They add strong triangle braces to support the middle frame.',
+      'The improved bridge holds eight thick textbooks during the final test.',
+    ],
+    audioSrc: '/audio/bridge-follow.m4a',
+    timingsSrc: '/audio/bridge-follow.json',
+  },
+  {
+    id: 'lighthouse',
+    level: 6,
+    levelLabel: 'Level 6 · 六年级拓展',
+    coverTone: 'violet',
+    title: 'The Old Lighthouse',
+    subtitle: '海岸老灯塔',
+    description:
+      '探访海岸边的老灯塔，认识透镜折射原理，对比往昔油灯与现代太阳能航标。',
+    paragraphs: [
+      'During autumn break, Claire climbed the stone spiral stairs of an old white lighthouse on the windy coast. High above the crashing waves, she looked out through thick curved windows at fishing boats gliding across the gray harbor.',
+      'The guide explained how the lighthouse changed over a hundred years. Long ago, keepers carried heavy oil cans up every evening and cleaned soot from the brass lamp. In heavy fog, they also rang a loud warning bell by hand.',
+      'Inside the glass lantern room, Claire admired the giant ring of curved glass prisms. Even a small bulb shines miles across the dark water because the lens bends scattered rays into one bright beam.',
+      'Today, solar panels on the roof charge batteries that power an automatic beacon every night. While engineers now check the sea signal from a station in town, Claire felt grateful that the sturdy tower still guides sailors safely home.',
+    ],
+    translations: [
+      '秋假期间，克莱尔沿着螺旋石梯，爬上了海风呼啸的海岸上那座洁白的老灯塔。在拍打岸边的浪花高处，她透过厚厚的弧形玻璃窗，望见渔船静静驶过灰蓝色的海港。',
+      '讲解员向她介绍了一百多年来灯塔的变化。很久以前，守塔人每天傍晚都要拎着沉重的油桶爬上塔顶，还要擦拭黄铜油灯上的烟灰。遇到浓雾天气时，他们还得亲手敲响洪亮的警钟。',
+      '走进玻璃灯室后，克莱尔对那圈巨大的弧形玻璃棱镜赞叹不已。因为透镜能把四散的光线折射聚拢成一束明亮的光柱，哪怕是一盏小灯泡也能照亮黑暗海面数英里之外。',
+      '如今，屋顶的太阳能板为蓄电池充电，让自动航标每晚按时亮起。虽然现在工程师们可以在镇上的工作站远程监测海面信号，但克莱尔依然十分敬佩这座坚固的高塔，它至今仍在护送水手平安归航。',
+    ],
+    words: [
+      { en: 'lighthouse', zh: '灯塔' },
+      { en: 'coast', zh: '海岸' },
+      { en: 'harbor', zh: '海港' },
+      { en: 'lens', zh: '透镜' },
+      { en: 'beam', zh: '光束' },
+      { en: 'sailors', zh: '水手' },
+    ],
+    easySentences: [
+      'Claire climbs the old lighthouse.',
+      'The glass lens bends light.',
+      'Solar panels power the beacon.',
+    ],
+    sentences: [
+      'Old keepers carried heavy oil cans up the stairs.',
+      'The curved lens bends light into one bright beam.',
+      'Solar panels now guide sailors safely across dark water.',
+    ],
+    steps: [
+      'Claire climbs the stone stairs of the coastal lighthouse.',
+      'She learns how old keepers lit the oil lamp by hand.',
+      'She sees how curved glass bends light into a beam.',
+      'She discovers that solar panels power the modern sea beacon.',
+    ],
+    audioSrc: '/audio/lighthouse-follow.m4a',
+    timingsSrc: '/audio/lighthouse-follow.json',
+  },
+  {
+    id: 'orchestra',
+    level: 6,
+    levelLabel: 'Level 6 · 高阶挑战',
+    coverTone: 'amber',
+    title: 'Music Under the Stars',
+    subtitle: '星空音乐会',
+    description:
+      '走进少年乐团夏夜音乐会，感受从紧张忐忑到与伙伴协同合奏的心境转变。',
+    paragraphs: [
+      'On a cool summer evening, Sophia carried her wooden violin backstage for the youth orchestra concert in the park. Thousands of stars began to glow above the outdoor stage while families spread blankets across the grassy hill.',
+      'During the final afternoon rehearsal, Sophia had rushed through a fast passage because her hands felt cold and shaky. Looking at the crowd now, her heart beat like a drum. She wondered if she might miss a note in front of everyone.',
+      'Sitting beside the cello section, she took three slow breaths and remembered what the conductor said earlier. A single violin did not have to carry the song alone, because forty young musicians were listening and breathing together as one team.',
+      'When the conductor raised his silver baton, Sophia calmed down and drew her bow smoothly across the strings. Her warm melody blended with flutes, horns, and cellos into the night air, turning her fear into pure joy.',
+    ],
+    translations: [
+      '一个凉爽的夏夜，索菲亚抱着木质小提琴来到公园后台，准备参加少年交响乐团的音乐会。户外舞台上空渐渐闪烁起点点星光，家长和观众们在草坡上铺开了野餐毯。',
+      '下午最后一次彩排时，因为双手又凉又紧张，索菲亚拉得太快，差点乱了节拍。此刻望着台下的人群，她的心像敲鼓一样怦怦直跳，心里忍不住担心自己在大家面前会拉错音。',
+      '坐在大提琴声部旁，她做了三次深呼吸，想起指挥老师早些时候说过的话。一把小提琴不必独自扛起整首乐曲，因为现场有四十位小乐手正像一个团队那样彼此倾听、共同呼吸。',
+      '当指挥举起银色指挥棒时，索菲亚平静下来，平稳地拉动琴弓滑过琴弦。她温暖的旋律与长笛、圆号和大提琴交织着飘向夜空，把先前的紧张化作了纯粹的喜悦。',
+    ],
+    words: [
+      { en: 'orchestra', zh: '管弦乐团' },
+      { en: 'violin', zh: '小提琴' },
+      { en: 'rehearsal', zh: '彩排' },
+      { en: 'conductor', zh: '指挥' },
+      { en: 'melody', zh: '旋律' },
+      { en: 'joy', zh: '喜悦' },
+    ],
+    easySentences: [
+      'Sophia plays the wooden violin.',
+      'Her hands feel slightly cold.',
+      'Forty musicians play together happily.',
+    ],
+    sentences: [
+      'Sophia carries her violin backstage under the summer stars.',
+      'She takes three slow breaths beside the cello section.',
+      'The youth orchestra fills the night air with joy.',
+    ],
+    steps: [
+      'Sophia arrives backstage for the outdoor orchestra concert.',
+      'She feels nervous when she looks at the large crowd.',
+      'She takes slow breaths and remembers her team is listening.',
+      'She plays calmly with the orchestra and feels pure joy.',
+    ],
+    audioSrc: '/audio/orchestra-follow.m4a',
+    timingsSrc: '/audio/orchestra-follow.json',
   },
 ];
 

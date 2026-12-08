@@ -1251,7 +1251,7 @@ describe('unified english api routes under /api/english/*', () => {
     expect([400, 404]).toContain(encodedPageTraversal.statusCode);
   });
 
-  it('test_english_eight_graded_readers_games_and_per_book_isolation', async () => {
+  it('test_english_twelve_graded_readers_games_and_per_book_isolation', async () => {
     await seedUserWithFamily(
       'dad@example.test',
       '爸爸',
@@ -1279,6 +1279,10 @@ describe('unified english api routes under /api/english/*', () => {
       'baking',
       'museum',
       'bicycle',
+      'greenhouse',
+      'bridge',
+      'lighthouse',
+      'orchestra',
     ] as const;
     const newReaderIds = [
       'library',
@@ -1287,10 +1291,17 @@ describe('unified english api routes under /api/english/*', () => {
       'baking',
       'museum',
       'bicycle',
+      'greenhouse',
+      'bridge',
+      'lighthouse',
+      'orchestra',
     ] as const;
 
     // Single source of truth invariants: order, level/translations, and legacy audio timing compatibility
     expect(originalReaders.map((r) => r.id)).toEqual([...readerIds]);
+    expect(new Set(originalReaders.map((r) => r.level))).toEqual(
+      new Set([1, 2, 3, 4, 5, 6]),
+    );
     for (const reader of originalReaders) {
       expect(isOriginalReader(reader.id)).toBe(true);
       expect(reader.paragraphs.length).toBeGreaterThanOrEqual(3);
@@ -1322,6 +1333,7 @@ describe('unified english api routes under /api/english/*', () => {
       games: { id: string }[];
       books: {
         id: string;
+        level?: number;
         words: { en: string; zh: string }[];
         easySentences: string[];
         sentences: string[];
@@ -1329,7 +1341,13 @@ describe('unified english api routes under /api/english/*', () => {
       }[];
     }>(dad, 'GET', '/api/english/games');
     expect(gamesCatalog.status).toBe(200);
-    expect(gamesCatalog.data.books).toHaveLength(24);
+    expect(gamesCatalog.data.books).toHaveLength(28);
+    expect(
+      gamesCatalog.data.books.find((b) => b.id === 'greenhouse')?.level,
+    ).toBe(5);
+    expect(
+      gamesCatalog.data.books.find((b) => b.id === 'orchestra')?.level,
+    ).toBe(6);
 
     const catalogIds = gamesCatalog.data.books.map((b) => b.id);
     for (const readerId of readerIds) {
@@ -1381,17 +1399,23 @@ describe('unified english api routes under /api/english/*', () => {
     });
     expect(badTask.status).toBe(400);
 
-    // Per-book completion tracking for new reader 'library' without polluting 4A overview
-    const listenLibrary = await authedJson<{
-      totalStars: number;
-      lessonRecords: { date: string; lessonId: string; completed: string[] }[];
-    }>(dad, 'POST', `${base}/tasks/listen`, { bookId: 'library' });
-    expect(listenLibrary.status).toBe(200);
-    const libraryRecord = listenLibrary.data.lessonRecords.find(
-      (r) => r.lessonId === 'library',
-    );
-    expect(libraryRecord).toBeDefined();
-    expect(libraryRecord?.completed).toContain('listen');
+    // Per-book completion tracking for readers ('library', 'greenhouse', 'orchestra') without polluting 4A overview
+    for (const readerId of ['library', 'greenhouse', 'orchestra'] as const) {
+      const listenReader = await authedJson<{
+        totalStars: number;
+        lessonRecords: {
+          date: string;
+          lessonId: string;
+          completed: string[];
+        }[];
+      }>(dad, 'POST', `${base}/tasks/listen`, { bookId: readerId });
+      expect(listenReader.status).toBe(200);
+      const record = listenReader.data.lessonRecords.find(
+        (r) => r.lessonId === readerId,
+      );
+      expect(record).toBeDefined();
+      expect(record?.completed).toContain('listen');
+    }
 
     const overview = await authedJson<{
       lessons: { id: string; status: string; completed: string[] }[];
@@ -1399,6 +1423,10 @@ describe('unified english api routes under /api/english/*', () => {
     expect(overview.status).toBe(200);
     expect(overview.data.lessons).toHaveLength(16);
     expect(overview.data.lessons.some((l) => l.id === 'library')).toBe(false);
+    expect(overview.data.lessons.some((l) => l.id === 'greenhouse')).toBe(
+      false,
+    );
+    expect(overview.data.lessons.some((l) => l.id === 'orchestra')).toBe(false);
     expect(overview.data.lessons.every((l) => l.id.startsWith('4a-'))).toBe(
       true,
     );

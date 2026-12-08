@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isOriginalReader,
+  originalReaders,
+} from '../../api/src/english/readers.ts';
+import {
+  books,
   complete,
   initialTasks,
   lessonDoneForDate,
@@ -9,7 +14,10 @@ import {
 } from './domain';
 describe('daily demonstration records', () => {
   it('does not award stars twice for the same task', () => {
-    const first = complete({ date: '2026-10-13', completed: [], expressions: '' }, 'read');
+    const first = complete(
+      { date: '2026-10-13', completed: [], expressions: '' },
+      'read',
+    );
     expect(score(complete(first, 'read'), initialTasks)).toBe(10);
     expect(first.completed).toEqual(['read']);
   });
@@ -18,17 +26,122 @@ describe('daily demonstration records', () => {
   });
   it('isolates per-book daily completion while preserving legacy garden fallback and multi-day shelf history', () => {
     const records = [
-      { date: '2026-12-06', lessonId: 'library', completed: ['listen' as const] },
-      { date: '2026-12-07', lessonId: 'library', completed: ['speak' as const] },
+      {
+        date: '2026-12-06',
+        lessonId: 'library',
+        completed: ['listen' as const],
+      },
+      {
+        date: '2026-12-07',
+        lessonId: 'library',
+        completed: ['speak' as const],
+      },
     ];
-    expect(lessonDoneForDate(records, '2026-12-07', ['speak'], 'library')).toEqual(['speak']);
-    expect(lessonDoneForDate(records, '2026-12-07', ['speak'], 'garden')).toEqual([]);
-    expect(lessonDoneForDate(records, '2026-12-07', ['speak'], 'market')).toEqual([]);
+    expect(
+      lessonDoneForDate(records, '2026-12-07', ['speak'], 'library'),
+    ).toEqual(['speak']);
+    expect(
+      lessonDoneForDate(records, '2026-12-07', ['speak'], 'garden'),
+    ).toEqual([]);
+    expect(
+      lessonDoneForDate(records, '2026-12-07', ['speak'], 'market'),
+    ).toEqual([]);
     // Legacy non-per-book fallback when no per-book record exists today
-    expect(lessonDoneForDate([], '2026-12-07', ['listen'], 'garden')).toEqual(['listen']);
+    expect(lessonDoneForDate([], '2026-12-07', ['listen'], 'garden')).toEqual([
+      'listen',
+    ]);
     expect(lessonDoneForDate([], '2026-12-07', ['listen'], 'rain')).toEqual([]);
     // Aggregated multi-day shelf history
     expect(readerHistoryKinds(records, 'library')).toEqual(['listen', 'speak']);
     expect(readerHistoryKinds(records, 'garden')).toEqual([]);
+  });
+});
+
+describe('graded readers catalog (12 books across Level 1-6)', () => {
+  it('exposes 12 original readers covering levels 1 through 6 and combines with 16 4A chapters', () => {
+    expect(originalReaders).toHaveLength(12);
+    expect(originalReaders.map((r) => r.id)).toEqual([
+      'garden',
+      'rain',
+      'library',
+      'market',
+      'stargazing',
+      'baking',
+      'museum',
+      'bicycle',
+      'greenhouse',
+      'bridge',
+      'lighthouse',
+      'orchestra',
+    ]);
+    expect(new Set(originalReaders.map((r) => r.level))).toEqual(
+      new Set([1, 2, 3, 4, 5, 6]),
+    );
+    for (const id of ['greenhouse', 'bridge', 'lighthouse', 'orchestra']) {
+      expect(isOriginalReader(id)).toBe(true);
+    }
+    expect(books).toHaveLength(28);
+  });
+
+  it('enforces distinct words/translations, sentence punctuation, and 4-step structure for every reader', () => {
+    for (const reader of originalReaders) {
+      expect(reader.paragraphs.length).toBeGreaterThanOrEqual(3);
+      expect(reader.translations).toHaveLength(reader.paragraphs.length);
+      expect(reader.audioSrc).toBe(`/audio/${reader.id}-follow.m4a`);
+      expect(reader.timingsSrc).toBe(`/audio/${reader.id}-follow.json`);
+
+      expect(reader.words).toHaveLength(6);
+      expect(new Set(reader.words.map((w) => w.en)).size).toBe(6);
+      expect(new Set(reader.words.map((w) => w.zh)).size).toBe(6);
+      for (const word of reader.words) {
+        expect(word.en).toBe(word.en.toLowerCase());
+      }
+
+      expect(reader.easySentences).toHaveLength(3);
+      expect(reader.sentences).toHaveLength(3);
+      for (const sentence of [...reader.easySentences, ...reader.sentences]) {
+        expect(sentence.endsWith('.')).toBe(true);
+        expect(sentence).toMatch(/^[^,!?""“”‘’]+$/);
+      }
+
+      expect(reader.steps).toHaveLength(4);
+      expect(new Set(reader.steps).size).toBe(4);
+      for (const step of reader.steps) {
+        expect(step.endsWith('.')).toBe(true);
+      }
+    }
+  });
+
+  it('enforces Level 5-6 reader length, tone, and sentence word-count constraints', () => {
+    const expected = [
+      { id: 'greenhouse', level: 5, coverTone: 'mint' },
+      { id: 'bridge', level: 5, coverTone: 'sky' },
+      { id: 'lighthouse', level: 6, coverTone: 'violet' },
+      { id: 'orchestra', level: 6, coverTone: 'amber' },
+    ] as const;
+
+    for (const spec of expected) {
+      const reader = originalReaders.find((r) => r.id === spec.id);
+      expect(reader).toBeDefined();
+      expect(reader!.level).toBe(spec.level);
+      expect(reader!.coverTone).toBe(spec.coverTone);
+      expect(reader!.paragraphs).toHaveLength(4);
+      expect(reader!.translations).toHaveLength(4);
+
+      const wordCount = reader!.paragraphs.join(' ').trim().split(/\s+/).length;
+      expect(wordCount).toBeGreaterThanOrEqual(140);
+      expect(wordCount).toBeLessThanOrEqual(175);
+
+      for (const s of reader!.easySentences) {
+        const count = s.replace(/\.$/, '').split(' ').length;
+        expect(count).toBeGreaterThanOrEqual(4);
+        expect(count).toBeLessThanOrEqual(6);
+      }
+      for (const s of reader!.sentences) {
+        const count = s.replace(/\.$/, '').split(' ').length;
+        expect(count).toBeGreaterThanOrEqual(7);
+        expect(count).toBeLessThanOrEqual(10);
+      }
+    }
   });
 });
