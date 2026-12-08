@@ -12,8 +12,8 @@ const audioDir = resolve(
 const gamesAudioDir = resolve(audioDir, 'games');
 
 describe('original readers audio and timing assets', () => {
-  it('covers all 8 original readers', () => {
-    expect(originalReaders).toHaveLength(8);
+  it('covers all 12 original readers', () => {
+    expect(originalReaders).toHaveLength(12);
   });
 
   it.each(originalReaders)(
