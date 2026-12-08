@@ -23,6 +23,7 @@ export interface ChineseStory {
   summary: string;
   paragraphs: string[];
   translation?: string[];
+  rubyGloss?: Record<string, string>;
   evidenceQuote: string;
   readingCheck: ChineseReadingCheck;
   questionBadge: string;
@@ -245,6 +246,11 @@ export const CHINESE_STORIES: ChineseStory[] = [
       '不识庐山真面目，',
       '只缘身在此山中。'
     ],
+    rubyGloss: {
+      岭: 'lǐng',
+      庐: 'lú',
+      缘: 'yuán'
+    },
     translation: [
       '从正面看，庐山是连绵起伏的山岭；从侧面看，它又成了高耸险峻的山峰。',
       '从远处、近处、高处、低处去观赏，庐山呈现出各种各样不同的样子。',
@@ -287,6 +293,16 @@ export const CHINESE_STORIES: ChineseStory[] = [
       '已得履，乃曰：“吾忘持度。”反归取之。及反，市罢，遂不得履。',
       '人曰：“何不试之以足？”曰：“宁信度，无自信也。”'
     ],
+    rubyGloss: {
+      履: 'lǚ',
+      自度: 'zì duó',
+      置: 'zhì',
+      操: 'cāo',
+      持度: 'chí dù',
+      遂: 'suì',
+      宁: 'nìng',
+      信度: 'xìn dù'
+    },
     translation: [
       '有个想买鞋的郑国人，先自己量好了脚的尺码，然后把尺码放在自己的座位上。等他到了集市上，却忘了带上尺码。',
       '他已经挑中了鞋子，才发现并说道：“我忘了拿尺码！”于是返回家里去取。等他再回到集市时，集市已经散了，最终没有买到鞋。',
@@ -467,6 +483,12 @@ export const CHINESE_STORIES: ChineseStory[] = [
       '春风又绿江南岸，',
       '明月何时照我还。'
     ],
+    rubyGloss: {
+      瓜洲: 'guā zhōu',
+      一水间: 'yī shuǐ jiàn',
+      数重山: 'shù chóng shān',
+      还: 'huán'
+    },
     translation: [
       '京口和瓜洲之间，只隔着一条奔流的长江水；',
       '我居住的钟山离这里也仅仅隔着几座山岭。',
@@ -509,6 +531,14 @@ export const CHINESE_STORIES: ChineseStory[] = [
       '孔君平诣其父，父不在，乃呼儿出。为设果，果有杨梅。',
       '孔指以示儿曰：“此是君家果。”儿应声答曰：“未闻孔雀是夫子家禽。”'
     ],
+    rubyGloss: {
+      甚: 'shèn',
+      惠: 'huì',
+      诣: 'yì',
+      为设果: 'wèi shè guǒ',
+      应声: 'yìng shēng',
+      禽: 'qín'
+    },
     translation: [
       '梁国有一户姓杨的人家，家里有个九岁的儿子，非常聪明机智。',
       '有一天，孔君平来拜访孩子的父亲，恰巧他父亲不在家，孔君平就把这个孩子叫了出来。孩子端出水果招待客人，水果里正好有杨梅。',
@@ -689,6 +719,11 @@ export const CHINESE_STORIES: ChineseStory[] = [
       '千磨万击还坚劲，',
       '任尔东西南北风。'
     ],
+    rubyGloss: {
+      破岩: 'pò yán',
+      坚劲: 'jiān jìng',
+      任尔: 'rèn ěr'
+    },
     translation: [
       '竹子紧紧咬住青山不肯放松，',
       '它的根原本就深深扎在破裂的岩石缝里。',
@@ -732,6 +767,15 @@ export const CHINESE_STORIES: ChineseStory[] = [
       '一儿曰：“日初出大如车盖，及日中则如盘盂，此不为远者小而近者大乎？”一儿曰：“日初出沧沧凉凉，及其日中如探汤，此不为近者热而远者凉乎？”',
       '孔子不能决也。两小儿笑曰：“孰为汝多知乎？”'
     ],
+    rubyGloss: {
+      辩斗: 'biàn dòu',
+      盘盂: 'pán yú',
+      沧沧: 'cāng cāng',
+      探汤: 'tàn tāng',
+      孰: 'shú',
+      汝: 'rǔ',
+      多知: 'duō zhì'
+    },
     translation: [
       '孔子向东游学，看见两个小孩在争论，便问他们争论的原因。',
       '一个小孩说：“我认为太阳刚出来的时候离人近，而到正午的时候离人远。”另一个小孩认为太阳刚出来时离人远，而正午时离人近。',

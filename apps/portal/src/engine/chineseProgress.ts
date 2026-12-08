@@ -434,3 +434,71 @@ export function buildSentenceReciteSegments(sentence: ChineseSentence): ReciteSe
   const keyPrefix = `sentence-${sentence.grade}-${sentence.title}`;
   return buildClauseClozeSegments(sentence.text, keyPrefix, 2);
 }
+
+export interface RubySegment {
+  text: string;
+  ruby?: string;
+}
+
+/**
+ * Split a text chunk into safe semantic <ruby> segments using greedy longest-key matching
+ * so polyphones in classical Chinese (e.g. 自度 duó vs 持度 dù) are annotated accurately.
+ */
+export function buildRubySegments(
+  text: string,
+  gloss?: Record<string, string>
+): RubySegment[] {
+  if (!text) return [];
+  if (!gloss) return [{ text }];
+
+  const keys = Object.keys(gloss)
+    .filter((k) => k.length > 0 && Boolean(gloss[k]))
+    .sort((a, b) => b.length - a.length);
+  if (keys.length === 0) return [{ text }];
+
+  const result: RubySegment[] = [];
+  let plain = '';
+  let idx = 0;
+
+  while (idx < text.length) {
+    let matchedKey: string | null = null;
+    for (const key of keys) {
+      if (text.startsWith(key, idx)) {
+        matchedKey = key;
+        break;
+      }
+    }
+
+    if (matchedKey) {
+      if (plain) {
+        result.push({ text: plain });
+        plain = '';
+      }
+      result.push({ text: matchedKey, ruby: gloss[matchedKey] });
+      idx += matchedKey.length;
+    } else {
+      plain += text[idx];
+      idx += 1;
+    }
+  }
+
+  if (plain) {
+    result.push({ text: plain });
+  }
+  return result;
+}
+
+/**
+ * Case-insensitive keyword search across sentence title, body, writing tip, and imitation sample.
+ */
+export function matchesSentenceQuery(sentence: ChineseSentence, rawQuery: string): boolean {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return true;
+  return (
+    sentence.title.toLowerCase().includes(query) ||
+    sentence.text.toLowerCase().includes(query) ||
+    sentence.tip.toLowerCase().includes(query) ||
+    sentence.sampleImitation.toLowerCase().includes(query) ||
+    sentence.cat.toLowerCase().includes(query)
+  );
+}

@@ -10,9 +10,12 @@ import {
 import { CHINESE_STORIES } from '../data/chineseReading';
 import { getRecommendedChineseStory, getStoriesForGrade } from '../engine/chineseProgress';
 import {
+  ACTIVITY_SUBJECT_LABELS,
   buildChineseGradeSummaries,
   buildRecentActivityDays,
-  getRecommendedMathLevel
+  countValidCompletedStories,
+  getRecommendedMathLevel,
+  type RecentActivityDay
 } from '../engine/portalInsights';
 import { getLocalDateKey } from '../store/progressStore';
 import type { GradeLevel, StarIslandState, WorkshopId } from '../types/game';
@@ -142,8 +145,29 @@ const recommendedMath = computed(() =>
 );
 
 const recentActivity = computed(() =>
-  buildRecentActivityDays(props.state.dailyPlayDates, props.state.chinese.readingDates)
+  buildRecentActivityDays(
+    props.state.dailyPlayDates,
+    props.state.chinese.readingDates,
+    14,
+    new Date(),
+    {
+      englishDates:
+        props.englishSummary.status === 'connected' ? props.englishSummary.activityDates : [],
+      mathReviewDates:
+        props.mathSummary.status === 'connected' ? props.mathSummary.recentActivityDates : []
+    }
+  )
 );
+
+const validChineseCompletedCount = computed(() =>
+  countValidCompletedStories(props.state.chinese.completedStoryIds)
+);
+
+function formatActivityDayNote(day: RecentActivityDay): string {
+  if (!day.active) return `${day.dateKey}（周${day.weekdayLabel}）未打卡`;
+  const labels = day.subjects.map((s) => ACTIVITY_SUBJECT_LABELS[s]).join('、');
+  return `${day.dateKey}（周${day.weekdayLabel}）已学习：${labels || '已打卡'}`;
+}
 
 const chineseGradeSummaries = computed(() =>
   buildChineseGradeSummaries(
@@ -181,9 +205,12 @@ const gradeSummaries = computed(() => {
   });
 });
 
-const playedToday = computed(() =>
-  props.state.dailyPlayDates.includes(getLocalDateKey())
-);
+const playedToday = computed(() => {
+  const todayKey = getLocalDateKey();
+  return Object.values(props.state.completedLevels).some(
+    (rec) => typeof rec.completedAt === 'string' && rec.completedAt.startsWith(todayKey)
+  );
+});
 
 const todayLabel = computed(() => getLocalDateKey().replace(/-/g, '/'));
 
@@ -419,13 +446,14 @@ function getStarsLit(done: number, total: number): number {
                     v-if="englishSummary.status === 'connected' && englishSummary.dueReviews > 0"
                     class="os1-done-chip"
                   >
-                    待巩固 {{ englishSummary.dueReviews }}
+                    待巩固 {{ englishSummary.dueReviews }} · 绘本 {{ englishSummary.readerCompletedCount }}/{{ englishSummary.readerTotalCount }}
                   </em>
                   <em
-                    v-else-if="englishSummary.status === 'connected' && englishSummary.weekTasks > 0"
+                    v-else-if="englishSummary.status === 'connected'"
                     class="os1-done-chip"
+                    :class="{ muted: englishSummary.readerCompletedCount === 0 && englishSummary.weekTasks === 0 }"
                   >
-                    近 7 天 {{ englishSummary.weekTasks }} 次
+                    绘本 {{ englishSummary.readerCompletedCount }}/{{ englishSummary.readerTotalCount }} · 4A 达标 {{ englishSummary.masteredLessons }}/16
                   </em>
                   <em v-else-if="bootMode === 'offline-cached'" class="os1-offline-chip">
                     恢复联网后可用
@@ -433,6 +461,34 @@ function getStarsLit(done: number, total: number): number {
                 </span>
               </div>
               <span class="os1-plan-emblem sky" aria-hidden="true">🎧</span>
+            </a>
+
+            <a
+              v-if="mathSummary.status === 'connected' && (mathSummary.dueReviews > 0 || mathSummary.pendingPapers > 0)"
+              class="os1-plan-row"
+              :href="joinSubjectHash(state.subjectLinks.mathMistakes, '#/reviews/today')"
+              @click.prevent="
+                emit(
+                  'openSubmodule',
+                  joinSubjectHash(state.subjectLinks.mathMistakes, '#/reviews/today'),
+                  '数学今日错题复习'
+                )
+              "
+            >
+              <div class="os1-plan-copy">
+                <strong class="os1-plan-time">5 分钟</strong>
+                <span class="os1-plan-name">
+                  数学整卷错题复习 · 巩固薄弱点
+                  <em class="os1-done-chip">
+                    {{
+                      mathSummary.dueReviews > 0
+                        ? `今日到期 ${mathSummary.dueReviews} 题`
+                        : `待核对试卷 ${mathSummary.pendingPapers} 份`
+                    }}
+                  </em>
+                </span>
+              </div>
+              <span class="os1-plan-emblem pink" aria-hidden="true">📄</span>
             </a>
           </div>
         </section>
@@ -665,7 +721,13 @@ function getStarsLit(done: number, total: number): number {
             <h3 class="os2-pillar-title">英语阅读书架</h3>
             <div class="os2-pillar-stats">
               <p>12 本逐词高亮分级绘本（L1–L6）+ 牛津树书库</p>
-              <p>每天轻松磨耳朵</p>
+              <p>
+                {{
+                  englishSummary.status === 'connected'
+                    ? `已打卡 ${englishSummary.readerCompletedCount}/${englishSummary.readerTotalCount} 本 · 每天轻松磨耳朵`
+                    : '每天轻松磨耳朵'
+                }}
+              </p>
             </div>
             <span class="os2-chamfer-btn violet">去看书架 →</span>
           </a>
@@ -692,7 +754,7 @@ function getStarsLit(done: number, total: number): number {
           <div>
             <h2>📊 {{ state.childName }}的成长档案 · 语数外全景记录</h2>
             <p>
-              数学思维 {{ allDoneLevels }}/{{ allTotalLevels }} 关 · 语文精读 {{ state.chinese.completedStoryIds.length }}/{{ CHINESE_STORIES.length }} 篇 · 收藏金句 {{ state.chinese.favoriteSentences.length }} 条 · 累计 {{ state.totalStars }} 颗星星
+              数学思维 {{ allDoneLevels }}/{{ allTotalLevels }} 关 · 语文精读 {{ validChineseCompletedCount }}/{{ CHINESE_STORIES.length }} 篇 · 收藏金句 {{ state.chinese.favoriteSentences.length }} 条 · 累计 {{ state.totalStars }} 颗星星
             </p>
           </div>
           <div class="os1-inline-actions">
@@ -713,12 +775,12 @@ function getStarsLit(done: number, total: number): number {
           <div class="os1-live-pills">
             <strong>🌐 全科同步进度</strong>
             <span class="os1-live-pill">
-              📖 语文：已读 {{ state.chinese.completedStoryIds.length }}/{{ CHINESE_STORIES.length }} 篇 / 金句 {{ state.chinese.favoriteSentences.length }} 条
+              📖 语文：已读 {{ validChineseCompletedCount }}/{{ CHINESE_STORIES.length }} 篇 / 金句 {{ state.chinese.favoriteSentences.length }} 条
             </span>
             <span class="os1-live-pill">
               🎧 英语：{{
                 englishSummary.status === 'connected'
-                  ? `${englishSummary.childName} · 近7天${englishSummary.weekTasks}任务 · 待巩固${englishSummary.dueReviews}题`
+                  ? `${englishSummary.childName} · 4A 达标 ${englishSummary.masteredLessons}/16 · 绘本 ${englishSummary.readerCompletedCount}/${englishSummary.readerTotalCount} · 待巩固 ${englishSummary.dueReviews} 题`
                   : englishSummary.status === 'loading'
                     ? '正在同步…'
                     : '离线模式 · 恢复联网后同步'
@@ -757,7 +819,7 @@ function getStarsLit(done: number, total: number): number {
 
         <section class="activity-strip-card" aria-labelledby="portal-activity-heading">
           <div class="activity-strip-head">
-            <h3 id="portal-activity-heading" class="activity-strip-title">🗓️ 近 14 天同行足迹</h3>
+            <h3 id="portal-activity-heading" class="activity-strip-title">🗓️ 近 14 天四科同行足迹</h3>
             <span class="activity-strip-meta">
               近 14 天活跃 {{ recentActivity.activeDaysCount }}/14 天 · 连续 {{ recentActivity.currentStreak }} 天
             </span>
@@ -768,14 +830,14 @@ function getStarsLit(done: number, total: number): number {
               :key="day.dateKey"
               class="activity-day-cell"
               :class="{ active: day.active, today: day.isToday }"
-              :title="`${day.dateKey}（周${day.weekdayLabel}）${day.active ? '已学习' : '未打卡'}`"
+              :title="formatActivityDayNote(day)"
             >
               <span class="activity-day-dot" aria-hidden="true">{{ day.active ? '✓' : '·' }}</span>
               <span class="activity-day-label" aria-hidden="true">
                 {{ day.isToday ? '今天' : day.shortLabel }}
               </span>
               <span class="visually-hidden">
-                {{ day.dateKey }} 星期{{ day.weekdayLabel }} {{ day.active ? '已学习' : '未打卡' }}{{ day.isToday ? '（今天）' : '' }}
+                {{ formatActivityDayNote(day) }}{{ day.isToday ? '（今天）' : '' }}
               </span>
             </li>
           </ol>

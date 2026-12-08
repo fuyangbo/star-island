@@ -9,8 +9,11 @@ import {
   POTION_LEVELS
 } from '../data/levels';
 import {
+  ACTIVITY_SUBJECT_LABELS,
   buildChineseGradeSummaries,
-  buildRecentActivityDays
+  buildRecentActivityDays,
+  countValidCompletedStories,
+  type RecentActivityDay
 } from '../engine/portalInsights';
 import type { GradeLevel, StarIslandState } from '../types/game';
 import type { EnglishLiveSummary, MathLiveSummary } from '../utils/crossSubjectApi';
@@ -42,8 +45,29 @@ const totalLevels =
 const totalDone = computed(() => Object.keys(props.state.completedLevels).length);
 
 const recentActivity = computed(() =>
-  buildRecentActivityDays(props.state.dailyPlayDates, props.state.chinese.readingDates)
+  buildRecentActivityDays(
+    props.state.dailyPlayDates,
+    props.state.chinese.readingDates,
+    14,
+    new Date(),
+    {
+      englishDates:
+        props.englishSummary?.status === 'connected' ? props.englishSummary.activityDates : [],
+      mathReviewDates:
+        props.mathSummary?.status === 'connected' ? props.mathSummary.recentActivityDates : []
+    }
+  )
 );
+
+const validChineseCompletedCount = computed(() =>
+  countValidCompletedStories(props.state.chinese.completedStoryIds)
+);
+
+function formatActivityDayNote(day: RecentActivityDay): string {
+  if (!day.active) return `${day.dateKey}（周${day.weekdayLabel}）未打卡`;
+  const labels = day.subjects.map((s) => ACTIVITY_SUBJECT_LABELS[s]).join('、');
+  return `${day.dateKey}（周${day.weekdayLabel}）已学习：${labels || '已打卡'}`;
+}
 
 const chineseGradeSummaries = computed(() =>
   buildChineseGradeSummaries(
@@ -167,7 +191,7 @@ const gradeSummaries = computed(() => {
 
       <section class="activity-strip-card" aria-labelledby="report-activity-heading">
         <div class="activity-strip-head">
-          <h2 id="report-activity-heading" class="activity-strip-title">🗓️ 近 14 天同行足迹</h2>
+          <h2 id="report-activity-heading" class="activity-strip-title">🗓️ 近 14 天四科同行足迹</h2>
           <span class="activity-strip-meta">
             近 14 天活跃 {{ recentActivity.activeDaysCount }}/14 天 · 连续 {{ recentActivity.currentStreak }} 天
           </span>
@@ -178,14 +202,14 @@ const gradeSummaries = computed(() => {
             :key="day.dateKey"
             class="activity-day-cell"
             :class="{ active: day.active, today: day.isToday }"
-            :title="`${day.dateKey}（周${day.weekdayLabel}）${day.active ? '已学习' : '未打卡'}`"
+            :title="formatActivityDayNote(day)"
           >
             <span class="activity-day-dot" aria-hidden="true">{{ day.active ? '✓' : '·' }}</span>
             <span class="activity-day-label" aria-hidden="true">
               {{ day.isToday ? '今天' : day.shortLabel }}
             </span>
             <span class="visually-hidden">
-              {{ day.dateKey }} 星期{{ day.weekdayLabel }} {{ day.active ? '已学习' : '未打卡' }}{{ day.isToday ? '（今天）' : '' }}
+              {{ formatActivityDayNote(day) }}{{ day.isToday ? '（今天）' : '' }}
             </span>
           </li>
         </ol>
@@ -195,12 +219,12 @@ const gradeSummaries = computed(() => {
         <div class="os1-live-pills">
           <strong>🌐 语数外云端同步摘要</strong>
           <span class="os1-live-pill">
-            📖 语文精读：已读 {{ state.chinese.completedStoryIds.length }} / {{ CHINESE_STORIES.length }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条
+            📖 语文精读：已读 {{ validChineseCompletedCount }} / {{ CHINESE_STORIES.length }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条
           </span>
           <span class="os1-live-pill">
             🎧 英语成长岛：{{
               englishSummary?.status === 'connected'
-                ? `${englishSummary.childName} · 近7天任务 ${englishSummary.weekTasks} 次 · 测验达标 ${englishSummary.masteredLessons} 课 · 待巩固 ${englishSummary.dueReviews} 题`
+                ? `${englishSummary.childName} · 4A 达标 ${englishSummary.masteredLessons}/16 · 绘本 ${englishSummary.readerCompletedCount}/${englishSummary.readerTotalCount} · 待巩固 ${englishSummary.dueReviews} 题`
                 : englishSummary?.status === 'loading'
                   ? '正在加载英语进度…'
                   : offlineMode || englishSummary?.status === 'offline'

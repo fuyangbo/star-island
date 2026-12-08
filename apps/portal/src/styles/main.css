@@ -3720,14 +3720,79 @@ body.eye-care .balance-cap-notice {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
-  min-block-size: 36px;
-  padding: 6px 14px;
+  min-height: 44px;
+  min-block-size: 44px;
+  padding: 8px 14px;
   border-radius: var(--radius-pill);
   font-size: 0.84rem;
   font-weight: 800;
   line-height: 1.3;
   white-space: nowrap;
+}
+
+.cn-recite-action.active {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.cn-speaking-para {
+  background: rgba(254, 243, 199, 0.72);
+  border-radius: 12px;
+  padding: 6px 10px;
+  transition: background-color 0.18s ease;
+}
+
+body.eye-care .cn-speaking-para {
+  background: rgba(245, 224, 173, 0.65);
+}
+
+.cn-ruby {
+  ruby-position: over;
+  ruby-align: center;
+}
+
+.cn-ruby rt {
+  font-size: 0.66em;
+  font-weight: 700;
+  color: #2563eb;
+  letter-spacing: 0.02em;
+}
+
+body.eye-care .cn-ruby rt {
+  color: #9a5b13;
+}
+
+.cn-sentence-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cn-sentence-search-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(58, 92, 168, 0.22);
+  background: #ffffff;
+  color: #1e2d48;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.cn-sentence-search-input:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  border-color: #2563eb;
+}
+
+body.eye-care .cn-sentence-search-input {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #34291d;
 }
 
 .cn-recite-toggle {

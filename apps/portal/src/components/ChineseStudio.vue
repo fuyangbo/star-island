@@ -11,6 +11,7 @@ import {
 } from '../data/chineseReading';
 import { GRADE_META } from '../data/levels';
 import {
+  buildRubySegments,
   buildSentenceReciteSegments,
   buildStoryReciteSegments,
   computeChineseJourneyPhases,
@@ -20,10 +21,12 @@ import {
   getSentencesForGrade,
   getStoriesForGrade,
   getWeeklyReadDays,
+  matchesSentenceQuery,
   splitParagraphByEvidence,
   type ReciteSegment
 } from '../engine/chineseProgress';
 import type { ChineseReadingState, GradeLevel } from '../types/game';
+import { createChineseSpeaker } from '../utils/chineseSpeech';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import {
   playCelebrationSound,
@@ -49,6 +52,7 @@ const emit = defineEmits<{
 const sentenceScope = ref<'grade' | 'all'>('grade');
 const activeCategory = ref<SentenceCategory>('全部');
 const onlyFavorites = ref(false);
+const sentenceQuery = ref('');
 
 const gradeStories = computed(() => getStoriesForGrade(props.grade));
 const gradeSentences = computed(() => getSentencesForGrade(props.grade));
@@ -67,8 +71,18 @@ const revealedStoryKeys = ref<Set<string>>(new Set());
 const sentenceReciteMode = ref(false);
 const revealedSentenceKeys = ref<Set<string>>(new Set());
 
+const showRuby = ref(false);
+const speaker = createChineseSpeaker();
+const speechSupported = computed(() => speaker.isSupported());
+const isSpeaking = ref(false);
+const speechSlow = ref(false);
+const speakingParagraphIndex = ref<number | null>(null);
+
 const supportsStoryRecite = computed(
   () => activeStory.value.genre === '古诗' || activeStory.value.genre === '小古文'
+);
+const supportsStoryRuby = computed(
+  () => Boolean(activeStory.value.rubyGloss && Object.keys(activeStory.value.rubyGloss).length > 0)
 );
 const storyReciteRows = computed(() => buildStoryReciteSegments(activeStory.value));
 
@@ -96,7 +110,8 @@ const filteredSentences = computed(() =>
   scopedSentences.value.filter((item) => {
     const matchesCat = activeCategory.value === '全部' || item.cat === activeCategory.value;
     const matchesFav = !onlyFavorites.value || favoriteSet.value.has(item.title);
-    return matchesCat && matchesFav;
+    const matchesSearch = matchesSentenceQuery(item, sentenceQuery.value);
+    return matchesCat && matchesFav && matchesSearch;
   })
 );
 
@@ -220,6 +235,54 @@ function phaseStatusLabel(status: 'complete' | 'active' | 'upcoming'): string {
   return '待开启';
 }
 
+function stopStorySpeech() {
+  speaker.stop();
+  isSpeaking.value = false;
+  speakingParagraphIndex.value = null;
+}
+
+function toggleStorySpeech() {
+  if (!speechSupported.value) return;
+  if (isSpeaking.value) {
+    stopStorySpeech();
+    return;
+  }
+  playTapSound();
+  const started = speaker.speakParagraphs(activeStory.value.paragraphs, {
+    rate: speechSlow.value ? 0.8 : 0.96,
+    onParagraphChange: (idx) => {
+      speakingParagraphIndex.value = idx;
+    },
+    onEnd: () => {
+      isSpeaking.value = false;
+      speakingParagraphIndex.value = null;
+    },
+    onError: () => {
+      isSpeaking.value = false;
+      speakingParagraphIndex.value = null;
+    }
+  });
+  isSpeaking.value = started;
+}
+
+function toggleSpeechSlow() {
+  playTapSound();
+  speechSlow.value = !speechSlow.value;
+  if (isSpeaking.value) {
+    stopStorySpeech();
+    toggleStorySpeech();
+  }
+}
+
+function toggleStoryRuby() {
+  if (!supportsStoryRuby.value) return;
+  playTapSound();
+  showRuby.value = !showRuby.value;
+  if (showRuby.value && storyReciteMode.value) {
+    resetStoryReciteState();
+  }
+}
+
 function resetStoryReciteState() {
   storyReciteMode.value = false;
   revealedStoryKeys.value = new Set();
@@ -295,11 +358,13 @@ function hideAllSentenceBlanks() {
 }
 
 function loadStoryIntoModal(story: ChineseStory) {
+  stopStorySpeech();
   activeStory.value = story;
   noteDraft.value = props.chineseState.storyNotes[story.id] ?? '';
   selectedCheckIndex.value = null;
   showEvidenceHint.value = isStoryCompleted(story.id);
   savedBanner.value = '';
+  showRuby.value = false;
   resetStoryReciteState();
   if (lessonBodyRef.value) {
     lessonBodyRef.value.scrollTop = 0;
@@ -322,10 +387,12 @@ function selectStoryInDialog(story: ChineseStory) {
 }
 
 function onLessonDialogClose() {
+  stopStorySpeech();
   resetStoryReciteState();
 }
 
 function closeStoryLesson() {
+  stopStorySpeech();
   resetStoryReciteState();
   const el = lessonDialogRef.value;
   if (el && el.open) {
@@ -342,10 +409,12 @@ function openSentencesDialog() {
 }
 
 function onSentencesDialogClose() {
+  sentenceQuery.value = '';
   resetSentenceReciteState();
 }
 
 function closeSentencesDialog() {
+  sentenceQuery.value = '';
   resetSentenceReciteState();
   const el = sentencesDialogRef.value;
   if (el && el.open) {
@@ -463,6 +532,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopStorySpeech();
   while (dialogCleanups.length > 0) {
     dialogCleanups.pop()?.();
   }
@@ -611,35 +681,71 @@ onBeforeUnmount(() => {
               <span v-if="activeStory.authorOrSource" class="cn-story-author">{{ activeStory.authorOrSource }}</span>
               <span class="cn-story-summary">{{ activeStory.summary }}</span>
             </div>
-            <div v-if="supportsStoryRecite" class="cn-recite-bar" role="group" aria-label="背诵挖空自测控制">
+            <div v-if="speechSupported || supportsStoryRuby || supportsStoryRecite" class="cn-recite-bar" role="group" aria-label="课文朗读、注音与背诵控制">
+              <template v-if="speechSupported">
+                <button
+                  type="button"
+                  class="cn-recite-toggle cn-speech-btn"
+                  :class="{ active: isSpeaking }"
+                  :aria-pressed="isSpeaking"
+                  @click="toggleStorySpeech"
+                >
+                  {{ isSpeaking ? '⏹ 停止朗读' : '🔊 听范读' }}
+                </button>
+                <button
+                  type="button"
+                  class="cn-recite-action"
+                  :class="{ active: speechSlow }"
+                  :aria-pressed="speechSlow"
+                  @click="toggleSpeechSlow"
+                >
+                  {{ speechSlow ? '🐢 慢速 0.8x（开）' : '🐢 慢速伴读' }}
+                </button>
+              </template>
               <button
+                v-if="supportsStoryRuby"
                 type="button"
                 class="cn-recite-toggle"
-                :class="{ active: storyReciteMode }"
-                :aria-pressed="storyReciteMode"
-                @click="toggleStoryReciteMode"
+                :class="{ active: showRuby }"
+                :aria-pressed="showRuby"
+                @click="toggleStoryRuby"
               >
-                {{ storyReciteMode ? '👁️ 显示全文' : '🙈 背诵挖空自测' }}
+                {{ showRuby ? '🔤 隐藏难字注音' : '🔤 难字注音' }}
               </button>
-              <template v-if="storyReciteMode">
+              <template v-if="supportsStoryRecite">
                 <button
                   type="button"
-                  class="cn-recite-action"
-                  @click="revealAllStoryBlanks"
+                  class="cn-recite-toggle"
+                  :class="{ active: storyReciteMode }"
+                  :aria-pressed="storyReciteMode"
+                  @click="toggleStoryReciteMode"
                 >
-                  全部揭晓
+                  {{ storyReciteMode ? '👁️ 显示全文' : '🙈 背诵挖空自测' }}
                 </button>
-                <button
-                  type="button"
-                  class="cn-recite-action"
-                  @click="hideAllStoryBlanks"
-                >
-                  重新遮住
-                </button>
+                <template v-if="storyReciteMode">
+                  <button
+                    type="button"
+                    class="cn-recite-action"
+                    @click="revealAllStoryBlanks"
+                  >
+                    全部揭晓
+                  </button>
+                  <button
+                    type="button"
+                    class="cn-recite-action"
+                    @click="hideAllStoryBlanks"
+                  >
+                    重新遮住
+                  </button>
+                </template>
               </template>
             </div>
             <template v-if="supportsStoryRecite && storyReciteMode">
-              <p v-for="(row, rowIdx) in storyReciteRows" :key="`${activeStory.id}-recite-${rowIdx}`">
+              <p
+                v-for="(row, rowIdx) in storyReciteRows"
+                :key="`${activeStory.id}-recite-${rowIdx}`"
+                :class="{ 'cn-speaking-para': isSpeaking && speakingParagraphIndex === rowIdx }"
+              >
                 <template v-for="(seg, segIdx) in row" :key="seg.key"><button
                     v-if="seg.masked"
                     type="button"
@@ -652,8 +758,12 @@ onBeforeUnmount(() => {
               </p>
             </template>
             <template v-else>
-              <p v-for="(para, idx) in activeStory.paragraphs" :key="`${activeStory.id}-${idx}`">
-                <template v-for="(part, partIdx) in splitParagraphByEvidence(para, activeStory.evidenceQuote)" :key="partIdx"><mark v-if="part.highlight && highlightEvidence" class="cn-evidence-mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+              <p
+                v-for="(para, idx) in activeStory.paragraphs"
+                :key="`${activeStory.id}-${idx}`"
+                :class="{ 'cn-speaking-para': isSpeaking && speakingParagraphIndex === idx }"
+              >
+                <template v-for="(part, partIdx) in splitParagraphByEvidence(para, activeStory.evidenceQuote)" :key="partIdx"><mark v-if="part.highlight && highlightEvidence" class="cn-evidence-mark"><template v-if="showRuby && activeStory.rubyGloss"><template v-for="(rSeg, rIdx) in buildRubySegments(part.text, activeStory.rubyGloss)" :key="rIdx"><ruby v-if="rSeg.ruby" class="cn-ruby">{{ rSeg.text }}<rp>(</rp><rt>{{ rSeg.ruby }}</rt><rp>)</rp></ruby><template v-else>{{ rSeg.text }}</template></template></template><template v-else>{{ part.text }}</template></mark><template v-else-if="showRuby && activeStory.rubyGloss"><template v-for="(rSeg, rIdx) in buildRubySegments(part.text, activeStory.rubyGloss)" :key="rIdx"><ruby v-if="rSeg.ruby" class="cn-ruby">{{ rSeg.text }}<rp>(</rp><rt>{{ rSeg.ruby }}</rt><rp>)</rp></ruby><template v-else>{{ rSeg.text }}</template></template></template><template v-else>{{ part.text }}</template></template>
               </p>
               <p v-if="highlightEvidence" class="cn-evidence-caption">
                 ✨ 已在文中点亮支持想法的关键依据句
@@ -844,6 +954,26 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <div class="cn-sentence-search-bar">
+            <label for="cn-sentence-search-input" class="visually-hidden">搜索作文金句关键词</label>
+            <input
+              id="cn-sentence-search-input"
+              v-model="sentenceQuery"
+              type="search"
+              class="cn-sentence-search-input"
+              placeholder="🔎 搜索金句关键词（如：月亮、心跳、春风、细节…）"
+              autocomplete="off"
+            />
+            <button
+              v-if="sentenceQuery.trim()"
+              type="button"
+              class="cn-recite-action"
+              @click="sentenceQuery = ''"
+            >
+              清空
+            </button>
+          </div>
+
           <div class="cn-cat-row" role="group" aria-label="作文金句分类">
             <button
               v-for="cat in CHINESE_SENTENCE_CATEGORIES"
@@ -859,13 +989,14 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="filteredSentences.length === 0" class="cn-empty-box">
-            <p v-if="onlyFavorites">当前筛选下还没有收藏金句，点卡片右上角「♡ 收藏」把喜欢的句子装进宝盒吧！</p>
+            <p v-if="sentenceQuery.trim()">未找到包含「{{ sentenceQuery.trim() }}」的金句，换个关键词或切换「全站」试试吧！</p>
+            <p v-else-if="onlyFavorites">当前筛选下还没有收藏金句，点卡片右上角「♡ 收藏」把喜欢的句子装进宝盒吧！</p>
             <p v-else>当前分类暂无金句。</p>
             <button
-              v-if="onlyFavorites"
+              v-if="sentenceQuery.trim() || onlyFavorites"
               type="button"
               class="btn btn-subtle"
-              @click="onlyFavorites = false"
+              @click="sentenceQuery = ''; onlyFavorites = false"
             >
               查看全部金句
             </button>

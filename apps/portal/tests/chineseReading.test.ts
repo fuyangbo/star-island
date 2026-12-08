@@ -8,6 +8,7 @@ import {
   CHINESE_STORIES
 } from '../src/data/chineseReading';
 import {
+  buildRubySegments,
   buildSentenceReciteSegments,
   buildStoryReciteSegments,
   computeChineseJourneyPhases,
@@ -17,6 +18,7 @@ import {
   getSentencesForGrade,
   getStoriesForGrade,
   getWeeklyReadDays,
+  matchesSentenceQuery,
   splitParagraphByEvidence
 } from '../src/engine/chineseProgress';
 
@@ -309,5 +311,39 @@ describe('chineseProgress pure engine', () => {
         }
       }
     }
+  });
+
+  it('builds polyphone-safe ruby segments for all 6 poems and classical texts without losing text', () => {
+    const annotatedStories = CHINESE_STORIES.filter(
+      (s) => s.genre === '古诗' || s.genre === '小古文'
+    );
+    expect(annotatedStories).toHaveLength(6);
+
+    for (const story of annotatedStories) {
+      expect(story.rubyGloss && Object.keys(story.rubyGloss).length).toBeGreaterThanOrEqual(3);
+      let annotatedCount = 0;
+      for (const paragraph of story.paragraphs) {
+        const segs = buildRubySegments(paragraph, story.rubyGloss);
+        expect(segs.map((s) => s.text).join('')).toBe(paragraph);
+        annotatedCount += segs.filter((s) => Boolean(s.ruby)).length;
+      }
+      expect(annotatedCount).toBeGreaterThanOrEqual(2);
+    }
+
+    // 校验《郑人买履》多音字「自度(duó)」与「持度(dù)」区分准确
+    const shoe = CHINESE_STORIES.find((s) => s.id === 'g4-classical-shoe')!;
+    const p0 = buildRubySegments(shoe.paragraphs[0]!, shoe.rubyGloss);
+    const p1 = buildRubySegments(shoe.paragraphs[1]!, shoe.rubyGloss);
+    expect(p0.find((s) => s.text === '自度')?.ruby).toBe('zì duó');
+    expect(p1.find((s) => s.text === '持度')?.ruby).toBe('chí dù');
+  });
+
+  it('matches golden sentences by keyword across title, body, tip, and imitation sample', () => {
+    const sample = CHINESE_SENTENCES[0]!;
+    expect(matchesSentenceQuery(sample, '')).toBe(true);
+    expect(matchesSentenceQuery(sample, '   ')).toBe(true);
+    expect(matchesSentenceQuery(sample, sample.title.slice(0, 2))).toBe(true);
+    expect(matchesSentenceQuery(sample, sample.text.slice(0, 3))).toBe(true);
+    expect(matchesSentenceQuery(sample, '绝对不存在的超级火星词XYZ')).toBe(false);
   });
 });
