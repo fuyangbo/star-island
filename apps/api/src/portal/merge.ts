@@ -8,12 +8,19 @@ export interface PortalLevelCompletion {
   starsEarned: number;
 }
 
+export interface PortalReciteProgress {
+  mastered: number[];
+  total: number;
+  updatedAt?: string;
+}
+
 export interface PortalChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
   favoriteSentences: string[];
   readingDates: string[];
   sentenceImitations?: Record<string, string>;
+  reciteProgress?: Record<string, PortalReciteProgress>;
 }
 
 export interface PortalPreferences {
@@ -74,6 +81,14 @@ const levelCompletionSchema = z
   })
   .strict();
 
+const reciteProgressEntrySchema = z
+  .object({
+    mastered: z.array(z.number().int().min(0).max(200)).max(200),
+    total: z.number().int().min(1).max(200),
+    updatedAt: z.string().trim().min(1).max(40).optional(),
+  })
+  .strict();
+
 const chineseStateSchema = z
   .object({
     completedStoryIds: z.array(safeKeySchema).max(200),
@@ -103,6 +118,13 @@ const chineseStateSchema = z
         if (entries.length > 100) return false;
         return entries.reduce((sum, [, text]) => sum + text.length, 0) <= 20_000;
       }, '仿写作品内容超出上限')
+      .optional(),
+    reciteProgress: z
+      .record(safeKeySchema, reciteProgressEntrySchema)
+      .refine(
+        (items) => Object.keys(items).length <= 100,
+        '背诵进度记录超出上限',
+      )
       .optional(),
   })
   .strict();
@@ -196,6 +218,29 @@ function cloneCompletedLevels(
   return out;
 }
 
+function normalizeReciteEntry(
+  entry: PortalReciteProgress,
+): PortalReciteProgress | null {
+  const total = Math.min(200, Math.max(1, Math.trunc(entry.total)));
+  const seen = new Set<number>();
+  for (const idx of entry.mastered) {
+    if (!Number.isFinite(idx)) continue;
+    const n = Math.trunc(idx);
+    if (n >= 0 && n < total) seen.add(n);
+  }
+  const mastered = [...seen].sort((a, b) => a - b);
+  if (mastered.length === 0) return null;
+  const updatedAt =
+    typeof entry.updatedAt === 'string' && entry.updatedAt.trim()
+      ? entry.updatedAt.trim().slice(0, 40)
+      : undefined;
+  return {
+    mastered,
+    total,
+    ...(updatedAt ? { updatedAt } : {}),
+  };
+}
+
 /**
  * Normalize a validated portal cloud state for consistent storage and comparison.
  */
@@ -222,6 +267,17 @@ export function normalizePortalCloudState(
     }
   }
 
+  const reciteProgress: Record<string, PortalReciteProgress> = {};
+  if (state.chinese.reciteProgress) {
+    for (const [storyId, entry] of Object.entries(state.chinese.reciteProgress)) {
+      if (!isSafeKey(storyId) || !entry) continue;
+      const clean = normalizeReciteEntry(entry);
+      if (clean) {
+        setSafeOwnProperty(reciteProgress, storyId, clean);
+      }
+    }
+  }
+
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
     totalStars: state.totalStars,
@@ -235,6 +291,7 @@ export function normalizePortalCloudState(
       ...(Object.keys(sentenceImitations).length > 0
         ? { sentenceImitations }
         : {}),
+      ...(Object.keys(reciteProgress).length > 0 ? { reciteProgress } : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -347,6 +404,34 @@ export function mergePortalStates(
     }
   }
 
+  const reciteProgress: Record<string, PortalReciteProgress> = {};
+  const reciteKeys = new Set([
+    ...Object.keys(cloud.chinese.reciteProgress ?? {}),
+    ...Object.keys(incoming.chinese.reciteProgress ?? {}),
+  ]);
+  for (const storyId of reciteKeys) {
+    if (!isSafeKey(storyId)) continue;
+    const c = getOwnRecordValue(cloud.chinese.reciteProgress ?? {}, storyId);
+    const i = getOwnRecordValue(incoming.chinese.reciteProgress ?? {}, storyId);
+    if (!c && !i) continue;
+    const total = Math.max(c?.total ?? 1, i?.total ?? 1);
+    const mergedMastered = [...(c?.mastered ?? []), ...(i?.mastered ?? [])];
+    const updatedAt =
+      c?.updatedAt && i?.updatedAt
+        ? c.updatedAt >= i.updatedAt
+          ? c.updatedAt
+          : i.updatedAt
+        : (i?.updatedAt ?? c?.updatedAt);
+    const clean = normalizeReciteEntry({
+      mastered: mergedMastered,
+      total,
+      ...(updatedAt ? { updatedAt } : {}),
+    });
+    if (clean) {
+      setSafeOwnProperty(reciteProgress, storyId, clean);
+    }
+  }
+
   return {
     currentGrade: incoming.currentGrade,
     totalStars,
@@ -360,6 +445,7 @@ export function mergePortalStates(
       ...(Object.keys(sentenceImitations).length > 0
         ? { sentenceImitations }
         : {}),
+      ...(Object.keys(reciteProgress).length > 0 ? { reciteProgress } : {}),
     },
     dailyPlayDates,
     preferences: {

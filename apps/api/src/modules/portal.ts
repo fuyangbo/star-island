@@ -11,6 +11,7 @@ import {
   setSafeOwnProperty,
   type PortalCloudState,
   type PortalLevelCompletion,
+  type PortalReciteProgress,
 } from '../portal/merge.js';
 import {
   id,
@@ -105,6 +106,33 @@ function rowToPortalCloudState(
     }
   }
 
+  const rawRecite = isPlainObject(rawChinese.reciteProgress)
+    ? rawChinese.reciteProgress
+    : {};
+  const reciteProgress: Record<string, PortalReciteProgress> = {};
+  for (const [storyId, val] of Object.entries(rawRecite)) {
+    if (!isSafeKey(storyId) || !isPlainObject(val)) continue;
+    const total =
+      typeof val.total === 'number' && Number.isFinite(val.total)
+        ? Math.min(200, Math.max(1, Math.trunc(val.total)))
+        : 0;
+    if (total <= 0 || !Array.isArray(val.mastered)) continue;
+    const mastered = val.mastered
+      .filter((item): item is number => typeof item === 'number' && Number.isFinite(item))
+      .map((item) => Math.trunc(item))
+      .filter((item) => item >= 0 && item < total);
+    if (mastered.length === 0) continue;
+    const updatedAt =
+      typeof val.updatedAt === 'string' && val.updatedAt.trim()
+        ? val.updatedAt.trim().slice(0, 40)
+        : undefined;
+    setSafeOwnProperty(reciteProgress, storyId, {
+      mastered,
+      total,
+      ...(updatedAt ? { updatedAt } : {}),
+    });
+  }
+
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
 
   return normalizePortalCloudState({
@@ -120,6 +148,7 @@ function rowToPortalCloudState(
       ...(Object.keys(sentenceImitations).length > 0
         ? { sentenceImitations }
         : {}),
+      ...(Object.keys(reciteProgress).length > 0 ? { reciteProgress } : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
     preferences: {
@@ -143,14 +172,98 @@ function toPrismaData(state: PortalCloudState, revision: number, now: Date) {
   };
 }
 
+async function computeUnifiedChildStars(
+  db: PrismaClient,
+  childId: string,
+  familyId: string,
+  fallbackGrade: number,
+) {
+  const [portalRow, englishTaskCount, englishGameDates, mathReviewCorrectCount] =
+    await Promise.all([
+      db.portalState.findUnique({ where: { childId } }),
+      db.englishCompletion.count({ where: { familyId, childId } }),
+      db.englishGameCompletion.findMany({
+        where: { familyId, childId },
+        distinct: ['date'],
+        select: { date: true },
+      }),
+      db.reviewEvent.count({
+        where: {
+          outcome: 'independent_correct',
+          mistakeIdRef: {
+            questionIdRef: {
+              paperIdRef: {
+                childId,
+                childIdRef: { familyId },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+
+  let math = 0;
+  let chinese = 0;
+  if (portalRow) {
+    const parsed = rowToPortalCloudState(portalRow, fallbackGrade);
+    const levelStars = Object.values(parsed.completedLevels).reduce(
+      (sum, rec) => sum + rec.starsEarned,
+      0,
+    );
+    const rawMath = levelStars + parsed.teacherRoundsCompleted * 3;
+    const portalTotal = Math.max(0, Math.trunc(parsed.totalStars));
+    math = Math.min(portalTotal, rawMath);
+    chinese = Math.max(0, portalTotal - math);
+  }
+
+  const english = englishTaskCount * 10 + englishGameDates.length * 10;
+  const mathReview = mathReviewCorrectCount * 5;
+  const total = math + chinese + english + mathReview;
+
+  return {
+    childId,
+    total,
+    bySubject: {
+      math,
+      chinese,
+      english,
+      mathReview,
+    },
+  };
+}
+
 /**
- * Register main portal cloud sync routes (`/api/portal/children/:childId/{state,merge}`).
+ * Register main portal cloud sync routes (`/api/portal/children/:childId/{state,merge,stars}`).
  */
 export async function registerPortalRoutes(
   app: FastifyInstance,
   db: PrismaClient,
   auth: AuthResolver,
 ) {
+  app.get('/api/portal/stars', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const q = parse(z.object({ childId: z.uuid() }), req.query);
+    const access = await requireChildAccess(db, ctx.user.id, q.childId);
+    return computeUnifiedChildStars(
+      db,
+      access.child.id,
+      access.child.familyId,
+      access.child.grade,
+    );
+  });
+
+  app.get('/api/portal/children/:childId/stars', async (req) => {
+    const ctx = await requireAuth(req, auth);
+    const childId = id(req, 'childId');
+    const access = await requireChildAccess(db, ctx.user.id, childId);
+    return computeUnifiedChildStars(
+      db,
+      access.child.id,
+      access.child.familyId,
+      access.child.grade,
+    );
+  });
+
   app.get('/api/portal/children/:childId/state', async (req) => {
     const ctx = await requireAuth(req, auth);
     const childId = id(req, 'childId');

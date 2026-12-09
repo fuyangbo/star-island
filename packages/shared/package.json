@@ -5,6 +5,8 @@
   "exports": {
     ".": "./dist/index.js",
     "./eye-care": "./dist/eyeCare.js",
+    "./read-size": "./dist/readSize.js",
+    "./star-moment": "./dist/starMoment.js",
     "./styles/star-tokens.css": "./styles/star-tokens.css"
   },
   "types": "./dist/index.d.ts",

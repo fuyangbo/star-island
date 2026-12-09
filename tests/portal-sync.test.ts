@@ -985,5 +985,156 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       春天的校园: '春风吹过操场，柳树抽出嫩绿的细芽。',
       雨中奔跑: '细雨打在伞面上，像奏响一首轻快的歌。',
     });
+
+    // v5: chinese.reciteProgress roundtrip (PUT -> GET -> POST /merge union -> GET)
+    const recitePut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: mergeRes.data.revision,
+      state: {
+        ...afterMergeGet.data.state,
+        chinese: {
+          ...afterMergeGet.data.state.chinese,
+          reciteProgress: {
+            'walking-tree': {
+              mastered: [0, 2],
+              total: 4,
+              updatedAt: '2026-12-09',
+            },
+          },
+        },
+      },
+    });
+    expect(recitePut.status).toBe(200);
+    expect(recitePut.data.state.chinese.reciteProgress).toEqual({
+      'walking-tree': { mastered: [0, 2], total: 4, updatedAt: '2026-12-09' },
+    });
+
+    const reciteMerge = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'POST',
+      `/api/portal/children/${child.id}/merge`,
+      {
+        state: {
+          ...recitePut.data.state,
+          completedLevels: {
+            'bal-1': { completedAt: '2026-12-09', attempts: 1, starsEarned: 3 },
+          },
+          totalStars: 7,
+          chinese: {
+            ...recitePut.data.state.chinese,
+            reciteProgress: {
+              'walking-tree': {
+                mastered: [1, 2],
+                total: 4,
+                updatedAt: '2026-12-09',
+              },
+            },
+          },
+        },
+      },
+    );
+    expect(reciteMerge.status).toBe(200);
+    expect(reciteMerge.data.state.chinese.reciteProgress).toEqual({
+      'walking-tree': { mastered: [0, 1, 2], total: 4, updatedAt: '2026-12-09' },
+    });
+
+    // v5: Unified stars ledger across portal (math + chinese) + english + mathReview
+    await env.db.englishCompletion.create({
+      data: {
+        familyId: family.id,
+        childId: child.id,
+        date: '2026-12-09',
+        kind: 'listen',
+        expressions: '',
+      },
+    });
+    await env.db.englishGameCompletion.create({
+      data: {
+        familyId: family.id,
+        childId: child.id,
+        date: '2026-12-09',
+        gameId: 'listen-word',
+        bookId: 'l1-1',
+        level: 'easy',
+      },
+    });
+    await env.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.parent_id', ${dad.id}, true)`;
+      const paper = await tx.paper.create({
+        data: {
+          childId: child.id,
+          title: '四年级单元测',
+        },
+      });
+      const page = await tx.paperPage.create({
+        data: {
+          paperId: paper.id,
+          pageNo: 1,
+          originalFilePath: 'test/page-1.jpg',
+          checksumSha256: 'a'.repeat(64),
+          pixelWidth: 800,
+          pixelHeight: 1000,
+        },
+      });
+      const question = await tx.question.create({
+        data: {
+          paperId: paper.id,
+          pageId: page.id,
+          questionNo: '1',
+          questionKey: 'p0-q1',
+          boundingBox: { x: 0, y: 0, width: 100, height: 100 },
+          stemText: '12 + 18 = ?',
+          reviewDecision: 'confirmed_wrong',
+          confirmedBy: dad.id,
+          confirmedAt: new Date(),
+        },
+      });
+      const mistake = await tx.mistake.create({
+        data: {
+          questionId: question.id,
+          masteryState: 'reviewing',
+        },
+      });
+      await tx.reviewEvent.create({
+        data: {
+          mistakeId: mistake.id,
+          outcome: 'independent_correct',
+          checkedBy: dad.id,
+          idempotencyKey: 'test-stars-rev-1',
+        },
+      });
+    });
+
+    const starsRes = await authedJson<{
+      childId: string;
+      total: number;
+      bySubject: {
+        math: number;
+        chinese: number;
+        english: number;
+        mathReview: number;
+      };
+    }>(session, 'GET', `/api/portal/children/${child.id}/stars`);
+    expect(starsRes.status).toBe(200);
+    expect(starsRes.data).toEqual({
+      childId: child.id,
+      total: 32,
+      bySubject: {
+        math: 3,
+        chinese: 4,
+        english: 20,
+        mathReview: 5,
+      },
+    });
+
+    const starsAliasRes = await authedJson<{ total: number }>(
+      session,
+      'GET',
+      `/api/portal/stars?childId=${child.id}`,
+    );
+    expect(starsAliasRes.status).toBe(200);
+    expect(starsAliasRes.data.total).toBe(32);
   });
 });
