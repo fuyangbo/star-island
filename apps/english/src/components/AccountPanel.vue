@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { Home, Users } from 'lucide-vue-next';
 import { account } from '../account';
 
 const emit = defineEmits<{ selected: [] }>();
@@ -26,12 +27,19 @@ async function handleLogout() {
 
 <template>
   <section class="account-area">
-    <p v-if="!account.ready.value || account.loading.value" class="muted" role="status">
-      正在同步星屿家庭账号…
-    </p>
-    <p v-if="error || account.serviceError.value" class="error-message" role="alert">
-      {{ error || account.serviceError.value }}
-    </p>
+    <div v-if="!account.ready.value || account.loading.value" class="panel async-view-skeleton" role="status" aria-live="polite">
+      <span class="star-sr-only">正在同步星屿家庭账号…</span>
+      <div class="star-skeleton async-skeleton-title" />
+      <div class="star-skeleton async-skeleton-line" />
+    </div>
+    <div v-if="error || account.serviceError.value" class="star-error-state" role="alert">
+      <strong>网络打了个盹，账号信息还没同步好</strong>
+      <p>{{ error || account.serviceError.value }}</p>
+      <div class="star-error-actions">
+        <button type="button" class="button" :disabled="account.loading.value" @click="account.refresh().catch(() => {})">重试</button>
+        <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面"><Home :size="18" aria-hidden="true" /><span>星星桌面</span></a>
+      </div>
+    </div>
 
     <template v-if="account.authenticated.value">
       <div class="account-summary">
@@ -65,9 +73,11 @@ async function handleLogout() {
           </label>
         </div>
 
-        <p v-else class="muted">
-          当前家庭尚未添加孩子档案，请前往星屿学习机主界面的「家庭与账号中心」添加孩子。
-        </p>
+        <div v-else class="star-empty-state">
+          <Users :size="44" class="star-empty-icon" aria-hidden="true" />
+          <p>当前家庭还没有孩子档案，前往星星桌面的「家庭与账号中心」添加后就能开始记录啦。</p>
+          <a class="button" href="/">前往星星桌面添加孩子</a>
+        </div>
 
         <div class="account-actions">
           <button

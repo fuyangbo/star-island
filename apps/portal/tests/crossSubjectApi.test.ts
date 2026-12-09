@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  computeLocalStarsBreakdown,
   fetchEnglishSummary,
   fetchMathSummary,
+  fetchUnifiedStars,
   joinSubjectHash,
   parseTopErrorReasons,
-  resolveEntryAction
+  resolveEntryAction,
+  resolveUnifiedStars
 } from '../src/utils/crossSubjectApi';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -240,5 +243,66 @@ describe('crossSubjectApi & entry routing', () => {
     expect(
       await fetchMathSummary('c1', '小米', 'authenticated', offlineFetcher as unknown as typeof fetch)
     ).toEqual({ status: 'offline' });
+  });
+
+  it('fetches unified stars from /api/portal/children/:childId/stars and degrades cleanly in guest/offline modes', async () => {
+    const skippedFetcher = vi.fn();
+    expect(await fetchUnifiedStars('c1', 'guest', skippedFetcher as unknown as typeof fetch)).toEqual({
+      status: 'guest'
+    });
+    expect(
+      await fetchUnifiedStars('c1', 'offline-cached', skippedFetcher as unknown as typeof fetch)
+    ).toEqual({
+      status: 'offline'
+    });
+    expect(skippedFetcher).not.toHaveBeenCalled();
+
+    const okFetcher = vi.fn(async (url: string) => {
+      if (url === '/api/portal/children/c1/stars') {
+        return jsonResponse({
+          childId: 'c1',
+          total: 42,
+          bySubject: { math: 12, chinese: 5, english: 20, mathReview: 5 }
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const summary = await fetchUnifiedStars('c1', 'authenticated', okFetcher as unknown as typeof fetch);
+    expect(summary).toEqual({
+      status: 'connected',
+      childId: 'c1',
+      total: 42,
+      bySubject: { math: 12, chinese: 5, english: 20, mathReview: 5 }
+    });
+
+    // 本机新增 3 颗语文星但尚未同步完成时，resolveUnifiedStars 立即体现增量
+    const resolvedWithLocalIncrement = resolveUnifiedStars(summary, {
+      totalStars: 20,
+      completedLevels: { 'bal-g4-1': { completedAt: '2026-12-08', attempts: 1, starsEarned: 12 } },
+      teacherRoundsCompleted: 0
+    });
+    expect(resolvedWithLocalIncrement).toEqual({
+      total: 45,
+      bySubject: { math: 12, chinese: 8, english: 20, mathReview: 5 },
+      synced: true
+    });
+
+    // 离线降级时清晰拆分本机数学思维与语文精读星数
+    const localOnly = resolveUnifiedStars({ status: 'offline' }, {
+      totalStars: 11,
+      completedLevels: { 'bal-g4-1': { completedAt: '2026-12-08', attempts: 1, starsEarned: 5 } },
+      teacherRoundsCompleted: 1
+    });
+    expect(computeLocalStarsBreakdown({
+      totalStars: 11,
+      completedLevels: { 'bal-g4-1': { completedAt: '2026-12-08', attempts: 1, starsEarned: 5 } },
+      teacherRoundsCompleted: 1
+    })).toEqual({ math: 8, chinese: 3, english: 0, mathReview: 0 });
+    expect(localOnly).toEqual({
+      total: 11,
+      bySubject: { math: 8, chinese: 3, english: 0, mathReview: 0 },
+      synced: false
+    });
   });
 });

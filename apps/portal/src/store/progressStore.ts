@@ -1,5 +1,6 @@
 import type {
   ChineseReadingState,
+  ChineseReciteProgress,
   GradeLevel,
   StarIslandState,
   SubjectLinks
@@ -49,6 +50,56 @@ export function normalizeSentenceImitations(
     const text = rawValue.trim().slice(0, MAX_SENTENCE_IMITATION_LENGTH);
     if (!text) continue;
     result[key] = text;
+    count += 1;
+  }
+  return count > 0 ? result : undefined;
+}
+
+export const MAX_RECITE_PROGRESS_COUNT = 100;
+export const MAX_RECITE_BLANKS = 200;
+
+function normalizeReciteEntry(raw: unknown): ChineseReciteProgress | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const rawTotal = typeof obj.total === 'number' && Number.isFinite(obj.total)
+    ? Math.min(MAX_RECITE_BLANKS, Math.max(1, Math.trunc(obj.total)))
+    : 0;
+  if (rawTotal <= 0 || !Array.isArray(obj.mastered)) return null;
+  const seen = new Set<number>();
+  for (const item of obj.mastered) {
+    if (typeof item !== 'number' || !Number.isFinite(item)) continue;
+    const idx = Math.trunc(item);
+    if (idx >= 0 && idx < rawTotal) seen.add(idx);
+  }
+  const mastered = [...seen].sort((a, b) => a - b);
+  if (mastered.length === 0) return null;
+  const updatedAt =
+    typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+      ? obj.updatedAt.trim().slice(0, 40)
+      : undefined;
+  return {
+    mastered,
+    total: rawTotal,
+    ...(updatedAt ? { updatedAt } : {})
+  };
+}
+
+/**
+ * 规整背诵自评进度映射：过滤无效键、去重并升序排列已掌握索引；无有效进度时返回 undefined。
+ */
+export function normalizeReciteProgress(
+  raw: unknown
+): Record<string, ChineseReciteProgress> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, ChineseReciteProgress> = {};
+  let count = 0;
+  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= MAX_RECITE_PROGRESS_COUNT) break;
+    const key = cleanImitationKey(rawKey);
+    if (!key) continue;
+    const clean = normalizeReciteEntry(rawVal);
+    if (!clean) continue;
+    result[key] = clean;
     count += 1;
   }
   return count > 0 ? result : undefined;
@@ -294,6 +345,90 @@ export function removeSentenceImitation(
   return { ...state, chinese: nextChinese };
 }
 
+/**
+ * 记录某篇语文古诗/小古文背诵挖空的单句自评结果（记住了 / 再想想）。
+ * - 全部挖空首次全部掌握时，奖励 +2 颗星星，并计入今日阅读与活跃日期。
+ * - 若所有挖空都被重置为未掌握，则移除该篇条目（与云端 schema 保持一致）。
+ */
+export function recordChineseReciteBlank(
+  state: StarIslandState,
+  storyId: string,
+  blankIndex: number,
+  totalBlanks: number,
+  mastered: boolean,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const key = cleanImitationKey(storyId);
+  if (!key || !Number.isFinite(totalBlanks) || !Number.isFinite(blankIndex)) {
+    return state;
+  }
+  const safeTotal = Math.min(MAX_RECITE_BLANKS, Math.max(1, Math.trunc(totalBlanks)));
+  const safeIndex = Math.trunc(blankIndex);
+  if (safeIndex < 0 || safeIndex >= safeTotal) {
+    return state;
+  }
+
+  const currentMap = state.chinese.reciteProgress ?? {};
+  const prevEntry = currentMap[key];
+  const prevMasteredSet = new Set(
+    (prevEntry?.mastered ?? []).filter(
+      (idx) => Number.isFinite(idx) && idx >= 0 && idx < safeTotal
+    )
+  );
+  const wasAllMastered = prevMasteredSet.size >= safeTotal;
+
+  const nextMasteredSet = new Set(prevMasteredSet);
+  if (mastered) {
+    nextMasteredSet.add(safeIndex);
+  } else {
+    nextMasteredSet.delete(safeIndex);
+  }
+  const nextMastered = [...nextMasteredSet].sort((a, b) => a - b);
+
+  const nextMap: Record<string, ChineseReciteProgress> = {};
+  for (const [k, v] of Object.entries(currentMap)) {
+    if (k !== key) nextMap[k] = v;
+  }
+  if (nextMastered.length > 0) {
+    if (!(key in currentMap) && Object.keys(currentMap).length >= MAX_RECITE_PROGRESS_COUNT) {
+      return state;
+    }
+    nextMap[key] = {
+      mastered: nextMastered,
+      total: safeTotal,
+      updatedAt: dateKey.trim().slice(0, 40) || getLocalDateKey()
+    };
+  }
+
+  const nowAllMastered = nextMastered.length >= safeTotal;
+  const starsEarned = nowAllMastered && !wasAllMastered ? 2 : 0;
+
+  const nextChinese: ChineseReadingState = {
+    ...state.chinese,
+    readingDates:
+      mastered && !state.chinese.readingDates.includes(dateKey)
+        ? [...state.chinese.readingDates, dateKey]
+        : state.chinese.readingDates
+  };
+  if (Object.keys(nextMap).length > 0) {
+    nextChinese.reciteProgress = nextMap;
+  } else {
+    delete nextChinese.reciteProgress;
+  }
+
+  const nextDailyDates =
+    mastered && !state.dailyPlayDates.includes(dateKey)
+      ? [...state.dailyPlayDates, dateKey]
+      : state.dailyPlayDates;
+
+  return {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: nextDailyDates,
+    chinese: nextChinese
+  };
+}
+
 export function updateSubjectLinks(
   state: StarIslandState,
   links: Partial<SubjectLinks>
@@ -359,12 +494,14 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     }
   }
   const sentenceImitations = normalizeSentenceImitations(obj.sentenceImitations);
+  const reciteProgress = normalizeReciteProgress(obj.reciteProgress);
   return {
     completedStoryIds,
     storyNotes,
     favoriteSentences,
     readingDates,
-    ...(sentenceImitations ? { sentenceImitations } : {})
+    ...(sentenceImitations ? { sentenceImitations } : {}),
+    ...(reciteProgress ? { reciteProgress } : {})
   };
 }
 
@@ -558,6 +695,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   ).slice(0, 200);
 
   const sentenceImitations = normalizeSentenceImitations(state.chinese.sentenceImitations);
+  const reciteProgress = normalizeReciteProgress(state.chinese.reciteProgress);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -572,7 +710,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       storyNotes,
       favoriteSentences,
       readingDates: dedupeValidDates(state.chinese.readingDates),
-      ...(sentenceImitations ? { sentenceImitations } : {})
+      ...(sentenceImitations ? { sentenceImitations } : {}),
+      ...(reciteProgress ? { reciteProgress } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -589,6 +728,7 @@ export function applyPortalCloudState(
 ): StarIslandState {
   const cleanedName = childNickname ? childNickname.trim().slice(0, 16) : '';
   const cloudImitations = normalizeSentenceImitations(cloud.chinese.sentenceImitations);
+  const cloudRecite = normalizeReciteProgress(cloud.chinese.reciteProgress);
   return {
     ...base,
     version: 1,
@@ -602,7 +742,8 @@ export function applyPortalCloudState(
       storyNotes: { ...cloud.chinese.storyNotes },
       favoriteSentences: [...cloud.chinese.favoriteSentences],
       readingDates: [...cloud.chinese.readingDates],
-      ...(cloudImitations ? { sentenceImitations: cloudImitations } : {})
+      ...(cloudImitations ? { sentenceImitations: cloudImitations } : {}),
+      ...(cloudRecite ? { reciteProgress: cloudRecite } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
     soundEnabled: cloud.preferences.soundEnabled !== false,

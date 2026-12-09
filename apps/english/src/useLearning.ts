@@ -11,7 +11,13 @@ import {
 } from './domain';
 import type { GameId, GameRecord, GameSubmission } from './games';
 import { isChapter } from '../../api/src/english/curriculum.ts';
-import { account, api, RequestError } from './account';
+import {
+  account,
+  api,
+  fetchUnifiedStars,
+  RequestError,
+  type UnifiedStarsSummary
+} from './account';
 import {
   clearLocalVocabBox,
   hasVocabItem,
@@ -50,11 +56,13 @@ export function useLearning() {
   const saving = ref(false);
   const cloudReady = ref(false);
   const cloudStars = ref(0);
+  const unifiedStars = ref<UnifiedStarsSummary | null>(null);
   const vocabBox = ref<EnglishVocabItem[]>([]);
   const vocabSaving = ref(false);
   const vocabSyncNotice = ref('');
 
   let version = 0;
+  let starsVersion = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   const today = computed(
@@ -66,7 +74,29 @@ export function useLearning() {
       }
   );
   const totalStars = computed(() => cloudStars.value);
+  const unifiedStarsLoaded = computed(
+    () => unifiedStars.value !== null && unifiedStars.value.childId === account.child.value?.id
+  );
+  const displayStars = computed(() =>
+    unifiedStarsLoaded.value ? unifiedStars.value!.total : cloudStars.value
+  );
   const totalMinutes = computed(() => tasks.value.reduce((sum, t) => sum + t.minutes, 0));
+
+  async function refreshUnifiedStars(
+    childId = account.child.value?.id
+  ): Promise<UnifiedStarsSummary | null> {
+    const seq = ++starsVersion;
+    if (!account.authenticated.value || !childId) {
+      unifiedStars.value = null;
+      return null;
+    }
+    const summary = await fetchUnifiedStars(childId);
+    if (seq !== starsVersion || account.child.value?.id !== childId) {
+      return null;
+    }
+    unifiedStars.value = summary;
+    return summary;
+  }
 
   function assignCloud(value: CloudState, options: { preserveDirtyVocab?: boolean } = {}) {
     lessonRecords.value = value.lessonRecords ?? [];
@@ -99,6 +129,7 @@ export function useLearning() {
     lessonRecords.value = [];
     gameRecords.value = [];
     cloudStars.value = 0;
+    unifiedStars.value = null;
     vocabBox.value = [];
     vocabSyncNotice.value = '';
     cloudReady.value = false;
@@ -110,9 +141,12 @@ export function useLearning() {
     if (reset) clearState();
     storageError.value = '';
     if (!account.authenticated.value || !selected) {
+      unifiedStars.value = null;
       vocabBox.value = readLocalVocabBox('guest');
       return;
     }
+
+    void refreshUnifiedStars(selected.id);
 
     try {
       const hasDirtyLocal = isVocabBoxDirty(selected.id);
@@ -388,6 +422,10 @@ export function useLearning() {
     records,
     today,
     totalStars,
+    unifiedStars,
+    unifiedStarsLoaded,
+    displayStars,
+    refreshUnifiedStars,
     totalMinutes,
     finish,
     storageError,

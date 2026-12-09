@@ -151,7 +151,7 @@
 }
 
 .cn-stat-body small {
-  font-size: 0.78rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   color: var(--ink-muted);
 }
@@ -171,7 +171,7 @@
 
 .cn-stat-body p {
   margin: 0;
-  font-size: 0.78rem;
+  font-size: var(--star-text-2xs);
   color: var(--ink-muted);
 }
 
@@ -218,7 +218,7 @@
 
 .cn-overline {
   display: block;
-  font-size: 0.7rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   letter-spacing: 0.08em;
   color: var(--ink-muted);
@@ -305,7 +305,7 @@
 }
 
 .cn-task-copy small {
-  font-size: 0.74rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   color: #4f6ce8;
 }
@@ -367,7 +367,7 @@
 }
 
 .cn-phase-top small {
-  font-size: 0.76rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   color: var(--ink-muted);
   flex: 1;
@@ -412,7 +412,7 @@
 }
 
 .cn-phase-foot {
-  font-size: 0.76rem;
+  font-size: var(--star-text-2xs);
   font-weight: 700;
   color: #3657c9;
   margin-top: auto;
@@ -644,7 +644,7 @@
   border-radius: var(--radius-pill);
   background: #eef4ff;
   color: #3657c9;
-  font-size: 0.72rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -673,12 +673,12 @@
   background: #fffdf7;
   border: 1.5px solid rgba(245, 158, 11, 0.28);
   border-radius: 18px;
-  padding: 16px 18px;
+  padding: 18px 22px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-size: 1.02rem;
-  line-height: 1.8;
+  gap: 12px;
+  font-size: var(--star-read-size, 1.125rem);
+  line-height: var(--star-read-leading, 1.9);
   color: var(--ink);
   overflow-wrap: break-word;
   min-width: 0;
@@ -698,7 +698,7 @@
   border-radius: var(--radius-pill);
   background: #fef3c7;
   color: #92400e;
-  font-size: 0.76rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -794,7 +794,7 @@ body.eye-care .cn-speaking-para {
 }
 
 .cn-ruby rt {
-  font-size: 0.66em;
+  font-size: 0.72em;
   font-weight: 700;
   color: var(--star-brand-700);
   letter-spacing: 0.03em;
@@ -1111,7 +1111,7 @@ body.eye-care .cn-sentence-search-input {
   border-radius: var(--radius-pill);
   background: #e0e7ff;
   color: #3730a3;
-  font-size: 0.78rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
 }
 
@@ -1202,7 +1202,7 @@ body.eye-care .cn-sentence-search-input {
   border-radius: var(--radius-pill);
   background: #eef4ff;
   color: #3657c9;
-  font-size: 0.72rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
 }
 
@@ -1244,7 +1244,7 @@ body.eye-care .cn-sentence-search-input {
 }
 
 .cn-imitation-row small {
-  font-size: 0.76rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   color: #3657c9;
 }
@@ -1259,7 +1259,7 @@ body.eye-care .cn-sentence-search-input {
 .cn-phase-status {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 0.72rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -1321,7 +1321,7 @@ body.eye-care .cn-sentence-search-input {
   border-radius: var(--radius-pill);
   background: #eef4ff;
   color: #3657c9;
-  font-size: 0.7rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -1443,6 +1443,15 @@ body.eye-care .cn-sentence-search-input {
   background: #ffffff;
   border: 1px solid rgba(79, 108, 232, 0.18);
   color: #3657c9;
+}
+
+.os1-live-pill.is-skeleton {
+  display: inline-block;
+  width: 148px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
 }
 
 body.eye-care .os1-live-strip.light {
@@ -1627,7 +1636,7 @@ body.eye-care .cn-recite-blank.revealed:hover {
   background: #cfe0c8;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1023px) {
   .cn-stats-row,
   .cn-journey-grid,
   .cn-growth-panel {
@@ -1644,18 +1653,356 @@ body.eye-care .cn-recite-blank.revealed:hover {
   }
 }
 
-@media (max-width: 680px) {
+/* ==========================================================================
+   v5 语文书页阅读器：>=1024 全屏书页（左 240px 目录 + 42em 正文栏）| 600–1023 全屏 sheet | <=599 底部抽屉
+   ========================================================================== */
+.cn-reader-dialog {
+  width: min(1160px, calc(100vw - 32px));
+  max-width: min(1160px, calc(100vw - 32px));
+  height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 32px);
+}
+
+.cn-reader-dialog .cn-lesson-panel {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cn-reader-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cn-toc-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cn-reader-shell {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.cn-reader-shell.toc-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cn-reader-toc {
+  border-right: 1px solid var(--star-border);
+  background: var(--star-surface-soft);
+  padding: 14px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cn-reader-toc-heading {
+  margin: 0 4px 4px;
+  font-size: var(--star-text-xs);
+  font-weight: 800;
+  color: var(--star-ink-muted);
+}
+
+.cn-reader-toc-item {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: var(--star-radius-md);
+  background: var(--star-surface);
+  border: 1px solid var(--star-border);
+  color: var(--star-ink);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cn-reader-toc-item:hover {
+  border-color: var(--star-brand-500);
+}
+
+.cn-reader-toc-item.active {
+  background: linear-gradient(135deg, var(--star-brand-700), var(--star-brand-600));
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.cn-reader-toc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cn-reader-toc-title {
+  font-size: var(--star-text-sm);
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.cn-reader-toc-sub {
+  font-size: var(--star-text-2xs);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.86;
+}
+
+.cn-reader-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cn-reader-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  background: var(--star-surface-glass);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--star-border);
+}
+
+.cn-toolbar-secondary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cn-toolbar-more-btn {
+  display: none;
+}
+
+.cn-size-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--star-surface-soft);
+  border: 1px solid var(--star-border);
+}
+
+.cn-size-btn {
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--star-text-xs);
+  font-weight: 800;
+  color: var(--star-ink-muted);
+}
+
+.cn-size-btn.active {
+  background: var(--star-brand-700);
+  color: #ffffff;
+}
+
+.cn-reader-dialog .cn-lesson-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px 28px;
+}
+
+.cn-reader-column {
+  width: 100%;
+  max-width: 42em;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cn-mobile-story-picker {
+  display: none;
+}
+
+/* 背诵自评进度条与 44px「记住了 / 再想想」操作组 */
+.cn-recite-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--star-surface-soft);
+  border: 1px solid var(--star-border);
+}
+
+.cn-recite-progress-pill {
+  font-family: var(--star-font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--star-text-sm);
+  font-weight: 800;
+  color: var(--star-brand-700);
+}
+
+.cn-recite-progress-pill.is-complete {
+  color: var(--star-subject-chinese);
+}
+
+.cn-recite-blank-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  vertical-align: baseline;
+}
+
+.cn-recite-blank.mastered {
+  background: var(--star-chip-done-bg);
+  border: 1.5px solid var(--star-subject-chinese);
+  color: var(--star-chip-done-ink);
+}
+
+.cn-recite-assess-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline: 4px;
+  text-indent: 0;
+}
+
+.cn-recite-assess-btn {
+  min-height: 44px;
+  min-block-size: 44px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--star-text-xs);
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.cn-recite-assess-btn.is-remembered {
+  background: var(--star-subject-chinese);
+  color: #ffffff;
+}
+
+.cn-recite-assess-btn.is-retry {
+  background: var(--star-surface);
+  border: 1.5px solid var(--star-border);
+  color: var(--star-ink);
+}
+
+@media (min-width: 600px) and (max-width: 1023px) {
+  .cn-reader-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+  }
+
+  .cn-reader-dialog .cn-lesson-panel {
+    border-radius: 0;
+  }
+
+  .cn-toc-toggle-btn,
+  .cn-reader-toc {
+    display: none;
+  }
+
+  .cn-reader-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cn-mobile-story-picker {
+    display: flex;
+  }
+}
+
+@media (max-width: 599px) {
+  .cn-reader-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
+    margin: auto 0 0 0;
+  }
+
+  .cn-reader-dialog .cn-lesson-panel {
+    border-radius: 22px 22px 0 0;
+  }
+
+  .cn-toc-toggle-btn,
+  .cn-reader-toc {
+    display: none;
+  }
+
+  .cn-reader-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cn-mobile-story-picker {
+    display: flex;
+  }
+
+  .cn-reader-toolbar {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+
+  .cn-toolbar-more-btn {
+    display: inline-flex;
+  }
+
+  .cn-toolbar-secondary:not(.is-open) {
+    display: none;
+  }
+
+  .cn-toolbar-secondary.is-open {
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px dashed var(--star-border);
+  }
+
   .cn-lesson-dialog .dialog-head {
     padding: 14px 16px;
   }
 
-  .cn-lesson-dialog .dialog-body {
-    padding: 16px;
+  .cn-lesson-dialog .dialog-body,
+  .cn-reader-dialog .cn-lesson-body {
+    padding: 14px 14px 24px;
   }
 
   .cn-story-paper {
     padding: 14px;
-    font-size: 0.98rem;
+    font-size: var(--star-read-size, 1.125rem);
+    line-height: 2;
+  }
+
+  .cn-story-paper.is-poem p {
+    font-size: calc(var(--star-read-size, 1.125rem) * 1.05);
+    line-height: 2.1;
+  }
+
+  .cn-story-paper p:has(.cn-ruby) {
+    line-height: 2.55;
+  }
+
+  .cn-ruby rt {
+    font-size: 0.72em;
+    line-height: 1.2;
   }
 
   .cn-sentence-toolbar .os2-drawer-tabs {
@@ -1690,6 +2037,15 @@ body.eye-care .cn-recite-blank.revealed:hover {
   .cn-skill-row {
     grid-template-columns: 78px minmax(0, 1fr) 68px;
     gap: 8px;
+  }
+
+  .cn-my-imitation-actions .cn-recite-action,
+  .cn-my-imitation-actions .cn-recite-toggle {
+    flex: 1 1 auto;
+  }
+
+  .cn-next-guide-btn {
+    flex: 1 1 100%;
   }
 }
 
@@ -1834,7 +2190,7 @@ body.eye-care .cn-recite-blank.revealed:hover {
   border-radius: var(--radius-pill);
   background: var(--star-subject-chinese);
   color: #ffffff;
-  font-size: 0.72rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
   white-space: nowrap;
 }
@@ -1902,37 +2258,4 @@ body.eye-care .cn-my-imitation-saved {
 body.eye-care .cn-next-guide {
   background: #f5ebd5;
   border-color: rgba(122, 92, 50, 0.3);
-}
-
-/* ==========================================================================
-   手机（390px）：适度放大古文正文与注音行距，保证 ruby 不挤压相邻行
-   ========================================================================== */
-@media (max-width: 480px) {
-  .cn-story-paper {
-    font-size: 1.1rem;
-    line-height: 2;
-  }
-
-  .cn-story-paper.is-poem p {
-    font-size: 1.16rem;
-    line-height: 2.1;
-  }
-
-  .cn-story-paper p:has(.cn-ruby) {
-    line-height: 2.55;
-  }
-
-  .cn-ruby rt {
-    font-size: 0.62em;
-    line-height: 1.2;
-  }
-
-  .cn-my-imitation-actions .cn-recite-action,
-  .cn-my-imitation-actions .cn-recite-toggle {
-    flex: 1 1 auto;
-  }
-
-  .cn-next-guide-btn {
-    flex: 1 1 100%;
-  }
 }

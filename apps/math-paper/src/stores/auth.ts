@@ -7,6 +7,7 @@ import type {
   UnifiedChild,
 } from '@math/shared';
 import { request, setCsrfToken } from '../api/client';
+import { resetUnifiedStars } from '../composables/useUnifiedStars';
 
 export const ACTIVE_CHILD_KEY = 'star-os:active-child';
 export const CACHED_SESSION_KEY = 'star-os:cached-session';
@@ -129,6 +130,7 @@ export const useAuth = defineStore('auth', () => {
     } finally {
       setCsrfToken('');
       wipeSharedAuthCaches();
+      resetUnifiedStars();
       user.value = null;
       families.value = [];
       children.value = [];

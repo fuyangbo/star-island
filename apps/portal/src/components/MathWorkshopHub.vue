@@ -13,6 +13,7 @@ import TabletIcons from './TabletIcons.vue';
 const props = defineProps<{
   state: StarIslandState;
   activeGrade: GradeLevel;
+  totalStars?: number;
 }>();
 
 const emit = defineEmits<{
@@ -152,11 +153,16 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
       <div class="os2-topbar-left">
         <button
           type="button"
-          class="os2-back-btn"
-          aria-label="返回学习机桌面"
+          class="star-home-btn is-compact-icon"
+          aria-label="回到星星桌面"
           @click="emit('backHome')"
         >
-          ←
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5" />
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+            <path d="M9.5 21v-6.5h5V21" />
+          </svg>
+          <span class="star-home-label">星星桌面</span>
         </button>
 
         <div class="os2-avatar-circle" aria-hidden="true">👧</div>
@@ -188,10 +194,10 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           class="os2-eye-mini"
           :class="{ active: state.soundEnabled }"
           :aria-pressed="state.soundEnabled"
-          aria-label="切换音效"
+          :aria-label="state.soundEnabled ? '音效：开' : '音效：关'"
           @click="emit('toggleSound')"
         >
-          {{ state.soundEnabled ? '🔊' : '🔇' }}
+          <span aria-hidden="true">{{ state.soundEnabled ? '🔊' : '🔇' }}</span>
         </button>
 
         <button
@@ -201,21 +207,21 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           :aria-pressed="state.eyeCareMode"
           @click="emit('toggleEyeCare')"
         >
-          🌿 {{ state.eyeCareMode ? '护眼开' : '护眼' }}
+          <span aria-hidden="true">🌿</span> 护眼
         </button>
 
         <button type="button" class="os2-badge-pill pink" @click="emit('openTeacherMode')">
-          <span class="os2-badge-icon">
+          <span class="os2-badge-icon" aria-hidden="true">
             <TabletIcons name="badge-star" :size="34" />
           </span>
           <span>当小老师 ({{ state.teacherRoundsCompleted }}局)</span>
         </button>
 
-        <button type="button" class="os2-badge-pill gold" @click="emit('openReport')">
-          <span class="os2-badge-icon">
+        <button type="button" class="os2-badge-pill gold" data-star-badge @click="emit('openReport')">
+          <span class="os2-badge-icon" aria-hidden="true">
             <TabletIcons name="badge-parent" :size="34" />
           </span>
-          <span>成长档案 · ⭐{{ state.totalStars }}</span>
+          <span>成长档案 · <span aria-hidden="true">⭐</span>{{ totalStars ?? state.totalStars }}</span>
         </button>
       </div>
     </header>
@@ -382,7 +388,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
                 :class="{ active: activeDrawer === 'balance' }"
                 @click="activeDrawer = 'balance'"
               >
-                ⚖️ 天平 ({{ balanceLevelsForGrade.length }})
+                <span aria-hidden="true">⚖️</span> 天平 ({{ balanceLevelsForGrade.length }})
               </button>
               <button
                 type="button"
@@ -392,7 +398,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
                 :class="{ active: activeDrawer === 'potion' }"
                 @click="activeDrawer = 'potion'"
               >
-                🧪 魔药 ({{ potionLevelsForGrade.length }})
+                <span aria-hidden="true">🧪</span> 魔药 ({{ potionLevelsForGrade.length }})
               </button>
               <button
                 type="button"
@@ -402,7 +408,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
                 :class="{ active: activeDrawer === 'geometry' }"
                 @click="activeDrawer = 'geometry'"
               >
-                📐 空间 ({{ geometryLevelsForGrade.length }})
+                <span aria-hidden="true">📐</span> 空间 ({{ geometryLevelsForGrade.length }})
               </button>
               <button
                 type="button"
@@ -412,12 +418,12 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
                 :class="{ active: activeDrawer === 'logic' }"
                 @click="activeDrawer = 'logic'"
               >
-                🕵️ 逻辑 ({{ logicLevelsForGrade.length }})
+                <span aria-hidden="true">🕵️</span> 逻辑 ({{ logicLevelsForGrade.length }})
               </button>
             </div>
 
             <button type="button" class="os2-parent-mini-link" @click="emit('openParentCorner')">
-              🔒 家长角设置
+              <span aria-hidden="true">🔒</span> 家长角设置
             </button>
           </div>
 

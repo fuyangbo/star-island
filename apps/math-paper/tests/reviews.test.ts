@@ -3,7 +3,14 @@ import { createSSRApp } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StarMomentOptions } from '../../../packages/shared/src/starMoment';
+import App from '../src/App.vue';
 import { useReviewsToday } from '../src/composables/useReviewsToday';
+import {
+  refreshUnifiedStars,
+  resetUnifiedStars,
+  useUnifiedStars,
+} from '../src/composables/useUnifiedStars';
 import Reviews from '../src/pages/Reviews.vue';
 import { useAuth } from '../src/stores/auth';
 
@@ -25,6 +32,7 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
   });
 
   afterEach(() => {
+    resetUnifiedStars();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -310,5 +318,381 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
     expect(html).toContain('一键生成今日到期 A4 重练卷');
     expect(html).toContain('今天休息');
     expect(html).toContain('专注流');
+  });
+
+  it('runs child focus flow without confirm popups, submits parent batch verification once, refreshes unified stars, and triggers StarMoment', async () => {
+    const auth = useAuth();
+    auth.children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.selectedId = 'child-1';
+
+    let dueItems = [
+      {
+        id: 'm-1',
+        dueAt: '2026-12-08T00:00:00.000Z',
+        stage: 0,
+        questionId: 'q-1',
+        questionNo: '1',
+        paperId: 'p-1',
+        title: '第四单元卷',
+        errorReasons: ['计算'],
+        cleanReady: true,
+        stemText: '125 × 8 = ?',
+      },
+      {
+        id: 'm-2',
+        dueAt: '2026-12-08T00:00:00.000Z',
+        stage: 1,
+        questionId: 'q-2',
+        questionNo: '2',
+        paperId: 'p-1',
+        title: '第四单元卷',
+        errorReasons: ['审题'],
+        cleanReady: true,
+        stemText: '小明有 36 颗糖，平均分给 4 人，每人几颗？',
+      },
+      {
+        id: 'm-3',
+        dueAt: '2026-12-08T00:00:00.000Z',
+        stage: 0,
+        questionId: 'q-3',
+        questionNo: '3',
+        paperId: 'p-1',
+        title: '第四单元卷',
+        errorReasons: ['单位'],
+        cleanReady: true,
+        stemText: '2 米 5 厘米 = （ ）厘米',
+      },
+    ];
+
+    const submittedPayloads: Array<{
+      mistakeId: string;
+      outcome: string;
+      idempotencyKey: string;
+    }> = [];
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children: auth.children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/math/reviews/today')) {
+        return new Response(
+          JSON.stringify({
+            items: dueItems,
+            recentActivityDates: ['2026-12-07', '2026-12-08'],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const reviewMatch = /^\/api\/math\/mistakes\/([^/]+)\/reviews$/.exec(url);
+      if (reviewMatch && init?.method === 'POST') {
+        const mistakeId = reviewMatch[1]!;
+        const body = JSON.parse(String(init.body)) as {
+          outcome: string;
+          idempotencyKey: string;
+        };
+        submittedPayloads.push({
+          mistakeId,
+          outcome: body.outcome,
+          idempotencyKey: body.idempotencyKey,
+        });
+        dueItems = dueItems.filter((item) => item.id !== mistakeId);
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/api/portal/children/child-1/stars') {
+        return new Response(
+          JSON.stringify({
+            childId: 'child-1',
+            total: 95,
+            bySubject: {
+              math: 30,
+              chinese: 25,
+              english: 30,
+              mathReview: 10,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const confirmSpy = vi.fn(async () => true);
+    const moments: StarMomentOptions[] = [];
+    const state = useReviewsToday({
+      childMode: true,
+      confirm: confirmSpy,
+      notify: vi.fn(),
+      triggerMoment: (opts) => moments.push(opts),
+    });
+
+    await state.init();
+    expect(state.isChildMode.value).toBe(true);
+    expect(state.childCurrentItem.value?.id).toBe('m-1');
+
+    // 第 1 题：孩子点「我会了」，不弹窗、不立即发请求，自动推进第 2 题
+    state.recordChildChoice(state.childCurrentItem.value!, 'mastered');
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(submittedPayloads).toHaveLength(0);
+    expect(state.childCurrentItem.value?.id).toBe('m-2');
+
+    // 第 2 题：孩子先展开「再看思路」，随后也点「我会了」
+    state.toggleChildHint('m-2');
+    expect(state.isChildHintOpen('m-2')).toBe(true);
+    state.recordChildChoice(state.childCurrentItem.value!, 'mastered');
+    expect(state.isChildHintOpen('m-2')).toBe(false);
+    expect(state.childCurrentItem.value?.id).toBe('m-3');
+
+    // 第 3 题：孩子点「明天再练」，本轮全部作答完成自动进入「请爸爸核验」
+    state.recordChildChoice(state.childCurrentItem.value!, 'later');
+    expect(state.childVerifyPhase.value).toBe(true);
+    expect(state.childBatchQueue.value).toHaveLength(3);
+    expect(state.childBatchSummary.value.masteredCount).toBe(2);
+    expect(state.childBatchSummary.value.estimatedStars).toBe(10);
+
+    // 家长在核验页将第 2 题单点改为「还需提示」，预计星星从 10 更新为 5
+    state.setBatchParentOutcome('m-2', 'needed_help');
+    expect(state.childBatchSummary.value.masteredCount).toBe(1);
+    expect(state.childBatchSummary.value.helpCount).toBe(1);
+    expect(state.childBatchSummary.value.laterCount).toBe(1);
+    expect(state.childBatchSummary.value.estimatedStars).toBe(5);
+
+    // 家长一次性点击「确认核验并计星」
+    const ok = await state.submitChildBatchVerification();
+    expect(ok).toBe(true);
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(submittedPayloads.map((p) => [p.mistakeId, p.outcome])).toEqual([
+      ['m-1', 'independent_correct'],
+      ['m-2', 'needed_help'],
+      ['m-3', 'skipped'],
+    ]);
+
+    // 统一总星已刷新，且触发 task (+5★, total 95) 和 day 抽屉
+    const { unifiedStars } = useUnifiedStars();
+    expect(unifiedStars.value?.total).toBe(95);
+    expect(unifiedStars.value?.bySubject.mathReview).toBe(10);
+
+    const taskMoment = moments.find((m) => m.tier === 'task');
+    expect(taskMoment).toBeDefined();
+    expect(taskMoment?.stars).toBe(5);
+    expect(taskMoment?.totalStars).toBe(95);
+
+    const dayMoment = moments.find((m) => m.tier === 'day');
+    expect(dayMoment).toBeDefined();
+    expect(dayMoment?.stars).toBe(5);
+    expect(state.allCompleted.value).toBe(true);
+  });
+
+  it('preserves remaining batch items and idempotency keys when a mid-batch request fails', async () => {
+    const auth = useAuth();
+    auth.children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.selectedId = 'child-1';
+
+    let dueItems = [
+      {
+        id: 'm-a',
+        dueAt: '2026-12-08T00:00:00.000Z',
+        stage: 0,
+        questionId: 'q-a',
+        questionNo: '1',
+        paperId: 'p-1',
+        title: '期中卷',
+        errorReasons: ['计算'],
+        cleanReady: true,
+        stemText: '1 + 1 = ?',
+      },
+      {
+        id: 'm-b',
+        dueAt: '2026-12-08T00:00:00.000Z',
+        stage: 0,
+        questionId: 'q-b',
+        questionNo: '2',
+        paperId: 'p-1',
+        title: '期中卷',
+        errorReasons: ['计算'],
+        cleanReady: true,
+        stemText: '2 + 2 = ?',
+      },
+    ];
+
+    let failSecondOnce = true;
+    const secondKeys: string[] = [];
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children: auth.children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/math/reviews/today')) {
+        return new Response(JSON.stringify({ items: dueItems }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/api/math/mistakes/m-a/reviews' && init?.method === 'POST') {
+        dueItems = dueItems.filter((item) => item.id !== 'm-a');
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/api/math/mistakes/m-b/reviews' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { idempotencyKey: string };
+        secondKeys.push(body.idempotencyKey);
+        if (failSecondOnce) {
+          failSecondOnce = false;
+          return new Response(JSON.stringify({ message: '网络抖动' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        dueItems = dueItems.filter((item) => item.id !== 'm-b');
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/api/portal/children/child-1/stars') {
+        return new Response(
+          JSON.stringify({
+            childId: 'child-1',
+            total: 10,
+            bySubject: { math: 0, chinese: 0, english: 0, mathReview: 10 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const state = useReviewsToday({
+      childMode: true,
+      notify: vi.fn(),
+      triggerMoment: vi.fn(),
+    });
+    await state.init();
+    state.recordChildChoice(state.childCurrentItem.value!, 'mastered');
+    state.recordChildChoice(state.childCurrentItem.value!, 'mastered');
+
+    // 第一次提交：m-a 成功，m-b 失败；队列只剩 m-b
+    expect(await state.submitChildBatchVerification()).toBe(false);
+    expect(state.childBatchQueue.value.map((e) => e.item.id)).toEqual(['m-b']);
+    expect(state.error.value).toContain('网络抖动');
+
+    // 再次点击提交：仅重发 m-b 且复用同一个 idempotencyKey
+    expect(await state.submitChildBatchVerification()).toBe(true);
+    expect(secondKeys).toHaveLength(2);
+    expect(secondKeys[0]).toBe(secondKeys[1]);
+    expect(state.childBatchQueue.value).toHaveLength(0);
+  });
+
+  it('renders child focus shell in App.vue and child challenge page via SSR without parent controls', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuth();
+    auth.selectedId = 'child-1';
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            childId: 'child-1',
+            total: 42,
+            bySubject: { math: 10, chinese: 12, english: 15, mathReview: 5 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    await refreshUnifiedStars('child-1');
+
+    // 1. 孩子专注模式：#/reviews/today?mode=child
+    const childRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: Reviews },
+        { path: '/mistakes', component: Reviews },
+        { path: '/reviews/today', component: Reviews },
+        { path: '/print', component: Reviews },
+        { path: '/settings', component: Reviews },
+      ],
+    });
+    await childRouter.push('/reviews/today?mode=child');
+    await childRouter.isReady();
+
+    const childApp = createSSRApp(App);
+    childApp.use(pinia);
+    childApp.use(childRouter);
+    const childHtml = await renderToString(childApp);
+
+    expect(childHtml).toContain('is-child-focus');
+    expect(childHtml).toContain('star-home-btn is-compact-icon');
+    expect(childHtml).toContain('星星桌面');
+    expect(childHtml).toContain('今天的错题挑战');
+    expect(childHtml).toContain('data-star-badge');
+    expect(childHtml).toContain('>42<');
+    expect(childHtml).toContain('<span aria-hidden="true">🌿</span>护眼');
+    expect(childHtml).not.toContain('os-portal-back');
+    expect(childHtml).not.toContain('class="sidebar"');
+    expect(childHtml).not.toContain('class="bottom-nav"');
+    expect(childHtml).not.toContain('退出登录');
+    expect(childHtml).not.toContain('一键生成今日到期 A4 重练卷');
+
+    // 2. 家长工作台模式：#/reviews/today（无 mode=child）
+    const parentRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: Reviews },
+        { path: '/mistakes', component: Reviews },
+        { path: '/reviews/today', component: Reviews },
+        { path: '/print', component: Reviews },
+        { path: '/settings', component: Reviews },
+      ],
+    });
+    await parentRouter.push('/reviews/today');
+    await parentRouter.isReady();
+
+    const parentApp = createSSRApp(App);
+    parentApp.use(pinia);
+    parentApp.use(parentRouter);
+    const parentHtml = await renderToString(parentApp);
+
+    expect(parentHtml).not.toContain('is-child-focus');
+    expect(parentHtml).toContain('class="sidebar"');
+    expect(parentHtml).toContain('class="bottom-nav"');
+    expect(parentHtml).toContain('退出登录');
+    expect(parentHtml).not.toContain('os-portal-back');
+    // 全应用仅保留顶栏一处星星桌面回家按钮
+    expect(parentHtml.match(/class="star-home-btn/g)?.length).toBe(1);
   });
 });

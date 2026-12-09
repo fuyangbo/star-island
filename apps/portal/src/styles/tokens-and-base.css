@@ -11,14 +11,14 @@
     radial-gradient(circle at 86% 8%, rgba(147, 214, 255, 0.42), transparent 36%),
     linear-gradient(180deg, #cbe8ff 0%, #b7dfff 55%, #c4e5ff 100%);
 
-  --surface: #ffffff;
-  --surface-glass: rgba(255, 255, 255, 0.88);
-  --surface-soft: #f5f9ff;
-  --ink: #1e2d48;
-  --ink-muted: #5a6d8a;
-  --border-soft: rgba(58, 92, 168, 0.12);
-  --shadow-card: 0 12px 28px rgba(45, 92, 185, 0.11);
-  --shadow-hover: 0 18px 36px rgba(45, 92, 185, 0.17);
+  --surface: var(--star-surface);
+  --surface-glass: var(--star-surface-glass);
+  --surface-soft: var(--star-surface-soft);
+  --ink: var(--star-ink);
+  --ink-muted: var(--star-ink-muted);
+  --border-soft: var(--star-border);
+  --shadow-card: var(--star-shadow-md);
+  --shadow-hover: var(--star-shadow-lg);
 
   --rail-bg: rgba(215, 224, 248, 0.78);
 
@@ -43,7 +43,7 @@
   --target-size: var(--star-target-min, 44px);
 }
 
-/* 护眼柔光纸张模式：夜间降低蓝光刺激，同时保留学习机清晰层次 */
+/* 护眼柔光纸张模式：表面/文字/阴影统一由 star-tokens.css 驱动，此处仅保留学习机桌面底纹 */
 body.eye-care {
   --os-home-bg:
     radial-gradient(circle at 12% 14%, rgba(240, 214, 162, 0.34), transparent 40%),
@@ -51,13 +51,6 @@ body.eye-care {
   --os-study-bg:
     radial-gradient(circle at 14% 12%, rgba(255, 248, 228, 0.5), transparent 36%),
     linear-gradient(180deg, #eee4cc 0%, #e7dcc0 60%, #efe5ce 100%);
-  --surface: #fcf7eb;
-  --surface-glass: rgba(252, 247, 235, 0.92);
-  --surface-soft: #f4ebd7;
-  --ink: #34291d;
-  --ink-muted: #6c5d49;
-  --border-soft: rgba(122, 92, 50, 0.16);
-  --shadow-card: 0 10px 24px rgba(120, 92, 52, 0.1);
   --rail-bg: rgba(227, 216, 192, 0.84);
 }
 
@@ -67,7 +60,7 @@ body.eye-care {
   box-sizing: border-box;
 }
 
-@media (min-width: 1021px) {
+@media (min-width: 1024px) {
   html {
     scrollbar-gutter: stable;
   }

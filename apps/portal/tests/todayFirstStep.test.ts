@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildTodayFirstStep,
+  buildTodayOptionalTasks,
   buildWeeklyGrowthSummary,
   getLocalWeekRange,
   mapErrorReasonToWorkshop,
@@ -69,23 +70,50 @@ describe('错因 → 数学思维工坊映射', () => {
 });
 
 describe('「今日第一步」唯一主行动优先级', () => {
-  it('① 到期数学错题优先，并跳到今日复习路由；高频错因作为副提示', () => {
+  it('① 到期数学错题优先，并跳到孩子专注复习路由；高频错因作为副提示', () => {
     const step = buildTodayFirstStep({
       ...baseInput,
       dueMathReviews: 3,
+      dueEnglishReviews: 8,
       topErrorReasons: [{ reason: '计算', count: 4 }]
     });
     expect(step.kind).toBe('math-review');
+    expect(step.dedupeKey).toBe('math-review');
     expect(step.title).toContain('3 道');
     expect(step.detail).toContain('魔药拆拼台');
     expect(step.target).toEqual({
       type: 'submodule',
-      href: '/math-paper/#/reviews/today',
+      href: '/math-paper/#/reviews/today?mode=child',
       label: '数学今日错题复习'
     });
   });
 
-  it('② 没有到期错题时，高频错因靶向对应工坊的第一个未通关关卡', () => {
+  it('② 无数学到期错题且英语待巩固 >= 5 时，优先推荐英语成长岛（高于错因工坊）', () => {
+    const step = buildTodayFirstStep({
+      ...baseInput,
+      dueEnglishReviews: 5,
+      englishHref: '/english/',
+      topErrorReasons: [{ reason: '计算', count: 4 }]
+    });
+    expect(step.kind).toBe('english-review');
+    expect(step.dedupeKey).toBe('english-review');
+    expect(step.title).toContain('5 道');
+    expect(step.target).toEqual({
+      type: 'submodule',
+      href: '/english/',
+      label: '英语成长岛'
+    });
+
+    // 英语待巩固 < 5 时不抢占第一步，回落到高频错因工坊
+    const belowThreshold = buildTodayFirstStep({
+      ...baseInput,
+      dueEnglishReviews: 4,
+      topErrorReasons: [{ reason: '计算', count: 4 }]
+    });
+    expect(belowThreshold.kind).toBe('error-reason-workshop');
+  });
+
+  it('③ 没有到期错题与英语高待巩固时，高频错因靶向对应工坊的第一个未通关关卡', () => {
     const [first, second] = POTION_CATALOG.filter((l) => l.grade === 4);
     const step = buildTodayFirstStep({
       ...baseInput,
@@ -93,6 +121,7 @@ describe('「今日第一步」唯一主行动优先级', () => {
       topErrorReasons: [{ reason: '计算', count: 4 }]
     });
     expect(step.kind).toBe('error-reason-workshop');
+    expect(step.dedupeKey).toBe(`math:${second!.id}`);
     expect(step.target).toEqual({
       type: 'math-level',
       workshopId: 'potion',
@@ -100,7 +129,7 @@ describe('「今日第一步」唯一主行动优先级', () => {
     });
   });
 
-  it('② 靶向工坊本年级全部通关时回到第一关复习', () => {
+  it('③ 靶向工坊本年级全部通关时回到第一关复习', () => {
     const levels = BALANCE_CATALOG.filter((l) => l.grade === 4);
     const step = buildTodayFirstStep({
       ...baseInput,
@@ -114,21 +143,23 @@ describe('「今日第一步」唯一主行动优先级', () => {
     });
   });
 
-  it('③ 无错题无错因且今天没读语文时，推荐未完成的语文精读', () => {
+  it('④ 无错题无错因且今天没读语文时，推荐未完成的语文精读', () => {
     const story = getCatalogStoriesForGrade(4)[0]!;
     const step = buildTodayFirstStep(baseInput);
     expect(step.kind).toBe('chinese-reading');
+    expect(step.dedupeKey).toBe(`chinese:${story.id}`);
     expect(step.target).toEqual({ type: 'chinese-story', storyId: story.id });
     expect(step.title).toContain(story.title);
   });
 
-  it('④ 今天已经读过语文，则推荐数学关卡', () => {
+  it('⑤ 今天已经读过语文，则推荐数学关卡', () => {
     const step = buildTodayFirstStep({ ...baseInput, readingDates: ['2026-12-08'] });
     expect(step.kind).toBe('math-level');
+    expect(step.dedupeKey).toBe('math:bal-g4-1');
     expect(step.target).toMatchObject({ type: 'math-level', workshopId: 'balance', levelId: 'bal-g4-1' });
   });
 
-  it('④ 本年级语文精读全部完成时同样回落到数学关卡', () => {
+  it('⑤ 本年级语文精读全部完成时同样回落到数学关卡', () => {
     const step = buildTodayFirstStep({
       ...baseInput,
       completedStoryIds: getCatalogStoriesForGrade(4).map((s) => s.id)
@@ -136,9 +167,51 @@ describe('「今日第一步」唯一主行动优先级', () => {
     expect(step.kind).toBe('math-level');
   });
 
-  it('非法 / 负数到期题数不会误触发错题复习', () => {
-    expect(buildTodayFirstStep({ ...baseInput, dueMathReviews: -2 }).kind).not.toBe('math-review');
-    expect(buildTodayFirstStep({ ...baseInput, dueMathReviews: Number.NaN }).kind).not.toBe('math-review');
+  it('非法 / 负数到期题数不会误触发错题复习或英语优先', () => {
+    expect(buildTodayFirstStep({ ...baseInput, dueMathReviews: -2, dueEnglishReviews: -9 }).kind).not.toBe('math-review');
+    expect(buildTodayFirstStep({ ...baseInput, dueMathReviews: Number.NaN, dueEnglishReviews: Number.NaN }).kind).toBe('chinese-reading');
+  });
+
+  it('「今天还可以」清单自动排除与「今日第一步」相同目标（dedupeKey）并最多返回 3 项', () => {
+    const storyStep = buildTodayFirstStep(baseInput);
+    expect(storyStep.kind).toBe('chinese-reading');
+    const listWhenStoryFirst = buildTodayOptionalTasks({
+      grade: 4,
+      completedLevels: {},
+      completedStoryIds: [],
+      readingDates: [],
+      dueMathReviews: 0,
+      mathConnected: true,
+      pendingMathPapers: 1,
+      englishConnected: true,
+      dueEnglishReviews: 2,
+      englishHref: '/english/',
+      mathMistakesHref: '/math-paper/',
+      firstStepDedupeKey: storyStep.dedupeKey,
+      todayKey: '2026-12-08'
+    });
+    expect(listWhenStoryFirst.length).toBeLessThanOrEqual(3);
+    expect(listWhenStoryFirst.some((item) => item.dedupeKey === storyStep.dedupeKey)).toBe(false);
+
+    const engStep = buildTodayFirstStep({ ...baseInput, dueEnglishReviews: 6 });
+    expect(engStep.kind).toBe('english-review');
+    const listWhenEnglishFirst = buildTodayOptionalTasks({
+      grade: 4,
+      completedLevels: { 'bal-g4-1': doneRecord('2026-12-08') },
+      completedStoryIds: [],
+      readingDates: [],
+      dueMathReviews: 0,
+      mathConnected: false,
+      englishConnected: true,
+      dueEnglishReviews: 6,
+      englishHref: '/english/',
+      mathMistakesHref: '/math-paper/',
+      firstStepDedupeKey: engStep.dedupeKey,
+      todayKey: '2026-12-08'
+    });
+    expect(listWhenEnglishFirst.some((item) => item.dedupeKey === 'english-review')).toBe(false);
+    expect(listWhenEnglishFirst.find((item) => item.id === 'opt-math')?.doneToday).toBe(true);
+    expect(listWhenEnglishFirst.find((item) => item.id === 'opt-chinese')?.doneToday).toBe(false);
   });
 });
 

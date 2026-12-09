@@ -8,6 +8,7 @@ const props = defineProps<{
   state: StarIslandState;
   activeGrade: GradeLevel;
   stageTitle: string;
+  totalStars?: number;
 }>();
 
 const emit = defineEmits<{
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 }>();
 
 const gradeLabel = computed(() => GRADE_META[props.activeGrade].label);
+const displayStars = computed(() => props.totalStars ?? props.state.totalStars);
 </script>
 
 <template>
@@ -26,19 +28,24 @@ const gradeLabel = computed(() => GRADE_META[props.activeGrade].label);
     <div class="os2-topbar-left">
       <button
         type="button"
-        class="os2-back-btn orange"
-        aria-label="返回数学思维工坊"
-        @click="emit('backMath')"
+        class="star-home-btn is-compact-icon"
+        aria-label="回到星星桌面"
+        @click="emit('backHome')"
       >
-        ←
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5" />
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+          <path d="M9.5 21v-6.5h5V21" />
+        </svg>
+        <span class="star-home-label">星星桌面</span>
       </button>
 
       <button
         type="button"
-        class="os2-home-chip"
-        @click="emit('backHome')"
+        class="star-back-btn"
+        @click="emit('backMath')"
       >
-        🏠 桌面
+        <span aria-hidden="true">‹</span> 返回工坊
       </button>
 
       <div class="os2-course-pill static">
@@ -52,10 +59,10 @@ const gradeLabel = computed(() => GRADE_META[props.activeGrade].label);
         class="os2-eye-mini"
         :class="{ active: state.soundEnabled }"
         :aria-pressed="state.soundEnabled"
-        aria-label="切换音效"
+        :aria-label="state.soundEnabled ? '音效：开' : '音效：关'"
         @click="emit('toggleSound')"
       >
-        {{ state.soundEnabled ? '🔊' : '🔇' }}
+        <span aria-hidden="true">{{ state.soundEnabled ? '🔊' : '🔇' }}</span>
       </button>
 
       <button
@@ -65,18 +72,18 @@ const gradeLabel = computed(() => GRADE_META[props.activeGrade].label);
         :aria-pressed="state.eyeCareMode"
         @click="emit('toggleEyeCare')"
       >
-        🌿 {{ state.eyeCareMode ? '护眼开' : '护眼' }}
+        <span aria-hidden="true">🌿</span> 护眼
       </button>
 
-      <span class="os2-badge-pill pink static-pill">
-        <span class="os2-badge-icon">
+      <span class="os2-badge-pill pink static-pill" data-star-badge>
+        <span class="os2-badge-icon" aria-hidden="true">
           <TabletIcons name="badge-star" :size="32" />
         </span>
-        <span>⭐ {{ state.totalStars }} 颗星</span>
+        <span><span aria-hidden="true">⭐</span> {{ displayStars }} 颗星</span>
       </span>
 
       <button type="button" class="os2-badge-pill gold" @click="emit('openParentCorner')">
-        <span class="os2-badge-icon">
+        <span class="os2-badge-icon" aria-hidden="true">
           <TabletIcons name="badge-parent" :size="32" />
         </span>
         <span>家长角</span>

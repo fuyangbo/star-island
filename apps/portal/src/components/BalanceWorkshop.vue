@@ -19,6 +19,7 @@ import {
   playSoftNudgeSound,
   playTapSound
 } from '../utils/soundEngine';
+import { triggerStarMoment } from '../../../../packages/shared/src/starMoment';
 import ParentHintCard from './ParentHintCard.vue';
 
 const props = defineProps<{
@@ -26,6 +27,7 @@ const props = defineProps<{
   levelIndex: number;
   totalInGrade: number;
   isCompleted: boolean;
+  totalStars?: number;
 }>();
 
 const emit = defineEmits<{
@@ -156,8 +158,15 @@ const isSolved = computed(() => {
 watch(isSolved, (solved) => {
   if (solved && !hasReportedComplete.value) {
     hasReportedComplete.value = true;
+    const earned = props.isCompleted ? 0 : props.level.stars;
     playCelebrationSound();
     emit('complete', props.level.id, props.level.stars);
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: props.totalStars !== undefined ? props.totalStars + earned : undefined,
+      message: '天平稳稳平衡，思路很清楚'
+    });
   }
 });
 

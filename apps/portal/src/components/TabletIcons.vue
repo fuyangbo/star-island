@@ -14,6 +14,7 @@ export type TabletIconName =
   | 'dock-teacher'
   | 'dock-chinese'
   | 'dock-english'
+  | 'dock-mistakes'
   | 'dock-report'
   | 'badge-star'
   | 'badge-parent';
@@ -427,7 +428,7 @@ defineProps<{
     <path d="M18 11 V18 M14.5 14.5 H21.5" stroke="#5b73f5" stroke-width="2.4" stroke-linecap="round" />
   </svg>
 
-  <!-- 9. 底部 Dock 图标：数学 / 小老师 / 语文 / 英语 / 成长 -->
+  <!-- 9. 底部 Dock 图标：数学 / 小老师 / 语文 / 英语 / 错题本 / 成长（支持护眼模式下 --star-dock-icon-fg 自动切深墨色） -->
   <svg
     v-else-if="name === 'dock-math'"
     :width="size ?? 44"
@@ -436,13 +437,13 @@ defineProps<{
     fill="none"
     aria-hidden="true"
   >
-    <circle cx="24" cy="24" r="19" fill="#ffffff" opacity="0.24" />
-    <rect x="10" y="18" width="28" height="4" rx="2" fill="#ffffff" />
-    <rect x="22" y="18" width="4" height="17" rx="2" fill="#ffffff" />
-    <rect x="15" y="33" width="18" height="4" rx="2" fill="#ffffff" />
-    <path d="M12 22 L8 31 H18 Z" fill="#fef08a" />
-    <path d="M36 22 L30 31 H40 Z" fill="#bbf7d0" />
-    <circle cx="24" cy="20" r="4" fill="#ffedd5" />
+    <circle cx="24" cy="24" r="19" fill="var(--star-dock-icon-fg, #ffffff)" opacity="0.2" />
+    <rect x="10" y="18" width="28" height="4" rx="2" fill="var(--star-dock-icon-fg, #ffffff)" />
+    <rect x="22" y="18" width="4" height="17" rx="2" fill="var(--star-dock-icon-fg, #ffffff)" />
+    <rect x="15" y="33" width="18" height="4" rx="2" fill="var(--star-dock-icon-fg, #ffffff)" />
+    <path d="M12 22 L8 31 H18 Z" fill="#fef08a" stroke="var(--star-dock-icon-fg, transparent)" stroke-width="1.2" />
+    <path d="M36 22 L30 31 H40 Z" fill="#bbf7d0" stroke="var(--star-dock-icon-fg, transparent)" stroke-width="1.2" />
+    <circle cx="24" cy="20" r="4" fill="#ffedd5" stroke="var(--star-dock-icon-fg, transparent)" stroke-width="1.2" />
   </svg>
 
   <svg
@@ -453,7 +454,7 @@ defineProps<{
     fill="none"
     aria-hidden="true"
   >
-    <rect x="11" y="10" width="26" height="28" rx="7" fill="#ffffff" opacity="0.95" />
+    <rect x="11" y="10" width="26" height="28" rx="7" fill="var(--star-dock-icon-fg, #ffffff)" opacity="0.95" />
     <rect x="18" y="7" width="12" height="6" rx="3" fill="#fde68a" />
     <path d="M17 21 L21 25 L31 16" stroke="#7c3aed" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
     <rect x="16" y="30" width="16" height="3.2" rx="1.6" fill="#c4b5fd" />
@@ -467,12 +468,18 @@ defineProps<{
     fill="none"
     aria-hidden="true"
   >
-    <path d="M9 14 Q16 11 24 16 Q32 11 39 14 V35 Q32 32 24 37 Q16 32 9 35 Z" fill="#ffffff" opacity="0.96" />
-    <path d="M24 16 V36" stroke="#10b981" stroke-width="2.2" />
-    <rect x="13" y="21" width="7" height="2.6" rx="1.3" fill="#34d399" />
-    <rect x="13" y="26" width="7" height="2.6" rx="1.3" fill="#34d399" />
-    <rect x="28" y="21" width="7" height="2.6" rx="1.3" fill="#34d399" />
-    <rect x="28" y="26" width="7" height="2.6" rx="1.3" fill="#34d399" />
+    <path
+      d="M9 14 Q16 11 24 16 Q32 11 39 14 V35 Q32 32 24 37 Q16 32 9 35 Z"
+      fill="none"
+      stroke="var(--star-dock-icon-fg, #ffffff)"
+      stroke-width="2.6"
+      stroke-linejoin="round"
+    />
+    <path d="M24 16 V36" stroke="var(--star-dock-icon-fg, #ffffff)" stroke-width="2.2" />
+    <rect x="13" y="21" width="7" height="2.6" rx="1.3" fill="var(--star-dock-icon-fg, #ffffff)" />
+    <rect x="13" y="26" width="7" height="2.6" rx="1.3" fill="var(--star-dock-icon-fg, #ffffff)" />
+    <rect x="28" y="21" width="7" height="2.6" rx="1.3" fill="var(--star-dock-icon-fg, #ffffff)" />
+    <rect x="28" y="26" width="7" height="2.6" rx="1.3" fill="var(--star-dock-icon-fg, #ffffff)" />
   </svg>
 
   <svg
@@ -483,11 +490,43 @@ defineProps<{
     fill="none"
     aria-hidden="true"
   >
-    <path d="M12 26 C12 15 36 15 36 26" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
-    <rect x="9" y="23" width="7" height="13" rx="3.5" fill="#ffffff" />
-    <rect x="32" y="23" width="7" height="13" rx="3.5" fill="#ffffff" />
-    <circle cx="24" cy="29" r="7" fill="#fef08a" />
-    <text x="24" y="32.5" text-anchor="middle" fill="#e11d48" font-size="9" font-weight="900">En</text>
+    <path d="M12 26 C12 15 36 15 36 26" stroke="var(--star-dock-icon-fg, #ffffff)" stroke-width="4" stroke-linecap="round" />
+    <rect x="9" y="23" width="7" height="13" rx="3.5" fill="var(--star-dock-icon-fg, #ffffff)" />
+    <rect x="32" y="23" width="7" height="13" rx="3.5" fill="var(--star-dock-icon-fg, #ffffff)" />
+    <circle cx="24" cy="29" r="7" fill="#fef08a" stroke="var(--star-dock-icon-fg, transparent)" stroke-width="1.2" />
+    <text x="24" y="32.5" text-anchor="middle" fill="#9c3b52" font-size="9" font-weight="900">En</text>
+  </svg>
+
+  <!-- 专用错题本图标：错题活页夹 + 订正勾 + 书签 -->
+  <svg
+    v-else-if="name === 'dock-mistakes'"
+    :width="size ?? 44"
+    :height="size ?? 44"
+    viewBox="0 0 48 48"
+    fill="none"
+    aria-hidden="true"
+  >
+    <rect
+      x="11"
+      y="9"
+      width="26"
+      height="30"
+      rx="6"
+      fill="none"
+      stroke="var(--star-dock-icon-fg, #ffffff)"
+      stroke-width="2.6"
+    />
+    <path d="M16 9 V39" stroke="var(--star-dock-icon-fg, #ffffff)" stroke-width="2.2" opacity="0.7" />
+    <path d="M21 18 H32" stroke="var(--star-dock-icon-fg, #ffffff)" stroke-width="2.4" stroke-linecap="round" />
+    <path d="M21 24 H28" stroke="var(--star-dock-icon-fg, #ffffff)" stroke-width="2.4" stroke-linecap="round" />
+    <path
+      d="M21 31 L24.5 34.5 L32 27"
+      stroke="var(--star-dock-icon-fg, #ffffff)"
+      stroke-width="2.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path d="M30 9 V14 L32.5 12.2 L35 14 V9" fill="#fef08a" />
   </svg>
 
   <svg
@@ -498,9 +537,9 @@ defineProps<{
     fill="none"
     aria-hidden="true"
   >
-    <rect x="11" y="11" width="11" height="11" rx="3.5" fill="#ffffff" opacity="0.96" />
-    <rect x="26" y="11" width="11" height="11" rx="3.5" fill="#ffffff" opacity="0.96" />
-    <rect x="11" y="26" width="11" height="11" rx="3.5" fill="#ffffff" opacity="0.96" />
+    <rect x="11" y="11" width="11" height="11" rx="3.5" fill="var(--star-dock-icon-fg, #ffffff)" opacity="0.96" />
+    <rect x="26" y="11" width="11" height="11" rx="3.5" fill="var(--star-dock-icon-fg, #ffffff)" opacity="0.96" />
+    <rect x="11" y="26" width="11" height="11" rx="3.5" fill="var(--star-dock-icon-fg, #ffffff)" opacity="0.96" />
     <rect x="26" y="26" width="11" height="11" rx="3.5" fill="#fef08a" />
   </svg>
 

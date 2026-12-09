@@ -131,8 +131,8 @@ async function cancel() {
     </div>
     <RouterLink
       :to="`/papers/${route.params.id}/review`"
-      class="secondary-link"
-      >返回试卷 / 手动补漏</RouterLink
+      class="star-back-btn"
+      >‹ 返回试卷</RouterLink
     >
   </section>
   <RecognitionSteps
@@ -144,10 +144,18 @@ async function cancel() {
           : 2
     "
   />
-  <p v-if="error" role="alert" class="error">{{ error }}</p>
-  <button v-if="error" type="button" class="secondary-link" @click="load">
-    重新加载进度
-  </button>
+  <section v-if="error" role="alert" class="star-error-state review-state-box">
+    <strong>网络打了个盹</strong>
+    <p>{{ error }}</p>
+    <div class="actions">
+      <button type="button" class="primary-link" @click="load">
+        重新加载进度
+      </button>
+      <a href="/?tab=math" class="star-home-btn">
+        <span class="star-home-label">星星桌面</span>
+      </a>
+    </div>
+  </section>
 
   <SkeletonBlock
     v-if="!data && !error"

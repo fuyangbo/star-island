@@ -26,9 +26,16 @@ import {
   subscribeEyeCareSync,
   writeSharedEyeCare
 } from '../../../packages/shared/src/eyeCare.ts';
+import {
+  applyReadSizeCssVar,
+  readSharedReadSize,
+  subscribeReadSizeSync,
+  type ReadSizePreset
+} from '../../../packages/shared/src/readSize.ts';
+import { triggerStarMoment } from '../../../packages/shared/src/starMoment.ts';
 import TaskList from './components/TaskList.vue';
 import BookFeature from './components/BookFeature.vue';
-import type { GameId, GameLevel } from './games';
+import type { GameId, GameLevel, GameSubmission } from './games';
 import {
   ACTIVE_CHILD_KEY,
   CACHED_SESSION_KEY,
@@ -119,6 +126,10 @@ const {
   records,
   today,
   totalStars,
+  unifiedStars,
+  unifiedStarsLoaded,
+  displayStars,
+  refreshUnifiedStars,
   totalMinutes,
   finish,
   storageError,
@@ -255,6 +266,57 @@ const islandArtSrc = assetUrl('/images/learning-island-v2.webp');
 const eyeCare = ref(readSharedEyeCare(EYE_CARE_FALLBACK_KEYS) === true);
 applyEyeCareClass(eyeCare.value);
 
+const readSize = ref<ReadSizePreset>(readSharedReadSize());
+applyReadSizeCssVar(readSize.value);
+
+function syncReadSize(next: ReadSizePreset) {
+  readSize.value = next;
+  applyReadSizeCssVar(next);
+}
+
+const starPopoverOpen = ref(false);
+const starPopoverRef = ref<HTMLElement | null>(null);
+const starBreakdownRows = computed(() => {
+  const by = unifiedStars.value?.bySubject;
+  if (!by) return [];
+  const total = Math.max(1, unifiedStars.value?.total ?? 0);
+  const rows = [
+    { key: 'math', label: '数学思维', value: by.math, cls: 'is-math' },
+    { key: 'chinese', label: '语文精读', value: by.chinese, cls: 'is-chinese' },
+    { key: 'english', label: '英语学习', value: by.english, cls: 'is-english' },
+    { key: 'review', label: '错题复习', value: by.mathReview, cls: 'is-review' }
+  ];
+  return rows.map((row) => ({
+    ...row,
+    width: row.value > 0 ? `${Math.max(8, Math.round((row.value / total) * 100))}%` : '0%'
+  }));
+});
+
+function toggleStarPopover() {
+  starPopoverOpen.value = !starPopoverOpen.value;
+  if (starPopoverOpen.value && account.authenticated.value && !unifiedStarsLoaded.value) {
+    void refreshUnifiedStars();
+  }
+}
+
+function closeStarPopover() {
+  starPopoverOpen.value = false;
+}
+
+function handleDocumentClick(event: MouseEvent) {
+  if (!starPopoverOpen.value) return;
+  const target = event.target as Node | null;
+  if (starPopoverRef.value && target && !starPopoverRef.value.contains(target)) {
+    starPopoverOpen.value = false;
+  }
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && starPopoverOpen.value) {
+    starPopoverOpen.value = false;
+  }
+}
+
 function syncEyeCare(next: boolean, persist = false) {
   eyeCare.value = next;
   applyEyeCareClass(next);
@@ -284,19 +346,58 @@ const dateLabel = computed(() =>
 async function completeTask(kind: TaskKind, expressions: string) {
   if (saving.value) return;
   const alreadyDone = today.value.completed.includes(kind);
+  const prevEnglishStars = totalStars.value;
   const sourceHash = window.location.hash;
   try {
     await finish(kind, expressions, selectedBook.value.id);
     if (window.location.hash !== sourceHash) return;
+    const gained = Math.max(0, totalStars.value - prevEnglishStars) || (alreadyDone ? 0 : 10);
+    await refreshUnifiedStars();
     if (journey.value && selectedBook.value.unit) {
       if (kind === 'listen') dailyTask('read', selectedBook.value.id);
       else if (kind === 'read') openQuiz(selectedBook.value.id, '', true);
       else navigate('today');
     } else navigate(page.value === 'curriculum' ? 'curriculum' : page.value === 'reading' ? 'reading' : 'today');
-    showToast(alreadyDone ? '任务记录已保存' : '完成一个小任务，收获 10 颗星星！', 'success');
+    triggerStarMoment({
+      tier: 'task',
+      stars: gained,
+      totalStars: displayStars.value,
+      message: gained > 0 ? '一步一步完成了这个英语小任务' : '任务记录已保存'
+    });
+    showToast(gained > 0 ? `完成一个小任务，收获 ${gained} 颗星星！` : '任务记录已保存', 'success');
   } catch (error) {
     storageError.value = error instanceof Error ? error.message : '记录未能保存，请重试。';
     showToast(storageError.value, 'error');
+  }
+}
+
+async function handleFinishGame(game: GameId, submission: GameSubmission) {
+  const prevEnglishStars = totalStars.value;
+  const alreadyRewarded = todayGames.value.length > 0;
+  await finishGame(game, submission);
+  const gained = Math.max(0, totalStars.value - prevEnglishStars) || (alreadyRewarded ? 0 : 10);
+  await refreshUnifiedStars();
+  triggerStarMoment({
+    tier: 'task',
+    stars: gained,
+    totalStars: displayStars.value,
+    message: gained > 0 ? '专注闯过了一局英语小游戏' : '游戏记录已保存'
+  });
+  showToast(gained > 0 ? `游戏通关，收获 ${gained} 颗星星！` : '游戏打卡已保存', 'success');
+}
+
+async function handleQuizSubmitted(payload: { score: number; passed: boolean }) {
+  await refreshUnifiedStars();
+  if (payload.passed) {
+    triggerStarMoment({
+      tier: 'task',
+      stars: 0,
+      totalStars: displayStars.value,
+      message:
+        payload.score >= 80
+          ? '听音测验达标啦，耳朵越来越灵敏'
+          : '认真完成了本课听音测验'
+    });
   }
 }
 
@@ -547,6 +648,7 @@ function applyRoute() {
 
 let crossPageSyncTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubscribeEyeCare: (() => void) | undefined;
+let unsubscribeReadSize: (() => void) | undefined;
 
 async function syncCrossPageSession() {
   try {
@@ -577,6 +679,7 @@ function handlePageShow(event: PageTransitionEvent) {
     if (latestEyeCare !== null) {
       syncEyeCare(latestEyeCare, false);
     }
+    syncReadSize(readSharedReadSize());
     scheduleCrossPageSync();
   }
 }
@@ -628,17 +731,23 @@ onMounted(() => {
     (enabled) => syncEyeCare(enabled, false),
     EYE_CARE_FALLBACK_KEYS
   );
+  unsubscribeReadSize = subscribeReadSizeSync((preset) => syncReadSize(preset));
   window.addEventListener('pageshow', handlePageShow);
   window.addEventListener('storage', handleStorageChange);
+  document.addEventListener('click', handleDocumentClick);
+  document.addEventListener('keydown', handleDocumentKeydown);
 });
 window.addEventListener('hashchange', applyRoute);
 onBeforeUnmount(() => {
   clearTimeout(toastTimer);
   clearTimeout(crossPageSyncTimer);
   unsubscribeEyeCare?.();
+  unsubscribeReadSize?.();
   window.removeEventListener('hashchange', applyRoute);
   window.removeEventListener('pageshow', handlePageShow);
   window.removeEventListener('storage', handleStorageChange);
+  document.removeEventListener('click', handleDocumentClick);
+  document.removeEventListener('keydown', handleDocumentKeydown);
 });
 </script>
 
@@ -653,9 +762,13 @@ onBeforeUnmount(() => {
   >
     <header class="app-header">
       <div class="os-header-left">
-        <a class="os-back-portal" href="/?tab=english" aria-label="返回成长岛">
-          <span aria-hidden="true">←</span>
-          <span class="os-back-text">返回成长岛</span>
+        <a
+          class="star-home-btn is-compact-icon"
+          href="/?tab=english"
+          aria-label="回到星星桌面"
+        >
+          <Home :size="18" aria-hidden="true" />
+          <span class="star-home-label">星星桌面</span>
         </a>
       </div>
       <div class="os-header-center">
@@ -665,6 +778,63 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="os-header-right">
+        <div ref="starPopoverRef" class="os-star-wrap">
+          <button
+            type="button"
+            class="os-star-btn"
+            data-star-badge
+            :aria-expanded="starPopoverOpen"
+            aria-haspopup="dialog"
+            :aria-label="
+              unifiedStarsLoaded
+                ? `全科总星星 ${displayStars} 颗，点击查看分科明细`
+                : `英语星 ${displayStars} 颗，点击查看说明`
+            "
+            @click="toggleStarPopover"
+          >
+            <span aria-hidden="true">⭐</span>
+            <span class="os-star-count">{{ displayStars }}</span>
+            <span v-if="!unifiedStarsLoaded" class="os-star-fallback-tag">英语星</span>
+          </button>
+          <div
+            v-if="starPopoverOpen"
+            class="star-breakdown-popover os-star-popover"
+            role="dialog"
+            aria-label="星星账本分科明细"
+          >
+            <div class="star-breakdown-head">
+              <h3 class="star-breakdown-title">
+                {{ unifiedStarsLoaded ? '全科星星账本' : '英语星统计' }}
+              </h3>
+              <span class="star-breakdown-total">{{ displayStars }} ★</span>
+            </div>
+            <div v-if="unifiedStarsLoaded" class="star-breakdown-list">
+              <div v-for="row in starBreakdownRows" :key="row.key" class="star-breakdown-row">
+                <div class="star-breakdown-meta">
+                  <span>{{ row.label }}</span>
+                  <span class="star-breakdown-val">{{ row.value }} ★</span>
+                </div>
+                <div class="star-breakdown-track" aria-hidden="true">
+                  <div class="star-breakdown-fill" :class="row.cls" :style="{ width: row.width }" />
+                </div>
+              </div>
+            </div>
+            <div v-else class="os-star-fallback-note">
+              <p>当前展示英语学习星星，联网同步家庭档案后可查看全科总星。</p>
+              <button
+                v-if="account.authenticated.value"
+                type="button"
+                class="text-button"
+                @click="refreshUnifiedStars()"
+              >
+                重新同步全科星
+              </button>
+            </div>
+            <button type="button" class="text-button os-star-close-btn" @click="closeStarPopover">
+              收起
+            </button>
+          </div>
+        </div>
         <button
           type="button"
           class="os-eye-btn"
@@ -672,7 +842,8 @@ onBeforeUnmount(() => {
           :aria-pressed="eyeCare"
           @click="toggleEyeCare"
         >
-          <span>🌿 {{ eyeCare ? '护眼开' : '护眼' }}</span>
+          <span aria-hidden="true">🌿</span>
+          <span>护眼</span>
         </button>
       </div>
     </header>
@@ -730,33 +901,42 @@ onBeforeUnmount(() => {
 
       <section
         v-if="account.ready.value && account.serviceError.value && !account.authenticated.value"
-        class="panel"
+        class="star-error-state account-error-card"
         role="alert"
-        style="max-width: 560px; margin: 28px auto; display: flex; flex-direction: column; gap: 16px;"
       >
-        <h2>暂时无法连接英语云端档案</h2>
-        <p class="error-message" style="margin: 0;">{{ account.serviceError.value }}</p>
-        <p class="muted">可能正在短暂维护或当前网络断开，请检查网络后重试。</p>
-        <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center;">
+        <strong>网络打了个盹，暂时连不上英语档案</strong>
+        <p>{{ account.serviceError.value }}</p>
+        <p>可能是正在短暂维护或网络断开，休息两秒再试一次就好。</p>
+        <div class="star-error-actions">
           <button
             type="button"
             class="button"
             :disabled="account.loading.value"
             @click="retryAccountConnection"
           >
-            {{ account.loading.value ? '正在重连…' : '重新连接' }}
+            {{ account.loading.value ? '正在重试…' : '重试' }}
           </button>
-          <a class="button secondary" href="/?tab=english">← 返回成长岛</a>
+          <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面">
+            <Home :size="18" aria-hidden="true" />
+            <span>星星桌面</span>
+          </a>
         </div>
       </section>
 
-      <p
+      <section
         v-else-if="!account.ready.value || !account.authenticated.value || (account.child.value && !cloudReady && page !== 'parent')"
-        class="empty-state"
+        class="app-loading-skeleton"
         role="status"
+        aria-live="polite"
       >
-        正在校验统一登录并加载英语档案…
-      </p>
+        <span class="star-sr-only">正在打开英语档案…</span>
+        <div class="star-skeleton app-skeleton-hero" />
+        <div class="app-skeleton-grid">
+          <div class="star-skeleton app-skeleton-card" />
+          <div class="star-skeleton app-skeleton-card" />
+          <div class="star-skeleton app-skeleton-card" />
+        </div>
+      </section>
 
       <template v-else-if="page === 'parent' || !account.child.value">
         <AccountPanel @selected="accountSelected" />
@@ -774,7 +954,10 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else-if="page === 'review'">
-        <button type="button" class="task-back" @click="navigate('curriculum')">← 返回校内课程</button>
+        <button type="button" class="star-back-btn" @click="navigate('curriculum')">
+          <span aria-hidden="true">‹</span>
+          <span>返回校内课程</span>
+        </button>
         <LearningOverview mode="review" :daily-flow="journey" @done="navigate('today')" />
       </template>
 
@@ -787,6 +970,7 @@ onBeforeUnmount(() => {
         @advance="dailyReview"
         @close="navigate('curriculum')"
         @open="reopenQuiz"
+        @submitted="handleQuizSubmitted"
       />
 
       <CurriculumPage
@@ -814,7 +998,7 @@ onBeforeUnmount(() => {
         :grade="profile.grade"
         :today-games="todayGames"
         :saving="saving"
-        :save-game="finishGame"
+        :save-game="handleFinishGame"
         @open="startGame"
         @close="navigate('games')"
       />
@@ -832,7 +1016,7 @@ onBeforeUnmount(() => {
         :saving="saving"
         :submit-error="storageError"
         :draft-scope="account.child.value.id"
-        :return-label="page === 'reading' ? '阅读书架' : page === 'curriculum' ? '校内课程' : '今日任务'"
+        :return-label="page === 'reading' ? '阅读书架' : page === 'curriculum' ? '校内课程' : '首页'"
         :vocab-items="vocabBox"
         @close="navigate(page)"
         @finish="completeTask"
@@ -856,7 +1040,9 @@ onBeforeUnmount(() => {
         <section class="hero home-hero-compact">
           <div class="hero-copy">
             <span class="hero-eyebrow-pill">
-              {{ dateLabel }} · {{ profile.grade }} 年级 · 每日约 {{ totalMinutes }} 分钟 · ⭐ {{ totalStars }}
+              {{ dateLabel }} · {{ profile.grade }} 年级 · 每日约 {{ totalMinutes }} 分钟 ·
+              <span aria-hidden="true">⭐</span>
+              <span>{{ unifiedStarsLoaded ? '全科星' : '英语星' }} {{ displayStars }}</span>
             </span>
             <h1>
               {{
@@ -952,7 +1138,8 @@ onBeforeUnmount(() => {
           <TaskList :tasks="tasks" :completed="lessonDone(featuredBook.id)" @start="startTask" />
           <BookFeature
             :book="featuredBook"
-            :stars="totalStars"
+            :stars="displayStars"
+            :star-label="unifiedStarsLoaded ? '颗全科星星' : '颗英语星'"
             show-reward
             @read="startTask('read')"
             @rewards="navigate('growth')"
@@ -1044,8 +1231,9 @@ onBeforeUnmount(() => {
         <div class="growth-summary">
           <Star :size="44" class="gold-star" aria-hidden="true" />
           <div>
-            <strong>{{ totalStars }} 颗星星</strong>
+            <strong>{{ displayStars }} {{ unifiedStarsLoaded ? '颗全科星星' : '颗英语星' }}</strong>
             <p>
+              <template v-if="unifiedStarsLoaded">英语学习 {{ totalStars }} 颗 · </template>
               累计 {{ records.filter((r) => r.completed.length > 0).length }} 个学习日 ·
               {{ records.reduce((sum, r) => sum + r.completed.length, 0) }} 个已完成任务
             </p>
@@ -1054,7 +1242,11 @@ onBeforeUnmount(() => {
         <div class="content-grid">
           <section class="panel">
             <h2>我的学习足迹</h2>
-            <p v-if="!records.length" class="empty-state">你的第一个故事，正在等你。完成今天的任务，点亮第一天。</p>
+            <div v-if="!records.length" class="star-empty-state">
+              <BookOpen :size="44" class="star-empty-icon" aria-hidden="true" />
+              <p>你的第一个故事正在等你，完成今天的小任务就能点亮第一天。</p>
+              <button type="button" class="button" @click="navigate('today')">去开始今日任务</button>
+            </div>
             <ul v-else class="record-list">
               <li v-for="record in [...records].reverse()" :key="record.date">
                 <strong>{{ record.date }}</strong>
@@ -1065,7 +1257,11 @@ onBeforeUnmount(() => {
           </section>
           <section class="panel">
             <h2>游戏足迹</h2>
-            <p v-if="!gameRecords.length" class="empty-state">完成任意小游戏，点亮一个游戏日。</p>
+            <div v-if="!gameRecords.length" class="star-empty-state">
+              <Gamepad2 :size="44" class="star-empty-icon" aria-hidden="true" />
+              <p>四个英语小游戏在等你，完成一局就能点亮游戏日。</p>
+              <button type="button" class="button secondary" @click="navigate('games')">去玩一局游戏</button>
+            </div>
             <ul v-else class="record-list">
               <li v-for="record in [...gameRecords].reverse()" :key="record.date">
                 <strong>{{ record.date }}</strong>
@@ -1077,13 +1273,27 @@ onBeforeUnmount(() => {
         <div class="content-grid">
           <section class="panel">
             <h2>奖励小铺</h2>
-            <p class="empty-state">期待一个小奖励？和家长一起商量吧。</p>
+            <div class="star-empty-state">
+              <Sparkles :size="44" class="star-empty-icon" aria-hidden="true" />
+              <p>期待一个小奖励？和爸爸妈妈一起约定星星目标吧。</p>
+              <button type="button" class="button secondary" @click="navigate('parent')">查看计划与账号</button>
+            </div>
             <p class="muted">奖品设置与兑换尚未开放。星星依据服务器学习记录统计。</p>
           </section>
         </div>
       </template>
 
-      <p v-if="storageError" class="error-message" role="alert">{{ storageError }}</p>
+      <div v-if="storageError" class="star-error-state inline-error-state" role="alert">
+        <strong>网络打了个盹，学习记录还没同步完</strong>
+        <p>{{ storageError }}</p>
+        <div class="star-error-actions">
+          <button type="button" class="button" @click="refreshState(false)">重试</button>
+          <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面">
+            <Home :size="18" aria-hidden="true" />
+            <span>星星桌面</span>
+          </a>
+        </div>
+      </div>
       <footer class="app-footer">家庭学习记录由服务器保存 · 与星屿学习机全科同步</footer>
     </main>
 

@@ -77,10 +77,10 @@ describe('BookFeature and LearningPage reader UI', () => {
     expect(twoDoneHtml).not.toContain('garden-cover.jpg');
     expect(twoDoneHtml).toContain('✓ 已读 · 2/3');
     expect(twoDoneHtml).toMatch(/class="[^"]*started[^"]*book-status-badge[^"]*"/);
-    expect(twoDoneHtml).toContain('🎧 听读绘本');
-    expect(twoDoneHtml).toContain('🗣️ 口语复述');
-    expect(twoDoneHtml).toContain('✍️ 记表达');
-    expect(twoDoneHtml).toContain('🎮 玩本绘本游戏');
+    expect(twoDoneHtml).toContain('<span aria-hidden="true">🎧</span><span>听读绘本</span>');
+    expect(twoDoneHtml).toContain('<span aria-hidden="true">🗣️</span><span>口语复述</span>');
+    expect(twoDoneHtml).toContain('<span aria-hidden="true">✍️</span><span>记表达</span>');
+    expect(twoDoneHtml).toContain('<span aria-hidden="true">🎮</span><span>玩本绘本游戏</span>');
 
     const allDoneHtml = await renderComponent(BookFeature, {
       book: library,
@@ -211,8 +211,9 @@ describe('BookFeature and LearningPage reader UI', () => {
       ]
     });
     expect(curriculumHtml).toContain('本课重点词（点按收入宝盒）');
-    expect(curriculumHtml).toContain('✓ 已收');
+    expect(curriculumHtml).toContain('<span aria-hidden="true">✓ </span>已收');
     expect(curriculumHtml).toContain('+ 宝盒');
+    expect(learningHtml).toContain('star-back-btn');
   });
 
   it('renders VocabFlashcards with modes, filters, and empty/non-empty states without v-html', async () => {
@@ -220,6 +221,8 @@ describe('BookFeature and LearningPage reader UI', () => {
       items: []
     });
     expect(emptyHtml).toContain('个人生词好句闪卡宝盒');
+    expect(emptyHtml).toContain('star-back-btn');
+    expect(emptyHtml).toContain('star-empty-state');
     expect(emptyHtml).toContain('宝盒里还没有词卡');
     expect(emptyHtml).toContain('去阅读绘本收词');
 
@@ -243,13 +246,32 @@ describe('BookFeature and LearningPage reader UI', () => {
         }
       ]
     });
-    expect(populatedHtml).toContain('🎧 听音猜义');
-    expect(populatedHtml).toContain('👀 看中想英');
+    expect(populatedHtml).toMatch(/<span aria-hidden="true"[^>]*>🎧<\/span><span[^>]*>听音猜义<\/span>/);
+    expect(populatedHtml).toMatch(/<span aria-hidden="true"[^>]*>👀<\/span><span[^>]*>看中想英<\/span>/);
     expect(populatedHtml).toContain('全部（2）');
     expect(populatedHtml).toContain('待巩固（1）');
     expect(populatedHtml).toContain('已掌握（1）');
     expect(populatedHtml).toContain('播放发音，猜猜意思');
     expect(populatedHtml).toContain('原声词句音频');
     expect(populatedHtml).toContain('标记已掌握');
+  });
+
+  it('supports custom unified/fallback starLabel on BookFeature reward band', async () => {
+    const garden = books.find((b) => b.id === 'garden')!;
+    const unifiedHtml = await renderComponent(BookFeature, {
+      book: garden,
+      stars: 125,
+      starLabel: '颗全科星星',
+      showReward: true
+    });
+    expect(unifiedHtml).toContain('125 颗全科星星');
+
+    const fallbackHtml = await renderComponent(BookFeature, {
+      book: garden,
+      stars: 40,
+      starLabel: '颗英语星',
+      showReward: true
+    });
+    expect(fallbackHtml).toContain('40 颗英语星');
   });
 });

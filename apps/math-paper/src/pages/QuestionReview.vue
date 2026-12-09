@@ -243,8 +243,8 @@ async function split() {
       <h1>第{{ question?.questionNo ?? '—' }}题 · 家长核对</h1>
       <p>AI与教师标记都是核对依据，家长最终确认后才正式入库。</p>
     </div>
-    <RouterLink :to="`/papers/${route.params.id}/review`" class="secondary-link"
-      >返回整卷</RouterLink
+    <RouterLink :to="`/papers/${route.params.id}/review`" class="star-back-btn"
+      >‹ 返回整卷</RouterLink
     >
   </section>
   <p v-if="error" role="alert" class="error">{{ error }}</p>

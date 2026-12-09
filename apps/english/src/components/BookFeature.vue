@@ -7,6 +7,7 @@ const gardenCoverSrc = assetUrl('/images/garden-cover.jpg');
 const props = defineProps<{
   book: Book;
   stars?: number;
+  starLabel?: string;
   showReward?: boolean;
   showQuickActions?: boolean;
   completedKinds?: TaskKind[];
@@ -71,11 +72,12 @@ const statusText = computed(() =>
         <p class="muted">{{ book.subtitle }}</p>
         <p class="book-description">{{ book.description }}</p>
         <button v-if="showQuickActions" type="button" class="button" @click="$emit('listen')">
-          <span>🎧 听读绘本</span>
+          <span aria-hidden="true">🎧</span>
+          <span>听读绘本</span>
           <Check v-if="heardOrRead" :size="16" aria-hidden="true" />
         </button>
         <button v-else type="button" class="button" @click="$emit('read')">
-          开始阅读<ChevronRight :size="18" />
+          <span>开始阅读</span><ChevronRight :size="18" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -91,7 +93,8 @@ const statusText = computed(() =>
         :class="{ done: doneSet.has('speak') }"
         @click="$emit('speak')"
       >
-        <span>🗣️ 口语复述</span>
+        <span aria-hidden="true">🗣️</span>
+        <span>口语复述</span>
         <Check v-if="doneSet.has('speak')" :size="14" class="book-quick-check" aria-hidden="true" />
       </button>
       <button
@@ -100,20 +103,22 @@ const statusText = computed(() =>
         :class="{ done: doneSet.has('words') }"
         @click="$emit('words')"
       >
-        <span>✍️ 记表达</span>
+        <span aria-hidden="true">✍️</span>
+        <span>记表达</span>
         <Check v-if="doneSet.has('words')" :size="14" class="book-quick-check" aria-hidden="true" />
       </button>
       <button type="button" class="book-quick-btn" @click="$emit('games')">
-        <span>🎮 玩本绘本游戏</span>
+        <span aria-hidden="true">🎮</span>
+        <span>玩本绘本游戏</span>
       </button>
     </div>
     <div v-if="showReward" class="reward-band">
-      <Star :size="38" class="gold-star" />
+      <Star :size="38" class="gold-star" aria-hidden="true" />
       <div>
-        <strong>{{ stars }} 颗星星</strong>
+        <strong>{{ stars }} {{ starLabel || '颗星星' }}</strong>
         <p>完成任务，记录每一次进步。</p>
       </div>
-      <button type="button" class="text-button" @click="$emit('rewards')">查看奖励<ChevronRight :size="16" /></button>
+      <button type="button" class="text-button" @click="$emit('rewards')">查看奖励<ChevronRight :size="16" aria-hidden="true" /></button>
     </div>
   </section>
 </template>

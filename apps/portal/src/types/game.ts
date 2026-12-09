@@ -240,6 +240,15 @@ export interface SubjectLinks {
   mathMistakes: string;
 }
 
+export interface ChineseReciteProgress {
+  /** 已掌握（点过「记住了」）的挖空索引列表，从 0 开始且唯一升序 */
+  mastered: number[];
+  /** 该篇目总挖空句数 */
+  total: number;
+  /** 最近一次自评时间/日期标记 */
+  updatedAt?: string;
+}
+
 export interface ChineseReadingState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -247,6 +256,8 @@ export interface ChineseReadingState {
   readingDates: string[];
   /** 孩子的金句微仿写作品：键为金句标题，值为孩子自己写的句子（可选，云端与本地均兼容缺省） */
   sentenceImitations?: Record<string, string>;
+  /** 古诗/小古文背诵挖空自评进度（可选，兼容旧存档缺省） */
+  reciteProgress?: Record<string, ChineseReciteProgress>;
 }
 
 export interface LevelCompletionRecord {

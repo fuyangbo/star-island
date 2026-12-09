@@ -36,12 +36,28 @@
 
   .app {
     max-width: 1380px;
-    padding: 16px 22px;
-    gap: 18px;
+    padding: 12px 14px calc(76px + env(safe-area-inset-bottom));
+    gap: 14px;
     align-items: stretch;
   }
 
-  /* 左侧学习机栏：绑定共享玻璃表面与边框 Token */
+  /* 孩子专注模式外壳：柔和学习机纸面，居中单栏无侧栏无底部导航 */
+  .app.is-child-focus {
+    max-width: 860px;
+    padding: 16px 20px 32px;
+  }
+
+  .app.is-child-focus main {
+    background: var(--star-surface, #ffffff);
+    border-radius: var(--star-radius-lg, 24px);
+    box-shadow: var(--star-shadow-md, 0 12px 28px rgba(45, 92, 185, 0.11));
+  }
+
+  body.eye-care .app.is-child-focus main {
+    background: var(--star-surface, #fcf7eb);
+  }
+
+  /* 左侧学习机栏：仅 >=1024px 显示，绑定共享玻璃表面与边框 Token */
   .sidebar {
     width: 196px;
     height: calc(100dvh - 32px);
@@ -67,7 +83,7 @@
   }
 
   .brand span {
-    font-size: 12px;
+    font-size: var(--star-text-2xs, 0.8rem);
     color: var(--star-ink-muted, #5a6d8a);
     margin-top: 6px;
   }
@@ -102,23 +118,6 @@
     box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
   }
 
-  .os-portal-back {
-    margin-top: 12px;
-    min-height: var(--star-target-min, 44px);
-    padding: 10px 14px;
-    border-radius: var(--star-radius-md, 16px);
-    background: var(--star-surface, #ffffff);
-    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
-    color: var(--star-brand-600, #4a5fe0);
-    font-weight: 800;
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
-  }
-
   /* 右侧画布区域 */
   .workspace {
     display: flex;
@@ -144,7 +143,7 @@
     background: var(--star-surface, #ffffff);
     border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
     color: var(--star-ink, #1e2d48);
-    font-size: 13px;
+    font-size: var(--star-text-xs, 0.875rem);
     font-weight: 800;
     display: inline-flex;
     align-items: center;
@@ -160,6 +159,12 @@
     color: var(--star-warn-ink, #92400e);
   }
 
+  .os-top-pill.star-ledger-badge {
+    background: var(--star-gold-bg, #fff7e6);
+    border-color: rgba(180, 83, 9, 0.28);
+    color: var(--star-gold-badge-ink, #78350f);
+  }
+
   .pad-title {
     font-weight: 900;
     color: var(--star-ink, #1e2d48);
@@ -170,7 +175,7 @@
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 24px 26px;
+    padding: 20px 18px;
     border-radius: var(--star-radius-lg, 24px);
     background: var(--star-surface, #ffffff);
     border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
@@ -227,15 +232,36 @@
   }
 
   .bottom-nav a.router-link-exact-active {
-    background: var(--star-surface-muted, #edf3fc);
-    color: var(--star-brand-600, #4a5fe0);
+    background: transparent;
+    color: var(--star-brand-700, #3f51cc);
     font-weight: 800;
   }
 
-  @media (max-width: 1024px) {
+  /* expanded（>=1024px）：iPad 横屏 / 桌面宽裕留白，侧栏可见无底部导航 */
+  @media (min-width: 1024px) {
     .app {
-      padding: 12px 14px;
+      padding: 16px 22px;
+      gap: 18px;
+    }
+
+    .app.is-child-focus {
+      padding: 20px 24px 36px;
+    }
+
+    main {
+      padding: 24px 26px;
+    }
+  }
+
+  /* medium（600–1023px）：iPad 竖屏走顶栏 + 底部导航，舒展纸面 */
+  @media (min-width: 600px) and (max-width: 1023px) {
+    .app {
+      padding: 12px 16px calc(76px + env(safe-area-inset-bottom));
       gap: 14px;
+    }
+
+    .app.is-child-focus {
+      padding: 14px 18px 28px;
     }
 
     main {
@@ -243,31 +269,25 @@
     }
   }
 
-  @media (max-width: 767px) {
-    .app {
-      padding: 10px 12px calc(76px + env(safe-area-inset-bottom));
-    }
-
-    main {
-      padding: 18px 16px;
-      border-radius: var(--star-radius-lg, 24px);
-    }
-  }
-
-  @media (max-width: 640px) {
+  /* compact（<=599px）：手机端紧凑布局 */
+  @media (max-width: 599px) {
     .app {
       padding: 8px 8px calc(74px + env(safe-area-inset-bottom));
       gap: 10px;
     }
 
+    .app.is-child-focus {
+      padding: 10px 10px 24px;
+    }
+
     .topbar {
-      padding: 8px 12px;
+      padding: 6px 10px;
       border-radius: var(--star-radius-md, 16px);
     }
 
     .os-top-pill {
       padding: 4px 10px;
-      font-size: 12px;
+      font-size: var(--star-text-2xs, 0.8rem);
     }
 
     main {

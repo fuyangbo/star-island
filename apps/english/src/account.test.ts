@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { account, api, isCsrfErrorMessage, RequestError } from './account';
+import { account, api, fetchUnifiedStars, isCsrfErrorMessage, RequestError } from './account';
 
 const makeJsonResponse = (status: number, body: unknown): Response =>
   ({
@@ -224,5 +224,54 @@ describe('account.ts 403 CSRF auto-refresh and retry', () => {
     expect(localMap.has('star-os:english-vocab:c1')).toBe(false);
     expect(localMap.has('star-os:english-vocab-dirty:c1')).toBe(false);
     expect(localMap.get('star-os:eye-care')).toBe('1');
+  });
+
+  it('fetchUnifiedStars calls /api/portal/children/:childId/stars and normalizes breakdown', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      makeJsonResponse(200, {
+        childId: 'c1',
+        total: 85,
+        bySubject: {
+          math: 30,
+          chinese: 15,
+          english: 30,
+          mathReview: 10
+        }
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const summary = await fetchUnifiedStars('c1');
+    expect(summary).toEqual({
+      childId: 'c1',
+      total: 85,
+      bySubject: {
+        math: 30,
+        chinese: 15,
+        english: 30,
+        mathReview: 10
+      }
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/portal/children/c1/stars');
+    expect(init.method).toBe('GET');
+  });
+
+  it('fetchUnifiedStars returns null gracefully on offline/error/empty childId for 英语星 fallback', async () => {
+    const fetchFail = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchFail);
+    expect(await fetchUnifiedStars('c1')).toBeNull();
+
+    const fetch500 = vi
+      .fn()
+      .mockResolvedValueOnce(makeJsonResponse(500, { message: '服务暂不可用' }));
+    vi.stubGlobal('fetch', fetch500);
+    expect(await fetchUnifiedStars('c1')).toBeNull();
+
+    const fetchEmpty = vi.fn();
+    vi.stubGlobal('fetch', fetchEmpty);
+    expect(await fetchUnifiedStars('')).toBeNull();
+    expect(fetchEmpty).not.toHaveBeenCalled();
   });
 });

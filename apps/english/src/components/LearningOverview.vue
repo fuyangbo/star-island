@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { BookOpen, Home } from 'lucide-vue-next';
 import { account, api } from '../account';
 import { apiUrl, assetUrl } from '../paths';
 import type { QuizQuestion } from '../quiz';
@@ -33,15 +34,26 @@ async function answer(){const item=current.value;const id=account.child.value?.i
 <section class="panel learning-overview" :class="{ 'route-overview': mode==='route' }">
   <h2 v-if="mode!=='route'">{{ mode==='review'?'错题复习':mode==='report'?'学习报告':'本课学习路线' }}</h2>
   <div v-if="mode==='route'" class="island-trail" aria-label="本课学习路线">
-    <button @click="start('listen')"><span class="trail-art trail-listen" aria-hidden="true"></span><strong>听课本 <small v-if="lesson?.completed.includes('listen')">✓</small></strong></button>
-    <button @click="start('read')"><span class="trail-art trail-read" aria-hidden="true"></span><strong>读原页 <small v-if="lesson?.completed.includes('read')">✓</small></strong></button>
-    <button @click="start('quiz')"><span class="trail-art trail-quiz" aria-hidden="true"></span><strong>本课测验 <small v-if="lesson && lesson.score!==null">✓</small></strong></button>
-    <button @click="emit('review')"><span class="trail-art trail-review" aria-hidden="true"></span><strong>错题巩固 <small v-if="data?.due">{{ data.due }}</small></strong></button>
+    <button type="button" @click="start('listen')"><span class="trail-art trail-listen" aria-hidden="true"></span><strong>听课本 <small v-if="lesson?.completed.includes('listen')" aria-hidden="true">✓</small></strong></button>
+    <button type="button" @click="start('read')"><span class="trail-art trail-read" aria-hidden="true"></span><strong>读原页 <small v-if="lesson?.completed.includes('read')" aria-hidden="true">✓</small></strong></button>
+    <button type="button" @click="start('quiz')"><span class="trail-art trail-quiz" aria-hidden="true"></span><strong>本课测验 <small v-if="lesson && lesson.score!==null" aria-hidden="true">✓</small></strong></button>
+    <button type="button" @click="emit('review')"><span class="trail-art trail-review" aria-hidden="true"></span><strong>错题巩固 <small v-if="data?.due">{{ data.due }}</small></strong></button>
   </div>
   <p v-if="mode==='route' && !lessonId" class="trail-note">先选一个章节，开启今天的学习之旅。</p>
   <p v-if="!account.child.value" class="muted">请先在学习机家庭中心添加或选择孩子档案，即可保存测验与错题。</p>
-  <p v-else-if="!data && !error" role="status">正在加载学习记录…</p>
-  <p v-if="error" role="alert" class="error-message">{{ error }} <button class="text-button" @click="load">重新加载</button></p>
+  <div v-else-if="!data && !error" class="async-view-skeleton" role="status" aria-live="polite">
+    <span class="star-sr-only">正在打开学习记录…</span>
+    <div class="star-skeleton async-skeleton-title" />
+    <div class="star-skeleton async-skeleton-line" />
+  </div>
+  <div v-if="error" role="alert" class="star-error-state">
+    <strong>网络打了个盹，学习记录还没拉回来</strong>
+    <p>{{ error }}</p>
+    <div class="star-error-actions">
+      <button type="button" class="button" @click="load">重试</button>
+      <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面"><Home :size="18" aria-hidden="true" /><span>星星桌面</span></a>
+    </div>
+  </div>
   <template v-if="data">
     <template v-if="mode==='review'">
       <p>到期 {{ data.due }} 题 · 待巩固 {{ data.pending.length }} 题</p>
@@ -58,7 +70,7 @@ async function answer(){const item=current.value;const id=account.child.value?.i
         <button v-if="!result" class="button" :disabled="!selected || busy" @click="answer">{{ busy?'正在保存…':'确认答案' }}</button>
         <div v-else role="status"><h3>{{ result.correct?'答对了':'再听一次，记住这个区别' }}</h3><p>正确答案：{{ current?.question.options.find(o=>o.id===result?.answer)?.text }}</p><p>{{ result.explanation }}</p><p>{{ result.stage>=4?'本题巩固完成。':'下次复习：'+date(result.dueAt) }}</p><button class="button" @click="load">继续复习</button></div>
       </article>
-      <div v-else class="empty-state"><p>{{ chapterFilter?'这个章节的到期错题已完成。':'今天的到期错题已完成。' }}{{ filteredPending.length?'下一次复习：'+date(filteredPending[0]!.dueAt):'完成课本测验后，需要巩固的题目会自动出现在这里。' }}</p><button v-if="chapterFilter && data.due" class="button secondary" @click="chapterFilter=''">继续其他章节复习</button><button v-else-if="!dailyFlow" class="button secondary" @click="start('quiz')">选择章节，练一练</button></div>
+      <div v-else class="star-empty-state"><BookOpen :size="44" class="star-empty-icon" aria-hidden="true" /><p>{{ chapterFilter?'这个章节的到期错题已完成。':'今天的到期错题已完成。' }}{{ filteredPending.length?'下一次复习：'+date(filteredPending[0]!.dueAt):'完成课本测验后，需要巩固的题目会自动出现在这里。' }}</p><button v-if="chapterFilter && data.due" type="button" class="button secondary" @click="chapterFilter=''">继续其他章节复习</button><button v-else-if="!dailyFlow" type="button" class="button secondary" @click="start('quiz')">选择章节，练一练</button></div>
       <button v-if="dailyFlow && !data.due" class="button" @click="emit('done')">今天的复习已完成，返回首页</button>
     </template>
     <template v-else-if="mode==='route'">
@@ -80,7 +92,7 @@ async function answer(){const item=current.value;const id=account.child.value?.i
 </template>
 <style scoped>
 .learning-overview{margin:20px 0}.review-question audio{max-width:100%;width:100%;margin:12px 0}.review-options{display:grid;gap:12px;margin:20px 0}.review-options button{white-space:normal;text-align:left;justify-content:flex-start;min-height:44px}.review-options .chosen{background:#dcefdc;border-color:#327747}.learning-overview summary{cursor:pointer;padding:18px 0}.learning-overview h3{margin-top:20px}
-.review-toolbar{display:flex;align-items:center;gap:24px;margin:20px 0;padding:18px;background:#f1f7ed;border-radius:20px}.review-toolbar .field{flex:1;min-width:0;margin:0}.review-toolbar select{max-width:100%;width:100%;min-height:44px;font-size:16px}.review-session{font-weight:700;flex:1;margin:0}.review-session span{display:block;font-size:14px;font-weight:400;margin-top:6px}.report-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}.report-stats>div{display:grid;gap:6px;padding:18px 12px;border-radius:18px;background:#f1f7ed;text-align:center}.report-stats>div:nth-child(even){background:#fff2d1}.report-stats strong{font-size:26px;color:#244d4d}.report-stats span{font-size:14px}.report-advice{padding:16px;border-left:4px solid #e6b957;background:#fff9e8;border-radius:12px;line-height:1.7}.skill-mastery{margin:18px 0}.skill-mastery>div{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px}.skill-mastery progress{display:block;width:100%;height:12px;accent-color:#438b71;border:0;border-radius:8px;overflow:hidden;background:#e8eedf}.skill-mastery progress::-webkit-progress-bar{background:#e8eedf;border-radius:8px}.skill-mastery progress::-webkit-progress-value{background:#438b71;border-radius:8px}
+.review-toolbar{display:flex;align-items:center;gap:24px;margin:20px 0;padding:18px;background:#f1f7ed;border-radius:20px}.review-toolbar .field{flex:1;min-width:0;margin:0}.review-toolbar select{max-width:100%;width:100%;min-height:44px;font-size:16px}.review-session{font-weight:700;flex:1;margin:0}.review-session span{display:block;font-size:14px;font-weight:400;margin-top:6px}.report-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}.report-stats>div{display:grid;gap:6px;padding:18px 12px;border-radius:18px;background:#f1f7ed;text-align:center}.report-stats>div:nth-child(even){background:#fff2d1}.report-stats strong{font-size:26px;color:#244d4d;font-variant-numeric:tabular-nums}.report-stats span{font-size:14px}.report-advice{padding:16px;border-left:4px solid #e6b957;background:#fff9e8;border-radius:12px;line-height:1.7}.skill-mastery{margin:18px 0}.skill-mastery>div{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px}.skill-mastery progress{display:block;width:100%;height:12px;accent-color:#438b71;border:0;border-radius:8px;overflow:hidden;background:#e8eedf}.skill-mastery progress::-webkit-progress-bar{background:#e8eedf;border-radius:8px}.skill-mastery progress::-webkit-progress-value{background:#438b71;border-radius:8px}
 :global(body.eye-care) .review-toolbar{background:#f2ead8;border:1px solid rgba(122,92,50,.18)}
 :global(body.eye-care) .report-stats>div{background:#f2ead8;border:1px solid rgba(122,92,50,.14)}
 :global(body.eye-care) .report-stats>div:nth-child(even){background:#efe3c8}
@@ -90,5 +102,5 @@ async function answer(){const item=current.value;const id=account.child.value?.i
 :global(body.eye-care) .skill-mastery progress{background:#e6dcc3}
 :global(body.eye-care) .skill-mastery progress::-webkit-progress-bar{background:#e6dcc3}
 :global(body.eye-care) .skill-mastery progress::-webkit-progress-value{background:#4d6b52}
-@media(max-width:680px){.review-toolbar{display:block;padding:14px}.review-session{margin-top:14px}.report-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.report-stats>div{padding:14px 8px}.report-stats strong{font-size:24px}.skill-mastery>div{font-size:14px}.review-question .button{min-height:48px}}
+@media (max-width: 599px){.review-toolbar{display:block;padding:14px}.review-session{margin-top:14px}.report-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.report-stats>div{padding:14px 8px}.report-stats strong{font-size:24px}.skill-mastery>div{font-size:14px}.review-question .button{min-height:48px}}
 </style>

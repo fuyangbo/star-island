@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-  ArrowLeft,
   BookmarkCheck,
   ChevronLeft,
   ChevronRight,
@@ -250,9 +249,9 @@ onBeforeUnmount(() => {
 <template>
   <section class="vocab-page" aria-labelledby="vocab-box-title">
     <div class="vocab-top-row">
-      <button type="button" class="task-back" @click="emit('back')">
-        <ArrowLeft :size="18" aria-hidden="true" />
-        <span>返回今日任务</span>
+      <button type="button" class="star-back-btn" @click="emit('back')">
+        <span aria-hidden="true">‹</span>
+        <span>返回首页</span>
       </button>
       <button
         type="button"
@@ -363,7 +362,8 @@ onBeforeUnmount(() => {
             :aria-pressed="mode === 'listen-guess'"
             @click="mode = 'listen-guess'"
           >
-            🎧 听音猜义
+            <span aria-hidden="true">🎧</span>
+            <span>听音猜义</span>
           </button>
           <button
             type="button"
@@ -372,15 +372,17 @@ onBeforeUnmount(() => {
             :aria-pressed="mode === 'zh-to-en'"
             @click="mode = 'zh-to-en'"
           >
-            👀 看中想英
+            <span aria-hidden="true">👀</span>
+            <span>看中想英</span>
           </button>
         </div>
       </div>
 
-      <div v-if="!filteredCards.length" class="vocab-empty">
+      <div v-if="!filteredCards.length" class="star-empty-state vocab-empty">
+        <BookmarkCheck :size="48" class="star-empty-icon" aria-hidden="true" />
         <template v-if="items.length === 0">
           <h3>宝盒里还没有词卡</h3>
-          <p class="muted">在课本或绘本学习页点一下「+ 收入宝盒」，就能把重点词句存进这里练习。</p>
+          <p>你的第一张词卡在等你，在课本或绘本学习页点一下「+ 收入宝盒」就能存进来。</p>
           <div class="account-actions">
             <button type="button" class="button" @click="showAddForm = true">新增第一张词卡</button>
             <button type="button" class="button secondary" @click="emit('go-reading')">去阅读绘本收词</button>
@@ -388,7 +390,7 @@ onBeforeUnmount(() => {
         </template>
         <template v-else>
           <h3>当前筛选下暂时没有卡片</h3>
-          <p class="muted">{{ filter === 'pending' ? '太棒了，宝盒里的词句都已标为掌握！' : '还没有标记“已掌握”的卡片，先去练习几张吧。' }}</p>
+          <p>{{ filter === 'pending' ? '太棒了，宝盒里的词句都已标为掌握！' : '还没有标记“已掌握”的卡片，先去练习几张吧。' }}</p>
           <button type="button" class="button secondary" @click="filter = 'all'">查看全部词卡</button>
         </template>
       </div>
@@ -398,7 +400,7 @@ onBeforeUnmount(() => {
           <span class="vocab-progress-label">第 {{ Math.min(cardIndex + 1, filteredCards.length) }} / {{ filteredCards.length }} 张</span>
           <span v-if="currentCard.source" class="vocab-source-tag">{{ currentCard.source }}</span>
           <span class="book-status-badge" :class="currentCard.mastered ? 'completed' : 'started'">
-            {{ currentCard.mastered ? '✓ 已掌握' : '待巩固' }}
+            <span v-if="currentCard.mastered" aria-hidden="true">✓ </span>{{ currentCard.mastered ? '已掌握' : '待巩固' }}
           </span>
         </div>
 
@@ -415,7 +417,8 @@ onBeforeUnmount(() => {
         >
           <template v-if="!flipped">
             <span class="vocab-face-tag">
-              {{ mode === 'listen-guess' ? '🎧 听音猜义 · 正面' : '👀 看中想英 · 正面' }}
+              <span aria-hidden="true">{{ mode === 'listen-guess' ? '🎧' : '👀' }}</span>
+              <span>{{ mode === 'listen-guess' ? '听音猜义 · 正面' : '看中想英 · 正面' }}</span>
             </span>
 
             <template v-if="mode === 'listen-guess'">
@@ -602,8 +605,9 @@ onBeforeUnmount(() => {
   background: var(--star-surface, #ffffff);
   border: 1px solid var(--star-border, rgba(58, 92, 168, 0.14));
   color: var(--star-ink, #1e2d48);
-  font-size: 13px;
+  font-size: var(--star-text-xs, 0.875rem);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .vocab-stat-pill.is-pending {
@@ -675,13 +679,14 @@ onBeforeUnmount(() => {
 }
 
 .vocab-progress-label {
-  font-size: 14px;
+  font-size: var(--star-text-xs, 0.875rem);
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
   color: var(--star-ink, #1e2d48);
 }
 
 .vocab-source-tag {
-  font-size: 12px;
+  font-size: var(--star-text-2xs, 0.8rem);
   font-weight: 700;
   padding: 4px 10px;
   border-radius: 999px;
@@ -712,7 +717,10 @@ onBeforeUnmount(() => {
 }
 
 .vocab-face-tag {
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--star-text-2xs, 0.8rem);
   font-weight: 800;
   letter-spacing: 0.04em;
   color: var(--star-ink-muted, #5a6d8a);
@@ -823,7 +831,7 @@ onBeforeUnmount(() => {
 }
 
 .vocab-row-select small {
-  font-size: 11px;
+  font-size: var(--star-text-2xs, 0.8rem);
   color: var(--star-ink-subtle, #5a6d8a);
 }
 
@@ -843,13 +851,16 @@ onBeforeUnmount(() => {
   color: var(--star-danger-ink, #b42318);
 }
 
-@media (max-width: 760px) {
+@media (min-width: 600px) and (max-width: 1023px) {
   .vocab-form-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 599px) {
+  .vocab-form-grid {
+    grid-template-columns: 1fr;
+  }
   .vocab-flashcard {
     padding: 22px 16px;
     min-height: 220px;

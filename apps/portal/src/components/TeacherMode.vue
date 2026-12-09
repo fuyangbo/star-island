@@ -348,7 +348,7 @@ function startAnotherRound() {
           <strong>{{ formatWeight(rightTotal) }} 克</strong> 保持平衡！
         </span>
         <button type="button" class="btn btn-berry" @click="lockAndHandToParent">
-          🔒 藏好答案，递给家长答题 →
+          <span aria-hidden="true">🔒</span> 藏好答案，递给家长答题 →
         </button>
       </div>
     </template>

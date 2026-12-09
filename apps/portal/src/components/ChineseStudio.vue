@@ -35,12 +35,25 @@ import {
   playSoftNudgeSound,
   playTapSound
 } from '../utils/soundEngine';
+import {
+  applyReadSizeCssVar,
+  READ_SIZE_LABELS,
+  readSharedReadSize,
+  subscribeReadSizeSync,
+  writeSharedReadSize,
+  type ReadSizePreset
+} from '../../../../packages/shared/src/readSize';
+import {
+  prefersReducedMotion,
+  triggerStarMoment
+} from '../../../../packages/shared/src/starMoment';
 import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
   childName: string;
   grade: GradeLevel;
   chineseState: ChineseReadingState;
+  totalStars?: number;
   autoOpenStoryId?: string | null;
 }>();
 
@@ -49,6 +62,7 @@ const emit = defineEmits<{
   toggleFavorite: [title: string];
   saveSentenceImitation: [payload: { title: string; text: string }];
   removeSentenceImitation: [title: string];
+  recordReciteBlank: [payload: { storyId: string; blankIndex: number; totalBlanks: number; mastered: boolean }];
   consumedAutoOpen: [];
 }>();
 
@@ -78,8 +92,22 @@ const imitationMaxLength = MAX_SENTENCE_IMITATION_LENGTH;
 
 const storyReciteMode = ref(false);
 const revealedStoryKeys = ref<Set<string>>(new Set());
+const activeAssessKey = ref<string | null>(null);
 const sentenceReciteMode = ref(false);
 const revealedSentenceKeys = ref<Set<string>>(new Set());
+
+const tocOpen = ref(true);
+const mobileToolbarMore = ref(false);
+const readSize = ref<ReadSizePreset>(readSharedReadSize());
+const READ_SIZE_OPTIONS: readonly ReadSizePreset[] = ['sm', 'md', 'lg'];
+let unsubscribeReadSize: (() => void) | null = null;
+
+function setReadSize(preset: ReadSizePreset) {
+  playTapSound();
+  readSize.value = preset;
+  writeSharedReadSize(preset);
+  applyReadSizeCssVar(preset);
+}
 
 const showRuby = ref(false);
 const speaker = createChineseSpeaker();
@@ -95,6 +123,33 @@ const supportsStoryRuby = computed(
   () => Boolean(activeStory.value.rubyGloss && Object.keys(activeStory.value.rubyGloss).length > 0)
 );
 const storyReciteRows = computed(() => buildStoryReciteSegments(activeStory.value));
+
+const storyBlankIndexMap = computed(() => {
+  const map = new Map<string, number>();
+  let idx = 0;
+  for (const row of storyReciteRows.value) {
+    for (const seg of row) {
+      if (seg.masked) {
+        map.set(seg.key, idx);
+        idx += 1;
+      }
+    }
+  }
+  return map;
+});
+
+const totalStoryBlanks = computed(() => storyBlankIndexMap.value.size);
+
+const masteredStoryBlankSet = computed(() => {
+  const entry = props.chineseState.reciteProgress?.[activeStory.value.id];
+  return new Set(entry?.mastered ?? []);
+});
+
+function getStoryReciteSummary(storyId: string): string {
+  const entry = props.chineseState.reciteProgress?.[storyId];
+  if (!entry || entry.total <= 0) return '';
+  return `已背 ${entry.mastered.length}/${entry.total}`;
+}
 
 const lessonDialogRef = ref<HTMLDialogElement | null>(null);
 const lessonBodyRef = ref<HTMLDivElement | null>(null);
@@ -281,14 +336,6 @@ function clearImitation(title: string) {
   imitationNotice.value = `已清空「${title}」的仿写，可以重新写一句。`;
 }
 
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
-
 function goNextStory() {
   const next = nextUnreadStory.value;
   if (!next) return;
@@ -371,6 +418,7 @@ function toggleStoryRuby() {
 function resetStoryReciteState() {
   storyReciteMode.value = false;
   revealedStoryKeys.value = new Set();
+  activeAssessKey.value = null;
 }
 
 function resetSentenceReciteState() {
@@ -394,10 +442,71 @@ function toggleStoryReciteMode() {
   playTapSound();
   storyReciteMode.value = !storyReciteMode.value;
   revealedStoryKeys.value = new Set();
+  activeAssessKey.value = null;
 }
 
 function toggleStoryReveal(key: string) {
-  toggleRevealedKey(revealedStoryKeys, key);
+  playTapSound();
+  const next = new Set(revealedStoryKeys.value);
+  if (next.has(key)) {
+    next.delete(key);
+    if (activeAssessKey.value === key) {
+      activeAssessKey.value = null;
+    }
+  } else {
+    next.add(key);
+    activeAssessKey.value = key;
+  }
+  revealedStoryKeys.value = next;
+}
+
+function assessStoryBlank(key: string, mastered: boolean) {
+  const blankIndex = storyBlankIndexMap.value.get(key);
+  const total = totalStoryBlanks.value;
+  if (blankIndex === undefined || total <= 0) return;
+
+  const prevSet = masteredStoryBlankSet.value;
+  const wasAllMastered = prevSet.size >= total;
+  const nextSet = new Set(prevSet);
+  if (mastered) {
+    nextSet.add(blankIndex);
+  } else {
+    nextSet.delete(blankIndex);
+  }
+  const nowAllMastered = nextSet.size >= total;
+
+  emit('recordReciteBlank', {
+    storyId: activeStory.value.id,
+    blankIndex,
+    totalBlanks: total,
+    mastered
+  });
+
+  if (mastered) {
+    activeAssessKey.value = null;
+    if (nowAllMastered && !wasAllMastered) {
+      playCelebrationSound();
+      triggerStarMoment({
+        tier: 'task',
+        stars: 2,
+        totalStars: props.totalStars !== undefined ? props.totalStars + 2 : undefined,
+        message: '整篇都稳稳背出来啦'
+      });
+    } else {
+      playMagicSound();
+    }
+  } else {
+    playTapSound();
+    const nextRevealed = new Set(revealedStoryKeys.value);
+    nextRevealed.delete(key);
+    revealedStoryKeys.value = nextRevealed;
+    activeAssessKey.value = null;
+  }
+}
+
+function isStoryBlankMastered(key: string): boolean {
+  const idx = storyBlankIndexMap.value.get(key);
+  return idx !== undefined && masteredStoryBlankSet.value.has(idx);
 }
 
 function revealAllStoryBlanks() {
@@ -409,11 +518,13 @@ function revealAllStoryBlanks() {
     }
   }
   revealedStoryKeys.value = next;
+  activeAssessKey.value = null;
 }
 
 function hideAllStoryBlanks() {
   playTapSound();
   revealedStoryKeys.value = new Set();
+  activeAssessKey.value = null;
 }
 
 function toggleSentenceReciteMode() {
@@ -550,6 +661,14 @@ function submitStoryNote() {
   showStamp.value = firstTime;
   if (firstTime) stampKey.value += 1;
   playCelebrationSound();
+  if (firstTime) {
+    triggerStarMoment({
+      tier: 'task',
+      stars: 3,
+      totalStars: props.totalStars !== undefined ? props.totalStars + 3 : undefined,
+      message: '认真读完并写下了自己的想法'
+    });
+  }
 }
 
 function onDailyTaskClick(action: 'story' | 'accumulate') {
@@ -605,6 +724,19 @@ watch(recommendedStory, (nextStory) => {
   }
 });
 
+watch(speakingParagraphIndex, (idx) => {
+  if (idx === null) return;
+  void nextTick(() => {
+    const targetEl = lessonBodyRef.value?.querySelector(`[data-para-idx="${idx}"]`);
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({
+        block: 'center',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+      });
+    }
+  });
+});
+
 watch(
   () => props.autoOpenStoryId,
   (storyId) => {
@@ -613,6 +745,11 @@ watch(
 );
 
 onMounted(() => {
+  applyReadSizeCssVar(readSize.value);
+  unsubscribeReadSize = subscribeReadSizeSync((preset) => {
+    readSize.value = preset;
+    applyReadSizeCssVar(preset);
+  });
   for (const dialogEl of [lessonDialogRef.value, sentencesDialogRef.value, journeyDialogRef.value]) {
     if (dialogEl) {
       dialogCleanups.push(attachDialogLightDismissFallback(dialogEl));
@@ -624,6 +761,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopStorySpeech();
   speaker.dispose();
+  unsubscribeReadSize?.();
+  unsubscribeReadSize = null;
   while (dialogCleanups.length > 0) {
     dialogCleanups.pop()?.();
   }
@@ -726,10 +865,10 @@ onBeforeUnmount(() => {
       </article>
     </div>
 
-    <!-- 弹窗 1：今日活页精读 -->
+    <!-- 弹窗 1：语文书页阅读器（>=1024 全屏书页+目录 | 600–1023 全屏 sheet | <=599 底部抽屉） -->
     <dialog
       ref="lessonDialogRef"
-      class="cn-lesson-dialog"
+      class="cn-lesson-dialog cn-reader-dialog"
       closedby="any"
       aria-labelledby="cn-lesson-dialog-title"
       @close="onLessonDialogClose"
@@ -738,61 +877,64 @@ onBeforeUnmount(() => {
         <div class="dialog-head">
           <div>
             <small class="cn-overline">{{ activeStory.weekLabel }} · {{ activeStory.genre }} · {{ activeStory.durationLabel }}</small>
-            <h1 id="cn-lesson-dialog-title">📘 {{ activeStory.title }}</h1>
+            <h1 id="cn-lesson-dialog-title"><span aria-hidden="true">📘</span> {{ activeStory.title }}</h1>
           </div>
-          <form method="dialog">
-            <button type="submit" class="btn btn-subtle" aria-label="关闭阅读弹窗" @click="closeStoryLesson">
-              关闭
+          <div class="cn-reader-head-actions">
+            <button
+              type="button"
+              class="btn btn-subtle cn-toc-toggle-btn"
+              :aria-expanded="tocOpen"
+              @click="tocOpen = !tocOpen"
+            >
+              <span aria-hidden="true">📑</span> {{ tocOpen ? '收起目录' : '篇目目录' }}
             </button>
-          </form>
+            <form method="dialog">
+              <button type="submit" class="btn btn-subtle" aria-label="关闭阅读弹窗" @click="closeStoryLesson">
+                关闭
+              </button>
+            </form>
+          </div>
         </div>
 
-        <div ref="lessonBodyRef" class="dialog-body cn-lesson-body">
-          <!-- 本年级 6 篇胶囊切换条 -->
-          <div class="cn-story-picker" role="group" aria-label="切换本年级精读篇目">
+        <div class="cn-reader-shell" :class="{ 'toc-collapsed': !tocOpen }">
+          <!-- 桌面/横屏左侧可收起 240px 篇目目录 -->
+          <aside v-if="tocOpen" class="cn-reader-toc" aria-label="本年级精读篇目目录">
+            <p class="cn-reader-toc-heading">{{ GRADE_META[activeStory.grade].label }} · 共 {{ pickerStories.length }} 篇</p>
             <button
               v-for="story in pickerStories"
               :key="story.id"
               type="button"
-              class="cn-story-chip"
-              :class="{ active: story.id === activeStory.id, done: isStoryCompleted(story.id) }"
-              :aria-pressed="story.id === activeStory.id"
+              class="cn-reader-toc-item"
+              :class="{ active: story.id === activeStory.id }"
+              :aria-current="story.id === activeStory.id ? 'page' : undefined"
               @click="selectStoryInDialog(story)"
             >
-              <span class="cn-chip-genre">{{ story.genre }}</span>
-              <span class="cn-chip-title">{{ story.title }}</span>
-              <span v-if="isStoryCompleted(story.id)" class="cn-chip-done" aria-label="已打卡">✓</span>
+              <span class="cn-reader-toc-row">
+                <span class="cn-chip-genre">{{ story.genre }}</span>
+                <span v-if="isStoryCompleted(story.id)" class="cn-chip-done" aria-label="已打卡">✓</span>
+              </span>
+              <span class="cn-reader-toc-title">{{ story.title }}</span>
+              <span v-if="getStoryReciteSummary(story.id)" class="cn-reader-toc-sub">
+                {{ getStoryReciteSummary(story.id) }}
+              </span>
             </button>
-          </div>
+          </aside>
 
-          <!-- 短文纸张与条件安全高亮（绝不使用 v-html） -->
-          <div class="cn-story-paper" :class="{ 'is-poem': activeStory.genre === '古诗' }">
-            <div class="cn-story-meta-bar">
-              <span class="cn-genre-pill">{{ activeStory.genre }}</span>
-              <span v-if="activeStory.authorOrSource" class="cn-story-author">{{ activeStory.authorOrSource }}</span>
-              <span class="cn-story-summary">{{ activeStory.summary }}</span>
-            </div>
-            <div v-if="speechSupported || supportsStoryRuby || supportsStoryRecite" class="cn-recite-bar" role="group" aria-label="课文朗读、注音与背诵控制">
-              <template v-if="speechSupported">
-                <button
-                  type="button"
-                  class="cn-recite-toggle cn-speech-btn cn-story-audio-btn"
-                  :class="{ active: isSpeaking }"
-                  :aria-pressed="isSpeaking"
-                  @click="toggleStorySpeech"
-                >
-                  {{ isSpeaking ? '⏹ 停止朗读' : '🔊 听范读' }}
-                </button>
-                <button
-                  type="button"
-                  class="cn-recite-action"
-                  :class="{ active: speechSlow }"
-                  :aria-pressed="speechSlow"
-                  @click="toggleSpeechSlow"
-                >
-                  {{ speechSlow ? '🐢 慢速 0.8x（开）' : '🐢 慢速伴读' }}
-                </button>
-              </template>
+          <div class="cn-reader-main">
+            <!-- 吸顶精简工具条：范读 / 慢速 / 注音 / 背诵 / 字号 -->
+            <div class="cn-reader-toolbar" role="toolbar" aria-label="阅读器控制工具条">
+              <button
+                v-if="speechSupported"
+                type="button"
+                class="cn-recite-toggle cn-speech-btn cn-story-audio-btn"
+                :class="{ active: isSpeaking }"
+                :aria-pressed="isSpeaking"
+                @click="toggleStorySpeech"
+              >
+                <span aria-hidden="true">{{ isSpeaking ? '⏹' : '🔊' }}</span>
+                <span>{{ isSpeaking ? '停止' : '范读' }}</span>
+              </button>
+
               <button
                 v-if="supportsStoryRuby"
                 type="button"
@@ -801,19 +943,60 @@ onBeforeUnmount(() => {
                 :aria-pressed="showRuby"
                 @click="toggleStoryRuby"
               >
-                {{ showRuby ? '🔤 隐藏难字注音' : '🔤 难字注音' }}
+                <span aria-hidden="true">🔤</span>
+                <span>注音</span>
               </button>
-              <template v-if="supportsStoryRecite">
+
+              <button
+                v-if="supportsStoryRecite"
+                type="button"
+                class="cn-recite-toggle"
+                :class="{ active: storyReciteMode }"
+                :aria-pressed="storyReciteMode"
+                @click="toggleStoryReciteMode"
+              >
+                <span aria-hidden="true">{{ storyReciteMode ? '👁️' : '🙈' }}</span>
+                <span>背诵</span>
+              </button>
+
+              <button
+                type="button"
+                class="cn-recite-action cn-toolbar-more-btn"
+                :aria-expanded="mobileToolbarMore"
+                @click="mobileToolbarMore = !mobileToolbarMore"
+              >
+                <span>{{ mobileToolbarMore ? '收起' : '更多' }}</span>
+              </button>
+
+              <div class="cn-toolbar-secondary" :class="{ 'is-open': mobileToolbarMore }">
                 <button
+                  v-if="speechSupported"
                   type="button"
-                  class="cn-recite-toggle"
-                  :class="{ active: storyReciteMode }"
-                  :aria-pressed="storyReciteMode"
-                  @click="toggleStoryReciteMode"
+                  class="cn-recite-action"
+                  :class="{ active: speechSlow }"
+                  :aria-pressed="speechSlow"
+                  @click="toggleSpeechSlow"
                 >
-                  {{ storyReciteMode ? '👁️ 显示全文' : '🙈 背诵挖空自测' }}
+                  <span aria-hidden="true">🐢</span>
+                  <span>慢速</span>
                 </button>
-                <template v-if="storyReciteMode">
+
+                <div class="cn-size-group" role="group" aria-label="阅读字号调节">
+                  <button
+                    v-for="preset in READ_SIZE_OPTIONS"
+                    :key="preset"
+                    type="button"
+                    class="cn-size-btn"
+                    :class="{ active: readSize === preset }"
+                    :aria-pressed="readSize === preset"
+                    :aria-label="`字号 ${READ_SIZE_LABELS[preset]}`"
+                    @click="setReadSize(preset)"
+                  >
+                    {{ READ_SIZE_LABELS[preset] }}
+                  </button>
+                </div>
+
+                <template v-if="supportsStoryRecite && storyReciteMode">
                   <button
                     type="button"
                     class="cn-recite-action"
@@ -829,38 +1012,118 @@ onBeforeUnmount(() => {
                     重新遮住
                   </button>
                 </template>
-              </template>
+              </div>
             </div>
-            <template v-if="supportsStoryRecite && storyReciteMode">
-              <p
-                v-for="(row, rowIdx) in storyReciteRows"
-                :key="`${activeStory.id}-recite-${rowIdx}`"
-                :class="{ 'cn-speaking-para': isSpeaking && speakingParagraphIndex === rowIdx }"
-              >
-                <template v-for="(seg, segIdx) in row" :key="seg.key"><button
-                    v-if="seg.masked"
+
+            <div ref="lessonBodyRef" class="dialog-body cn-lesson-body">
+              <div class="cn-reader-column">
+                <!-- 平板竖屏/手机端胶囊切换条（桌面端由左侧目录替代） -->
+                <div class="cn-story-picker cn-mobile-story-picker" role="group" aria-label="切换本年级精读篇目">
+                  <button
+                    v-for="story in pickerStories"
+                    :key="story.id"
                     type="button"
-                    class="cn-recite-blank"
-                    :class="{ revealed: revealedStoryKeys.has(seg.key) }"
-                    :aria-pressed="revealedStoryKeys.has(seg.key)"
-                    :aria-label="revealedStoryKeys.has(seg.key) ? undefined : `点击看这句（第${rowIdx + 1}行第${segIdx + 1}处）`"
-                    @click="toggleStoryReveal(seg.key)"
-                  >{{ revealedStoryKeys.has(seg.key) ? seg.text : '点击看这句' }}</button><template v-else>{{ seg.text }}</template></template>
-              </p>
-            </template>
-            <template v-else>
-              <p
-                v-for="(para, idx) in activeStory.paragraphs"
-                :key="`${activeStory.id}-${idx}`"
-                :class="{ 'cn-speaking-para': isSpeaking && speakingParagraphIndex === idx }"
-              >
-                <template v-for="(part, partIdx) in splitParagraphByEvidence(para, activeStory.evidenceQuote)" :key="partIdx"><mark v-if="part.highlight && highlightEvidence" class="cn-evidence-mark"><template v-if="showRuby && activeStory.rubyGloss"><template v-for="(rSeg, rIdx) in buildRubySegments(part.text, activeStory.rubyGloss)" :key="rIdx"><ruby v-if="rSeg.ruby" class="cn-ruby">{{ rSeg.text }}<rp>(</rp><rt>{{ rSeg.ruby }}</rt><rp>)</rp></ruby><template v-else>{{ rSeg.text }}</template></template></template><template v-else>{{ part.text }}</template></mark><template v-else-if="showRuby && activeStory.rubyGloss"><template v-for="(rSeg, rIdx) in buildRubySegments(part.text, activeStory.rubyGloss)" :key="rIdx"><ruby v-if="rSeg.ruby" class="cn-ruby">{{ rSeg.text }}<rp>(</rp><rt>{{ rSeg.ruby }}</rt><rp>)</rp></ruby><template v-else>{{ rSeg.text }}</template></template></template><template v-else>{{ part.text }}</template></template>
-              </p>
-              <p v-if="highlightEvidence" class="cn-evidence-caption">
-                ✨ 已在文中点亮支持想法的关键依据句
-              </p>
-            </template>
-          </div>
+                    class="cn-story-chip"
+                    :class="{ active: story.id === activeStory.id, done: isStoryCompleted(story.id) }"
+                    :aria-pressed="story.id === activeStory.id"
+                    @click="selectStoryInDialog(story)"
+                  >
+                    <span class="cn-chip-genre">{{ story.genre }}</span>
+                    <span class="cn-chip-title">{{ story.title }}</span>
+                    <span v-if="isStoryCompleted(story.id)" class="cn-chip-done" aria-label="已打卡">✓</span>
+                  </button>
+                </div>
+
+                <!-- 短文纸张与条件安全高亮（绝不使用 v-html） -->
+                <div class="cn-story-paper" :class="{ 'is-poem': activeStory.genre === '古诗' }">
+                  <div class="cn-story-meta-bar">
+                    <span class="cn-genre-pill">{{ activeStory.genre }}</span>
+                    <span v-if="activeStory.authorOrSource" class="cn-story-author">{{ activeStory.authorOrSource }}</span>
+                    <span class="cn-story-summary">{{ activeStory.summary }}</span>
+                  </div>
+
+                  <!-- 背诵自评进度条 -->
+                  <div
+                    v-if="supportsStoryRecite && storyReciteMode && totalStoryBlanks > 0"
+                    class="cn-recite-status-bar"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span
+                      class="cn-recite-progress-pill"
+                      :class="{ 'is-complete': masteredStoryBlankSet.size >= totalStoryBlanks }"
+                    >
+                      已背出 {{ masteredStoryBlankSet.size }}/{{ totalStoryBlanks }} 句
+                    </span>
+                    <span class="cn-story-summary">
+                      {{
+                        masteredStoryBlankSet.size >= totalStoryBlanks
+                          ? '整篇都背出来啦，继续巩固更扎实'
+                          : '点开遮住的句子背一背，再选「记住了」或「再想想」'
+                      }}
+                    </span>
+                  </div>
+
+                  <template v-if="supportsStoryRecite && storyReciteMode">
+                    <p
+                      v-for="(row, rowIdx) in storyReciteRows"
+                      :key="`${activeStory.id}-recite-${rowIdx}`"
+                      :data-para-idx="rowIdx"
+                      :class="{ 'cn-speaking-para': isSpeaking && speakingParagraphIndex === rowIdx }"
+                    >
+                      <template v-for="(seg, segIdx) in row" :key="seg.key"><span
+                          v-if="seg.masked"
+                          class="cn-recite-blank-wrap"
+                        ><button
+                            type="button"
+                            class="cn-recite-blank"
+                            :class="{
+                              revealed: revealedStoryKeys.has(seg.key),
+                              mastered: isStoryBlankMastered(seg.key)
+                            }"
+                            :aria-pressed="revealedStoryKeys.has(seg.key)"
+                            :aria-label="
+                              revealedStoryKeys.has(seg.key)
+                                ? undefined
+                                : `点击看这句（第${rowIdx + 1}行第${segIdx + 1}处）`
+                            "
+                            @click="toggleStoryReveal(seg.key)"
+                          >{{
+                            revealedStoryKeys.has(seg.key)
+                              ? `${seg.text}${isStoryBlankMastered(seg.key) ? ' ✓' : ''}`
+                              : isStoryBlankMastered(seg.key)
+                                ? '已记住 · 点此复习'
+                                : '点击看这句'
+                          }}</button><span
+                            v-if="revealedStoryKeys.has(seg.key) && activeAssessKey === seg.key"
+                            class="cn-recite-assess-group"
+                            role="group"
+                            aria-label="背诵自评"
+                          ><button
+                              type="button"
+                              class="cn-recite-assess-btn is-remembered"
+                              @click="assessStoryBlank(seg.key, true)"
+                            >记住了</button><button
+                              type="button"
+                              class="cn-recite-assess-btn is-retry"
+                              @click="assessStoryBlank(seg.key, false)"
+                            >再想想</button></span></span><template v-else>{{ seg.text }}</template></template>
+                    </p>
+                  </template>
+                  <template v-else>
+                    <p
+                      v-for="(para, idx) in activeStory.paragraphs"
+                      :key="`${activeStory.id}-${idx}`"
+                      :data-para-idx="idx"
+                      :class="{ 'cn-speaking-para': isSpeaking && speakingParagraphIndex === idx }"
+                    >
+                      <template v-for="(part, partIdx) in splitParagraphByEvidence(para, activeStory.evidenceQuote)" :key="partIdx"><mark v-if="part.highlight && highlightEvidence" class="cn-evidence-mark"><template v-if="showRuby && activeStory.rubyGloss"><template v-for="(rSeg, rIdx) in buildRubySegments(part.text, activeStory.rubyGloss)" :key="rIdx"><ruby v-if="rSeg.ruby" class="cn-ruby">{{ rSeg.text }}<rp>(</rp><rt>{{ rSeg.ruby }}</rt><rp>)</rp></ruby><template v-else>{{ rSeg.text }}</template></template></template><template v-else>{{ part.text }}</template></mark><template v-else-if="showRuby && activeStory.rubyGloss"><template v-for="(rSeg, rIdx) in buildRubySegments(part.text, activeStory.rubyGloss)" :key="rIdx"><ruby v-if="rSeg.ruby" class="cn-ruby">{{ rSeg.text }}<rp>(</rp><rt>{{ rSeg.ruby }}</rt><rp>)</rp></ruby><template v-else>{{ rSeg.text }}</template></template></template><template v-else>{{ part.text }}</template></template>
+                    </p>
+                    <p v-if="highlightEvidence" class="cn-evidence-caption">
+                      <span aria-hidden="true">✨</span> 已在文中点亮支持想法的关键依据句
+                    </p>
+                  </template>
+                </div>
 
           <!-- 古诗 / 小古文逐句译文折叠 -->
           <details
@@ -984,6 +1247,9 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </section>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </dialog>
@@ -1046,7 +1312,7 @@ onBeforeUnmount(() => {
                 :aria-pressed="onlyFavorites"
                 @click="toggleOnlyFavorites"
               >
-                ♥ 仅看已收藏（{{ scopedFavoriteCount }}）
+                <span aria-hidden="true">♥</span> 仅看已收藏（{{ scopedFavoriteCount }}）
               </button>
 
               <div class="cn-recite-bar" role="group" aria-label="作文金句默写自测控制">
@@ -1057,7 +1323,7 @@ onBeforeUnmount(() => {
                   :aria-pressed="sentenceReciteMode"
                   @click="toggleSentenceReciteMode"
                 >
-                  {{ sentenceReciteMode ? '👁️ 显示原句' : '🙈 默写自测' }}
+                  <span aria-hidden="true">{{ sentenceReciteMode ? '👁️' : '🙈' }}</span> {{ sentenceReciteMode ? '显示原句' : '默写自测' }}
                 </button>
                 <template v-if="sentenceReciteMode">
                   <button
@@ -1113,15 +1379,19 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <div v-if="filteredSentences.length === 0" class="cn-empty-box">
-            <p v-if="sentenceQuery.trim()">未找到包含「{{ sentenceQuery.trim() }}」的金句，换个关键词或切换「全站」试试吧！</p>
-            <p v-else-if="onlyFavorites">当前筛选下还没有收藏金句，点卡片右上角「♡ 收藏」把喜欢的句子装进宝盒吧！</p>
-            <p v-else>当前分类暂无金句。</p>
+          <div v-if="filteredSentences.length === 0" class="star-empty-state">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--star-brand-600);">
+              <rect x="12" y="10" width="40" height="44" rx="8" />
+              <path d="M22 24h20M22 33h14M22 42h10" />
+              <circle cx="44" cy="42" r="6" />
+            </svg>
+            <p v-if="sentenceQuery.trim()">还没找到包含「{{ sentenceQuery.trim() }}」的金句，换个词或去全站宝盒逛逛吧</p>
+            <p v-else-if="onlyFavorites">你的第一句收藏金句正在等你，点卡片右上角「收藏」收进宝盒吧</p>
+            <p v-else>这个分类暂时还没有金句，去全部金句里挑一句喜欢的吧</p>
             <button
-              v-if="sentenceQuery.trim() || onlyFavorites"
               type="button"
-              class="btn btn-subtle"
-              @click="sentenceQuery = ''; onlyFavorites = false"
+              class="btn btn-sky"
+              @click="sentenceQuery = ''; onlyFavorites = false; activeCategory = '全部'; sentenceScope = 'all'"
             >
               查看全部金句
             </button>
@@ -1146,7 +1416,7 @@ onBeforeUnmount(() => {
                   :aria-label="isSentenceSaved(item.title) ? `取消收藏${item.title}` : `收藏${item.title}`"
                   @click="onToggleFavorite(item.title)"
                 >
-                  {{ isSentenceSaved(item.title) ? '♥ 已藏' : '♡ 收藏' }}
+                  <span aria-hidden="true">{{ isSentenceSaved(item.title) ? '♥' : '♡' }}</span> {{ isSentenceSaved(item.title) ? '已藏' : '收藏' }}
                 </button>
               </div>
               <blockquote v-if="sentenceReciteMode">

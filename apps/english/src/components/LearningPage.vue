@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowLeft, BookmarkPlus, Check, Mic, Square } from 'lucide-vue-next';
+import { BookmarkPlus, Check, Mic, Square } from 'lucide-vue-next';
 import { localDate, type Book, type TaskKind } from '../domain';
 import { reviewRetelling } from '../retelling';
 import { account } from '../account';
@@ -168,7 +168,10 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section class="learning-page" aria-labelledby="task-title">
-    <button class="task-back" @click="emit('close')"><ArrowLeft :size="18" />返回{{ returnLabel }}</button>
+    <button type="button" class="star-back-btn" @click="emit('close')">
+      <span aria-hidden="true">‹</span>
+      <span>返回{{ returnLabel }}</span>
+    </button>
     <h1 id="task-title" ref="heading" tabindex="-1">{{ titles[kind] }}</h1>
     <template v-if="kind === 'read' || kind === 'listen'">
       <div v-if="!book.unit && book.levelLabel" class="learning-book-meta">
@@ -178,7 +181,7 @@ onBeforeUnmount(() => {
       <p v-else class="muted">{{ book.unit ? `4A Unit ${book.unit} · Lesson ${book.lesson} · ${audioMode === 'textbook' ? (kind === 'read' ? '课本阅读' : '课本听力') : '同步练习'}` : '原创示例故事' }} · {{ book.subtitle }}</p>
       <p v-if="book.focus" class="footnote">本课重点：{{ book.focus }}</p>
       <div v-if="kind === 'listen' && book.unit" class="audio-source-tabs" role="group" aria-label="音频来源"><button :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode = 'textbook'">课本原音频</button><button :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode = 'practice'">同步练习 · 有逐词高亮</button></div>
-      <div v-if="kind === 'read' && book.unit" class="audio-source-tabs" role="group" aria-label="阅读内容"><button :class="{ active: audioMode === 'textbook' }" @click="audioMode='textbook'">课本原页</button><button :class="{ active: audioMode === 'practice' }" @click="audioMode='practice'">自编同步短文</button></div>
+      <div v-if="kind === 'read' && book.unit" class="audio-source-tabs" role="group" aria-label="阅读内容"><button type="button" :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode='textbook'">课本原页</button><button type="button" :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode='practice'">自编同步短文</button></div>
       <template v-if="book.unit && audioMode === 'textbook'"><TextbookAudio :key="book.id" :lesson-id="book.id" /><TextbookPages :key="book.id + '-pages'" :lesson-id="book.id" /><button class="button" @click="emit('quiz',book.id)">进入本课听写选择测验</button></template>
       <SyncedNarration v-else-if="(!book.unit || kind === 'listen') && book.audioSrc" :book="book" />
       <template v-else>
@@ -195,7 +198,7 @@ onBeforeUnmount(() => {
         <span class="muted">{{ book.title }} · {{ book.subtitle }}</span>
       </div>
       <p class="muted">不用背稿，用自己的话说一说。可以从下面的问题开始。</p><ul class="prompts"><li>What happened in the story?</li><li>Who is your favourite character? Why?</li><li>What would you do?</li></ul>
-      <div class="recording-area"><button v-if="!recording" class="button" :disabled="preparing || recognizing" @click="startRecording"><Mic :size="18" />{{ preparing ? '等待麦克风权限…' : audioUrl ? '重新录音' : '开始录音' }}</button><button v-else class="button" @click="stopRecording"><Square :size="16" />结束录音</button><span v-if="recording" role="status">录音中…</span><audio v-if="audioUrl" :src="audioUrl" controls /></div>
+      <div class="recording-area"><button v-if="!recording" type="button" class="button" :disabled="preparing || recognizing" @click="startRecording"><Mic :size="18" aria-hidden="true" />{{ preparing ? '等待麦克风权限…' : audioUrl ? '重新录音' : '开始录音' }}</button><button v-else type="button" class="button" @click="stopRecording"><Square :size="16" aria-hidden="true" />结束录音</button><span v-if="recording" role="status">录音中…</span><audio v-if="audioUrl" :src="audioUrl" controls /></div>
       <p class="footnote">录音仅供本次回放，离开任务页面后会清除。录音上传和家长试听尚未开放。</p>
       <div class="retelling-panel">
         <h3>复述内容小检查</h3><p class="muted">当前故事：{{ book.title }} · {{ book.subtitle }}</p>
@@ -269,7 +272,8 @@ onBeforeUnmount(() => {
             :aria-pressed="isInVocab(sent.en)"
             @click="emit('toggle-vocab', { en: sent.en, zh: sent.zh, audio: sent.audio, source: vocabSource })"
           >
-            {{ isInVocab(sent.en) ? '✓ 已在宝盒' : '+ 收好句' }}
+            <span v-if="isInVocab(sent.en)" aria-hidden="true">✓ </span>
+            <span>{{ isInVocab(sent.en) ? '已在宝盒' : '+ 收好句' }}</span>
           </button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ArrowLeft, Volume2, RotateCcw, Flower2, Star as StarIcon } from 'lucide-vue-next';
+import { Volume2, RotateCcw, Flower2, Home, Star as StarIcon } from 'lucide-vue-next';
+import { triggerStarMoment } from '../../../../packages/shared/src/starMoment.ts';
 import { api } from '../account';
 import { assetUrl } from '../paths';
 import { shuffled, type GameCatalog, type GameId, type GameLevel, type GameSubmission } from '../games';
@@ -41,21 +42,21 @@ function playWord() { playClip(book.value!.id + '-word-' + round.value); }
 function playSentence() { playClip(book.value!.id + '-' + props.level + '-sentence-' + round.value); }
 function pickWord(word: string) {
   if (success.value) return;
-  if (word === book.value!.words[round.value]!.en) { success.value = true; answers.value.push(word); feedback.value = '找到了！' + book.value!.words[round.value]!.zh; }
+  if (word === book.value!.words[round.value]!.en) { success.value = true; answers.value.push(word); feedback.value = '找到了！' + book.value!.words[round.value]!.zh; triggerStarMoment({ tier: 'tap', message: feedback.value }); }
   else feedback.value = '再听一次吧。答错不会扣星星。';
 }
 function selectTile(index: number) { if (!success.value && !selected.value.includes(index)) { selected.value.push(index); feedback.value = ''; } }
 function checkOrder() {
   const value = selected.value.map(index => options.value[index]!).join(props.gameId === 'sentence' ? ' ' : '\n');
   const expected = props.gameId === 'sentence' ? sentences.value[round.value]!.replace(/\.$/, '') : steps.value.join('\n');
-  if (value === expected) { success.value = true; answers.value = props.gameId === 'sentence' ? [...answers.value, sentences.value[round.value]!] : [...steps.value]; feedback.value = props.gameId === 'sentence' ? '拼对了！听一听，再读一遍。' : '故事排好了！试着用自己的话说一遍。'; }
+  if (value === expected) { success.value = true; answers.value = props.gameId === 'sentence' ? [...answers.value, sentences.value[round.value]!] : [...steps.value]; feedback.value = props.gameId === 'sentence' ? '拼对了！听一听，再读一遍。' : '故事排好了！试着用自己的话说一遍。'; triggerStarMoment({ tier: 'tap', message: feedback.value }); }
   else feedback.value = '顺序还差一点，可以点词块撤回，再试一次。';
 }
 function nextRound() { audio?.pause(); playing.value = false; round.value++; if (round.value < 3) resetRound(); }
 function match(zh: string) {
   if (!activeWord.value) { feedback.value = '先选左边的英文，再选右边的中文。'; return; }
   const word = words.value.find(word => word.en === activeWord.value)!;
-  if (word.zh === zh) { matched.value.push(word.en); feedback.value = '种出了一朵小花：' + word.en + ' · ' + word.zh; activeWord.value = ''; }
+  if (word.zh === zh) { matched.value.push(word.en); feedback.value = '种出了一朵小花：' + word.en + ' · ' + word.zh; activeWord.value = ''; triggerStarMoment({ tier: 'tap', message: feedback.value }); }
   else feedback.value = '这一对还没配上，换一个中文试试。';
 }
 async function save() {
@@ -76,13 +77,25 @@ onBeforeUnmount(() => { closed = true; audio?.pause(); });
 </script>
 <template>
   <section :class="gameId ? 'learning-page game-page' : 'games-lobby'">
-    <button v-if="gameId" class="task-back" @click="emit('close')"><ArrowLeft :size="18" />返回游戏乐园</button>
-    <div class="page-heading"><span class="game-eyebrow">{{ gameId ? '小小挑战 · 不限时' : '每天一点小挑战' }}</span><h1>{{ gameId ? info?.title ?? '正在加载游戏…' : '英语游戏乐园' }}</h1><p>{{ gameId ? book?.title + ' · ' + (level === 'easy' ? '轻松练习' : '挑战练习') : '听一听、拼一拼，让学过的词句开出小花。' }}</p></div>
-    <p v-if="loading" role="status">正在准备游戏…</p>
-    <p v-if="loadError" class="error-message" role="alert">{{ loadError }} <button class="text-button" @click="load">重新加载</button></p>
+    <button v-if="gameId" type="button" class="star-back-btn" @click="emit('close')"><span aria-hidden="true">‹</span><span>返回游戏乐园</span></button>
+    <div class="page-heading"><span class="game-eyebrow">{{ gameId ? '小小挑战 · 不限时' : '每天一点小挑战' }}</span><h1>{{ gameId ? info?.title ?? '正在打开游戏…' : '英语游戏乐园' }}</h1><p>{{ gameId ? book?.title + ' · ' + (level === 'easy' ? '轻松练习' : '挑战练习') : '听一听、拼一拼，让学过的词句开出小花。' }}</p></div>
+    <div v-if="loading" class="panel async-view-skeleton" role="status" aria-live="polite">
+      <span class="star-sr-only">正在准备游戏…</span>
+      <div class="star-skeleton async-skeleton-title" />
+      <div class="star-skeleton async-skeleton-line" />
+      <div class="star-skeleton async-skeleton-line is-short" />
+    </div>
+    <div v-if="loadError" class="star-error-state" role="alert">
+      <strong>网络打了个盹，游戏暂时没打开</strong>
+      <p>{{ loadError }}</p>
+      <div class="star-error-actions">
+        <button type="button" class="button" @click="load">重试</button>
+        <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面"><Home :size="18" aria-hidden="true" /><span>星星桌面</span></a>
+      </div>
+    </div>
     <template v-if="catalog && !gameId">
       <div class="game-settings panel"><label class="field"><span>故事主题</span><select v-model="selectedBook"><optgroup :label="`课外分级绘本（${readerBooks.length} 本）`"><option v-for="story in readerBooks" :key="story.id" :value="story.id">{{ story.level ? `L${story.level} · ` : '' }}{{ story.title }} · {{ story.subtitle }}</option></optgroup><optgroup :label="`4A 校内同步课（${textbookBooks.length} 课）`"><option v-for="story in textbookBooks" :key="story.id" :value="story.id">{{ story.title }} · {{ story.subtitle }}</option></optgroup></select></label><label class="field"><span>练习难度</span><select v-model="selectedLevel"><option value="easy">轻松 · 更少词块和选项</option><option value="challenge">挑战 · 更长句子和故事</option></select></label><p class="footnote">{{ grade <= 2 ? '低年级可以先选轻松练习。' : '可先试轻松练习，再根据阅读能力选挑战。' }}阅读级别由家长判断，不按年级自动升级。</p></div>
-      <div class="game-daily-banner"><StarIcon /><p>{{ todayGames.length ? '今天已打卡 · 10 颗星星已记入' : '今天任选一个完成，收获 10 颗星星' }}<small>四个游戏共用每日奖励；继续玩不会重复加星星。</small></p></div>
+      <div class="game-daily-banner"><StarIcon aria-hidden="true" /><p>{{ todayGames.length ? '今天已打卡 · 10 颗星星已记入' : '今天任选一个完成，收获 10 颗星星' }}<small>四个游戏共用每日奖励；继续玩不会重复加星星。</small></p></div>
       <div class="game-card-grid"><article v-for="game in catalog.games" :key="game.id" class="panel game-card"><span class="game-illustration" aria-hidden="true">{{ game.icon }}</span><span v-if="todayGames.includes(game.id)" class="game-badge">今天已完成</span><h2>{{ game.title }}</h2><p>{{ game.description }}</p><button class="button" @click="emit('open', game.id, selectedBook, selectedLevel)">{{ todayGames.includes(game.id) ? '再玩一次' : '开始游戏' }} →</button></article></div>
       <p class="footnote">已收录 {{ readerBooks.length }} 本课外分级绘本（Level 1–6）及校内 4A {{ textbookBooks.length }} 课同步练习。同步练习按本课目标自编，牛津阅读树题库尚未接入。</p>
     </template>
@@ -91,7 +104,7 @@ onBeforeUnmount(() => { closed = true; audio?.pause(); });
       <div v-else class="panel game-board">
         <div class="section-heading"><strong>{{ progress }}</strong><button class="text-button" @click="hint = !hint">{{ hint ? '收起提示' : '给我提示' }}</button></div>
         <template v-if="gameId === 'listen-word'">
-          <p class="game-instruction">听单词，选出你听到的英文。</p><button class="game-audio-button" aria-label="播放单词" @click="playWord"><Volume2 :size="32" /><span>{{ playing ? '再听一次' : '听一听' }}</span></button>
+          <p class="game-instruction">听单词，选出你听到的英文。</p><button type="button" class="game-audio-button" aria-label="播放单词" @click="playWord"><Volume2 :size="32" aria-hidden="true" /><span>{{ playing ? '再听一次' : '听一听' }}</span></button>
           <p v-if="hint" class="game-hint">意思是“{{ book.words[round]!.zh }}”，英文以 {{ book.words[round]!.en[0] }} 开头。</p>
           <div class="game-options"><button v-for="word in options" :key="word" :disabled="success" class="game-tile" @click="pickWord(word)">{{ word }}</button></div>
         </template>
@@ -100,12 +113,12 @@ onBeforeUnmount(() => { closed = true; audio?.pause(); });
           <p v-if="hint" class="game-hint">{{ gameId === 'sentence' ? '句子这样开头：' + sentences[round]!.split(' ').slice(0, 2).join(' ') : '第一步：' + steps[0] }}</p>
           <div class="game-answer" :class="{ 'story-answer': gameId === 'story-order' }" aria-label="已选择的顺序"><p v-if="!selected.length" class="muted">把{{ gameId === 'sentence' ? '词块' : '情节' }}放到这里</p><button v-for="(index, i) in selected" :key="index" class="game-tile" :disabled="success" @click="selected.splice(i, 1)">{{ gameId === 'story-order' ? (i + 1) + '. ' : '' }}{{ options[index] }}</button></div>
           <div class="game-options" :class="{ 'story-options': gameId === 'story-order' }"><button v-for="(option, index) in options" :key="index" :disabled="success || selected.includes(index)" class="game-tile" @click="selectTile(index)">{{ option }}</button></div>
-          <div class="account-actions"><button class="button" :disabled="success || selected.length !== options.length" @click="checkOrder">检查顺序</button><button class="text-button" :disabled="success" @click="selected = []; feedback = ''"><RotateCcw :size="14" />重新排列</button><button v-if="success && gameId === 'sentence'" class="button secondary" @click="playSentence"><Volume2 :size="18" />听整句</button></div>
+          <div class="account-actions"><button type="button" class="button" :disabled="success || selected.length !== options.length" @click="checkOrder">检查顺序</button><button type="button" class="text-button" :disabled="success" @click="selected = []; feedback = ''"><RotateCcw :size="14" aria-hidden="true" />重新排列</button><button v-if="success && gameId === 'sentence'" type="button" class="button secondary" @click="playSentence"><Volume2 :size="18" aria-hidden="true" />听整句</button></div>
         </template>
         <template v-else>
           <p class="game-instruction">先选英文，再选中文。配对成功，就种出一朵花。</p><p v-if="hint" class="game-hint">{{ words.filter(word => !matched.includes(word.en))[0]?.en }} = {{ words.filter(word => !matched.includes(word.en))[0]?.zh }}</p>
-          <div class="word-pairs"><div><button v-for="en in left" :key="en" class="game-tile" :class="{ selected: activeWord === en, matched: matched.includes(en) }" :disabled="matched.includes(en)" @click="activeWord = en; feedback = ''">{{ matched.includes(en) ? '🌼 ' : '' }}{{ en }}</button></div><div><button v-for="zh in right" :key="zh" class="game-tile" :class="{ matched: words.some(word => word.zh === zh && matched.includes(word.en)) }" :disabled="words.some(word => word.zh === zh && matched.includes(word.en))" @click="match(zh)">{{ zh }}</button></div></div>
-          <div class="flower-bed" aria-label="已种下的小花"><Flower2 v-for="en in matched" :key="en" :size="32" /></div>
+          <div class="word-pairs"><div><button v-for="en in left" :key="en" type="button" class="game-tile" :class="{ selected: activeWord === en, matched: matched.includes(en) }" :disabled="matched.includes(en)" @click="activeWord = en; feedback = ''"><span v-if="matched.includes(en)" aria-hidden="true">🌼 </span>{{ en }}</button></div><div><button v-for="zh in right" :key="zh" type="button" class="game-tile" :class="{ matched: words.some(word => word.zh === zh && matched.includes(word.en)) }" :disabled="words.some(word => word.zh === zh && matched.includes(word.en))" @click="match(zh)">{{ zh }}</button></div></div>
+          <div class="flower-bed" aria-label="已种下的小花"><Flower2 v-for="en in matched" :key="en" :size="32" aria-hidden="true" /></div>
         </template>
         <p v-if="feedback" class="game-feedback" role="status">{{ feedback }}</p><button v-if="success && gameId !== 'story-order'" class="button" @click="nextRound">{{ round === 2 ? '完成这局' : '下一关' }}</button>
       </div>

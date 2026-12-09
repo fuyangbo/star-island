@@ -103,7 +103,18 @@ onMounted(() => {
     <button type="submit" class="primary-link" :disabled="busy">筛选</button>
   </form>
 
-  <p v-if="error" role="alert" class="error">{{ error }}</p>
+  <section v-if="error" role="alert" class="star-error-state review-state-box">
+    <strong>网络打了个盹</strong>
+    <p>{{ error }}</p>
+    <div class="actions">
+      <button type="button" class="primary-link" :disabled="busy" @click="load">
+        重试
+      </button>
+      <a href="/?tab=math" class="star-home-btn">
+        <span class="star-home-label">星星桌面</span>
+      </a>
+    </div>
+  </section>
   <p v-if="!busy" role="status">共 {{ total }} 道确认错题</p>
   <SkeletonBlock v-if="busy" variant="cards" :count="2" label="正在加载错题列表…" />
 
@@ -145,9 +156,24 @@ onMounted(() => {
       >
     </article>
   </div>
-  <p v-if="!busy && !items.length" class="empty-state">
-    尚无符合条件的错题。先上传试卷并由家长确认。
-  </p>
+  <section v-if="!busy && !items.length" class="star-empty-state review-state-box">
+    <svg
+      class="state-illustration"
+      viewBox="0 0 64 64"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="14" y="10" width="36" height="44" rx="6" />
+      <path d="M23 24h18M23 34h18M23 44h10" />
+    </svg>
+    <h2>暂时没有符合条件的错题</h2>
+    <p>先上传试卷并由家长核对确认，错题就会自动进入这里。</p>
+    <RouterLink to="/papers/new" class="primary-link">上传试卷</RouterLink>
+  </section>
   <div class="actions">
     <button
       type="button"

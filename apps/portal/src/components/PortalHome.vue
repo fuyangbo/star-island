@@ -1,9 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, ref } from 'vue';
-import {
-  getCatalogStoriesForGrade,
-  getRecommendedCatalogStory
-} from '../data/chineseCatalog';
+import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   GRADE_META,
   TOTAL_LEVEL_COUNT,
@@ -12,37 +8,51 @@ import {
 import {
   buildRecentActivityDays,
   buildTodayFirstStep,
-  getRecommendedMathLevel
+  buildTodayOptionalTasks,
+  type TodayFirstStepTarget
 } from '../engine/portalInsights';
 import { getLocalDateKey } from '../store/progressStore';
 import type { GradeLevel, StarIslandState, WorkshopId } from '../types/game';
 import type { BootMode } from '../utils/authClient';
 import {
+  computeLocalStarsBreakdown,
   joinSubjectHash,
   type EnglishLiveSummary,
-  type MathLiveSummary
+  type MathLiveSummary,
+  type ResolvedUnifiedStars
 } from '../utils/crossSubjectApi';
 import TabletIcons from './TabletIcons.vue';
 
-// 非首屏面板按需分包；加载中给出轻量占位，避免整块空白闪烁
+// 非首屏面板按需分包；使用共享 .star-skeleton 结构骨架（>=300ms 才显示，避免闪烁）
 function createPanelLoading(label: string) {
   return () =>
     h(
       'section',
       { class: 'os1-white-stage panel-loading', role: 'status', 'aria-live': 'polite' },
-      [h('p', { class: 'panel-loading-text' }, label)]
+      [
+        h('span', { class: 'star-sr-only' }, label),
+        h('div', { class: 'panel-loading-head', 'aria-hidden': 'true' }, [
+          h('div', { class: 'star-skeleton panel-loading-title' }),
+          h('div', { class: 'star-skeleton panel-loading-sub' })
+        ]),
+        h('div', { class: 'panel-loading-grid', 'aria-hidden': 'true' }, [
+          h('div', { class: 'star-skeleton panel-loading-card' }),
+          h('div', { class: 'star-skeleton panel-loading-card' }),
+          h('div', { class: 'star-skeleton panel-loading-card' })
+        ])
+      ]
     );
 }
 
 const ChineseStudio = defineAsyncComponent({
   loader: () => import('./ChineseStudio.vue'),
   loadingComponent: createPanelLoading('正在翻开语文成长岛…'),
-  delay: 120
+  delay: 300
 });
 const GrowthReportView = defineAsyncComponent({
   loader: () => import('./GrowthReportView.vue'),
   loadingComponent: createPanelLoading('正在整理成长档案…'),
-  delay: 120
+  delay: 300
 });
 
 export type DesktopRailTab = 'ai' | 'chinese' | 'math' | 'english' | 'report';
@@ -53,6 +63,7 @@ const props = defineProps<{
   railTab: DesktopRailTab;
   englishSummary: EnglishLiveSummary;
   mathSummary: MathLiveSummary;
+  unifiedStars?: ResolvedUnifiedStars;
   bootMode?: BootMode;
   offlineMessage?: string;
   syncError?: string;
@@ -75,29 +86,70 @@ const emit = defineEmits<{
   toggleChineseFavorite: [title: string];
   saveSentenceImitation: [payload: { title: string; text: string }];
   removeSentenceImitation: [title: string];
+  recordChineseReciteBlank: [payload: { storyId: string; blankIndex: number; totalBlanks: number; mastered: boolean }];
   retryOnline: [];
   retrySync: [];
   openSubmodule: [href: string, label: string];
 }>();
 
 const quoteIdx = ref(0);
+const quoteExpanded = ref(false);
 const autoOpenChineseStory = ref<string | null>(null);
+const starPopoverOpen = ref(false);
+const starPopoverWrapRef = ref<HTMLElement | null>(null);
 
-const recommendedChineseStory = computed(() =>
-  getRecommendedCatalogStory(props.activeGrade, props.state.chinese.completedStoryIds)
-);
-const chineseGradeStories = computed(() => getCatalogStoriesForGrade(props.activeGrade));
-const chineseGradeDoneCount = computed(
-  () =>
-    chineseGradeStories.value.filter((story) =>
-      props.state.chinese.completedStoryIds.includes(story.id)
-    ).length
-);
+const resolvedStars = computed<ResolvedUnifiedStars>(() => {
+  if (props.unifiedStars) return props.unifiedStars;
+  const local = computeLocalStarsBreakdown(props.state);
+  return {
+    total: local.math + local.chinese,
+    bySubject: local,
+    synced: false
+  };
+});
 
-function openChineseReadingDirect() {
-  autoOpenChineseStory.value = recommendedChineseStory.value.id;
-  setRail('chinese');
+const starBreakdownRows = computed(() => {
+  const { bySubject, total } = resolvedStars.value;
+  const pct = (val: number) => (total > 0 ? Math.min(100, Math.round((val / total) * 100)) : 0);
+  return [
+    { key: 'math', label: '数学思维', value: bySubject.math, pct: pct(bySubject.math), tone: 'is-math' },
+    { key: 'chinese', label: '语文精读', value: bySubject.chinese, pct: pct(bySubject.chinese), tone: 'is-chinese' },
+    { key: 'english', label: '英语学习', value: bySubject.english, pct: pct(bySubject.english), tone: 'is-english' },
+    { key: 'review', label: '错题复习', value: bySubject.mathReview, pct: pct(bySubject.mathReview), tone: 'is-review' }
+  ];
+});
+
+function toggleStarPopover() {
+  starPopoverOpen.value = !starPopoverOpen.value;
 }
+
+function handleDocumentPointerDown(event: MouseEvent) {
+  if (!starPopoverOpen.value) return;
+  const wrap = starPopoverWrapRef.value;
+  if (wrap && !wrap.contains(event.target as Node)) {
+    starPopoverOpen.value = false;
+  }
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && starPopoverOpen.value) {
+    starPopoverOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('mousedown', handleDocumentPointerDown);
+    document.addEventListener('keydown', handleDocumentKeydown);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('mousedown', handleDocumentPointerDown);
+    document.removeEventListener('keydown', handleDocumentKeydown);
+  }
+});
 
 const QUOTES = [
   '子曰：“温故而知新，可以为师矣。” 今天先玩 5 分钟数学小游戏，再当一次小老师考考爸妈吧！',
@@ -109,6 +161,10 @@ const activeQuote = computed(() => QUOTES[quoteIdx.value % QUOTES.length]);
 
 function cycleQuote() {
   quoteIdx.value = (quoteIdx.value + 1) % QUOTES.length;
+}
+
+function toggleQuoteBubble() {
+  quoteExpanded.value = !quoteExpanded.value;
 }
 
 function setRail(tab: DesktopRailTab) {
@@ -148,17 +204,6 @@ const gradeDoneCount = computed(() => balDone.value + potDone.value + geoDone.va
 
 const allTotalLevels = TOTAL_LEVEL_COUNT;
 
-const WORKSHOP_ICONS: Record<WorkshopId, string> = {
-  balance: '⚖️',
-  potion: '🧪',
-  geometry: '📐',
-  logic: '🕵️'
-};
-
-const recommendedMath = computed(() =>
-  getRecommendedMathLevel(props.activeGrade, props.state.completedLevels)
-);
-
 const recentActivity = computed(() =>
   buildRecentActivityDays(
     props.state.dailyPlayDates,
@@ -174,20 +219,17 @@ const recentActivity = computed(() =>
   )
 );
 
-const playedToday = computed(() => {
-  const todayKey = getLocalDateKey();
-  return Object.values(props.state.completedLevels).some(
-    (rec) => typeof rec.completedAt === 'string' && rec.completedAt.startsWith(todayKey)
-  );
-});
-
 const todayLabel = computed(() => getLocalDateKey().replace(/-/g, '/'));
 
 const dueMathReviews = computed(() =>
   props.mathSummary.status === 'connected' ? props.mathSummary.dueReviews : 0
 );
 
-/** 今日第一步：到期错题 > 高频错因靶向工坊 > 未完成语文精读 > 推荐数学关卡 */
+const dueEnglishReviews = computed(() =>
+  props.englishSummary.status === 'connected' ? props.englishSummary.dueReviews : 0
+);
+
+/** 今日第一步：数学到期错题 > 英语待巩固 >= 5 > 错因靶向工坊 > 语文未读 > 数学推荐关 */
 const firstStep = computed(() =>
   buildTodayFirstStep({
     grade: props.activeGrade,
@@ -195,14 +237,45 @@ const firstStep = computed(() =>
     completedStoryIds: props.state.chinese.completedStoryIds,
     readingDates: props.state.chinese.readingDates,
     dueMathReviews: dueMathReviews.value,
+    dueEnglishReviews: dueEnglishReviews.value,
+    englishHref: props.state.subjectLinks.english,
     topErrorReasons:
       props.mathSummary.status === 'connected' ? props.mathSummary.topErrorReasons : [],
     mathMistakesHref: props.state.subjectLinks.mathMistakes
   })
 );
 
-function runFirstStep() {
-  const target = firstStep.value.target;
+/** 今天还可以：排除与「今日第一步」重复的那一项，最多保留 3 行 */
+const optionalTasks = computed(() =>
+  buildTodayOptionalTasks({
+    grade: props.activeGrade,
+    completedLevels: props.state.completedLevels,
+    completedStoryIds: props.state.chinese.completedStoryIds,
+    readingDates: props.state.chinese.readingDates,
+    englishActivityDates:
+      props.englishSummary.status === 'connected' ? props.englishSummary.activityDates : [],
+    mathReviewActivityDates:
+      props.mathSummary.status === 'connected' ? props.mathSummary.recentActivityDates : [],
+    dueMathReviews: dueMathReviews.value,
+    pendingMathPapers:
+      props.mathSummary.status === 'connected' ? props.mathSummary.pendingPapers : 0,
+    mathConnected: props.mathSummary.status === 'connected',
+    dueEnglishReviews: dueEnglishReviews.value,
+    englishConnected: props.englishSummary.status === 'connected',
+    englishReaderDone:
+      props.englishSummary.status === 'connected' ? props.englishSummary.readerCompletedCount : 0,
+    englishReaderTotal:
+      props.englishSummary.status === 'connected' ? props.englishSummary.readerTotalCount : 12,
+    englishMasteredLessons:
+      props.englishSummary.status === 'connected' ? props.englishSummary.masteredLessons : 0,
+    offlineCached: props.bootMode === 'offline-cached',
+    englishHref: props.state.subjectLinks.english,
+    mathMistakesHref: props.state.subjectLinks.mathMistakes,
+    firstStepDedupeKey: firstStep.value.dedupeKey
+  })
+);
+
+function openTaskTarget(target: TodayFirstStepTarget) {
   if (target.type === 'submodule') {
     emit('openSubmodule', target.href, target.label);
     return;
@@ -213,6 +286,10 @@ function runFirstStep() {
   }
   autoOpenChineseStory.value = target.storyId;
   setRail('chinese');
+}
+
+function runFirstStep() {
+  openTaskTarget(firstStep.value.target);
 }
 
 function getStarsLit(done: number, total: number): number {
@@ -238,7 +315,13 @@ function getStarsLit(done: number, total: number): number {
           <TabletIcons name="ai-buddy" :size="68" />
         </button>
 
-        <button type="button" class="os1-speech-pill" @click="cycleQuote">
+        <button
+          type="button"
+          class="os1-speech-pill"
+          :class="{ 'is-expanded': quoteExpanded }"
+          :aria-expanded="quoteExpanded"
+          @click="toggleQuoteBubble"
+        >
           <span class="os1-speech-text">{{ activeQuote }}</span>
         </button>
       </div>
@@ -269,10 +352,10 @@ function getStarsLit(done: number, total: number): number {
           class="os1-eye-pill"
           :class="{ active: state.soundEnabled }"
           :aria-pressed="state.soundEnabled"
-          aria-label="切换轻柔音效"
+          :aria-label="state.soundEnabled ? '音效：开' : '音效：关'"
           @click="emit('toggleSound')"
         >
-          <span>{{ state.soundEnabled ? '🔊' : '🔇' }}</span>
+          <span aria-hidden="true">{{ state.soundEnabled ? '🔊' : '🔇' }}</span>
         </button>
 
         <button
@@ -282,9 +365,54 @@ function getStarsLit(done: number, total: number): number {
           :aria-pressed="state.eyeCareMode"
           @click="emit('toggleEyeCare')"
         >
-          <span>🌿</span>
-          <span>{{ state.eyeCareMode ? '护眼已开' : '护眼' }}</span>
+          <span aria-hidden="true">🌿</span>
+          <span>护眼</span>
         </button>
+
+        <div ref="starPopoverWrapRef" class="os1-star-popover-wrap">
+          <button
+            type="button"
+            class="os1-star-pill"
+            data-star-badge
+            aria-haspopup="dialog"
+            :aria-expanded="starPopoverOpen"
+            :aria-label="`已收获 ${resolvedStars.total} 颗星星，查看分科明细`"
+            @click="toggleStarPopover"
+          >
+            <span aria-hidden="true">★</span>
+            <span>{{ resolvedStars.total }}</span>
+          </button>
+
+          <div
+            v-if="starPopoverOpen"
+            class="star-breakdown-popover os1-star-popover"
+            role="dialog"
+            aria-label="分科星星账本明细"
+          >
+            <div class="star-breakdown-head">
+              <h3 class="star-breakdown-title">我的星星账本</h3>
+              <span class="star-breakdown-total"><span aria-hidden="true">★</span> {{ resolvedStars.total }}</span>
+            </div>
+            <div class="star-breakdown-list">
+              <div v-for="row in starBreakdownRows" :key="row.key" class="star-breakdown-row">
+                <div class="star-breakdown-meta">
+                  <span>{{ row.label }}</span>
+                  <span class="star-breakdown-val">{{ row.value }} 颗</span>
+                </div>
+                <div class="star-breakdown-track">
+                  <div
+                    class="star-breakdown-fill"
+                    :class="row.tone"
+                    :style="{ width: `${row.pct}%` }"
+                  ></div>
+                </div>
+              </div>
+            </div>
+            <p v-if="!resolvedStars.synced" class="os1-star-popover-foot">
+              当前展示本机语文与数学星星，联网后自动汇总英语与错题复习星星。
+            </p>
+          </div>
+        </div>
 
         <button
           type="button"
@@ -293,7 +421,6 @@ function getStarsLit(done: number, total: number): number {
           @click="emit('openParentCorner')"
         >
           <span class="os1-avatar-face" aria-hidden="true">👧</span>
-          <span class="os1-avatar-star">⭐{{ state.totalStars }}</span>
         </button>
       </div>
     </header>
@@ -335,9 +462,16 @@ function getStarsLit(done: number, total: number): number {
         <p class="os1-first-step-detail">{{ firstStep.detail }}</p>
       </div>
       <button type="button" class="os1-first-step-cta" @click="runFirstStep">
-        {{ firstStep.actionLabel }} →
+        {{ firstStep.actionLabel }} <span aria-hidden="true">→</span>
       </button>
     </section>
+
+    <div v-if="railTab === 'ai'" class="os1-teacher-sublink-row">
+      <button type="button" class="os1-teacher-sublink" @click="emit('openTeacherMode')">
+        <span aria-hidden="true">👩‍🏫</span>
+        <span>女儿当小老师 · 考考爸妈 ›</span>
+      </button>
+    </div>
 
     <!-- 参考图 1 中央主舞台：左侧 5 栏交互 100% 统一（全部在右侧页内切换！） -->
     <main class="os1-stage" aria-label="学习机桌面主区域">
@@ -401,10 +535,10 @@ function getStarsLit(done: number, total: number): number {
 
       <!-- TAB 1：AI智学总桌面 -->
       <template v-if="railTab === 'ai'">
-        <section class="os1-blue-panel os1-plan-panel" aria-label="今日亲子计划">
+        <section class="os1-blue-panel os1-plan-panel" aria-label="今天还可以做的学习清单">
           <div class="os1-panel-head">
             <div>
-              <h2>今日计划</h2>
+              <h2>今天还可以</h2>
               <p class="os1-panel-date">
                 {{ todayLabel }} · 语数外轻伴学{{ recentActivity.currentStreak > 0 ? ` · 连续 ${recentActivity.currentStreak} 天` : '' }}
               </p>
@@ -412,95 +546,52 @@ function getStarsLit(done: number, total: number): number {
           </div>
 
           <div class="os1-plan-list">
-            <button
-              type="button"
-              class="os1-plan-row"
-              @click="emit('openMathLevel', recommendedMath.workshopId, recommendedMath.levelId)"
-            >
-              <div class="os1-plan-copy">
-                <strong class="os1-plan-time">5 分钟</strong>
-                <span class="os1-plan-name">
-                  数学思维 · {{ recommendedMath.workshopLabel }}《{{ recommendedMath.levelTitle }}》
-                  <em v-if="recommendedMath.allGradeDone" class="os1-done-chip">本年级全通关 ✓</em>
-                  <em v-else-if="playedToday" class="os1-done-chip">今日已玩 ✓</em>
-                  <em v-else class="os1-done-chip muted">
-                    本年级 {{ recommendedMath.gradeDone }}/{{ recommendedMath.gradeTotal }} 关
+            <template v-for="task in optionalTasks" :key="task.id">
+              <a
+                v-if="task.target.type === 'submodule'"
+                class="os1-plan-row"
+                :class="{ 'is-done': task.doneToday }"
+                :href="task.target.href"
+                @click.prevent="openTaskTarget(task.target)"
+              >
+                <div class="os1-plan-copy">
+                  <span class="os1-plan-name">{{ task.title }}</span>
+                  <span class="os1-plan-time">{{ task.meta }}</span>
+                </div>
+                <div class="os1-plan-tail">
+                  <em v-if="task.offlineOnly" class="os1-offline-chip">联网可用</em>
+                  <em v-else-if="task.doneToday" class="os1-done-chip">
+                    <span aria-hidden="true">✓</span> 已完成
                   </em>
-                </span>
-              </div>
-              <span class="os1-plan-emblem white" aria-hidden="true">{{ WORKSHOP_ICONS[recommendedMath.workshopId] }}</span>
-            </button>
+                  <em v-else class="os1-done-chip is-todo">
+                    <span class="os1-todo-dot" aria-hidden="true"></span> 待开始
+                  </em>
+                  <span class="os1-plan-emblem" :class="task.emblemTone" aria-hidden="true">{{ task.emblemIcon }}</span>
+                </div>
+              </a>
 
-            <button type="button" class="os1-plan-row" @click="openChineseReadingDirect">
-              <div class="os1-plan-copy">
-                <strong class="os1-plan-time">10 分钟</strong>
-                <span class="os1-plan-name">
-                  语文成长岛精读 · 《{{ recommendedChineseStory.title }}》
-                  <em class="os1-done-chip" :class="{ muted: chineseGradeDoneCount === 0 }">
-                    本年级已读 {{ chineseGradeDoneCount }}/{{ chineseGradeStories.length }} 篇
+              <button
+                v-else
+                type="button"
+                class="os1-plan-row"
+                :class="{ 'is-done': task.doneToday }"
+                @click="openTaskTarget(task.target)"
+              >
+                <div class="os1-plan-copy">
+                  <span class="os1-plan-name">{{ task.title }}</span>
+                  <span class="os1-plan-time">{{ task.meta }}</span>
+                </div>
+                <div class="os1-plan-tail">
+                  <em v-if="task.doneToday" class="os1-done-chip">
+                    <span aria-hidden="true">✓</span> 已完成
                   </em>
-                </span>
-              </div>
-              <span class="os1-plan-emblem orange" aria-hidden="true">📖</span>
-            </button>
-
-            <a
-              class="os1-plan-row"
-              :href="state.subjectLinks.english"
-              @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
-            >
-              <div class="os1-plan-copy">
-                <strong class="os1-plan-time">10 分钟</strong>
-                <span class="os1-plan-name">
-                  英语成长岛听读 · 12 本分级绘本
-                  <em
-                    v-if="englishSummary.status === 'connected' && englishSummary.dueReviews > 0"
-                    class="os1-done-chip"
-                  >
-                    待巩固 {{ englishSummary.dueReviews }} · 绘本 {{ englishSummary.readerCompletedCount }}/{{ englishSummary.readerTotalCount }}
+                  <em v-else class="os1-done-chip is-todo">
+                    <span class="os1-todo-dot" aria-hidden="true"></span> 待开始
                   </em>
-                  <em
-                    v-else-if="englishSummary.status === 'connected'"
-                    class="os1-done-chip"
-                    :class="{ muted: englishSummary.readerCompletedCount === 0 && englishSummary.weekTasks === 0 }"
-                  >
-                    绘本 {{ englishSummary.readerCompletedCount }}/{{ englishSummary.readerTotalCount }} · 4A 达标 {{ englishSummary.masteredLessons }}/16
-                  </em>
-                  <em v-else-if="bootMode === 'offline-cached'" class="os1-offline-chip">
-                    恢复联网后可用
-                  </em>
-                </span>
-              </div>
-              <span class="os1-plan-emblem sky" aria-hidden="true">🎧</span>
-            </a>
-
-            <a
-              v-if="mathSummary.status === 'connected' && firstStep.kind !== 'math-review' && (mathSummary.dueReviews > 0 || mathSummary.pendingPapers > 0)"
-              class="os1-plan-row"
-              :href="joinSubjectHash(state.subjectLinks.mathMistakes, '#/reviews/today')"
-              @click.prevent="
-                emit(
-                  'openSubmodule',
-                  joinSubjectHash(state.subjectLinks.mathMistakes, '#/reviews/today'),
-                  '数学今日错题复习'
-                )
-              "
-            >
-              <div class="os1-plan-copy">
-                <strong class="os1-plan-time">5 分钟</strong>
-                <span class="os1-plan-name">
-                  数学整卷错题复习 · 巩固薄弱点
-                  <em class="os1-done-chip">
-                    {{
-                      mathSummary.dueReviews > 0
-                        ? `今日到期 ${mathSummary.dueReviews} 题`
-                        : `待核对试卷 ${mathSummary.pendingPapers} 份`
-                    }}
-                  </em>
-                </span>
-              </div>
-              <span class="os1-plan-emblem pink" aria-hidden="true">📄</span>
-            </a>
+                  <span class="os1-plan-emblem" :class="task.emblemTone" aria-hidden="true">{{ task.emblemIcon }}</span>
+                </div>
+              </button>
+            </template>
           </div>
         </section>
 
@@ -536,7 +627,7 @@ function getStarsLit(done: number, total: number): number {
               <strong>逻辑侦探社</strong>
             </button>
 
-            <button type="button" class="os1-glass-tile" @click="emit('openTeacherMode')">
+            <button type="button" class="os1-glass-tile is-teacher-tile" @click="emit('openTeacherMode')">
               <TabletIcons name="teacher" :size="82" />
               <strong>女儿当小老师</strong>
             </button>
@@ -550,19 +641,21 @@ function getStarsLit(done: number, total: number): number {
         :child-name="state.childName"
         :grade="activeGrade"
         :chinese-state="state.chinese"
+        :total-stars="resolvedStars.total"
         :auto-open-story-id="autoOpenChineseStory"
         @save-story-note="(payload) => emit('saveChineseNote', payload)"
         @toggle-favorite="(title) => emit('toggleChineseFavorite', title)"
         @save-sentence-imitation="(payload) => emit('saveSentenceImitation', payload)"
         @remove-sentence-imitation="(title) => emit('removeSentenceImitation', title)"
+        @record-recite-blank="(payload) => emit('recordChineseReciteBlank', payload)"
         @consumed-auto-open="autoOpenChineseStory = null"
       />
 
-      <!-- TAB 3：数学（页内切换！保留左侧栏与底部 Dock，同时可一键展开全屏选关工作台） -->
+      <!-- TAB 3：数学（页内切换！顶部家长条直达数学错题本，确保手机端无须滚动即可找到） -->
       <section v-else-if="railTab === 'math'" class="os1-white-stage" aria-label="奇思数学思维四联工坊面板">
         <div class="os1-white-head">
           <div>
-            <h2>🎮 奇思数学思维 · {{ currentGradeInfo.label }}（已点亮 {{ gradeDoneCount }}/{{ gradeTotalCount }} 关）</h2>
+            <h2><span aria-hidden="true">🎮</span> 奇思数学思维 · {{ currentGradeInfo.label }}（已点亮 {{ gradeDoneCount }}/{{ gradeTotalCount }} 关）</h2>
             <p>{{ currentGradeInfo.focus }}</p>
           </div>
           <div class="os1-inline-actions">
@@ -586,13 +679,39 @@ function getStarsLit(done: number, total: number): number {
           </div>
         </div>
 
+        <div class="os1-live-strip light">
+          <div class="os1-live-pills">
+            <strong><span aria-hidden="true">📄</span> 数学错题本与 A4 打印</strong>
+            <template v-if="mathSummary.status === 'connected'">
+              <span class="os1-live-pill">{{ mathSummary.childName }}</span>
+              <span class="os1-live-pill">试卷 {{ mathSummary.paperCount }} 份</span>
+              <span class="os1-live-pill">待核对 {{ mathSummary.pendingPapers }} 份</span>
+              <span class="os1-live-pill">今日到期复习 {{ mathSummary.dueReviews }} 题</span>
+            </template>
+            <span v-else-if="mathSummary.status === 'loading'" class="os1-live-pill is-skeleton star-skeleton" role="status">
+              <span class="star-sr-only">数学错题进度同步中</span>
+            </span>
+            <span v-else-if="bootMode === 'offline-cached'" class="os1-live-pill">
+              离线模式 · 恢复联网后可同步查看
+            </span>
+            <span v-else class="os1-live-pill">拍卷上传 · 叠框核对 · 错题间隔复习 · 清洁 A4 打印</span>
+          </div>
+          <a
+            class="os2-parent-mini-link"
+            :href="state.subjectLinks.mathMistakes"
+            @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
+          >
+            进入数学错题本 <span aria-hidden="true">→</span>
+          </a>
+        </div>
+
         <div class="os2-four-cards">
           <article class="os2-pillar cyan compact">
             <div class="os2-pillar-art"><TabletIcons name="balance" :size="92" /></div>
             <h3 class="os2-pillar-title">魔法天平屋</h3>
             <div class="os2-pillar-stats">
               <p>进度：<strong class="stat-cyan">{{ balDone }}/{{ balanceForGrade.length }} 关</strong></p>
-              <div class="os2-stars-row">
+              <div class="os2-stars-row" aria-hidden="true">
                 <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= getStarsLit(balDone, balanceForGrade.length) }">★</span>
               </div>
             </div>
@@ -606,7 +725,7 @@ function getStarsLit(done: number, total: number): number {
             <h3 class="os2-pillar-title">魔药拆拼台</h3>
             <div class="os2-pillar-stats">
               <p>进度：<strong class="stat-violet">{{ potDone }}/{{ potionForGrade.length }} 关</strong></p>
-              <div class="os2-stars-row">
+              <div class="os2-stars-row" aria-hidden="true">
                 <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= getStarsLit(potDone, potionForGrade.length) }">★</span>
               </div>
             </div>
@@ -620,7 +739,7 @@ function getStarsLit(done: number, total: number): number {
             <h3 class="os2-pillar-title">空间割补屋</h3>
             <div class="os2-pillar-stats">
               <p>进度：<strong class="stat-mint">{{ geoDone }}/{{ geometryForGrade.length }} 关</strong></p>
-              <div class="os2-stars-row">
+              <div class="os2-stars-row" aria-hidden="true">
                 <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= getStarsLit(geoDone, geometryForGrade.length) }">★</span>
               </div>
             </div>
@@ -634,7 +753,7 @@ function getStarsLit(done: number, total: number): number {
             <h3 class="os2-pillar-title">逻辑侦探社</h3>
             <div class="os2-pillar-stats">
               <p>进度：<strong class="stat-amber">{{ logDone }}/{{ logicForGrade.length }} 关</strong></p>
-              <div class="os2-stars-row">
+              <div class="os2-stars-row" aria-hidden="true">
                 <span v-for="i in 3" :key="i" class="os2-star" :class="{ lit: i <= getStarsLit(logDone, logicForGrade.length) }">★</span>
               </div>
             </div>
@@ -643,36 +762,13 @@ function getStarsLit(done: number, total: number): number {
             </button>
           </article>
         </div>
-
-        <div class="os1-live-strip light">
-          <div class="os1-live-pills">
-            <strong>📄 数学整卷错题与 A4 打印</strong>
-            <template v-if="mathSummary.status === 'connected'">
-              <span class="os1-live-pill">{{ mathSummary.childName }}</span>
-              <span class="os1-live-pill">试卷 {{ mathSummary.paperCount }} 份</span>
-              <span class="os1-live-pill">待核对 {{ mathSummary.pendingPapers }} 份</span>
-              <span class="os1-live-pill">今日到期复习 {{ mathSummary.dueReviews }} 题</span>
-            </template>
-            <span v-else-if="bootMode === 'offline-cached'" class="os1-live-pill">
-              离线模式 · 恢复联网后可同步查看
-            </span>
-            <span v-else class="os1-live-pill">拍卷上传 · 叠框核对 · 错题间隔复习 · 清洁 A4 打印</span>
-          </div>
-          <a
-            class="os2-parent-mini-link"
-            :href="state.subjectLinks.mathMistakes"
-            @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
-          >
-            进入数学错题本 →
-          </a>
-        </div>
       </section>
 
       <!-- TAB 4：英语（页内切换 + 同源实时进度 + 直达 /english/ 完整工作台） -->
       <section v-else-if="railTab === 'english'" class="os1-white-stage" aria-label="英语成长岛桌面面板">
         <div class="os1-white-head">
           <div>
-            <h2>🎧 英语成长岛 · 课本听读与词句乐园</h2>
+            <h2><span aria-hidden="true">🎧</span> 英语成长岛 · 课本听读与词句乐园</h2>
             <p>同步 4A 课本原版音频与原页、逐词高亮阅读、4 款词句游戏与艾宾浩斯复习</p>
           </div>
           <a
@@ -681,21 +777,21 @@ function getStarsLit(done: number, total: number): number {
             :href="state.subjectLinks.english"
             @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
           >
-            进入完整英语岛 →
+            进入完整英语岛 <span aria-hidden="true">→</span>
           </a>
         </div>
 
         <div class="os1-live-strip light">
           <div class="os1-live-pills">
-            <strong>☁️ 云端英语学习状态</strong>
+            <strong><span aria-hidden="true">☁️</span> 云端英语学习状态</strong>
             <template v-if="englishSummary.status === 'connected'">
-              <span class="os1-live-pill">👧 {{ englishSummary.childName }}</span>
+              <span class="os1-live-pill"><span aria-hidden="true">👧</span> {{ englishSummary.childName }}</span>
               <span class="os1-live-pill">近 7 天任务 {{ englishSummary.weekTasks }} 次</span>
               <span class="os1-live-pill">测验达标 {{ englishSummary.masteredLessons }} 课</span>
               <span class="os1-live-pill">待巩固错题 {{ englishSummary.dueReviews }} 题</span>
             </template>
-            <span v-else-if="englishSummary.status === 'loading'" class="os1-live-pill">
-              正在同步云端英语状态…
+            <span v-else-if="englishSummary.status === 'loading'" class="os1-live-pill is-skeleton star-skeleton" role="status">
+              <span class="star-sr-only">英语进度同步中</span>
             </span>
             <span v-else class="os1-live-pill">
               当前离线 · 英语成长岛恢复联网后可用
@@ -706,7 +802,7 @@ function getStarsLit(done: number, total: number): number {
             :href="joinSubjectHash(state.subjectLinks.english, '#/review')"
             @click.prevent="emit('openSubmodule', joinSubjectHash(state.subjectLinks.english, '#/review'), '英语错题巩固')"
           >
-            错题巩固 →
+            错题巩固 <span aria-hidden="true">→</span>
           </a>
         </div>
 
@@ -768,6 +864,7 @@ function getStarsLit(done: number, total: number): number {
         :state="state"
         :english-summary="englishSummary"
         :math-summary="mathSummary"
+        :total-stars="resolvedStars.total"
         :offline-mode="bootMode === 'offline-cached'"
         @open-grade-math="(grade) => { emit('selectGrade', grade); setRail('math'); }"
         @open-grade-chinese="(grade) => { emit('selectGrade', grade); setRail('chinese'); }"
@@ -778,7 +875,7 @@ function getStarsLit(done: number, total: number): number {
       />
     </main>
 
-    <!-- 底部 Dock：收敛为 4 个跨端大入口（小老师在桌面磁贴、成长档案在左侧栏，不再重复） -->
+    <!-- 底部 Dock：iPad / 桌面 4 个跨端大入口（手机端 <=599px 由底部 Tab Bar 替代） -->
     <footer class="os1-dock" aria-label="四大学习入口">
       <button type="button" class="os1-dock-item" @click="setRail('math')">
         <span class="os1-dock-tile orange">
@@ -810,11 +907,89 @@ function getStarsLit(done: number, total: number): number {
         :href="state.subjectLinks.mathMistakes"
         @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
       >
-        <span class="os1-dock-tile sky">
-          <TabletIcons name="dock-report" :size="46" />
+        <span class="os1-dock-tile mistakes">
+          <TabletIcons name="dock-mistakes" :size="46" />
         </span>
         <span class="os1-dock-label">数学错题本</span>
       </a>
     </footer>
+
+    <!-- 手机端（<= 599px）固定底部 Tab Bar：今天 / 语文 / 数学 / 英语 / 档案 -->
+    <nav class="os1-mobile-tabbar" aria-label="底部主导航">
+      <button
+        type="button"
+        class="os1-mobile-tab"
+        :class="{ active: railTab === 'ai' }"
+        :aria-current="railTab === 'ai' ? 'page' : undefined"
+        @click="setRail('ai')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.3 6.7 19.1l1-5.8-4.2-4.1 5.9-.9L12 3z" />
+        </svg>
+        <span>今天</span>
+      </button>
+
+      <button
+        type="button"
+        class="os1-mobile-tab"
+        :class="{ active: railTab === 'chinese' }"
+        :aria-current="railTab === 'chinese' ? 'page' : undefined"
+        @click="setRail('chinese')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 1 4 17.5v-12z" />
+          <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5a2.5 2.5 0 0 0 2.5-2.5v-12z" />
+        </svg>
+        <span>语文</span>
+      </button>
+
+      <button
+        type="button"
+        class="os1-mobile-tab"
+        :class="{ active: railTab === 'math' }"
+        :aria-current="railTab === 'math' ? 'page' : undefined"
+        @click="setRail('math')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 7h16" />
+          <path d="M12 4v16" />
+          <path d="M7 20h10" />
+          <path d="M6 7l-2.5 6h5L6 7z" />
+          <path d="M18 7l-2.5 6h5L18 7z" />
+        </svg>
+        <span>数学</span>
+      </button>
+
+      <button
+        type="button"
+        class="os1-mobile-tab"
+        :class="{ active: railTab === 'english' }"
+        :aria-current="railTab === 'english' ? 'page' : undefined"
+        @click="setRail('english')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 13a8 8 0 0 1 16 0" />
+          <rect x="3" y="13" width="4" height="7" rx="2" />
+          <rect x="17" y="13" width="4" height="7" rx="2" />
+        </svg>
+        <span>英语</span>
+      </button>
+
+      <button
+        type="button"
+        class="os1-mobile-tab"
+        :class="{ active: railTab === 'report' }"
+        :aria-current="railTab === 'report' ? 'page' : undefined"
+        @click="setRail('report')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="4" />
+          <path d="M8 16v-4" />
+          <path d="M12 16V9" />
+          <path d="M16 16v-6" />
+        </svg>
+        <span>档案</span>
+      </button>
+    </nav>
   </div>
 </template>

@@ -22,6 +22,7 @@ const props = defineProps<{
   state: StarIslandState;
   englishSummary?: EnglishLiveSummary;
   mathSummary?: MathLiveSummary;
+  totalStars?: number;
   offlineMode?: boolean;
   /** 内嵌到学习机桌面「成长档案」标签页（隐藏独立顶栏，复用桌面左栏与页头） */
   embedded?: boolean;
@@ -200,11 +201,16 @@ function printKeepsake() {
       <div class="os2-topbar-left">
         <button
           type="button"
-          class="os2-back-btn"
-          aria-label="返回学习机桌面"
+          class="star-home-btn is-compact-icon"
+          aria-label="回到星星桌面"
           @click="emit('backHome')"
         >
-          ←
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5" />
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+            <path d="M9.5 21v-6.5h5V21" />
+          </svg>
+          <span class="star-home-label">星星桌面</span>
         </button>
         <div class="os2-avatar-circle" aria-hidden="true">📊</div>
         <div class="os2-course-pill static">
@@ -218,10 +224,10 @@ function printKeepsake() {
           class="os2-eye-mini"
           :class="{ active: state.soundEnabled }"
           :aria-pressed="state.soundEnabled"
-          aria-label="切换音效"
+          :aria-label="state.soundEnabled ? '音效：开' : '音效：关'"
           @click="emit('toggleSound')"
         >
-          {{ state.soundEnabled ? '🔊' : '🔇' }}
+          <span aria-hidden="true">{{ state.soundEnabled ? '🔊' : '🔇' }}</span>
         </button>
 
         <button
@@ -231,7 +237,7 @@ function printKeepsake() {
           :aria-pressed="state.eyeCareMode"
           @click="emit('toggleEyeCare')"
         >
-          🌿 {{ state.eyeCareMode ? '护眼开' : '护眼' }}
+          <span aria-hidden="true">🌿</span> 护眼
         </button>
 
         <a
@@ -239,14 +245,14 @@ function printKeepsake() {
           :href="state.subjectLinks.mathMistakes"
           @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
         >
-          <span class="os2-badge-icon">
+          <span class="os2-badge-icon" aria-hidden="true">
             <TabletIcons name="badge-star" :size="34" />
           </span>
           <span>数学错题库 →</span>
         </a>
 
         <button type="button" class="os2-badge-pill gold" @click="emit('openParentCorner')">
-          <span class="os2-badge-icon">
+          <span class="os2-badge-icon" aria-hidden="true">
             <TabletIcons name="badge-parent" :size="34" />
           </span>
           <span>家庭与账号中心</span>
@@ -261,9 +267,9 @@ function printKeepsake() {
     >
       <div v-if="embedded" class="os1-white-head">
         <div>
-          <h2>📊 {{ state.childName }}的成长档案 · 语数外全景记录</h2>
+          <h2><span aria-hidden="true">📊</span> {{ state.childName }}的成长档案 · 语数外全景记录</h2>
           <p>
-            数学思维 {{ totalDone }}/{{ totalLevels }} 关 · 语文精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇 · 累计 {{ state.totalStars }} 颗星星
+            数学思维 {{ totalDone }}/{{ totalLevels }} 关 · 语文精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇 · 累计 {{ totalStars ?? state.totalStars }} 颗星星
           </p>
         </div>
         <div class="os1-inline-actions">
@@ -272,10 +278,10 @@ function printKeepsake() {
             :href="state.subjectLinks.mathMistakes"
             @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
           >
-            📄 数学错题与打印 →
+            <span aria-hidden="true">📄</span> 数学错题与打印 →
           </a>
           <button type="button" class="os2-parent-mini-link" @click="emit('openParentCorner')">
-            ⚙️ 家庭与账号中心
+            <span aria-hidden="true">⚙️</span> 家庭与账号中心
           </button>
         </div>
       </div>
@@ -299,14 +305,14 @@ function printKeepsake() {
           </ul>
         </div>
         <button type="button" class="weekly-print-btn" @click="printKeepsake">
-          🖨️ 打印 / 保存本周成长纪念卡
+          <span aria-hidden="true">🖨️</span> 打印 / 保存本周成长纪念卡
         </button>
       </section>
 
       <section class="report-metrics" aria-label="学习总览">
         <div class="os2-metric-tile amber">
-          <small>⭐ 累计收获星星</small>
-          <strong>{{ state.totalStars }}</strong>
+          <small><span aria-hidden="true">⭐</span> 累计收获星星</small>
+          <strong>{{ totalStars ?? state.totalStars }}</strong>
         </div>
         <div class="os2-metric-tile emerald">
           <small>📅 亲子同行天数</small>
@@ -354,26 +360,28 @@ function printKeepsake() {
           <span class="os1-live-pill">
             📖 语文精读：已读 {{ validChineseCompletedCount }} / {{ totalChineseStories }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条
           </span>
-          <span class="os1-live-pill">
-            🎧 英语成长岛：{{
+          <span v-if="englishSummary?.status === 'loading'" class="os1-live-pill is-skeleton star-skeleton" role="status">
+            <span class="star-sr-only">英语进度同步中</span>
+          </span>
+          <span v-else class="os1-live-pill">
+            <span aria-hidden="true">🎧</span> 英语成长岛：{{
               englishSummary?.status === 'connected'
                 ? `${englishSummary.childName} · 4A 达标 ${englishSummary.masteredLessons}/16 · 绘本 ${englishSummary.readerCompletedCount}/${englishSummary.readerTotalCount} · 待巩固 ${englishSummary.dueReviews} 题`
-                : englishSummary?.status === 'loading'
-                  ? '正在加载英语进度…'
-                  : offlineMode || englishSummary?.status === 'offline'
-                    ? '离线模式 · 恢复联网后可同步查看'
-                    : '未同步'
+                : offlineMode || englishSummary?.status === 'offline'
+                  ? '离线模式 · 恢复联网后可同步查看'
+                  : '未同步'
             }}
           </span>
-          <span class="os1-live-pill">
-            📄 数学整卷错题：{{
+          <span v-if="mathSummary?.status === 'loading'" class="os1-live-pill is-skeleton star-skeleton" role="status">
+            <span class="star-sr-only">数学进度同步中</span>
+          </span>
+          <span v-else class="os1-live-pill">
+            <span aria-hidden="true">📄</span> 数学整卷错题：{{
               mathSummary?.status === 'connected'
                 ? `${mathSummary.childName} · 试卷 ${mathSummary.paperCount} 份 · 待核对 ${mathSummary.pendingPapers} 份 · 到期复习 ${mathSummary.dueReviews} 题`
-                : mathSummary?.status === 'loading'
-                  ? '正在加载数学进度…'
-                  : offlineMode || mathSummary?.status === 'offline'
-                    ? '离线模式 · 恢复联网后可同步查看'
-                    : '未同步'
+                : offlineMode || mathSummary?.status === 'offline'
+                  ? '离线模式 · 恢复联网后可同步查看'
+                  : '未同步'
             }}
           </span>
         </div>
@@ -493,17 +501,17 @@ function printKeepsake() {
             :href="state.subjectLinks.mathMistakes"
             @click.prevent="emit('openSubmodule', state.subjectLinks.mathMistakes, '数学整卷错题本')"
           >
-            📄 数学错题与打印 →
+            <span aria-hidden="true">📄</span> 数学错题与打印 →
           </a>
           <a
             class="btn btn-soft"
             :href="state.subjectLinks.english"
             @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
           >
-            🎧 英语成长岛 →
+            <span aria-hidden="true">🎧</span> 英语成长岛 →
           </a>
           <button type="button" class="btn btn-soft" @click="emit('openParentCorner')">
-            ⚙️ 家庭与账号中心
+            <span aria-hidden="true">⚙️</span> 家庭与账号中心
           </button>
         </div>
       </section>

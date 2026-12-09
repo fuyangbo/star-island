@@ -27,8 +27,10 @@ import {
   applyPortalCloudState,
   clampPortalGrade,
   createDefaultState,
+  getLocalDateKey,
   importStateJson,
   loadStateFromBrowser,
+  recordChineseReciteBlank,
   recordChineseStoryNote,
   recordLevelCompletion,
   recordTeacherRound,
@@ -44,6 +46,9 @@ import {
   updateChildProfile,
   updateSubjectLinks
 } from './store/progressStore';
+import { buildRecentActivityDays } from './engine/portalInsights';
+import { triggerStarMoment } from '../../../packages/shared/src/starMoment';
+import { playCelebrationSound } from './utils/soundEngine';
 import type { GradeLevel, StarIslandState, SubjectLinks, WorkshopId } from './types/game';
 import {
   ACTIVE_CHILD_KEY,
@@ -70,10 +75,13 @@ import {
 import {
   fetchEnglishSummary,
   fetchMathSummary,
+  fetchUnifiedStars,
   parseInviteTokenFromHash,
   resolveEntryAction,
+  resolveUnifiedStars,
   type EnglishLiveSummary,
-  type MathLiveSummary
+  type MathLiveSummary,
+  type UnifiedStarsSummary
 } from './utils/crossSubjectApi';
 import { setSoundEnabled } from './utils/soundEngine';
 import {
@@ -122,6 +130,10 @@ const pendingRetryChildId = ref('');
 const parentDialogOpen = ref(false);
 const englishSummary = ref<EnglishLiveSummary>({ status: 'guest' });
 const mathSummary = ref<MathLiveSummary>({ status: 'guest' });
+const unifiedStars = ref<UnifiedStarsSummary>({ status: 'guest' });
+const dayCelebratedDateKey = ref<string>('');
+
+const resolvedStars = computed(() => resolveUnifiedStars(unifiedStars.value, state.value));
 
 let suppressNextCloudSync = false;
 let unsubscribeEyeCareSync: (() => void) | null = null;
@@ -192,19 +204,23 @@ async function refreshSubjectSummaries(child: UnifiedChild | null, mode: BootMod
   if (mode === 'guest') {
     englishSummary.value = { status: 'guest' };
     mathSummary.value = { status: 'guest' };
+    unifiedStars.value = { status: 'guest' };
     return;
   }
   if (mode === 'offline-cached') {
     englishSummary.value = { status: 'offline' };
     mathSummary.value = { status: 'offline' };
+    unifiedStars.value = { status: 'offline' };
     return;
   }
   const expectedChildId = child?.id ?? '';
   englishSummary.value = { status: 'loading' };
   mathSummary.value = { status: 'loading' };
-  const [eng, math] = await Promise.all([
+  unifiedStars.value = { status: 'loading' };
+  const [eng, math, stars] = await Promise.all([
     fetchEnglishSummary(child?.id ?? null, child?.nickname ?? '', 'authenticated'),
-    fetchMathSummary(child?.id ?? null, child?.nickname ?? '', 'authenticated')
+    fetchMathSummary(child?.id ?? null, child?.nickname ?? '', 'authenticated'),
+    fetchUnifiedStars(child?.id ?? null, 'authenticated')
   ]);
   if (
     seq !== summaryRequestSeq ||
@@ -215,6 +231,7 @@ async function refreshSubjectSummaries(child: UnifiedChild | null, mode: BootMod
   }
   englishSummary.value = eng;
   mathSummary.value = math;
+  unifiedStars.value = stars;
 }
 
 async function runSyncLoop(): Promise<void> {
@@ -257,6 +274,12 @@ async function runSyncLoop(): Promise<void> {
           applyPortalCloudState(state.value, saved.state, currentChild?.nickname)
         );
       }
+      // 同步落库后静默刷新统一星星账本
+      void fetchUnifiedStars(targetChildId, 'authenticated').then((stars) => {
+        if (bootState.value === 'authenticated' && activeChildId.value === targetChildId) {
+          unifiedStars.value = stars;
+        }
+      });
       return;
     } catch {
       if (activeChildId.value === targetChildId && bootState.value === 'authenticated') {
@@ -676,6 +699,7 @@ async function handleLogout() {
   applyLocalStateSilently(fresh, { persistToBrowser: false });
   englishSummary.value = { status: 'guest' };
   mathSummary.value = { status: 'guest' };
+  unifiedStars.value = { status: 'guest' };
   bootState.value = 'guest';
 }
 
@@ -1025,8 +1049,60 @@ function handleToggleSound() {
   state.value = toggleSoundEnabled(state.value);
 }
 
+function isTodayCoreTasksAllDone(s: StarIslandState, todayKey: string): boolean {
+  const mathDoneToday = Object.values(s.completedLevels).some(
+    (rec) => typeof rec?.completedAt === 'string' && rec.completedAt.startsWith(todayKey)
+  );
+  const chineseDoneToday = s.chinese.readingDates.some((d) => d.trim() === todayKey);
+  return mathDoneToday && chineseDoneToday;
+}
+
+function maybeCelebrateDayComplete(
+  prevState: StarIslandState,
+  nextState: StarIslandState,
+  starsJustEarned: number
+) {
+  const todayKey = getLocalDateKey();
+  if (dayCelebratedDateKey.value === todayKey) return;
+  if (!isTodayCoreTasksAllDone(prevState, todayKey) && isTodayCoreTasksAllDone(nextState, todayKey)) {
+    dayCelebratedDateKey.value = todayKey;
+    const activity = buildRecentActivityDays(
+      nextState.dailyPlayDates,
+      nextState.chinese.readingDates,
+      14,
+      new Date(),
+      {
+        englishDates:
+          englishSummary.value.status === 'connected' ? englishSummary.value.activityDates : [],
+        mathReviewDates:
+          mathSummary.value.status === 'connected' ? mathSummary.value.recentActivityDates : []
+      }
+    );
+    setTimeout(() => {
+      playCelebrationSound();
+      triggerStarMoment({
+        tier: 'day',
+        stars: starsJustEarned,
+        streakDays: activity.currentStreak,
+        message: '语文精读和数学思维今天都一步一步完成啦，坚持的节奏真稳！',
+        onAgain: () => {
+          route.value = { name: 'portal' };
+          desktopTab.value = 'ai';
+        },
+        onShowParent: () => {
+          route.value = { name: 'portal' };
+          desktopTab.value = 'report';
+        }
+      });
+    }, 980);
+  }
+}
+
 function handleCompleteLevel(levelId: string, stars: number) {
-  state.value = recordLevelCompletion(state.value, levelId, stars);
+  const prev = state.value;
+  const next = recordLevelCompletion(prev, levelId, stars);
+  state.value = next;
+  maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
 }
 
 function handleNextBalance() {
@@ -1050,11 +1126,42 @@ function handleNextLogic() {
 }
 
 function handleCompleteTeacherRound() {
-  state.value = recordTeacherRound(state.value);
+  const prev = state.value;
+  const next = recordTeacherRound(prev);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total
+    });
+  }
 }
 
 function handleSaveChineseNote(payload: { storyId: string; note: string }) {
-  state.value = recordChineseStoryNote(state.value, payload.storyId, payload.note);
+  const prev = state.value;
+  const next = recordChineseStoryNote(prev, payload.storyId, payload.note);
+  state.value = next;
+  maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
+}
+
+function handleRecordChineseReciteBlank(payload: {
+  storyId: string;
+  blankIndex: number;
+  totalBlanks: number;
+  mastered: boolean;
+}) {
+  const prev = state.value;
+  const next = recordChineseReciteBlank(
+    prev,
+    payload.storyId,
+    payload.blankIndex,
+    payload.totalBlanks,
+    payload.mastered
+  );
+  state.value = next;
+  maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
 }
 
 function handleToggleChineseFavorite(title: string) {
@@ -1170,8 +1277,9 @@ async function handleResyncFromCloud() {
       <div class="float-gentle">
         <TabletIcons name="ai-buddy" :size="76" />
       </div>
-      <div class="boot-skeleton-bar"></div>
-      <p>正在进入星屿学习机…</p>
+      <div class="star-skeleton boot-skeleton-bar" aria-hidden="true"></div>
+      <div class="star-skeleton boot-skeleton-sub" aria-hidden="true"></div>
+      <p>正在打开星星桌面…</p>
     </div>
   </div>
 
@@ -1198,6 +1306,7 @@ async function handleResyncFromCloud() {
       :state="state"
       :active-grade="activeGrade"
       :stage-title="stageTitle"
+      :total-stars="resolvedStars.total"
       @back-math="route = { name: 'math-hub' }"
       @back-home="route = { name: 'portal' }"
       @toggle-eye-care="handleToggleEyeCare"
@@ -1212,6 +1321,7 @@ async function handleResyncFromCloud() {
       :active-grade="activeGrade"
       :english-summary="englishSummary"
       :math-summary="mathSummary"
+      :unified-stars="resolvedStars"
       :boot-mode="bootState"
       :offline-message="offlineNotice"
       :sync-error="syncErrorNotice"
@@ -1230,6 +1340,7 @@ async function handleResyncFromCloud() {
       @toggle-chinese-favorite="handleToggleChineseFavorite"
       @save-sentence-imitation="handleSaveSentenceImitation"
       @remove-sentence-imitation="handleRemoveSentenceImitation"
+      @record-chinese-recite-blank="handleRecordChineseReciteBlank"
       @retry-online="runBootCheck"
       @retry-sync="handleRetrySync"
       @open-submodule="handleOpenSubmodule"
@@ -1239,6 +1350,7 @@ async function handleResyncFromCloud() {
       v-else-if="route.name === 'math-hub'"
       :state="state"
       :active-grade="activeGrade"
+      :total-stars="resolvedStars.total"
       @back-home="route = { name: 'portal' }"
       @select-grade="handleSelectGrade"
       @open-balance-level="(id) => (route = { name: 'balance', levelId: id })"
@@ -1257,6 +1369,7 @@ async function handleResyncFromCloud() {
       :state="state"
       :english-summary="englishSummary"
       :math-summary="mathSummary"
+      :total-stars="resolvedStars.total"
       :offline-mode="bootState === 'offline-cached'"
       @back-home="route = { name: 'portal' }"
       @open-grade-math="(g) => { handleSelectGrade(g); route = { name: 'math-hub' }; }"
@@ -1273,6 +1386,7 @@ async function handleResyncFromCloud() {
       :level-index="Math.max(0, currentBalanceIndex)"
       :total-in-grade="activeBalanceLevels.length"
       :is-completed="Boolean(state.completedLevels[currentBalanceLevel.id])"
+      :total-stars="resolvedStars.total"
       @back="route = { name: 'math-hub' }"
       @complete="handleCompleteLevel"
       @next-level="handleNextBalance"
@@ -1285,6 +1399,7 @@ async function handleResyncFromCloud() {
       :level-index="Math.max(0, currentPotionIndex)"
       :total-in-grade="activePotionLevels.length"
       :is-completed="Boolean(state.completedLevels[currentPotionLevel.id])"
+      :total-stars="resolvedStars.total"
       @back="route = { name: 'math-hub' }"
       @complete="handleCompleteLevel"
       @next-level="handleNextPotion"
@@ -1297,6 +1412,7 @@ async function handleResyncFromCloud() {
       :level-index="Math.max(0, currentGeometryIndex)"
       :total-in-grade="activeGeometryLevels.length"
       :is-completed="Boolean(state.completedLevels[currentGeometryLevel.id])"
+      :total-stars="resolvedStars.total"
       @back="route = { name: 'math-hub' }"
       @complete="handleCompleteLevel"
       @next-level="handleNextGeometry"
@@ -1309,6 +1425,7 @@ async function handleResyncFromCloud() {
       :level-index="Math.max(0, currentLogicIndex)"
       :total-in-grade="activeLogicLevels.length"
       :is-completed="Boolean(state.completedLevels[currentLogicLevel.id])"
+      :total-stars="resolvedStars.total"
       @back="route = { name: 'math-hub' }"
       @complete="handleCompleteLevel"
       @next-level="handleNextLogic"
@@ -1321,27 +1438,29 @@ async function handleResyncFromCloud() {
       role="status"
       aria-live="polite"
     >
-      <div class="boot-skeleton-card">
-        <div class="boot-skeleton-bar"></div>
-        <p v-if="levelsLoadFailed">关卡暂时没有加载出来，请检查网络后重试。</p>
-        <p v-else-if="fullLevels">没有找到这个关卡，回到选关台看看吧。</p>
-        <p v-else>正在准备关卡…</p>
-        <button
-          v-if="levelsLoadFailed"
-          type="button"
-          class="btn btn-soft"
-          @click="ensureFullLevelsLoaded"
-        >
-          重新加载关卡
+      <div v-if="levelsLoadFailed" class="star-error-state" role="alert">
+        <strong>网络打了个盹，关卡暂时没打开</strong>
+        <p>可以再试一次，或先回星星桌面看看其他内容。</p>
+        <div class="os1-inline-actions">
+          <button type="button" class="btn btn-sky" @click="ensureFullLevelsLoaded">
+            重试
+          </button>
+          <button type="button" class="star-home-btn" @click="route = { name: 'portal' }">
+            星星桌面
+          </button>
+        </div>
+      </div>
+      <div v-else-if="fullLevels" class="star-empty-state">
+        <strong>这一关还没找到</strong>
+        <p>回选关台挑一个你喜欢的关卡开始挑战吧。</p>
+        <button type="button" class="btn btn-sky" @click="route = { name: 'math-hub' }">
+          回到选关台
         </button>
-        <button
-          v-else-if="fullLevels"
-          type="button"
-          class="btn btn-soft"
-          @click="route = { name: 'math-hub' }"
-        >
-          返回选关台
-        </button>
+      </div>
+      <div v-else class="boot-skeleton-card">
+        <div class="star-skeleton boot-skeleton-bar" aria-hidden="true"></div>
+        <div class="star-skeleton boot-skeleton-sub" aria-hidden="true"></div>
+        <p>正在打开关卡…</p>
       </div>
     </div>
 

@@ -109,10 +109,21 @@ async function schedule(paused = false) {
       <h1>错题详情</h1>
       <p>保留真实的确认与独立重做记录。</p>
     </div>
-    <RouterLink to="/mistakes" class="secondary-link">返回错题库</RouterLink>
+    <RouterLink to="/mistakes" class="star-back-btn">‹ 返回错题库</RouterLink>
   </section>
 
-  <p v-if="error" role="alert" class="error">{{ error }}</p>
+  <section v-if="error" role="alert" class="star-error-state review-state-box">
+    <strong>网络打了个盹</strong>
+    <p>{{ error }}</p>
+    <div class="actions">
+      <button type="button" class="primary-link" :disabled="busy" @click="load">
+        重试
+      </button>
+      <a href="/?tab=math" class="star-home-btn">
+        <span class="star-home-label">星星桌面</span>
+      </a>
+    </div>
+  </section>
   <p v-if="message" role="status" class="success-banner">{{ message }}</p>
 
   <SkeletonBlock

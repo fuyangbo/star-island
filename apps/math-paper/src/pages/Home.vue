@@ -48,9 +48,16 @@ onMounted(async () => {
     </div>
     <RouterLink to="/papers/new" class="primary-link">上传试卷</RouterLink>
   </section>
-  <p v-if="error" class="error" role="alert">
-    {{ error }}
-  </p>
+  <section v-if="error" class="star-error-state review-state-box" role="alert">
+    <strong>网络打了个盹</strong>
+    <p>{{ error }}</p>
+    <div class="actions">
+      <button type="button" class="primary-link" @click="loadPapers">重试</button>
+      <a href="/?tab=math" class="star-home-btn">
+        <span class="star-home-label">星星桌面</span>
+      </a>
+    </div>
+  </section>
   <section class="child-strip">
     <label v-if="auth.children.length" for="child">正在陪伴</label>
     <select v-if="auth.children.length" id="child" v-model="auth.selectedId">
@@ -90,7 +97,7 @@ onMounted(async () => {
             >A4 错题打印</RouterLink
           >
         </div>
-        <div v-if="!papers.length" class="empty-state">
+        <div v-if="!papers.length" class="star-empty-state">
           <div class="paper-symbol" aria-hidden="true">∑</div>
           <h3>准备好，再迈出第一步</h3>
           <p>

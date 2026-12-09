@@ -114,7 +114,10 @@ describe('Mistakes local child filter isolation', () => {
     const app = createSSRApp(Mistakes);
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/mistakes', component: Mistakes }],
+      routes: [
+        { path: '/mistakes', component: Mistakes },
+        { path: '/papers/new', component: Mistakes },
+      ],
     });
     await router.push('/mistakes');
     await router.isReady();

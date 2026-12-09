@@ -29,9 +29,14 @@
 
 .boot-skeleton-bar {
   width: 68%;
+  height: 12px;
+  border-radius: var(--radius-pill);
+}
+
+.boot-skeleton-sub {
+  width: 48%;
   height: 10px;
   border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, rgba(92, 116, 246, 0.22), rgba(56, 189, 248, 0.45));
 }
 
 .auth-gate-screen {
@@ -74,7 +79,7 @@
 
 .auth-brand-chip small {
   display: block;
-  font-size: 0.76rem;
+  font-size: var(--star-text-2xs);
   color: var(--ink-muted);
   font-weight: 700;
 }
@@ -368,7 +373,7 @@
   border-radius: var(--radius-pill);
   background: rgba(254, 243, 199, 0.92);
   color: #92400e;
-  font-size: 0.72rem;
+  font-size: var(--star-text-2xs);
   font-weight: 800;
 }
 
@@ -529,7 +534,7 @@
 }
 
 .grade-pill small {
-  font-size: 0.76rem;
+  font-size: var(--star-text-2xs);
   font-weight: 700;
   color: var(--ink-muted);
 }
@@ -558,7 +563,7 @@ body.eye-care .grade-pill:hover {
   border-color: rgba(154, 108, 46, 0.45);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .auth-gate-main {
     grid-template-columns: 1fr;
   }
@@ -647,13 +652,14 @@ body.eye-care .grade-pill:hover {
 }
 
 .activity-day-dot {
-  font-size: 0.78rem;
+  font-size: var(--star-text-2xs);
   font-weight: 900;
   line-height: 1;
 }
 
 .activity-day-label {
-  font-size: 0.7rem;
+  font-size: var(--star-text-2xs);
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   line-height: 1.1;
   white-space: nowrap;
@@ -799,7 +805,7 @@ body.eye-care .report-secondary-btn:hover {
   border-color: rgba(122, 92, 50, 0.52);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .os1-white-stage,
   .os2-report-sheet {
     padding: 16px 14px;
@@ -819,7 +825,7 @@ body.eye-care .report-secondary-btn:hover {
   }
 
   .activity-day-label {
-    font-size: 0.66rem;
+    font-size: var(--star-text-2xs);
   }
 
   .report-card-actions {
@@ -970,7 +976,7 @@ body.eye-care .weekly-badge-stats li {
   background: rgba(252, 247, 235, 0.92);
 }
 
-@media (max-width: 680px) {
+@media (max-width: 599px) {
   .weekly-badge-banner {
     flex-wrap: wrap;
     padding: 14px 16px;

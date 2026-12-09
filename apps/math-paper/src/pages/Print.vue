@@ -140,7 +140,18 @@ async function generate() {
     </div>
   </section>
 
-  <p v-if="error" role="alert" class="error">{{ error }}</p>
+  <section v-if="error" role="alert" class="star-error-state review-state-box">
+    <strong>网络打了个盹</strong>
+    <p>{{ error }}</p>
+    <div class="actions">
+      <button type="button" class="primary-link" :disabled="busy" @click="load">
+        重试
+      </button>
+      <a href="/?tab=math" class="star-home-btn">
+        <span class="star-home-label">星星桌面</span>
+      </a>
+    </div>
+  </section>
   <p v-if="message" role="status" class="success-banner">{{ message }}</p>
 
   <SkeletonBlock
@@ -149,7 +160,20 @@ async function generate() {
     label="正在加载可打印错题与打印记录…"
   />
 
-  <section v-else-if="!auth.children.length" class="empty-guide-card">
+  <section v-else-if="!auth.children.length" class="star-empty-state review-state-box">
+    <svg
+      class="state-illustration"
+      viewBox="0 0 64 64"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="32" cy="24" r="10" />
+      <path d="M16 50c2.5-8.5 9.2-13 16-13s13.5 4.5 16 13" />
+    </svg>
     <h2>还没有孩子档案</h2>
     <p>先在设置中创建一个孩子档案，确认错题和清洁题面后即可生成 A4 练习卷。</p>
     <RouterLink to="/settings" class="primary-link">前往建立孩子档案</RouterLink>

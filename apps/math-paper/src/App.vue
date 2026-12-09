@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   applyEyeCareClass,
@@ -9,6 +9,7 @@ import {
 } from '../../../packages/shared/src/eyeCare';
 import { redirectToPortalLogin } from './api/client';
 import ConfirmDialog from './components/ConfirmDialog.vue';
+import { useUnifiedStars } from './composables/useUnifiedStars';
 import {
   ACTIVE_CHILD_KEY,
   CACHED_SESSION_KEY,
@@ -25,9 +26,100 @@ const EYE_CARE_FALLBACK_KEYS = [
 
 const route = useRoute();
 const auth = useAuth();
+const { unifiedStars, starsLoading, refreshUnifiedStars } = useUnifiedStars();
+
 const loginPage = computed(() => route.path === '/login');
+const isChildFocusMode = computed(
+  () => route.path === '/reviews/today' && route.query.mode === 'child',
+);
+
 const eyeCare = ref(readSharedEyeCare(EYE_CARE_FALLBACK_KEYS) === true);
 applyEyeCareClass(eyeCare.value);
+
+const starPopoverOpen = ref(false);
+const starPopoverRootRef = ref<HTMLElement | null>(null);
+
+const starTotalDisplay = computed(() => unifiedStars.value?.total ?? 0);
+
+const starBreakdownRows = computed(() => {
+  const by = unifiedStars.value?.bySubject ?? {
+    math: 0,
+    chinese: 0,
+    english: 0,
+    mathReview: 0,
+  };
+  const maxVal = Math.max(
+    1,
+    unifiedStars.value?.total ?? 0,
+    by.math,
+    by.chinese,
+    by.english,
+    by.mathReview,
+  );
+  const toPercent = (value: number) => {
+    if (value <= 0) return 0;
+    return Math.min(100, Math.max(6, Math.round((value / maxVal) * 100)));
+  };
+  return [
+    {
+      key: 'math',
+      label: '数学思维',
+      value: by.math,
+      percent: toPercent(by.math),
+      fillClass: 'is-math',
+    },
+    {
+      key: 'chinese',
+      label: '语文精读',
+      value: by.chinese,
+      percent: toPercent(by.chinese),
+      fillClass: 'is-chinese',
+    },
+    {
+      key: 'english',
+      label: '英语学习',
+      value: by.english,
+      percent: toPercent(by.english),
+      fillClass: 'is-english',
+    },
+    {
+      key: 'mathReview',
+      label: '错题复习',
+      value: by.mathReview,
+      percent: toPercent(by.mathReview),
+      fillClass: 'is-review',
+    },
+  ];
+});
+
+function toggleStarPopover() {
+  starPopoverOpen.value = !starPopoverOpen.value;
+  if (starPopoverOpen.value && auth.selectedId) {
+    void refreshUnifiedStars(auth.selectedId);
+  }
+}
+
+function closeStarPopover() {
+  starPopoverOpen.value = false;
+}
+
+function handleGlobalPointerDown(event: Event) {
+  if (!starPopoverOpen.value) return;
+  const target = event.target as Node | null;
+  if (
+    starPopoverRootRef.value &&
+    target &&
+    !starPopoverRootRef.value.contains(target)
+  ) {
+    closeStarPopover();
+  }
+}
+
+function handleGlobalKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && starPopoverOpen.value) {
+    closeStarPopover();
+  }
+}
 
 function applyAndTrackEyeCare(next: boolean, persist = false) {
   eyeCare.value = next;
@@ -55,6 +147,8 @@ async function syncCrossPageSession() {
     const ok = await auth.load();
     if (!ok) {
       redirectToPortalLogin();
+    } else if (auth.selectedId) {
+      void refreshUnifiedStars(auth.selectedId);
     }
   } catch {
     // 异常由后续请求或路由守卫处理，避免静默打断当前操作
@@ -126,14 +220,37 @@ function handleStorageChange(event: StorageEvent) {
   }
 }
 
+watch(
+  () => auth.selectedId,
+  (nextChildId) => {
+    if (!loginPage.value && nextChildId) {
+      void refreshUnifiedStars(nextChildId);
+    }
+  },
+);
+
+watch(
+  () => route.fullPath,
+  () => {
+    closeStarPopover();
+  },
+);
+
 onMounted(() => {
   unsubscribeEyeCare = subscribeEyeCareSync(
     (enabled) => applyAndTrackEyeCare(enabled, false),
     EYE_CARE_FALLBACK_KEYS,
   );
+  if (!loginPage.value && auth.selectedId) {
+    void refreshUnifiedStars(auth.selectedId);
+  }
   if (typeof window !== 'undefined') {
     window.addEventListener('pageshow', handlePageShow);
     window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('keydown', handleGlobalKeyDown);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', handleGlobalPointerDown);
   }
 });
 
@@ -143,6 +260,10 @@ onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('pageshow', handlePageShow);
     window.removeEventListener('storage', handleStorageChange);
+    window.removeEventListener('keydown', handleGlobalKeyDown);
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', handleGlobalPointerDown);
   }
 });
 
@@ -160,8 +281,16 @@ async function logout() {
 </script>
 
 <template>
-  <div :class="['app', { 'login-page': loginPage }]">
-    <aside v-if="!loginPage" class="sidebar">
+  <div
+    :class="[
+      'app',
+      {
+        'login-page': loginPage,
+        'is-child-focus': isChildFocusMode,
+      },
+    ]"
+  >
+    <aside v-if="!loginPage && !isChildFocusMode" class="sidebar">
       <RouterLink to="/" class="brand">
         数学成长岛<span>陪孩子，把每一步弄懂。</span>
       </RouterLink>
@@ -170,17 +299,96 @@ async function logout() {
           {{ link.label }}
         </RouterLink>
       </nav>
-      <a class="os-portal-back" href="/?tab=math">← 返回成长岛</a>
       <div class="side-note">每一次确认，<br />都是理解的开始。</div>
     </aside>
     <div class="workspace">
       <header v-if="!loginPage" class="topbar">
         <div class="topbar-left">
-          <RouterLink to="/" class="mobile-brand">数学成长岛</RouterLink>
-          <span class="pad-title">家长错题工作台</span>
+          <a
+            class="star-home-btn is-compact-icon"
+            href="/?tab=math"
+            aria-label="回到星星桌面"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 10.5L12 3l9 7.5" />
+              <path
+                d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5"
+              />
+            </svg>
+            <span class="star-home-label">星星桌面</span>
+          </a>
+          <template v-if="isChildFocusMode">
+            <span class="child-focus-title">今天的错题挑战</span>
+          </template>
+          <template v-else>
+            <RouterLink to="/" class="mobile-brand">数学成长岛</RouterLink>
+            <span class="pad-title">家长错题工作台</span>
+          </template>
         </div>
         <div class="topbar-right">
-          <a class="os-top-pill" href="/?tab=math">← 返回成长岛</a>
+          <div
+            v-if="auth.selectedId"
+            ref="starPopoverRootRef"
+            class="star-ledger-anchor"
+          >
+            <button
+              type="button"
+              class="os-top-pill star-ledger-badge"
+              data-star-badge
+              :aria-expanded="starPopoverOpen"
+              aria-haspopup="dialog"
+              :aria-label="`统一星星总数 ${starTotalDisplay} 颗，点击查看分科明细`"
+              @click="toggleStarPopover"
+            >
+              <span class="star-ledger-icon" aria-hidden="true">★</span>
+              <span class="star-ledger-num">{{ starTotalDisplay }}</span>
+            </button>
+            <div
+              v-if="starPopoverOpen"
+              class="star-breakdown-popover star-ledger-popover"
+              role="dialog"
+              aria-label="分科星星明细"
+            >
+              <div class="star-breakdown-head">
+                <h2 class="star-breakdown-title">星星账本</h2>
+                <span class="star-breakdown-total">
+                  {{ starTotalDisplay }}
+                  <span aria-hidden="true">★</span>
+                </span>
+              </div>
+              <div class="star-breakdown-list">
+                <div
+                  v-for="row in starBreakdownRows"
+                  :key="row.key"
+                  class="star-breakdown-row"
+                >
+                  <div class="star-breakdown-meta">
+                    <span>{{ row.label }}</span>
+                    <span class="star-breakdown-val">
+                      {{ row.value }} <span aria-hidden="true">★</span>
+                    </span>
+                  </div>
+                  <div class="star-breakdown-track">
+                    <div
+                      :class="['star-breakdown-fill', row.fillClass]"
+                      :style="{ width: row.percent + '%' }"
+                    />
+                  </div>
+                </div>
+              </div>
+              <p v-if="starsLoading" class="star-ledger-hint">
+                正在同步最新星星…
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             class="os-top-pill"
@@ -188,9 +396,14 @@ async function logout() {
             :aria-pressed="eyeCare"
             @click="toggleEyeCare"
           >
-            🌿 {{ eyeCare ? '护眼开' : '护眼' }}
+            <span aria-hidden="true">🌿</span>护眼
           </button>
-          <button type="button" class="text-button" @click="logout">
+          <button
+            v-if="!isChildFocusMode"
+            type="button"
+            class="text-button"
+            @click="logout"
+          >
             退出登录
           </button>
         </div>
@@ -198,11 +411,15 @@ async function logout() {
       <main id="main">
         <RouterView />
       </main>
-      <footer v-if="!loginPage" class="footnote">
+      <footer v-if="!loginPage && !isChildFocusMode" class="footnote">
         家庭学习版 · 统一单点登录 · AI 建议须由家长确认
       </footer>
     </div>
-    <nav v-if="!loginPage" class="bottom-nav" aria-label="移动端导航">
+    <nav
+      v-if="!loginPage && !isChildFocusMode"
+      class="bottom-nav"
+      aria-label="底部导航"
+    >
       <RouterLink v-for="link in links" :key="link.path" :to="link.path">
         {{ link.label }}
       </RouterLink>

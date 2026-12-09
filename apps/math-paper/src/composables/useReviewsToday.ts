@@ -1,5 +1,13 @@
-import { computed, ref } from 'vue';
+import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue';
+import {
+  triggerStarMoment,
+  type StarMomentOptions,
+} from '../../../../packages/shared/src/starMoment';
 import { request } from '../api/client';
+import {
+  refreshUnifiedStars,
+  type UnifiedStarsSnapshot,
+} from './useUnifiedStars';
 import { useAuth } from '../stores/auth';
 import { confirmAction, type ConfirmOptions } from '../utils/confirm';
 import { formatShanghaiDate } from '../utils/date';
@@ -35,6 +43,15 @@ export type ReviewOutcome =
   | 'needed_help'
   | 'skipped';
 
+export type ChildSelfChoice = 'mastered' | 'review_hint' | 'later';
+
+export type ChildBatchEntry = {
+  item: ReviewTodayItem;
+  childChoice: ChildSelfChoice;
+  parentOutcome: ReviewOutcome;
+  note: string;
+};
+
 export type GeneratedPrintJob = {
   id: string;
   title: string;
@@ -46,9 +63,12 @@ export type GeneratedPrintJob = {
   truncatedCount: number;
 };
 
-type UseReviewsTodayOptions = {
+export type UseReviewsTodayOptions = {
   confirm?: (opts: ConfirmOptions) => Promise<boolean>;
   notify?: (msg: string, tone?: '' | 'success' | 'error') => void;
+  childMode?: MaybeRefOrGetter<boolean>;
+  triggerMoment?: (opts: StarMomentOptions) => void;
+  refreshStars?: (childId: string) => Promise<UnifiedStarsSnapshot | null>;
 };
 
 const OUTCOME_MESSAGES: Record<ReviewOutcome, string> = {
@@ -58,10 +78,26 @@ const OUTCOME_MESSAGES: Record<ReviewOutcome, string> = {
   wrong: '已记录本次重做情况，明天再练一次',
 };
 
+const DEFAULT_OUTCOME_BY_CHILD_CHOICE: Record<ChildSelfChoice, ReviewOutcome> = {
+  mastered: 'independent_correct',
+  review_hint: 'needed_help',
+  later: 'skipped',
+};
+
+const CHILD_CHOICE_FEEDBACK: Record<ChildSelfChoice, string> = {
+  mastered: '已记下「我会了」，本轮结束后请家长一起核验',
+  review_hint: '已记下「看懂思路，下次再试」',
+  later: '已记下「明天再练」',
+};
+
 export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
   const confirmFn = options.confirm ?? confirmAction;
   const notifyFn = options.notify ?? showToast;
+  const triggerMomentFn = options.triggerMoment ?? triggerStarMoment;
+  const refreshStarsFn = options.refreshStars ?? refreshUnifiedStars;
   const auth = useAuth();
+
+  const isChildMode = computed(() => Boolean(toValue(options.childMode ?? false)));
 
   const items = ref<ReviewTodayItem[]>([]);
   const recentActivityDates = ref<string[]>([]);
@@ -71,6 +107,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
   const sessionTotal = ref(0);
   const sessionCompleted = ref(0);
   const sessionMastered = ref(0);
+  const sessionEarnedStars = ref(0);
   const snoozedToday = ref(false);
   const loading = ref(true);
   const busy = ref(false);
@@ -82,6 +119,11 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
   const notes = ref<Record<string, string>>({});
   const shown = ref<string[]>([]);
   const generatedPrintJob = ref<GeneratedPrintJob | null>(null);
+
+  // 孩子专注模式状态：无打断连续作答队列 + 家长一次性批量核验
+  const childBatchQueue = ref<ChildBatchEntry[]>([]);
+  const childHintOpenIds = ref<string[]>([]);
+  const childVerifyPhase = ref(false);
 
   const reviewKeys = new Map<string, string>();
   let printKey = crypto.randomUUID();
@@ -95,9 +137,68 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     return auth.selectedId;
   }
 
+  function resetChildBatchState() {
+    childBatchQueue.value = [];
+    childHintOpenIds.value = [];
+    childVerifyPhase.value = false;
+  }
+
   const currentItem = computed(
     () => items.value[activeIndex.value] ?? null,
   );
+
+  const childQueuedIds = computed(
+    () => new Set(childBatchQueue.value.map((entry) => entry.item.id)),
+  );
+
+  const childRemainingItems = computed(() =>
+    items.value.filter((item) => !childQueuedIds.value.has(item.id)),
+  );
+
+  const childCurrentItem = computed(
+    () => childRemainingItems.value[0] ?? null,
+  );
+
+  const childRoundTotal = computed(() =>
+    Math.max(
+      sessionTotal.value,
+      sessionCompleted.value + items.value.length,
+    ),
+  );
+
+  const childAnsweredCount = computed(
+    () => sessionCompleted.value + childBatchQueue.value.length,
+  );
+
+  const childProgressPercent = computed(() => {
+    if (!childRoundTotal.value) return 0;
+    return Math.min(
+      100,
+      Math.round((childAnsweredCount.value / childRoundTotal.value) * 100),
+    );
+  });
+
+  const childBatchSummary = computed(() => {
+    let masteredCount = 0;
+    let helpCount = 0;
+    let laterCount = 0;
+    for (const entry of childBatchQueue.value) {
+      if (entry.parentOutcome === 'independent_correct') {
+        masteredCount += 1;
+      } else if (entry.parentOutcome === 'skipped') {
+        laterCount += 1;
+      } else {
+        helpCount += 1;
+      }
+    }
+    return {
+      totalCount: childBatchQueue.value.length,
+      masteredCount,
+      helpCount,
+      laterCount,
+      estimatedStars: masteredCount * 5,
+    };
+  });
 
   const progressTotal = computed(() =>
     Math.max(
@@ -134,6 +235,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     () =>
       !loading.value &&
       items.value.length === 0 &&
+      childBatchQueue.value.length === 0 &&
       sessionCompleted.value > 0 &&
       !snoozedToday.value,
   );
@@ -157,14 +259,26 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
         sessionTotal.value = res.items.length;
         sessionCompleted.value = 0;
         sessionMastered.value = 0;
+        sessionEarnedStars.value = 0;
         activeIndex.value = 0;
+        resetChildBatchState();
         if (childChanged) {
           snoozedToday.value = false;
           generatedPrintJob.value = null;
           printNotice.value = '';
         }
-      } else if (activeIndex.value >= res.items.length) {
-        activeIndex.value = Math.max(0, res.items.length - 1);
+      } else {
+        if (activeIndex.value >= res.items.length) {
+          activeIndex.value = Math.max(0, res.items.length - 1);
+        }
+        // 清理已不在到期列表中的待核验残留
+        const liveIds = new Set(res.items.map((item) => item.id));
+        childBatchQueue.value = childBatchQueue.value.filter((entry) =>
+          liveIds.has(entry.item.id),
+        );
+        if (!childBatchQueue.value.length) {
+          childVerifyPhase.value = false;
+        }
       }
     } catch (e) {
       error.value = e instanceof Error ? e.message : '加载今日复习失败';
@@ -202,6 +316,210 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     }
   }
 
+  function isChildHintOpen(itemId: string): boolean {
+    return childHintOpenIds.value.includes(itemId);
+  }
+
+  function toggleChildHint(itemId: string): void {
+    if (childHintOpenIds.value.includes(itemId)) {
+      childHintOpenIds.value = childHintOpenIds.value.filter(
+        (id) => id !== itemId,
+      );
+    } else {
+      childHintOpenIds.value = [...childHintOpenIds.value, itemId];
+    }
+  }
+
+  /**
+   * 孩子专注模式：无弹窗打断记录自评，流畅推进下一题；全部做完自动进入「请爸爸/家长核验」。
+   */
+  function recordChildChoice(
+    item: ReviewTodayItem,
+    choice: ChildSelfChoice,
+  ): void {
+    if (busy.value) return;
+    error.value = '';
+
+    const defaultOutcome = DEFAULT_OUTCOME_BY_CHILD_CHOICE[choice];
+    const nextEntry: ChildBatchEntry = {
+      item,
+      childChoice: choice,
+      parentOutcome: defaultOutcome,
+      note: notes.value[item.id] ?? '',
+    };
+
+    const existingIdx = childBatchQueue.value.findIndex(
+      (entry) => entry.item.id === item.id,
+    );
+    if (existingIdx >= 0) {
+      const updated = [...childBatchQueue.value];
+      updated[existingIdx] = nextEntry;
+      childBatchQueue.value = updated;
+    } else {
+      childBatchQueue.value = [...childBatchQueue.value, nextEntry];
+    }
+
+    childHintOpenIds.value = childHintOpenIds.value.filter(
+      (id) => id !== item.id,
+    );
+
+    const feedback = CHILD_CHOICE_FEEDBACK[choice];
+    const remaining = childRemainingItems.value;
+    if (remaining.length === 0) {
+      childVerifyPhase.value = true;
+      liveAnnouncement.value = `本轮 ${childBatchQueue.value.length} 道题已全部作答完，请家长一次性核验并计星。`;
+    } else {
+      const nextQ = remaining[0];
+      liveAnnouncement.value = `${feedback}。接下来是第 ${nextQ?.questionNo ?? ''} 题。`;
+    }
+
+    triggerMomentFn({
+      tier: 'tap',
+      message: liveAnnouncement.value,
+    });
+  }
+
+  function enterChildVerifyPhase(): void {
+    if (!childBatchQueue.value.length) return;
+    error.value = '';
+    childVerifyPhase.value = true;
+    liveAnnouncement.value = `已进入家长批量核验，共 ${childBatchQueue.value.length} 题待确认。`;
+  }
+
+  function resumeChildPractice(): void {
+    if (!childRemainingItems.value.length) return;
+    childVerifyPhase.value = false;
+  }
+
+  function setBatchParentOutcome(
+    mistakeId: string,
+    outcome: ReviewOutcome,
+  ): void {
+    childBatchQueue.value = childBatchQueue.value.map((entry) =>
+      entry.item.id === mistakeId
+        ? { ...entry, parentOutcome: outcome }
+        : entry,
+    );
+  }
+
+  function toggleBatchMastered(mistakeId: string): void {
+    childBatchQueue.value = childBatchQueue.value.map((entry) => {
+      if (entry.item.id !== mistakeId) return entry;
+      const nextOutcome: ReviewOutcome =
+        entry.parentOutcome === 'independent_correct'
+          ? 'needed_help'
+          : 'independent_correct';
+      return { ...entry, parentOutcome: nextOutcome };
+    });
+  }
+
+  /**
+   * 孩子专注模式 Q2：家长一次性批量提交本轮所有待核验题目，全部成功后触发 StarMoment 与总星刷新。
+   */
+  async function submitChildBatchVerification(): Promise<boolean> {
+    if (busy.value || !childBatchQueue.value.length) return false;
+
+    const childId = ensureActiveChild();
+    busy.value = true;
+    error.value = '';
+    message.value = '';
+
+    let submittedCount = 0;
+    let verifiedMasteredCount = 0;
+    const pendingEntries = [...childBatchQueue.value];
+
+    try {
+      for (const entry of pendingEntries) {
+        const mistakeId = entry.item.id;
+        if (!reviewKeys.has(mistakeId)) {
+          reviewKeys.set(mistakeId, crypto.randomUUID());
+        }
+        await request(`/math/mistakes/${mistakeId}/reviews`, {
+          method: 'POST',
+          body: JSON.stringify({
+            outcome: entry.parentOutcome,
+            notes: entry.note,
+            expectedStage: entry.item.stage,
+            expectedDueAt: entry.item.dueAt,
+            idempotencyKey: reviewKeys.get(mistakeId),
+          }),
+        });
+        reviewKeys.delete(mistakeId);
+        submittedCount += 1;
+        if (entry.parentOutcome === 'independent_correct') {
+          verifiedMasteredCount += 1;
+        }
+        // 已成功提交的立即移出队列，若后续题目网络失败可从断点安全重试
+        childBatchQueue.value = childBatchQueue.value.filter(
+          (q) => q.item.id !== mistakeId,
+        );
+      }
+
+      sessionCompleted.value += submittedCount;
+      sessionMastered.value += verifiedMasteredCount;
+      sessionEarnedStars.value += verifiedMasteredCount * 5;
+      snoozedToday.value = false;
+      childVerifyPhase.value = false;
+
+      await load({ preserveSession: true });
+
+      const earnedStars = verifiedMasteredCount * 5;
+      const latestStars =
+        verifiedMasteredCount > 0 && childId
+          ? await refreshStarsFn(childId)
+          : null;
+
+      if (verifiedMasteredCount > 0) {
+        triggerMomentFn({
+          tier: 'task',
+          stars: earnedStars,
+          totalStars: latestStars?.total,
+        });
+      }
+
+      const clearedAll =
+        items.value.length === 0 && sessionCompleted.value > 0;
+      const summaryText =
+        verifiedMasteredCount > 0
+          ? `家长核验完成：独立掌握 ${verifiedMasteredCount} 题，收获 +${earnedStars} ★`
+          : `家长核验完成：已记录 ${submittedCount} 题的复习安排，明天继续巩固`;
+
+      message.value = summaryText;
+      if (clearedAll) {
+        liveAnnouncement.value = `太棒了！今日到期的 ${sessionCompleted.value} 道错题已全部完成核验，本轮共收获 ${sessionEarnedStars.value} 颗星！`;
+        triggerMomentFn({
+          tier: 'day',
+          stars: sessionEarnedStars.value,
+          streakDays: recentActivityDates.value.length,
+          message: `认真复盘了 ${sessionCompleted.value} 道错题，每一道弄懂的题都在变成你的底气。`,
+        });
+      } else {
+        liveAnnouncement.value = summaryText;
+      }
+
+      notifyFn(summaryText, 'success');
+      return true;
+    } catch (e) {
+      if (submittedCount > 0) {
+        sessionCompleted.value += submittedCount;
+        sessionMastered.value += verifiedMasteredCount;
+        sessionEarnedStars.value += verifiedMasteredCount * 5;
+        if (verifiedMasteredCount > 0 && childId) {
+          void refreshStarsFn(childId);
+        }
+      }
+      const rawMsg = e instanceof Error ? e.message : '批量核验提交失败';
+      error.value =
+        submittedCount > 0
+          ? `已提交 ${submittedCount} 题，仍有 ${childBatchQueue.value.length} 题未完成：${rawMsg}`
+          : rawMsg;
+      notifyFn(error.value, 'error');
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   async function recordOutcome(
     item: ReviewTodayItem,
     outcome: ReviewOutcome,
@@ -218,6 +536,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
       if (!ok) return false;
     }
 
+    const childId = ensureActiveChild();
     busy.value = true;
     error.value = '';
     message.value = '';
@@ -239,6 +558,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
       sessionCompleted.value += 1;
       if (outcome === 'independent_correct') {
         sessionMastered.value += 1;
+        sessionEarnedStars.value += 5;
       }
       snoozedToday.value = false;
 
@@ -246,8 +566,23 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
       message.value = feedback;
       await load({ preserveSession: true });
 
+      if (outcome === 'independent_correct') {
+        const latestStars = childId ? await refreshStarsFn(childId) : null;
+        triggerMomentFn({
+          tier: 'task',
+          stars: 5,
+          totalStars: latestStars?.total,
+        });
+      }
+
       if (items.value.length === 0 && sessionCompleted.value > 0) {
         liveAnnouncement.value = `太棒了！今日到期的 ${sessionCompleted.value} 道错题已全部完成复习！`;
+        triggerMomentFn({
+          tier: 'day',
+          stars: sessionEarnedStars.value,
+          streakDays: recentActivityDates.value.length,
+          message: `本轮共完成 ${sessionCompleted.value} 道错题复习，一步一步把薄弱点弄扎实了。`,
+        });
       } else if (currentItem.value) {
         liveAnnouncement.value = `${feedback}。接下来是第 ${currentItem.value.questionNo} 题。`;
       } else {
@@ -406,6 +741,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
 
   return {
     auth,
+    isChildMode,
     items,
     recentActivityDates,
     topErrorReasons,
@@ -414,6 +750,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     sessionTotal,
     sessionCompleted,
     sessionMastered,
+    sessionEarnedStars,
     snoozedToday,
     loading,
     busy,
@@ -425,6 +762,15 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     notes,
     shown,
     generatedPrintJob,
+    childBatchQueue,
+    childHintOpenIds,
+    childVerifyPhase,
+    childRemainingItems,
+    childCurrentItem,
+    childRoundTotal,
+    childAnsweredCount,
+    childProgressPercent,
+    childBatchSummary,
     currentItem,
     progressTotal,
     progressCurrent,
@@ -437,6 +783,14 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     prevQuestion,
     nextQuestion,
     toggleOriginalImage,
+    isChildHintOpen,
+    toggleChildHint,
+    recordChildChoice,
+    enterChildVerifyPhase,
+    resumeChildPractice,
+    setBatchParentOutcome,
+    toggleBatchMastered,
+    submitChildBatchVerification,
     recordOutcome,
     restToday,
     generateTodayPrintJob,

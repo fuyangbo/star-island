@@ -73,12 +73,19 @@ export interface PortalCloudLevelCompletion {
   starsEarned: number;
 }
 
+export interface PortalCloudReciteProgress {
+  mastered: number[];
+  total: number;
+  updatedAt?: string;
+}
+
 export interface PortalCloudChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
   favoriteSentences: string[];
   readingDates: string[];
   sentenceImitations?: Record<string, string>;
+  reciteProgress?: Record<string, PortalCloudReciteProgress>;
 }
 
 export interface PortalCloudState {

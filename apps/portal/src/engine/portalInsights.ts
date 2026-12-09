@@ -392,6 +392,7 @@ export function recommendWorkshopByErrorReasons(
 
 export type TodayFirstStepKind =
   | 'math-review'
+  | 'english-review'
   | 'error-reason-workshop'
   | 'chinese-reading'
   | 'math-level';
@@ -403,6 +404,8 @@ export type TodayFirstStepTarget =
 
 export interface TodayFirstStep {
   kind: TodayFirstStepKind;
+  /** 与「今天还可以」清单去重用的稳定目标键，如 math-review / english-review / chinese:<storyId> / math:<levelId> */
+  dedupeKey: string;
   emoji: string;
   estimateLabel: string;
   title: string;
@@ -420,10 +423,52 @@ export interface TodayFirstStepInput {
   readingDates: readonly string[];
   /** 数学错题本今日到期题数（未联网/未登录传 0） */
   dueMathReviews: number;
+  /** 英语成长岛待巩固题数（未联网/未登录可省略，默认 0） */
+  dueEnglishReviews?: number;
+  /** 英语待巩固进入「今日第一步」的阈值，默认 5 */
+  englishDueThreshold?: number;
+  /** 英语成长岛入口（默认 '/english/'） */
+  englishHref?: string;
   topErrorReasons?: readonly MathErrorReasonCount[];
   /** 数学错题本入口（通常来自 state.subjectLinks.mathMistakes） */
   mathMistakesHref: string;
   /** 注入当前日期键，便于单测；默认今天 */
+  todayKey?: string;
+}
+
+export const DEFAULT_ENGLISH_DUE_THRESHOLD = 5;
+
+export interface TodayOptionalTaskItem {
+  id: string;
+  dedupeKey: string;
+  title: string;
+  meta: string;
+  doneToday: boolean;
+  offlineOnly?: boolean;
+  emblemTone: 'white' | 'orange' | 'sky' | 'pink' | 'green' | 'coral';
+  emblemIcon: string;
+  target: TodayFirstStepTarget;
+}
+
+export interface TodayOptionalTasksInput {
+  grade: GradeLevel;
+  completedLevels: Record<string, LevelCompletionRecord>;
+  completedStoryIds: readonly string[];
+  readingDates: readonly string[];
+  englishActivityDates?: readonly string[];
+  mathReviewActivityDates?: readonly string[];
+  dueMathReviews: number;
+  pendingMathPapers?: number;
+  mathConnected: boolean;
+  dueEnglishReviews?: number;
+  englishConnected: boolean;
+  englishReaderDone?: number;
+  englishReaderTotal?: number;
+  englishMasteredLessons?: number;
+  offlineCached?: boolean;
+  englishHref: string;
+  mathMistakesHref: string;
+  firstStepDedupeKey: string;
   todayKey?: string;
 }
 
@@ -441,31 +486,62 @@ function pickWorkshopLevel(
 
 /**
  * 计算「今日第一步」唯一主行动，优先级：
- * 到期数学错题 > 高频错因靶向工坊 > 未完成语文精读 > 推荐数学关卡。
+ * 数学到期错题（孩子模式） > 英语待巩固 >= 5 > 高频错因靶向工坊 > 未完成语文精读 > 推荐数学关卡。
  */
 export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep {
   const todayKey = input.todayKey ?? getLocalDateKey();
   const errorReason = recommendWorkshopByErrorReasons(input.topErrorReasons);
-  const dueCount = Number.isFinite(input.dueMathReviews)
+  const dueMathCount = Number.isFinite(input.dueMathReviews)
     ? Math.max(0, Math.trunc(input.dueMathReviews))
     : 0;
 
-  if (dueCount > 0) {
+  if (dueMathCount > 0) {
     return {
       kind: 'math-review',
+      dedupeKey: 'math-review',
       emoji: '📄',
       estimateLabel: '5 分钟',
-      title: `先复习今天到期的 ${dueCount} 道数学错题`,
+      title: `先复习今天到期的 ${dueMathCount} 道数学错题`,
       detail: errorReason
         ? `趁热打铁最有效 · ${errorReason.hint}`
         : '趁热打铁最有效，错题越早回看越容易记牢',
-      actionLabel: '开始错题复习',
+      actionLabel: '开始错题挑战',
       target: {
         type: 'submodule',
-        href: joinSubjectHash(input.mathMistakesHref, '#/reviews/today'),
+        href: joinSubjectHash(input.mathMistakesHref, '#/reviews/today?mode=child'),
         label: '数学今日错题复习'
       },
       errorReason
+    };
+  }
+
+  const dueEnglishCount =
+    typeof input.dueEnglishReviews === 'number' && Number.isFinite(input.dueEnglishReviews)
+      ? Math.max(0, Math.trunc(input.dueEnglishReviews))
+      : 0;
+  const englishThreshold =
+    typeof input.englishDueThreshold === 'number' &&
+    Number.isFinite(input.englishDueThreshold) &&
+    input.englishDueThreshold > 0
+      ? Math.trunc(input.englishDueThreshold)
+      : DEFAULT_ENGLISH_DUE_THRESHOLD;
+
+  if (dueEnglishCount >= englishThreshold) {
+    const englishHref = input.englishHref?.trim() || '/english/';
+    return {
+      kind: 'english-review',
+      dedupeKey: 'english-review',
+      emoji: '🎧',
+      estimateLabel: '8 分钟',
+      title: `先巩固英语成长岛的 ${dueEnglishCount} 道待复习词句`,
+      detail: '趁记忆还在热乎的时候听读巩固，词句会记得更牢',
+      actionLabel: '去英语成长岛',
+      target: {
+        type: 'submodule',
+        href: englishHref,
+        label: '英语成长岛'
+      },
+      errorReason: null
     };
   }
 
@@ -474,6 +550,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
     if (picked) {
       return {
         kind: 'error-reason-workshop',
+        dedupeKey: `math:${picked.levelId}`,
         emoji: '🎯',
         estimateLabel: '5 分钟',
         title: `去${errorReason.workshopLabel}玩《${picked.levelTitle}》`,
@@ -495,6 +572,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
   if (!completedStories.has(recommendedStory.id) && !readToday) {
     return {
       kind: 'chinese-reading',
+      dedupeKey: `chinese:${recommendedStory.id}`,
       emoji: '📖',
       estimateLabel: recommendedStory.durationLabel,
       title: `今天先读一篇《${recommendedStory.title}》`,
@@ -508,6 +586,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
   const math = getRecommendedMathLevel(input.grade, input.completedLevels);
   return {
     kind: 'math-level',
+    dedupeKey: `math:${math.levelId}`,
     emoji: '🎮',
     estimateLabel: '5 分钟',
     title: `玩一局${math.workshopLabel}《${math.levelTitle}》`,
@@ -518,6 +597,124 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
     target: { type: 'math-level', workshopId: math.workshopId, levelId: math.levelId },
     errorReason: null
   };
+}
+
+const OPTIONAL_WORKSHOP_ICONS: Record<WorkshopId, string> = {
+  balance: '⚖️',
+  potion: '🧪',
+  geometry: '📐',
+  logic: '🕵️'
+};
+
+/**
+ * 构建「今天还可以」轻量清单：自动排除与「今日第一步」相同目标（dedupeKey）的那一项，最多保留 3 行。
+ * 每行区分「今日状态（待开始 / 已完成）」与「累计进度（次要行）」。
+ */
+export function buildTodayOptionalTasks(
+  input: TodayOptionalTasksInput
+): TodayOptionalTaskItem[] {
+  const todayKey = input.todayKey ?? getLocalDateKey();
+  const recommendedMath = getRecommendedMathLevel(input.grade, input.completedLevels);
+  const recommendedStory = getRecommendedCatalogStory(input.grade, input.completedStoryIds);
+  const gradeStories = CHINESE_STORY_CATALOG.filter((s) => s.grade === input.grade);
+  const chineseGradeDone = gradeStories.filter((s) =>
+    input.completedStoryIds.includes(s.id)
+  ).length;
+
+  const playedMathToday = Object.values(input.completedLevels).some(
+    (rec) => typeof rec?.completedAt === 'string' && rec.completedAt.startsWith(todayKey)
+  );
+  const readChineseToday = input.readingDates.some((d) => d.trim() === todayKey);
+  const learnedEnglishToday = (input.englishActivityDates ?? []).some(
+    (d) => d.trim() === todayKey
+  );
+  const reviewedMathToday = (input.mathReviewActivityDates ?? []).some(
+    (d) => d.trim() === todayKey
+  );
+
+  const candidates: TodayOptionalTaskItem[] = [
+    {
+      id: 'opt-math',
+      dedupeKey: `math:${recommendedMath.levelId}`,
+      title: `${recommendedMath.workshopLabel} · 《${recommendedMath.levelTitle}》`,
+      meta: recommendedMath.allGradeDone
+        ? `约 5 分钟 · 本年级 ${recommendedMath.gradeDone}/${recommendedMath.gradeTotal} 关已全通关`
+        : `约 5 分钟 · 本年级 ${recommendedMath.gradeDone}/${recommendedMath.gradeTotal} 关`,
+      doneToday: playedMathToday,
+      emblemTone: 'orange',
+      emblemIcon: OPTIONAL_WORKSHOP_ICONS[recommendedMath.workshopId],
+      target: {
+        type: 'math-level',
+        workshopId: recommendedMath.workshopId,
+        levelId: recommendedMath.levelId
+      }
+    },
+    {
+      id: 'opt-chinese',
+      dedupeKey: `chinese:${recommendedStory.id}`,
+      title: `语文精读 · 《${recommendedStory.title}》`,
+      meta: `约 ${recommendedStory.durationLabel} · 本年级已读 ${chineseGradeDone}/${gradeStories.length} 篇`,
+      doneToday: readChineseToday,
+      emblemTone: 'green',
+      emblemIcon: '📖',
+      target: {
+        type: 'chinese-story',
+        storyId: recommendedStory.id
+      }
+    },
+    {
+      id: 'opt-english',
+      dedupeKey: 'english-review',
+      title:
+        input.englishConnected && (input.dueEnglishReviews ?? 0) > 0
+          ? `英语听读 · 待巩固 ${input.dueEnglishReviews} 题`
+          : '英语听读 · 分级绘本与课本',
+      meta: input.offlineCached
+        ? '约 10 分钟 · 恢复联网后可用'
+        : input.englishConnected
+          ? `约 10 分钟 · 绘本 ${input.englishReaderDone ?? 0}/${input.englishReaderTotal ?? 12} · 4A 达标 ${input.englishMasteredLessons ?? 0}/16`
+          : '约 10 分钟 · 12 本分级绘本随心听读',
+      doneToday: learnedEnglishToday,
+      offlineOnly: Boolean(input.offlineCached),
+      emblemTone: 'coral',
+      emblemIcon: '🎧',
+      target: {
+        type: 'submodule',
+        href: input.englishHref || '/english/',
+        label: '英语成长岛'
+      }
+    }
+  ];
+
+  const dueMath = Number.isFinite(input.dueMathReviews) ? Math.max(0, Math.trunc(input.dueMathReviews)) : 0;
+  const pendingPapers =
+    typeof input.pendingMathPapers === 'number' && Number.isFinite(input.pendingMathPapers)
+      ? Math.max(0, Math.trunc(input.pendingMathPapers))
+      : 0;
+
+  if (input.mathConnected && (dueMath > 0 || pendingPapers > 0)) {
+    candidates.push({
+      id: 'opt-math-review',
+      dedupeKey: 'math-review',
+      title: '数学错题复习 · 巩固薄弱点',
+      meta:
+        dueMath > 0
+          ? `约 5 分钟 · 今日到期 ${dueMath} 题`
+          : `约 5 分钟 · 待核对试卷 ${pendingPapers} 份`,
+      doneToday: reviewedMathToday,
+      emblemTone: 'pink',
+      emblemIcon: '📄',
+      target: {
+        type: 'submodule',
+        href: joinSubjectHash(input.mathMistakesHref, '#/reviews/today?mode=child'),
+        label: '数学今日错题复习'
+      }
+    });
+  }
+
+  return candidates
+    .filter((item) => item.dedupeKey !== input.firstStepDedupeKey)
+    .slice(0, 3);
 }
 
 /* ==========================================================================

@@ -12,10 +12,10 @@ const icons = { listen: Headphones, read: BookOpen, speak: Mic, words: Star };
     <progress :value="completed.length" max="4" aria-label="今日任务进度" />
     <ul class="task-list">
       <li v-for="task in tasks" :key="task.id" class="task-row" :class="task.id">
-        <span class="task-icon" :class="task.id"><component :is="icons[task.id]" :size="28" :stroke-width="1.8" /></span>
+        <span class="task-icon" :class="task.id" aria-hidden="true"><component :is="icons[task.id]" :size="28" :stroke-width="1.8" /></span>
         <div class="task-label"><h3>{{ task.title }}</h3><p>{{ task.minutes }} 分钟<span class="task-hint"> · {{ hints[task.id] }}</span></p></div>
-        <button class="button task-button" :class="{ done: completed.includes(task.id) }" @click="$emit('start', task.id)">
-          <Check v-if="completed.includes(task.id)" :size="16" /><span>{{ completed.includes(task.id) ? '已完成' : '开始任务' }}</span><ChevronRight v-if="!completed.includes(task.id)" :size="16" />
+        <button type="button" class="button task-button" :class="{ done: completed.includes(task.id) }" @click="$emit('start', task.id)">
+          <Check v-if="completed.includes(task.id)" :size="16" aria-hidden="true" /><span>{{ completed.includes(task.id) ? '已完成' : '开始任务' }}</span><ChevronRight v-if="!completed.includes(task.id)" :size="16" aria-hidden="true" />
         </button>
       </li>
     </ul>

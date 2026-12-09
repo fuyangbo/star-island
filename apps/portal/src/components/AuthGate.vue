@@ -162,8 +162,8 @@ async function submitAuthedInviteAccept() {
         :aria-pressed="eyeCareMode"
         @click="emit('toggleEyeCare')"
       >
-        <span>🌿</span>
-        <span>{{ eyeCareMode ? '护眼已开' : '护眼' }}</span>
+        <span aria-hidden="true">🌿</span>
+        <span>护眼</span>
       </button>
     </header>
 
@@ -185,31 +185,31 @@ async function submitAuthedInviteAccept() {
       </section>
 
       <section class="auth-form-card" aria-labelledby="auth-card-title">
-        <div v-if="offlineNoCache" class="auth-offline-banner" role="alert">
-          <div>
-            <strong>服务暂时连接不上，请稍后重试</strong>
-            <p>可能正在短暂维护或当前网络断开；本机暂无已登录的离线缓存。</p>
-          </div>
-          <button type="button" class="btn btn-soft" @click="emit('retry')">重试连接</button>
+        <div v-if="offlineNoCache" class="star-error-state" role="alert">
+          <strong>网络打了个盹，暂时连不上</strong>
+          <p>可能正在短暂维护或网络断开；本机暂无已登录的离线缓存，请稍后重试。</p>
+          <button type="button" class="btn btn-sky" @click="emit('retry')">重试</button>
         </div>
 
         <!-- 家庭邀请加入模式 -->
         <template v-if="inviteToken">
           <div class="auth-card-head">
-            <h2 id="auth-card-title">💌 家庭邀请加入</h2>
-            <p v-if="inviteLoading" role="status">正在核验邀请链接…</p>
+            <h2 id="auth-card-title"><span aria-hidden="true">💌</span> 家庭邀请加入</h2>
+            <div v-if="inviteLoading" role="status" aria-live="polite" style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+              <div class="star-skeleton" style="height:18px;width:72%;"></div>
+              <div class="star-skeleton" style="height:14px;width:54%;"></div>
+              <span class="star-sr-only">正在核验邀请链接</span>
+            </div>
             <p v-else-if="invitePreview">
               「<strong>{{ invitePreview.familyName }}</strong>」邀请您共同陪伴孩子学习。
             </p>
           </div>
 
-          <div v-if="inviteError" class="auth-error" role="alert">
-            {{ inviteError }}
-          </div>
-
-          <div v-if="inviteError" class="auth-invite-actions">
+          <div v-if="inviteError" class="star-error-state" role="alert">
+            <strong>邀请链接暂时打不开</strong>
+            <p>{{ inviteError }}</p>
             <button type="button" class="btn btn-soft" @click="emit('cancelInvite')">
-              {{ authenticated ? '返回学习机桌面' : '返回普通登录' }}
+              {{ authenticated ? '回到星星桌面' : '返回普通登录' }}
             </button>
           </div>
 

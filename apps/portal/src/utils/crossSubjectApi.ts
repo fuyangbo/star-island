@@ -1,4 +1,5 @@
 import type { DesktopRailTab } from '../components/PortalHome.vue';
+import type { StarIslandState } from '../types/game';
 import { sanitizeNextPath, type BootMode } from './authClient';
 
 /** 今日复习题的高频错因统计（后端 `GET /api/math/reviews/today` 的 `topErrorReasons`） */
@@ -37,6 +38,30 @@ export type MathLiveSummary =
       recentActivityDates: string[];
       topErrorReasons: MathErrorReasonCount[];
     };
+
+export interface UnifiedStarsBySubject {
+  math: number;
+  chinese: number;
+  english: number;
+  mathReview: number;
+}
+
+export type UnifiedStarsSummary =
+  | { status: 'loading' }
+  | { status: 'guest' }
+  | { status: 'offline' }
+  | {
+      status: 'connected';
+      childId: string;
+      total: number;
+      bySubject: UnifiedStarsBySubject;
+    };
+
+export interface ResolvedUnifiedStars {
+  total: number;
+  bySubject: UnifiedStarsBySubject;
+  synced: boolean;
+}
 
 const VALID_TABS = new Set<DesktopRailTab>(['ai', 'chinese', 'math', 'english', 'report']);
 
@@ -272,6 +297,126 @@ export async function fetchMathSummary(
       dueReviews,
       recentActivityDates,
       topErrorReasons: parseTopErrorReasons(reviewsData.topErrorReasons, reviewsData.items)
+    };
+  } catch {
+    return { status: 'offline' };
+  }
+}
+
+function toNonNegInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.trunc(value))
+    : 0;
+}
+
+/**
+ * 与后端 computeUnifiedChildStars 口径一致：拆分本机数学思维与语文精读星数（未联网/游客降级使用）。
+ */
+export function computeLocalStarsBreakdown(
+  state: Pick<StarIslandState, 'totalStars' | 'completedLevels' | 'teacherRoundsCompleted'>
+): UnifiedStarsBySubject {
+  const levelStars = Object.values(state.completedLevels).reduce(
+    (sum, rec) => sum + toNonNegInt(rec?.starsEarned),
+    0
+  );
+  const rawMath = levelStars + toNonNegInt(state.teacherRoundsCompleted) * 3;
+  const portalTotal = toNonNegInt(state.totalStars);
+  const math = Math.min(portalTotal, rawMath);
+  const chinese = Math.max(0, portalTotal - math);
+  return {
+    math,
+    chinese,
+    english: 0,
+    mathReview: 0
+  };
+}
+
+/**
+ * 合并云端统一星星账本与本机实时星星增量，保证过关/打卡后徽章立即响应且断网优雅降级。
+ */
+export function resolveUnifiedStars(
+  summary: UnifiedStarsSummary,
+  localState: Pick<StarIslandState, 'totalStars' | 'completedLevels' | 'teacherRoundsCompleted'>
+): ResolvedUnifiedStars {
+  const local = computeLocalStarsBreakdown(localState);
+  const localPortalTotal = local.math + local.chinese;
+
+  if (summary.status !== 'connected') {
+    return {
+      total: localPortalTotal,
+      bySubject: local,
+      synced: false
+    };
+  }
+
+  const cloudPortalTotal = summary.bySubject.math + summary.bySubject.chinese;
+  const useLocalPortal = localPortalTotal > cloudPortalTotal;
+  const math = useLocalPortal ? local.math : summary.bySubject.math;
+  const chinese = useLocalPortal ? local.chinese : summary.bySubject.chinese;
+  const english = summary.bySubject.english;
+  const mathReview = summary.bySubject.mathReview;
+
+  return {
+    total: math + chinese + english + mathReview,
+    bySubject: { math, chinese, english, mathReview },
+    synced: true
+  };
+}
+
+/**
+ * 拉取三科统一星星账本 `GET /api/portal/children/:childId/stars`；guest / offline 或异常时平滑降级。
+ */
+export async function fetchUnifiedStars(
+  childId: string | null,
+  bootMode: BootMode,
+  fetcher: typeof fetch = fetch
+): Promise<UnifiedStarsSummary> {
+  if (bootMode === 'guest') return { status: 'guest' };
+  if (bootMode === 'offline-cached') return { status: 'offline' };
+  if (!childId) {
+    return {
+      status: 'connected',
+      childId: '',
+      total: 0,
+      bySubject: { math: 0, chinese: 0, english: 0, mathReview: 0 }
+    };
+  }
+
+  try {
+    const res = await fetchJsonWithTimeout(
+      `/api/portal/children/${encodeURIComponent(childId)}/stars`,
+      fetcher
+    );
+    if (res.status === 401 || res.status === 403) {
+      return { status: 'guest' };
+    }
+    if (!res.ok) {
+      return { status: 'offline' };
+    }
+    const raw = (await res.json()) as {
+      childId?: unknown;
+      total?: unknown;
+      bySubject?: {
+        math?: unknown;
+        chinese?: unknown;
+        english?: unknown;
+        mathReview?: unknown;
+      };
+    };
+    const math = toNonNegInt(raw?.bySubject?.math);
+    const chinese = toNonNegInt(raw?.bySubject?.chinese);
+    const english = toNonNegInt(raw?.bySubject?.english);
+    const mathReview = toNonNegInt(raw?.bySubject?.mathReview);
+    const sum = math + chinese + english + mathReview;
+    const total =
+      typeof raw?.total === 'number' && Number.isFinite(raw.total)
+        ? Math.max(sum, Math.trunc(raw.total))
+        : sum;
+    return {
+      status: 'connected',
+      childId: typeof raw?.childId === 'string' && raw.childId ? raw.childId : childId,
+      total,
+      bySubject: { math, chinese, english, mathReview }
     };
   } catch {
     return { status: 'offline' };

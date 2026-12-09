@@ -4,6 +4,7 @@ import {
   createDefaultState,
   exportStateJson,
   importStateJson,
+  recordChineseReciteBlank,
   recordChineseStoryNote,
   recordLevelCompletion,
   recordTeacherRound,
@@ -208,5 +209,74 @@ describe('progressStore', () => {
     expect(restored.totalStars).toBe(6);
     expect(restored.chinese.storyNotes['walking-tree']).toBe('很喜欢这棵会走路的树');
     expect(restored.chinese.favoriteSentences).toEqual(['春天的校园']);
+  });
+
+  it('persists Chinese reciteProgress, awards +2 stars once when all blanks mastered, and migrates legacy states without reciteProgress', () => {
+    // 旧本地存档无 reciteProgress 字段，导入不报错
+    const legacyRaw = JSON.stringify({
+      version: 1,
+      childName: '小米',
+      currentGrade: 4,
+      totalStars: 10,
+      completedLevels: {},
+      teacherRoundsCompleted: 0,
+      chinese: {
+        completedStoryIds: ['walking-tree'],
+        storyNotes: { 'walking-tree': '好温暖' },
+        favoriteSentences: [],
+        readingDates: ['2026-12-01']
+      },
+      dailyPlayDates: ['2026-12-01'],
+      eyeCareMode: false,
+      soundEnabled: true
+    });
+    const migrated = importStateJson(legacyRaw);
+    expect(migrated.ok).toBe(true);
+    if (!migrated.ok) return;
+    expect(migrated.state.chinese.reciteProgress).toBeUndefined();
+
+    // 记录第 0 句（共 2 句）掌握 -> 不满全部，不发星
+    const s1 = recordChineseReciteBlank(migrated.state, 'g4-poem-spring', 0, 2, true, '2026-12-08');
+    expect(s1.totalStars).toBe(10);
+    expect(s1.chinese.reciteProgress?.['g4-poem-spring']).toEqual({
+      mastered: [0],
+      total: 2,
+      updatedAt: '2026-12-08'
+    });
+    expect(s1.chinese.readingDates).toContain('2026-12-08');
+
+    // 记录第 1 句掌握 -> 全部背出首次奖励 +2 颗星
+    const s2 = recordChineseReciteBlank(s1, 'g4-poem-spring', 1, 2, true, '2026-12-08');
+    expect(s2.totalStars).toBe(12);
+    expect(s2.chinese.reciteProgress?.['g4-poem-spring']?.mastered).toEqual([0, 1]);
+
+    // 重复点击已掌握的句子 -> 幂等，不重复发星
+    const s3 = recordChineseReciteBlank(s2, 'g4-poem-spring', 1, 2, true, '2026-12-08');
+    expect(s3.totalStars).toBe(12);
+
+    // 云端双向转换保持 reciteProgress 完整
+    const cloud = toPortalCloudState(s3);
+    expect(cloud.chinese.reciteProgress?.['g4-poem-spring']).toEqual({
+      mastered: [0, 1],
+      total: 2,
+      updatedAt: '2026-12-08'
+    });
+    const fromCloud = applyPortalCloudState(createDefaultState(), cloud, '小米');
+    expect(fromCloud.chinese.reciteProgress?.['g4-poem-spring']).toEqual({
+      mastered: [0, 1],
+      total: 2,
+      updatedAt: '2026-12-08'
+    });
+
+    // 全部点「再想想」清空后不留空条目
+    const s4 = recordChineseReciteBlank(
+      recordChineseReciteBlank(s3, 'g4-poem-spring', 0, 2, false, '2026-12-08'),
+      'g4-poem-spring',
+      1,
+      2,
+      false,
+      '2026-12-08'
+    );
+    expect(s4.chinese.reciteProgress).toBeUndefined();
   });
 });

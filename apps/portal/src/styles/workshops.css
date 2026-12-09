@@ -17,6 +17,13 @@
   background: linear-gradient(135deg, #fffbeb, #fef3c7);
   border-color: rgba(245, 158, 11, 0.38);
   color: #92400e;
+  font-variant-numeric: tabular-nums;
+}
+
+body.eye-care .pill-badge.star {
+  background: linear-gradient(135deg, #f8efd7, #f2e2bc);
+  border-color: rgba(138, 100, 40, 0.3);
+  color: #5c3f14;
 }
 
 .btn {
@@ -83,6 +90,27 @@
   box-shadow: 0 2px 0 #043b5c;
 }
 
+body.eye-care .btn-primary {
+  background: linear-gradient(180deg, #e5c690 0%, #d4ae6f 100%);
+  color: var(--star-ink);
+  box-shadow: 0 4px 0 #8a6428, 0 8px 16px rgba(138, 100, 40, 0.14);
+}
+
+body.eye-care .btn-sage {
+  background: linear-gradient(180deg, #2b7d62 0%, var(--star-subject-chinese) 100%);
+  box-shadow: 0 4px 0 #144d3b, 0 8px 16px rgba(30, 107, 82, 0.14);
+}
+
+body.eye-care .btn-berry {
+  background: linear-gradient(180deg, #a6465d 0%, var(--star-subject-english) 100%);
+  box-shadow: 0 4px 0 #6e2738, 0 8px 16px rgba(156, 59, 82, 0.14);
+}
+
+body.eye-care .btn-sky {
+  background: linear-gradient(180deg, var(--star-sky-600) 0%, var(--star-sky-700) 100%);
+  box-shadow: 0 4px 0 #1d4a66, 0 8px 16px rgba(44, 109, 148, 0.14);
+}
+
 .btn-soft {
   background: var(--surface-soft);
   border-color: var(--border-soft);
@@ -145,7 +173,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.78rem;
+  font-size: var(--star-text-2xs);
+  font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
   font-weight: 700;
 }
@@ -1000,8 +1029,8 @@ body.eye-care .balance-cap-notice {
 }
 
 .skillet-slot small {
-  font-size: 0.72rem;
-  opacity: 0.8;
+  font-size: var(--star-text-2xs);
+  opacity: 0.84;
 }
 
 /* 逻辑侦探社：3x3 线索推理板 */
@@ -1099,8 +1128,8 @@ body.eye-care .balance-cap-notice {
   gap: 8px;
 }
 
-/* ==================== 工坊自身的响应式（首页/桌面响应式规则已归位到 portal-home.css） ==================== */
-@media (max-width: 1020px) {
+/* ==================== 工坊自身的响应式（统一收敛为 599 / 1023 断点） ==================== */
+@media (max-width: 1023px) {
   .geo-grid-layout,
   .tea-tracks,
   .pancake-pans-grid {
@@ -1112,7 +1141,7 @@ body.eye-care .balance-cap-notice {
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 599px) {
   .pan-items-grid {
     grid-template-columns: 1fr;
   }

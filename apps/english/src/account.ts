@@ -47,6 +47,19 @@ export interface AuthUser {
   role: string;
 }
 
+export interface UnifiedStarsBySubject {
+  math: number;
+  chinese: number;
+  english: number;
+  mathReview: number;
+}
+
+export interface UnifiedStarsSummary {
+  childId: string;
+  total: number;
+  bySubject: UnifiedStarsBySubject;
+}
+
 interface Identity {
   authenticated: boolean;
   user: AuthUser | null;
@@ -259,6 +272,42 @@ async function requestApi<T>(
 
 export async function api<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
   return requestApi<T>(path, method, payload, false);
+}
+
+/**
+ * 拉取全科统一星星账本（数学思维 / 语文精读 / 英语学习 / 错题复习）。
+ * 离线或接口暂不可用时返回 null，由调用方平滑回退到英语星。
+ */
+export async function fetchUnifiedStars(childId: string): Promise<UnifiedStarsSummary | null> {
+  if (!childId) return null;
+  try {
+    const data = await api<UnifiedStarsSummary>(
+      '/portal/children/' + encodeURIComponent(childId) + '/stars'
+    );
+    if (
+      !data ||
+      typeof data.total !== 'number' ||
+      !Number.isFinite(data.total) ||
+      !data.bySubject ||
+      typeof data.bySubject !== 'object'
+    ) {
+      return null;
+    }
+    const toSafeInt = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+    return {
+      childId: typeof data.childId === 'string' && data.childId ? data.childId : childId,
+      total: toSafeInt(data.total),
+      bySubject: {
+        math: toSafeInt(data.bySubject.math),
+        chinese: toSafeInt(data.bySubject.chinese),
+        english: toSafeInt(data.bySubject.english),
+        mathReview: toSafeInt(data.bySubject.mathReview)
+      }
+    };
+  } catch {
+    return null;
+  }
 }
 
 function applySelectedChild(chosen: UnifiedChild | null) {

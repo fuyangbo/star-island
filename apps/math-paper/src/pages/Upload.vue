@@ -207,7 +207,7 @@ async function remove(page: PaperPageView) {
       <h1>上传试卷</h1>
       <p>选好照片，确认一次就开始整卷识别。</p>
     </div>
-    <RouterLink to="/" class="secondary-link">返回首页</RouterLink>
+    <RouterLink to="/" class="star-back-btn">‹ 返回首页</RouterLink>
   </section>
   <RecognitionSteps :step="detail?.pages.length ? 2 : 1" />
   <p v-if="error" role="alert" class="error">{{ error }}</p>
