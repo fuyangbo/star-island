@@ -14,11 +14,19 @@ function extractBlock(css: string, selectorRegex: RegExp): Record<string, string
   const vars: Record<string, string> = {};
   for (const line of body.split('\n')) {
     const m = /(--star-[a-z0-9-]+)\s*:\s*([^;]+);/i.exec(line);
-    if (m) {
-      vars[m[1]] = m[2].trim();
+    const key = m?.[1];
+    const value = m?.[2];
+    if (key && value) {
+      vars[key] = value.trim();
     }
   }
   return vars;
+}
+
+function requireToken(vars: Record<string, string>, name: string): string {
+  const val = vars[name];
+  expect(val, `missing CSS token ${name}`).toBeTruthy();
+  return val ?? '';
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -37,12 +45,18 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
+function channelLuminance(v: number): number {
+  const s = v / 255;
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
 function relativeLuminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex).map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const [r, g, b] = hexToRgb(hex);
+  return (
+    0.2126 * channelLuminance(r) +
+    0.7152 * channelLuminance(g) +
+    0.0722 * channelLuminance(b)
+  );
 }
 
 function contrastRatio(fgHex: string, bgHex: string): number {
@@ -69,56 +83,68 @@ describe('star-tokens.css WCAG 2.1 AA 对比度校验', () => {
 
   it('默认主题核心文字与学科主色满足 WCAG 2.1 AA (>= 4.5:1)', () => {
     const pairs: Array<[string, string, string]> = [
-      ['ink on surface', rootVars['--star-ink'], rootVars['--star-surface']],
+      [
+        'ink on surface',
+        requireToken(rootVars, '--star-ink'),
+        requireToken(rootVars, '--star-surface'),
+      ],
       [
         'ink-muted on surface',
-        rootVars['--star-ink-muted'],
-        rootVars['--star-surface'],
+        requireToken(rootVars, '--star-ink-muted'),
+        requireToken(rootVars, '--star-surface'),
       ],
       [
         'ink-muted on surface-soft',
-        rootVars['--star-ink-muted'],
-        rootVars['--star-surface-soft'],
+        requireToken(rootVars, '--star-ink-muted'),
+        requireToken(rootVars, '--star-surface-soft'),
       ],
-      ['white on brand-600', '#ffffff', rootVars['--star-brand-600']],
-      ['white on brand-700', '#ffffff', rootVars['--star-brand-700']],
-      ['white on sky-700', '#ffffff', rootVars['--star-sky-700']],
-      ['white on subject-math', '#ffffff', rootVars['--star-subject-math']],
+      ['white on brand-600', '#ffffff', requireToken(rootVars, '--star-brand-600')],
+      ['white on brand-700', '#ffffff', requireToken(rootVars, '--star-brand-700')],
+      ['white on sky-700', '#ffffff', requireToken(rootVars, '--star-sky-700')],
+      [
+        'white on subject-math',
+        '#ffffff',
+        requireToken(rootVars, '--star-subject-math'),
+      ],
       [
         'white on subject-chinese',
         '#ffffff',
-        rootVars['--star-subject-chinese'],
+        requireToken(rootVars, '--star-subject-chinese'),
       ],
       [
         'white on subject-english',
         '#ffffff',
-        rootVars['--star-subject-english'],
+        requireToken(rootVars, '--star-subject-english'),
       ],
-      ['white on subject-report', '#ffffff', rootVars['--star-subject-report']],
+      [
+        'white on subject-report',
+        '#ffffff',
+        requireToken(rootVars, '--star-subject-report'),
+      ],
       [
         'gold-badge-ink on gold-badge-bg',
-        rootVars['--star-gold-badge-ink'],
-        rootVars['--star-gold-badge-bg'],
+        requireToken(rootVars, '--star-gold-badge-ink'),
+        requireToken(rootVars, '--star-gold-badge-bg'),
       ],
       [
         'chip-done-ink on chip-done-bg',
-        rootVars['--star-chip-done-ink'],
-        rootVars['--star-chip-done-bg'],
+        requireToken(rootVars, '--star-chip-done-ink'),
+        requireToken(rootVars, '--star-chip-done-bg'),
       ],
       [
         'success-ink on success-bg',
-        rootVars['--star-success-ink'],
-        rootVars['--star-success-bg'],
+        requireToken(rootVars, '--star-success-ink'),
+        requireToken(rootVars, '--star-success-bg'),
       ],
       [
         'warn-ink on warn-bg',
-        rootVars['--star-warn-ink'],
-        rootVars['--star-warn-bg'],
+        requireToken(rootVars, '--star-warn-ink'),
+        requireToken(rootVars, '--star-warn-bg'),
       ],
       [
         'danger-ink on danger-bg',
-        rootVars['--star-danger-ink'],
-        rootVars['--star-danger-bg'],
+        requireToken(rootVars, '--star-danger-ink'),
+        requireToken(rootVars, '--star-danger-bg'),
       ],
     ];
 
@@ -126,24 +152,29 @@ describe('star-tokens.css WCAG 2.1 AA 对比度校验', () => {
       expect(fg, `missing fg for ${label}`).toMatch(/^#[0-9a-f]{6}$/i);
       expect(bg, `missing bg for ${label}`).toMatch(/^#[0-9a-f]{6}$/i);
       const ratio = contrastRatio(fg, bg);
-      expect(ratio, `${label}: ${fg} on ${bg} = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+      expect(
+        ratio,
+        `${label}: ${fg} on ${bg} = ${ratio.toFixed(2)}`,
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   it('护眼模式纸面文字、完成徽章与全部 5 组新增暖纸磁贴均满足 WCAG 2.1 AA (>= 4.5:1)', () => {
-    const eyeInk = eyeCareVars['--star-ink'];
-    const eyeMuted = eyeCareVars['--star-ink-muted'];
-    const eyeSurface = eyeCareVars['--star-surface'];
-    const eyeSoft = eyeCareVars['--star-surface-soft'];
+    const eyeInk = requireToken(eyeCareVars, '--star-ink');
+    const eyeMuted = requireToken(eyeCareVars, '--star-ink-muted');
+    const eyeSurface = requireToken(eyeCareVars, '--star-surface');
+    const eyeSoft = requireToken(eyeCareVars, '--star-surface-soft');
 
     expect(contrastRatio(eyeInk, eyeSurface)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(eyeMuted, eyeSurface)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(eyeMuted, eyeSoft)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio('#ffffff', eyeCareVars['--star-brand-600'])).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio('#ffffff', requireToken(eyeCareVars, '--star-brand-600')),
+    ).toBeGreaterThanOrEqual(4.5);
     expect(
       contrastRatio(
-        eyeCareVars['--star-chip-done-ink'],
-        eyeCareVars['--star-chip-done-bg'],
+        requireToken(eyeCareVars, '--star-chip-done-ink'),
+        requireToken(eyeCareVars, '--star-chip-done-bg'),
       ),
     ).toBeGreaterThanOrEqual(4.5);
 
@@ -154,8 +185,11 @@ describe('star-tokens.css WCAG 2.1 AA 对比度校验', () => {
       '--star-tile-mistakes',
       '--star-tile-report',
     ]) {
-      const stops = extractGradientHexes(eyeCareVars[tileVar] ?? '');
-      expect(stops.length, `${tileVar} should define gradient hex stops`).toBeGreaterThanOrEqual(2);
+      const stops = extractGradientHexes(requireToken(eyeCareVars, tileVar));
+      expect(
+        stops.length,
+        `${tileVar} should define gradient hex stops`,
+      ).toBeGreaterThanOrEqual(2);
       for (const stopHex of stops) {
         const ratio = contrastRatio(eyeInk, stopHex);
         expect(

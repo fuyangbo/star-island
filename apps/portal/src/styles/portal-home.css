@@ -435,8 +435,12 @@ body.eye-care .os1-avatar-btn {
   position: relative;
 }
 
-body.eye-care .os1-rail-item {
+body.eye-care .os1-rail-item:not(.active) {
   color: #4c3d29;
+}
+
+body.eye-care .os1-rail-item.active {
+  color: #fcf7eb;
 }
 
 .os1-rail-item + .os1-rail-item::before {
@@ -2232,6 +2236,31 @@ body.eye-care .os2-metric-tile.violet {
   .os1-white-stage {
     grid-column: span 1;
     padding: 16px 14px;
+  }
+
+  .os1-right-controls {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .os1-grade-pill.os1-grade-select {
+    min-width: 84px;
+    padding: 0 26px 0 12px;
+    font-size: var(--star-text-xs);
+  }
+
+  .os1-eye-pill,
+  .os1-star-pill {
+    padding: 0 10px;
+    font-size: var(--star-text-xs);
+  }
+
+  .os1-avatar-btn {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
   }
 
   .os1-first-step {

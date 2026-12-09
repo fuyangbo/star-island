@@ -480,9 +480,9 @@ try {
   await page.getByText('✅ 已点亮').waitFor({ state: 'visible' });
   await cloudPutPromise;
 
-  await page.getByRole('button', { name: '🏠 桌面' }).click();
+  await page.getByRole('button', { name: '回到星星桌面' }).click();
   await page.locator('.os1-rail-item', { hasText: 'AI智学' }).click();
-  await page.getByText('今日已玩 ✓').waitFor({ state: 'visible' });
+  await page.locator('.os1-progress-pill', { hasText: /已点亮 1\// }).waitFor({ state: 'visible' });
   await page.getByText(/本年级已读 1\//).waitFor({ state: 'visible' });
   await page.screenshot({
     path: join(screenshotDir, '02-portal-desktop-ipad.png'),
@@ -491,16 +491,19 @@ try {
 
   // 刷新与清 localStorage['star-island:v1'] 后云端还原
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByText('今日已玩 ✓').waitFor({ state: 'visible' });
+  await page.locator('.os1-progress-pill', { hasText: /已点亮 1\// }).waitFor({ state: 'visible' });
   await page.getByText(/本年级已读 1\//).waitFor({ state: 'visible' });
 
   await page.evaluate(() => localStorage.removeItem('star-island:v1'));
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByText('今日已玩 ✓').waitFor({ state: 'visible' });
+  await page.locator('.os1-progress-pill', { hasText: /已点亮 1\// }).waitFor({ state: 'visible' });
   await page.getByText(/本年级已读 1\//).waitFor({ state: 'visible' });
   await page.locator('.os1-rail-item', { hasText: '语文' }).click();
   await page.getByRole('button', { name: /开始今日精读|重温今日精读/ }).click();
-  await page.locator('dialog[open] .cn-story-chip.done').first().click();
+  await page
+    .locator('dialog[open] .cn-reader-toc-item.done:visible, dialog[open] .cn-story-chip.done:visible')
+    .first()
+    .click();
   const restoredNote = await page.locator('dialog[open] .cn-textarea').inputValue();
   assert.equal(restoredNote, testNote, '清缓存后语文笔记未从云端还原');
   await page.getByRole('button', { name: '关闭阅读弹窗' }).click();
@@ -551,7 +554,7 @@ try {
   await page.getByRole('button', { name: /5克/ }).click();
   await page.getByRole('button', { name: /1克/ }).click();
   await page.getByText('✅ 已点亮').waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: '🏠 桌面' }).click();
+  await page.getByRole('button', { name: '回到星星桌面' }).click();
 
   const dirtyBeforeRecovery = await page.evaluate(() =>
     localStorage.getItem('star-os:dirty-sync'),
@@ -687,7 +690,7 @@ try {
   inject503AuthMe = true;
   await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
   await page
-    .getByText('服务暂时连接不上，请稍后重试')
+    .getByText(/网络打了个盹，暂时连不上/)
     .waitFor({ state: 'visible' });
   assert.equal(
     await page.locator('.os1-offline-banner').count(),

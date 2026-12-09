@@ -905,7 +905,7 @@ onBeforeUnmount(() => {
               :key="story.id"
               type="button"
               class="cn-reader-toc-item"
-              :class="{ active: story.id === activeStory.id }"
+              :class="{ active: story.id === activeStory.id, done: isStoryCompleted(story.id) }"
               :aria-current="story.id === activeStory.id ? 'page' : undefined"
               @click="selectStoryInDialog(story)"
             >

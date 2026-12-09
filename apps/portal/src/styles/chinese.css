@@ -1808,7 +1808,8 @@ body.eye-care .cn-recite-blank.revealed:hover {
   border-radius: var(--radius-pill);
   font-size: var(--star-text-xs);
   font-weight: 800;
-  color: var(--star-ink-muted);
+  color: var(--star-ink);
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .cn-size-btn.active {
