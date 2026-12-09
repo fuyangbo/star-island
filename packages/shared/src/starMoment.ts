@@ -36,6 +36,7 @@ interface DomDocLike {
   body?: { appendChild(child: DomElLike): void };
   createElement(tag: string): DomElLike;
   querySelector(selector: string): DomElLike | null;
+  querySelectorAll?(selector: string): ArrayLike<DomElLike>;
 }
 
 interface DomWinLike {
@@ -62,22 +63,29 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
+function resolveMountHost(doc: DomDocLike): { appendChild(child: DomElLike): void } | null {
+  const openDialogs = doc.querySelectorAll?.('dialog[open]');
+  if (openDialogs && openDialogs.length > 0) {
+    return openDialogs[openDialogs.length - 1] ?? doc.body ?? null;
+  }
+  return doc.querySelector('dialog[open]') ?? doc.body ?? null;
+}
+
 export function announceStarLive(text: string): void {
   const doc = getDomDoc();
-  if (!doc?.body || !text.trim()) return;
-  let region = doc.querySelector('#star-moment-live-region');
-  if (!region) {
-    region = doc.createElement('div');
-    region.setAttribute('id', 'star-moment-live-region');
-    region.setAttribute('role', 'status');
-    region.setAttribute('aria-live', 'polite');
-    region.setAttribute('aria-atomic', 'true');
-    region.className = 'star-sr-only';
-    doc.body.appendChild(region);
-  }
-  region.textContent = '';
+  const host = doc ? resolveMountHost(doc) : null;
+  if (!doc || !host || !text.trim()) return;
+  const existing = doc.querySelector('#star-moment-live-region');
+  existing?.remove();
+  const region = doc.createElement('div');
+  region.setAttribute('id', 'star-moment-live-region');
+  region.setAttribute('role', 'status');
+  region.setAttribute('aria-live', 'polite');
+  region.setAttribute('aria-atomic', 'true');
+  region.className = 'star-sr-only';
+  host.appendChild(region);
   setTimeout(() => {
-    if (region) region.textContent = text;
+    region.textContent = text;
   }, 16);
 }
 
@@ -90,7 +98,8 @@ export function announceStarLive(text: string): void {
 export function triggerStarMoment(options: StarMomentOptions): void {
   const doc = getDomDoc();
   const win = getDomWin();
-  if (!doc?.body) return;
+  const host = doc ? resolveMountHost(doc) : null;
+  if (!doc || !host) return;
 
   const stars = Math.max(0, Math.trunc(options.stars ?? 0));
   const reduced = prefersReducedMotion();
@@ -144,7 +153,7 @@ export function triggerStarMoment(options: StarMomentOptions): void {
       badge.style.setProperty('--star-fly-dy', `${Math.round(endY - startY)}px`);
     }
 
-    doc.body.appendChild(badge);
+    host.appendChild(badge);
     const ttl = reduced ? 1200 : 950;
     setTimeout(() => {
       badge.remove();
@@ -214,6 +223,6 @@ export function triggerStarMoment(options: StarMomentOptions): void {
   sheet.appendChild(summary);
   sheet.appendChild(actions);
   overlay.appendChild(sheet);
-  doc.body.appendChild(overlay);
+  host.appendChild(overlay);
   announceStarLive(`今天的你很棒。${summary.textContent ?? ''}`);
 }

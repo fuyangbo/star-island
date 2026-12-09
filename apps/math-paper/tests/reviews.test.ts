@@ -694,5 +694,20 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
     expect(parentHtml).not.toContain('os-portal-back');
     // 全应用仅保留顶栏一处星星桌面回家按钮
     expect(parentHtml.match(/class="star-home-btn/g)?.length).toBe(1);
+
+    // 3. 切娃失败时清空上一个孩子的旧星数，绝不跨孩污染
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('Server Error', { status: 500 })),
+    );
+    auth.selectedId = 'child-2';
+    const resChild2 = await refreshUnifiedStars('child-2');
+    expect(resChild2).toBeNull();
+
+    const child2App = createSSRApp(App);
+    child2App.use(pinia);
+    child2App.use(parentRouter);
+    const child2Html = await renderToString(child2App);
+    expect(child2Html).not.toContain('>42<');
   });
 });

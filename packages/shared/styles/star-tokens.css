@@ -413,7 +413,9 @@ html.eye-care {
 }
 
 .star-moment-fly.is-reduced {
-  animation: star-moment-fade 1200ms ease-out forwards;
+  animation: none !important;
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
 }
 
 @keyframes star-moment-arc {

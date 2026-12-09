@@ -147,7 +147,7 @@ const masteredStoryBlankSet = computed(() => {
 
 function getStoryReciteSummary(storyId: string): string {
   const entry = props.chineseState.reciteProgress?.[storyId];
-  if (!entry || entry.total <= 0) return '';
+  if (!entry || entry.total <= 0 || entry.mastered.length === 0) return '';
   return `已背 ${entry.mastered.length}/${entry.total}`;
 }
 
@@ -465,8 +465,9 @@ function assessStoryBlank(key: string, mastered: boolean) {
   const total = totalStoryBlanks.value;
   if (blankIndex === undefined || total <= 0) return;
 
+  const prevEntry = props.chineseState.reciteProgress?.[activeStory.value.id];
   const prevSet = masteredStoryBlankSet.value;
-  const wasAllMastered = prevSet.size >= total;
+  const alreadyRewarded = Boolean(prevEntry?.rewarded) || prevSet.size >= total;
   const nextSet = new Set(prevSet);
   if (mastered) {
     nextSet.add(blankIndex);
@@ -484,13 +485,19 @@ function assessStoryBlank(key: string, mastered: boolean) {
 
   if (mastered) {
     activeAssessKey.value = null;
-    if (nowAllMastered && !wasAllMastered) {
+    if (nowAllMastered && !alreadyRewarded) {
       playCelebrationSound();
       triggerStarMoment({
         tier: 'task',
         stars: 2,
         totalStars: props.totalStars !== undefined ? props.totalStars + 2 : undefined,
         message: '整篇都稳稳背出来啦'
+      });
+    } else if (nowAllMastered) {
+      playCelebrationSound();
+      triggerStarMoment({
+        tier: 'tap',
+        message: '整篇又稳稳背出来一遍啦'
       });
     } else {
       playMagicSound();

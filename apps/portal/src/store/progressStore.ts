@@ -72,7 +72,8 @@ function normalizeReciteEntry(raw: unknown): ChineseReciteProgress | null {
     if (idx >= 0 && idx < rawTotal) seen.add(idx);
   }
   const mastered = [...seen].sort((a, b) => a - b);
-  if (mastered.length === 0) return null;
+  const rewarded = obj.rewarded === true;
+  if (mastered.length === 0 && !rewarded) return null;
   const updatedAt =
     typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
       ? obj.updatedAt.trim().slice(0, 40)
@@ -80,7 +81,8 @@ function normalizeReciteEntry(raw: unknown): ChineseReciteProgress | null {
   return {
     mastered,
     total: rawTotal,
-    ...(updatedAt ? { updatedAt } : {})
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(rewarded ? { rewarded: true } : {})
   };
 }
 
@@ -369,13 +371,13 @@ export function recordChineseReciteBlank(
   }
 
   const currentMap = state.chinese.reciteProgress ?? {};
-  const prevEntry = currentMap[key];
+  const prevEntry = Object.hasOwn(currentMap, key) ? currentMap[key] : undefined;
   const prevMasteredSet = new Set(
     (prevEntry?.mastered ?? []).filter(
       (idx) => Number.isFinite(idx) && idx >= 0 && idx < safeTotal
     )
   );
-  const wasAllMastered = prevMasteredSet.size >= safeTotal;
+  const alreadyRewarded = Boolean(prevEntry?.rewarded) || prevMasteredSet.size >= safeTotal;
 
   const nextMasteredSet = new Set(prevMasteredSet);
   if (mastered) {
@@ -385,23 +387,28 @@ export function recordChineseReciteBlank(
   }
   const nextMastered = [...nextMasteredSet].sort((a, b) => a - b);
 
+  const nowAllMastered = nextMastered.length >= safeTotal;
+  const starsEarned = nowAllMastered && !alreadyRewarded ? 2 : 0;
+  const nextRewarded = alreadyRewarded || starsEarned > 0;
+
   const nextMap: Record<string, ChineseReciteProgress> = {};
   for (const [k, v] of Object.entries(currentMap)) {
     if (k !== key) nextMap[k] = v;
   }
-  if (nextMastered.length > 0) {
-    if (!(key in currentMap) && Object.keys(currentMap).length >= MAX_RECITE_PROGRESS_COUNT) {
+  if (nextMastered.length > 0 || nextRewarded) {
+    if (
+      !Object.hasOwn(currentMap, key) &&
+      Object.keys(currentMap).length >= MAX_RECITE_PROGRESS_COUNT
+    ) {
       return state;
     }
     nextMap[key] = {
       mastered: nextMastered,
       total: safeTotal,
-      updatedAt: dateKey.trim().slice(0, 40) || getLocalDateKey()
+      updatedAt: dateKey.trim().slice(0, 40) || getLocalDateKey(),
+      ...(nextRewarded ? { rewarded: true } : {})
     };
   }
-
-  const nowAllMastered = nextMastered.length >= safeTotal;
-  const starsEarned = nowAllMastered && !wasAllMastered ? 2 : 0;
 
   const nextChinese: ChineseReadingState = {
     ...state.chinese,

@@ -39,10 +39,16 @@ applyEyeCareClass(eyeCare.value);
 const starPopoverOpen = ref(false);
 const starPopoverRootRef = ref<HTMLElement | null>(null);
 
-const starTotalDisplay = computed(() => unifiedStars.value?.total ?? 0);
+const activeUnifiedStars = computed(() =>
+  unifiedStars.value && unifiedStars.value.childId === auth.selectedId
+    ? unifiedStars.value
+    : null,
+);
+
+const starTotalDisplay = computed(() => activeUnifiedStars.value?.total ?? 0);
 
 const starBreakdownRows = computed(() => {
-  const by = unifiedStars.value?.bySubject ?? {
+  const by = activeUnifiedStars.value?.bySubject ?? {
     math: 0,
     chinese: 0,
     english: 0,
@@ -50,7 +56,7 @@ const starBreakdownRows = computed(() => {
   };
   const maxVal = Math.max(
     1,
-    unifiedStars.value?.total ?? 0,
+    activeUnifiedStars.value?.total ?? 0,
     by.math,
     by.chinese,
     by.english,

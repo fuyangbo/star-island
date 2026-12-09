@@ -1136,5 +1136,76 @@ describe('portal cloud state sync (/api/portal/*)', () => {
     );
     expect(starsAliasRes.status).toBe(200);
     expect(starsAliasRes.data.total).toBe(32);
+
+    // v5 audit: reciteProgress.rewarded survives PUT/GET/merge even when mastered is cleared
+    const rewardedPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: (
+        await authedJson<{ revision: number }>(
+          session,
+          'GET',
+          `/api/portal/children/${child.id}/state`,
+        )
+      ).data.revision,
+      state: {
+        ...reciteMerge.data.state,
+        chinese: {
+          ...reciteMerge.data.state.chinese,
+          reciteProgress: {
+            'walking-tree': {
+              mastered: [],
+              total: 4,
+              updatedAt: '2026-12-09',
+              rewarded: true,
+            },
+          },
+        },
+      },
+    });
+    expect(rewardedPut.status).toBe(200);
+    expect(rewardedPut.data.state.chinese.reciteProgress?.['walking-tree']).toEqual({
+      mastered: [],
+      total: 4,
+      updatedAt: '2026-12-09',
+      rewarded: true,
+    });
+
+    // v5 audit: /stars endpoints enforce 401 unauthenticated & 403 cross-family isolation
+    const unauthStars = await app.inject({
+      method: 'GET',
+      url: `/api/portal/children/${child.id}/stars`,
+    });
+    expect(unauthStars.statusCode).toBe(401);
+
+    const unauthAliasStars = await app.inject({
+      method: 'GET',
+      url: `/api/portal/stars?childId=${child.id}`,
+    });
+    expect(unauthAliasStars.statusCode).toBe(401);
+
+    await seedUserWithFamily(
+      'stranger-stars@test.local',
+      '其他家长',
+      '其他家庭',
+      ownerPassword,
+    );
+    const strangerSession = await loginAs(
+      'stranger-stars@test.local',
+      ownerPassword,
+    );
+    const forbiddenStars = await authedJson(
+      strangerSession,
+      'GET',
+      `/api/portal/children/${child.id}/stars`,
+    );
+    expect(forbiddenStars.status).toBe(403);
+    const forbiddenAliasStars = await authedJson(
+      strangerSession,
+      'GET',
+      `/api/portal/stars?childId=${child.id}`,
+    );
+    expect(forbiddenAliasStars.status).toBe(403);
   });
 });

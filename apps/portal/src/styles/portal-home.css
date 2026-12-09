@@ -2346,11 +2346,6 @@ body.eye-care .os2-metric-tile.violet {
     flex-wrap: wrap;
   }
 
-  .os1-right-controls {
-    flex-wrap: wrap;
-    flex-shrink: 1;
-  }
-
   .os1-star-popover {
     right: -54px;
   }

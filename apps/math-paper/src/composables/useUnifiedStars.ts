@@ -64,6 +64,9 @@ export async function refreshUnifiedStars(
   }
 
   const seq = ++latestRequestSeq;
+  if (unifiedStars.value && unifiedStars.value.childId !== cleanId) {
+    unifiedStars.value = null;
+  }
   starsLoading.value = true;
   starsError.value = '';
 
@@ -79,6 +82,9 @@ export async function refreshUnifiedStars(
     return normalized;
   } catch (e) {
     if (seq === latestRequestSeq) {
+      if (unifiedStars.value?.childId !== cleanId) {
+        unifiedStars.value = null;
+      }
       starsError.value = e instanceof Error ? e.message : '星星账本加载失败';
     }
     return null;

@@ -77,6 +77,7 @@ export interface PortalCloudReciteProgress {
   mastered: number[];
   total: number;
   updatedAt?: string;
+  rewarded?: boolean;
 }
 
 export interface PortalCloudChineseState {

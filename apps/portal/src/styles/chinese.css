@@ -665,7 +665,8 @@
   flex-shrink: 0;
 }
 
-.cn-story-chip.active .cn-chip-done {
+.cn-story-chip.active .cn-chip-done,
+.cn-reader-toc-item.active .cn-chip-done {
   color: #a7f3d0;
 }
 

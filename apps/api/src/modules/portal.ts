@@ -121,7 +121,8 @@ function rowToPortalCloudState(
       .filter((item): item is number => typeof item === 'number' && Number.isFinite(item))
       .map((item) => Math.trunc(item))
       .filter((item) => item >= 0 && item < total);
-    if (mastered.length === 0) continue;
+    const rewarded = val.rewarded === true;
+    if (mastered.length === 0 && !rewarded) continue;
     const updatedAt =
       typeof val.updatedAt === 'string' && val.updatedAt.trim()
         ? val.updatedAt.trim().slice(0, 40)
@@ -130,6 +131,7 @@ function rowToPortalCloudState(
       mastered,
       total,
       ...(updatedAt ? { updatedAt } : {}),
+      ...(rewarded ? { rewarded: true } : {}),
     });
   }
 

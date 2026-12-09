@@ -254,21 +254,37 @@ describe('progressStore', () => {
     const s3 = recordChineseReciteBlank(s2, 'g4-poem-spring', 1, 2, true, '2026-12-08');
     expect(s3.totalStars).toBe(12);
 
-    // 云端双向转换保持 reciteProgress 完整
+    // 云端双向转换保持 reciteProgress（含不可逆 rewarded 标记）完整
     const cloud = toPortalCloudState(s3);
     expect(cloud.chinese.reciteProgress?.['g4-poem-spring']).toEqual({
       mastered: [0, 1],
       total: 2,
-      updatedAt: '2026-12-08'
+      updatedAt: '2026-12-08',
+      rewarded: true
     });
     const fromCloud = applyPortalCloudState(createDefaultState(), cloud, '小米');
     expect(fromCloud.chinese.reciteProgress?.['g4-poem-spring']).toEqual({
       mastered: [0, 1],
       total: 2,
-      updatedAt: '2026-12-08'
+      updatedAt: '2026-12-08',
+      rewarded: true
     });
 
-    // 全部点「再想想」清空后不留空条目
+    // 已领星后点「再想想」再点回「记住了」绝不能重复刷星
+    const sUncheckOne = recordChineseReciteBlank(s3, 'g4-poem-spring', 1, 2, false, '2026-12-08');
+    expect(sUncheckOne.totalStars).toBe(12);
+    expect(sUncheckOne.chinese.reciteProgress?.['g4-poem-spring']?.rewarded).toBe(true);
+    const sRecheckOne = recordChineseReciteBlank(
+      sUncheckOne,
+      'g4-poem-spring',
+      1,
+      2,
+      true,
+      '2026-12-08'
+    );
+    expect(sRecheckOne.totalStars).toBe(12);
+
+    // 全部点「再想想」清空 mastered 后保留 rewarded: true，重新全部背出依然不重复发星
     const s4 = recordChineseReciteBlank(
       recordChineseReciteBlank(s3, 'g4-poem-spring', 0, 2, false, '2026-12-08'),
       'g4-poem-spring',
@@ -277,6 +293,24 @@ describe('progressStore', () => {
       false,
       '2026-12-08'
     );
-    expect(s4.chinese.reciteProgress).toBeUndefined();
+    expect(s4.chinese.reciteProgress?.['g4-poem-spring']).toEqual({
+      mastered: [],
+      total: 2,
+      updatedAt: '2026-12-08',
+      rewarded: true
+    });
+    const sReplay = recordChineseReciteBlank(
+      recordChineseReciteBlank(s4, 'g4-poem-spring', 0, 2, true, '2026-12-08'),
+      'g4-poem-spring',
+      1,
+      2,
+      true,
+      '2026-12-08'
+    );
+    expect(sReplay.totalStars).toBe(12);
+
+    // 未领过星的篇目清空所有挖空后不留空条目
+    const sUnrewarded = recordChineseReciteBlank(s1, 'g4-poem-spring', 0, 2, false, '2026-12-08');
+    expect(sUnrewarded.chinese.reciteProgress).toBeUndefined();
   });
 });

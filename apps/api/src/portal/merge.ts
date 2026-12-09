@@ -12,6 +12,7 @@ export interface PortalReciteProgress {
   mastered: number[];
   total: number;
   updatedAt?: string;
+  rewarded?: boolean;
 }
 
 export interface PortalChineseState {
@@ -86,6 +87,7 @@ const reciteProgressEntrySchema = z
     mastered: z.array(z.number().int().min(0).max(200)).max(200),
     total: z.number().int().min(1).max(200),
     updatedAt: z.string().trim().min(1).max(40).optional(),
+    rewarded: z.boolean().optional(),
   })
   .strict();
 
@@ -229,7 +231,8 @@ function normalizeReciteEntry(
     if (n >= 0 && n < total) seen.add(n);
   }
   const mastered = [...seen].sort((a, b) => a - b);
-  if (mastered.length === 0) return null;
+  const rewarded = entry.rewarded === true;
+  if (mastered.length === 0 && !rewarded) return null;
   const updatedAt =
     typeof entry.updatedAt === 'string' && entry.updatedAt.trim()
       ? entry.updatedAt.trim().slice(0, 40)
@@ -238,6 +241,7 @@ function normalizeReciteEntry(
     mastered,
     total,
     ...(updatedAt ? { updatedAt } : {}),
+    ...(rewarded ? { rewarded: true } : {}),
   };
 }
 
@@ -426,6 +430,7 @@ export function mergePortalStates(
       mastered: mergedMastered,
       total,
       ...(updatedAt ? { updatedAt } : {}),
+      ...(c?.rewarded || i?.rewarded ? { rewarded: true } : {}),
     });
     if (clean) {
       setSafeOwnProperty(reciteProgress, storyId, clean);

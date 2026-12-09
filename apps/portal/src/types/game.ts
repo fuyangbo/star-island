@@ -247,6 +247,8 @@ export interface ChineseReciteProgress {
   total: number;
   /** 最近一次自评时间/日期标记 */
   updatedAt?: string;
+  /** 是否已领取过首次全背出 +2 星星奖励（不可逆，防重复刷星） */
+  rewarded?: boolean;
 }
 
 export interface ChineseReadingState {
