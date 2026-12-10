@@ -411,7 +411,7 @@ defineProps<{
     <rect x="57" y="31" width="9" height="33" rx="4.5" fill="#f59e0b" />
   </svg>
 
-  <!-- 8. 左侧栏「AI智学」白色发光灯泡 -->
+  <!-- 8. 左侧栏「AI智学」灯泡图标（支持浅底与护眼模式自适应着色） -->
   <svg
     v-else-if="name === 'bulb'"
     :width="size ?? 32"
@@ -422,10 +422,10 @@ defineProps<{
   >
     <path
       d="M18 4 C11.4 4 6.5 8.9 6.5 15.2 C6.5 19.3 8.8 22.6 11.7 24.7 C12.4 25.2 12.8 26 12.8 26.9 V27.5 C12.8 28.9 13.9 30 15.3 30 H20.7 C22.1 30 23.2 28.9 23.2 27.5 V26.9 C23.2 26 23.6 25.2 24.3 24.7 C27.2 22.6 29.5 19.3 29.5 15.2 C29.5 8.9 24.6 4 18 4 Z"
-      fill="#ffffff"
+      fill="var(--star-rail-bulb-fill, #4a63dc)"
     />
-    <rect x="14" y="31.5" width="8" height="2.6" rx="1.3" fill="#dbeafe" />
-    <path d="M18 11 V18 M14.5 14.5 H21.5" stroke="#5b73f5" stroke-width="2.4" stroke-linecap="round" />
+    <rect x="14" y="31.5" width="8" height="2.6" rx="1.3" fill="var(--star-rail-bulb-base, #93aef8)" />
+    <path d="M18 11 V18 M14.5 14.5 H21.5" stroke="var(--star-rail-bulb-plus, #ffffff)" stroke-width="2.4" stroke-linecap="round" />
   </svg>
 
   <!-- 9. 底部 Dock 图标：数学 / 小老师 / 语文 / 英语 / 错题本 / 成长（支持护眼模式下 --star-dock-icon-fg 自动切深墨色） -->

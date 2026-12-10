@@ -110,15 +110,15 @@
   --star-z-toast: 950;
   --star-z-reward: 960;
 
-  /* —— v5 学科浅底与完成徽章（护眼模式下自动转低饱和暖纸色） —— */
-  --star-tile-math: linear-gradient(180deg, #ffbd38 0%, #ff8800 100%);
-  --star-tile-chinese: linear-gradient(180deg, #2be297 0%, #03b46b 100%);
-  --star-tile-english: linear-gradient(180deg, #ff7a8d 0%, #ef3c58 100%);
-  --star-tile-mistakes: linear-gradient(180deg, #ffa585 0%, #e8590c 100%);
-  --star-tile-report: linear-gradient(180deg, #5ecbff 0%, #1994f6 100%);
-  --star-tile-shadow-alpha: 0.28;
-  --star-chip-done-bg: #34d399;
-  --star-chip-done-ink: #064e3b;
+  /* —— v5 学科浅底与完成徽章（默认清新粉彩柔光，护眼模式下自动转低饱和暖纸色） —— */
+  --star-tile-math: linear-gradient(180deg, #fff2d6 0%, #ffe0ad 100%);
+  --star-tile-chinese: linear-gradient(180deg, #e0faf0 0%, #c2f0dc 100%);
+  --star-tile-english: linear-gradient(180deg, #ffe6ee 0%, #ffcedd 100%);
+  --star-tile-mistakes: linear-gradient(180deg, #ffebe0 0%, #ffd5bf 100%);
+  --star-tile-report: linear-gradient(180deg, #e3f2ff 0%, #c8e4ff 100%);
+  --star-tile-shadow-alpha: 0.14;
+  --star-chip-done-bg: #dcfce7;
+  --star-chip-done-ink: #065f46;
 }
 
 /* 护眼柔光纸张模式：三端统一暖纸面 + 降饱和 18% */
@@ -177,7 +177,7 @@ html.eye-care {
   box-shadow: var(--star-focus-shadow);
 }
 
-:where(.os1-blue-panel, .hero, .star-dark-surface)
+:where(.hero, .star-dark-surface)
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: none;
   box-shadow: var(--star-focus-shadow-dark);

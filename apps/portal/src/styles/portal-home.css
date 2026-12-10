@@ -455,7 +455,13 @@ body.eye-care .os1-rail-item:not(.active) {
 }
 
 body.eye-care .os1-rail-item.active {
-  color: #fcf7eb;
+  background: linear-gradient(180deg, #f0e3c6 0%, #e6d5b2 100%);
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #4a3518;
+  box-shadow: 0 8px 18px rgba(108, 82, 46, 0.12);
+  --star-rail-bulb-fill: #7a531e;
+  --star-rail-bulb-base: #b08a52;
+  --star-rail-bulb-plus: #fcf7eb;
 }
 
 .os1-rail-item + .os1-rail-item::before {
@@ -476,10 +482,14 @@ body.eye-care .os1-rail-item.active {
 .os1-rail-item.active {
   flex: 1.45;
   border-radius: 24px;
-  background: linear-gradient(180deg, var(--star-brand-600) 0%, var(--star-brand-700) 100%);
-  color: #ffffff;
+  background: linear-gradient(180deg, #e5efff 0%, #d4e4ff 100%);
+  border: 1.5px solid rgba(91, 126, 232, 0.28);
+  color: #2b42a0;
   font-weight: 800;
-  box-shadow: 0 12px 24px rgba(63, 81, 204, 0.32);
+  box-shadow: 0 10px 22px rgba(74, 108, 212, 0.14);
+  --star-rail-bulb-fill: #4a63dc;
+  --star-rail-bulb-base: #8ea9f6;
+  --star-rail-bulb-plus: #ffffff;
   z-index: 2;
 }
 
@@ -488,25 +498,33 @@ body.eye-care .os1-rail-item.active {
   display: none;
 }
 
-/* 第 2 & 3 列通用：光感皇家蓝紫学习机大面板 */
+/* 第 2 & 3 列通用：清透云端冰蓝柔光玻璃大面板（柔和护眼，深墨蓝高对比文字） */
 .os1-blue-panel {
   border-radius: 28px;
   padding: 22px 24px;
-  /* 共享面板色阶（star-tokens.css）：起点色在白字下略浅，故在 14% 处即收束到中段色，保证首行文字 >= 4.5:1 */
   background: linear-gradient(
     160deg,
-    var(--star-panel-start) 0%,
-    var(--star-panel-mid) 14%,
-    var(--star-panel-end) 100%
+    rgba(246, 250, 255, 0.94) 0%,
+    rgba(235, 243, 255, 0.92) 55%,
+    rgba(227, 238, 255, 0.94) 100%
   );
-  border: 1.5px solid rgba(190, 205, 255, 0.42);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.38),
-    0 18px 36px rgba(74, 98, 224, 0.24);
-  color: #ffffff;
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.86),
+    0 14px 32px rgba(74, 110, 192, 0.11);
+  color: #1d2f52;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+body.eye-care .os1-blue-panel {
+  background: linear-gradient(160deg, #faf3e2 0%, #f3e8cf 100%);
+  border-color: rgba(122, 92, 50, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 12px 26px rgba(108, 82, 46, 0.1);
+  color: var(--star-ink);
 }
 
 .os1-panel-head {
@@ -521,13 +539,22 @@ body.eye-care .os1-rail-item.active {
   font-size: 1.46rem;
   font-weight: 800;
   letter-spacing: 0.01em;
+  color: #1d2f52;
+}
+
+body.eye-care .os1-panel-head h2 {
+  color: var(--star-ink);
 }
 
 .os1-panel-date {
   margin: 4px 0 0;
   font-size: 0.88rem;
-  color: #ffffff;
+  color: #4b5f82;
   font-weight: 600;
+}
+
+body.eye-care .os1-panel-date {
+  color: var(--star-ink-muted);
 }
 
 .os1-circle-arrow {
@@ -550,17 +577,25 @@ body.eye-care .os1-rail-item.active {
   min-height: 44px;
   padding: 8px 16px;
   border-radius: var(--radius-pill);
-  background: rgba(12, 22, 70, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.46);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(74, 108, 212, 0.22);
+  color: #2f45a8;
   font-size: 0.86rem;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(74, 108, 212, 0.08);
 }
 
 .os1-progress-pill:hover {
-  background: rgba(12, 22, 70, 0.46);
+  background: #ffffff;
+  border-color: rgba(74, 108, 212, 0.36);
+}
+
+body.eye-care .os1-progress-pill {
+  background: rgba(252, 247, 235, 0.9);
+  border-color: rgba(122, 92, 50, 0.24);
+  color: var(--star-ink);
 }
 
 /* 第 2 列：「今天还可以」轻量清单行（任务名主层级 + 时长/进度次要行 + 行尾今日状态） */
@@ -592,15 +627,23 @@ body.eye-care .os1-rail-item.active {
   left: 8px;
   right: 8px;
   height: 1px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(74, 108, 212, 0.14);
+}
+
+body.eye-care .os1-plan-row + .os1-plan-row::before {
+  background: rgba(122, 92, 50, 0.16);
 }
 
 .os1-plan-row:hover {
-  background: rgba(12, 22, 70, 0.18);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+body.eye-care .os1-plan-row:hover {
+  background: rgba(252, 247, 235, 0.75);
 }
 
 .os1-plan-row.is-done .os1-plan-name {
-  opacity: 0.82;
+  opacity: 0.78;
 }
 
 .os1-plan-copy {
@@ -614,17 +657,25 @@ body.eye-care .os1-rail-item.active {
 .os1-plan-name {
   font-size: var(--star-text-lg);
   line-height: 1.32;
-  color: #ffffff;
+  color: #1d2f52;
   font-weight: 800;
   display: block;
+}
+
+body.eye-care .os1-plan-name {
+  color: var(--star-ink);
 }
 
 .os1-plan-time {
   font-size: var(--star-text-xs);
   line-height: 1.4;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.88);
+  color: #4b5f82;
   font-variant-numeric: tabular-nums;
+}
+
+body.eye-care .os1-plan-time {
+  color: var(--star-ink-muted);
 }
 
 .os1-plan-tail {
@@ -650,9 +701,16 @@ body.eye-care .os1-rail-item.active {
 
 .os1-done-chip.muted,
 .os1-done-chip.is-todo {
-  background: rgba(12, 22, 70, 0.34);
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(74, 108, 212, 0.22);
+  color: #364d7a;
+}
+
+body.eye-care .os1-done-chip.muted,
+body.eye-care .os1-done-chip.is-todo {
+  background: rgba(252, 247, 235, 0.88);
+  border-color: rgba(122, 92, 50, 0.24);
+  color: var(--star-ink-muted);
 }
 
 .os1-todo-dot {
@@ -672,41 +730,49 @@ body.eye-care .os1-rail-item.active {
   place-items: center;
   font-size: 22px;
   flex-shrink: 0;
-  box-shadow: 0 8px 18px rgba(20, 38, 122, var(--star-tile-shadow-alpha));
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 6px 14px rgba(45, 78, 154, var(--star-tile-shadow-alpha));
 }
 
 .os1-plan-emblem.white {
-  background: linear-gradient(145deg, #ffffff, #e0f2fe);
+  background: linear-gradient(145deg, #ffffff, #e8f3ff);
   color: var(--star-ink);
+  --star-dock-icon-fg: var(--star-ink);
 }
 
 .os1-plan-emblem.sky {
   background: var(--star-tile-report);
-  color: #ffffff;
+  color: #0369a1;
+  --star-dock-icon-fg: #0369a1;
 }
 
 .os1-plan-emblem.orange {
   background: var(--star-tile-math);
-  color: #ffffff;
+  color: #b45309;
+  --star-dock-icon-fg: #b45309;
 }
 
 .os1-plan-emblem.green {
   background: var(--star-tile-chinese);
-  color: #ffffff;
+  color: #047857;
+  --star-dock-icon-fg: #047857;
 }
 
 .os1-plan-emblem.coral {
   background: var(--star-tile-english);
-  color: #ffffff;
+  color: #be185d;
+  --star-dock-icon-fg: #be185d;
 }
 
 .os1-plan-emblem.pink {
   background: var(--star-tile-mistakes);
-  color: #ffffff;
+  color: #c2410c;
+  --star-dock-icon-fg: #c2410c;
 }
 
 body.eye-care .os1-plan-emblem {
   color: var(--star-ink);
+  --star-dock-icon-fg: var(--star-ink);
   border: 1.5px solid rgba(122, 92, 50, 0.24);
 }
 
@@ -714,7 +780,7 @@ body.eye-care .os1-plan-emblem.white {
   background: var(--star-surface);
 }
 
-/* 第 3 列：智慧伴学 1竖大 + 2×2 毛玻璃内卡 */
+/* 第 3 列：智慧伴学 1竖大 + 2×2 柔白磨砂内卡 */
 .os1-bento-grid {
   flex: 1;
   display: grid;
@@ -726,33 +792,51 @@ body.eye-care .os1-plan-emblem.white {
 .os1-glass-tile {
   border-radius: 22px;
   padding: 16px 14px;
-  background: rgba(16, 26, 92, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 6px 18px rgba(74, 110, 192, 0.07);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
   text-align: center;
-  color: #ffffff;
+  color: #1d2f52;
   transition: transform 150ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out;
 }
 
 .os1-glass-tile:hover {
-  background: rgba(16, 26, 92, 0.32);
+  background: rgba(255, 255, 255, 0.96);
   transform: translateY(-2px);
-  box-shadow: 0 12px 24px rgba(24, 42, 134, 0.18);
+  box-shadow: 0 12px 24px rgba(74, 110, 192, 0.13);
 }
 
 .os1-glass-tile.tall {
   grid-row: span 2;
   gap: 14px;
-  background: linear-gradient(180deg, rgba(16, 26, 92, 0.26) 0%, rgba(16, 26, 92, 0.2) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 249, 255, 0.84) 100%);
+}
+
+body.eye-care .os1-glass-tile,
+body.eye-care .os1-glass-tile.tall {
+  background: rgba(253, 249, 239, 0.9);
+  border-color: rgba(122, 92, 50, 0.18);
+  box-shadow: 0 4px 12px rgba(108, 82, 46, 0.07);
+  color: var(--star-ink);
+}
+
+body.eye-care .os1-glass-tile:hover {
+  background: #fdf9ef;
 }
 
 .os1-glass-tile strong {
   font-size: 1.02rem;
   font-weight: 800;
+  color: #1d2f52;
+}
+
+body.eye-care .os1-glass-tile strong {
+  color: var(--star-ink);
 }
 
 .os1-glass-tile.tall strong {
@@ -761,7 +845,12 @@ body.eye-care .os1-plan-emblem.white {
 
 .os1-glass-tile small {
   font-size: 0.86rem;
-  color: #ffffff;
+  color: #4b5f82;
+  font-weight: 600;
+}
+
+body.eye-care .os1-glass-tile small {
+  color: var(--star-ink-muted);
 }
 
 .os1-tile-copy {
@@ -968,32 +1057,50 @@ body.eye-care .os1-dock-tile::before {
 
 .os1-dock-tile.orange {
   background: var(--star-tile-math);
-  box-shadow: 0 10px 20px rgba(255, 136, 0, var(--star-tile-shadow-alpha));
+  --star-dock-icon-fg: #b45309;
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.22);
+  box-shadow: 0 8px 18px rgba(217, 119, 6, var(--star-tile-shadow-alpha));
 }
 
 .os1-dock-tile.purple {
-  background: linear-gradient(180deg, #b3b5ff 0%, #7c7ef9 100%);
-  box-shadow: 0 10px 20px rgba(124, 126, 249, var(--star-tile-shadow-alpha));
+  background: linear-gradient(180deg, #ede9fe 0%, #ddd6fe 100%);
+  --star-dock-icon-fg: #6d28d9;
+  color: #6d28d9;
+  border-color: rgba(109, 40, 217, 0.2);
+  box-shadow: 0 8px 18px rgba(109, 40, 217, var(--star-tile-shadow-alpha));
 }
 
 .os1-dock-tile.green {
   background: var(--star-tile-chinese);
-  box-shadow: 0 10px 20px rgba(3, 180, 107, var(--star-tile-shadow-alpha));
+  --star-dock-icon-fg: #047857;
+  color: #047857;
+  border-color: rgba(5, 150, 105, 0.22);
+  box-shadow: 0 8px 18px rgba(5, 150, 105, var(--star-tile-shadow-alpha));
 }
 
 .os1-dock-tile.coral {
   background: var(--star-tile-english);
-  box-shadow: 0 10px 20px rgba(239, 60, 88, var(--star-tile-shadow-alpha));
+  --star-dock-icon-fg: #be185d;
+  color: #be185d;
+  border-color: rgba(219, 39, 119, 0.2);
+  box-shadow: 0 8px 18px rgba(219, 39, 119, var(--star-tile-shadow-alpha));
 }
 
 .os1-dock-tile.mistakes {
   background: var(--star-tile-mistakes);
-  box-shadow: 0 10px 20px rgba(232, 89, 12, var(--star-tile-shadow-alpha));
+  --star-dock-icon-fg: #c2410c;
+  color: #c2410c;
+  border-color: rgba(234, 88, 12, 0.22);
+  box-shadow: 0 8px 18px rgba(234, 88, 12, var(--star-tile-shadow-alpha));
 }
 
 .os1-dock-tile.sky {
   background: var(--star-tile-report);
-  box-shadow: 0 10px 20px rgba(25, 148, 246, var(--star-tile-shadow-alpha));
+  --star-dock-icon-fg: #0369a1;
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.22);
+  box-shadow: 0 8px 18px rgba(2, 132, 199, var(--star-tile-shadow-alpha));
 }
 
 body.eye-care .os1-dock-tile {

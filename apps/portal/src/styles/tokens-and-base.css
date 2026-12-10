@@ -143,7 +143,7 @@ button:disabled {
   box-shadow: var(--star-focus-shadow) !important;
 }
 
-:is(.os1-blue-panel, .auth-hero-card, .star-dark-surface)
+:is(.auth-hero-card, .star-dark-surface)
   :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   box-shadow: var(--star-focus-shadow-dark) !important;
 }
