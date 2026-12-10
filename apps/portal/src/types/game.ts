@@ -281,3 +281,136 @@ export interface StarIslandState {
   eyeCareMode: boolean;
   soundEnabled: boolean;
 }
+
+/* ==================== 人教版教材同步闯关（Curriculum Sync） ==================== */
+export type CurriculumSemester = 'upper' | 'lower';
+export type CurriculumTier = 'base' | 'variant' | 'challenge';
+export type CurriculumMode =
+  | 'number-input'
+  | 'multi-step'
+  | 'formula-fill'
+  | 'multi-select'
+  | 'strategy-pick';
+
+export interface CurriculumWrongHint {
+  /** 典型错答数字（支持整数或小数）或选项 id 组合 */
+  match: number | string;
+  /** 针对该错因的精准引导语 */
+  message: string;
+}
+
+export interface CurriculumNumericField {
+  id: string;
+  /** 本步骤/本空要算的量 */
+  prompt: string;
+  /** 标准数值答案 */
+  answer: number;
+  /** 显示单位（如 °、公顷、元、cm²） */
+  unit?: string;
+  /** 输入占位提示 */
+  placeholder?: string;
+  /** 允许的浮点比对误差，默认 1e-6 */
+  tolerance?: number;
+  /** 允许交换律等价的分组名（同组内槽位可互换顺序，如 a+b 与 b+a） */
+  commuteGroup?: string;
+  /** 针对本空典型错答的诊断反馈 */
+  wrongHints?: CurriculumWrongHint[];
+}
+
+export interface CurriculumOption {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+export interface CurriculumTableVisual {
+  kind: 'table';
+  caption?: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface CurriculumDiagramVisual {
+  kind: 'diagram';
+  /** 轻量声明式图形模板，由 CurriculumFigure 组件安全渲染 SVG（严禁 v-html） */
+  scene:
+    | 'rect-fold-angle'
+    | 'clock-angle'
+    | 'triangle-angles'
+    | 'isosceles-cases'
+    | 'parallelogram-trapezoid'
+    | 'cube-views'
+    | 'path-shift-area'
+    | 'ring-area'
+    | 'cylinder-cone';
+  labels: Record<string, string>;
+}
+
+export interface CurriculumEquationVisual {
+  kind: 'equation';
+  /** 如 "99 × 38 + 38 = 38 × ( {a} + {b} ) = {res}" */
+  template: string;
+}
+
+export type CurriculumVisual =
+  | CurriculumTableVisual
+  | CurriculumDiagramVisual
+  | CurriculumEquationVisual;
+
+export interface CurriculumUnitMeta {
+  unitId: string;
+  grade: GradeLevel;
+  semester: CurriculumSemester;
+  /** 如 "四上·U1" / "四下·U3" */
+  unitCode: string;
+  unitTitle: string;
+  focus: string;
+}
+
+export interface CurriculumCatalogEntry {
+  id: string;
+  unitId: string;
+  grade: GradeLevel;
+  semester: CurriculumSemester;
+  unitCode: string;
+  unitTitle: string;
+  tier: CurriculumTier;
+  title: string;
+  stars: number;
+}
+
+export interface CurriculumLevel {
+  id: string;
+  unitId: string;
+  grade: GradeLevel;
+  semester: CurriculumSemester;
+  unitCode: string;
+  unitTitle: string;
+  tier: CurriculumTier;
+  title: string;
+  /** 题干场景与数据（默认不含剧透推导） */
+  story: string;
+  /** 核心提问（简洁明确） */
+  question: string;
+  mode: CurriculumMode;
+  visual?: CurriculumVisual;
+  /** number-input 专用 */
+  field?: CurriculumNumericField;
+  /** multi-step / formula-fill 专用 */
+  fields?: CurriculumNumericField[];
+  /** multi-select / strategy-pick 专用 */
+  options?: CurriculumOption[];
+  /** multi-select 标准答案 id 列表 */
+  correctOptionIds?: string[];
+  /** strategy-pick 标准方案 id + 数值结果字段 */
+  correctStrategyId?: string;
+  strategyField?: CurriculumNumericField;
+  /** 针对选错方案的诊断提示 */
+  strategyWrongHints?: CurriculumWrongHint[];
+  /** 两级按需锦囊：[思路方向, 关键方法]，默认隐藏绝不贴脸剧透 */
+  hints: [string, string];
+  /** 通关后的完整思路总结 */
+  explanation: string;
+  parentGuide: ParentGuide;
+  stars: number;
+}

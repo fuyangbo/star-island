@@ -6,6 +6,10 @@ import {
   getCatalogForGrade
 } from '../data/levelsCatalog';
 import {
+  CURRICULUM_LEVEL_COUNT,
+  getCurriculumCatalogForGrade
+} from '../data/curriculumCatalog';
+import {
   buildRecentActivityDays,
   buildTodayFirstStep,
   buildTodayOptionalTasks,
@@ -72,7 +76,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:railTab': [tab: DesktopRailTab];
   selectGrade: [grade: GradeLevel];
-  enterMathFull: [];
+  enterMathFull: [track?: 'sync' | 'workshops'];
+  openCurriculumLevel: [levelId: string];
   openMathLevel: [workshop: WorkshopId, levelId: string];
   openBalanceQuick: [];
   openPotionQuick: [];
@@ -171,6 +176,17 @@ function setRail(tab: DesktopRailTab) {
   emit('update:railTab', tab);
 }
 
+const syncCatalogForGrade = computed(() => getCurriculumCatalogForGrade(props.activeGrade));
+const syncDoneForGrade = computed(
+  () => syncCatalogForGrade.value.filter((l) => Boolean(props.state.completedLevels[l.id])).length
+);
+const nextSyncLevelForGrade = computed(
+  () =>
+    syncCatalogForGrade.value.find((l) => !props.state.completedLevels[l.id]) ??
+    syncCatalogForGrade.value[0]
+);
+const allMathTotalLevels = TOTAL_LEVEL_COUNT + CURRICULUM_LEVEL_COUNT;
+
 const GRADE_OPTIONS: readonly GradeLevel[] = [4, 5, 6];
 
 function handleGradeSelectChange(event: Event) {
@@ -201,8 +217,6 @@ const gradeTotalCount = computed(
 );
 
 const gradeDoneCount = computed(() => balDone.value + potDone.value + geoDone.value + logDone.value);
-
-const allTotalLevels = TOTAL_LEVEL_COUNT;
 
 const recentActivity = computed(() =>
   buildRecentActivityDays(
@@ -673,8 +687,36 @@ function getStarsLit(done: number, total: number): number {
                 {{ GRADE_META[g].label }}
               </button>
             </div>
-            <button type="button" class="os2-parent-mini-link" @click="emit('enterMathFull')">
-              全部 {{ allTotalLevels }} 关选关台 ›
+            <button type="button" class="os2-parent-mini-link" @click="emit('enterMathFull', 'sync')">
+              全部 {{ allMathTotalLevels }} 关目录 ›
+            </button>
+          </div>
+        </div>
+
+        <!-- 人教版教材同步主线入口 -->
+        <div class="os1-live-strip light" aria-label="人教版教材同步闯关">
+          <div class="os1-live-pills">
+            <strong><span aria-hidden="true">📘</span> 人教版教材同步 · {{ currentGradeInfo.label }}</strong>
+            <span class="os1-live-pill">已掌握 {{ syncDoneForGrade }}/{{ syncCatalogForGrade.length }} 关</span>
+            <span v-if="nextSyncLevelForGrade" class="os1-live-pill">
+              推荐：{{ nextSyncLevelForGrade.unitCode }} {{ nextSyncLevelForGrade.title }}
+            </span>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button
+              v-if="nextSyncLevelForGrade"
+              type="button"
+              class="btn btn-primary"
+              @click="emit('openCurriculumLevel', nextSyncLevelForGrade.id)"
+            >
+              开始同步闯关 →
+            </button>
+            <button
+              type="button"
+              class="os2-parent-mini-link"
+              @click="emit('enterMathFull', 'sync')"
+            >
+              全部单元目录
             </button>
           </div>
         </div>

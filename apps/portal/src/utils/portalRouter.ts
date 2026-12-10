@@ -5,12 +5,17 @@ import {
   LOGIC_CATALOG,
   POTION_CATALOG
 } from '../data/levelsCatalog';
+import {
+  CURRICULUM_LEVEL_COUNT,
+  findCurriculumCatalogEntry
+} from '../data/curriculumCatalog';
 import type { GradeLevel, WorkshopId } from '../types/game';
 import { parseInviteTokenFromHash } from './crossSubjectApi';
 
 export type PortalViewRoute =
   | { name: 'portal' }
-  | { name: 'math-hub' }
+  | { name: 'math-hub'; track?: 'sync' | 'workshops' }
+  | { name: 'curriculum'; levelId: string }
   | { name: 'report' }
   | { name: 'balance'; levelId: string }
   | { name: 'potion'; levelId: string }
@@ -48,6 +53,12 @@ export function findGradeForWorkshopLevel(
           : LOGIC_CATALOG;
   return catalog.find((item) => item.id === levelId)?.grade ?? null;
 }
+
+export function findGradeForCurriculumLevel(levelId: string): GradeLevel | null {
+  return findCurriculumCatalogEntry(levelId)?.grade ?? null;
+}
+
+export const CURRICULUM_SYNC_LEVEL_TOTAL = CURRICULUM_LEVEL_COUNT;
 
 /**
  * 将 `window.location.hash` 解析为 Portal 内部视图位置。
@@ -93,9 +104,24 @@ export function parsePortalLocationFromHash(
   if (segments[0] === 'math') {
     if (segments.length === 1) {
       return {
-        route: { name: 'math-hub' },
+        route: { name: 'math-hub', track: 'sync' },
         tab: 'math'
       };
+    }
+    if (segments[1] === 'workshops') {
+      return {
+        route: { name: 'math-hub', track: 'workshops' },
+        tab: 'math'
+      };
+    }
+    if (segments[1] === 'sync' && segments[2]) {
+      const levelId = safeDecodeSegment(segments[2]);
+      if (levelId) {
+        return {
+          route: { name: 'curriculum', levelId },
+          tab: 'math'
+        };
+      }
     }
     if (segments[1] === 'teacher') {
       return {
@@ -114,7 +140,7 @@ export function parsePortalLocationFromHash(
       }
     }
     return {
-      route: { name: 'math-hub' },
+      route: { name: 'math-hub', track: 'sync' },
       tab: 'math'
     };
   }
@@ -128,7 +154,9 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
     case 'portal':
       return tab === 'ai' ? '#/' : `#/tab/${tab}`;
     case 'math-hub':
-      return '#/math';
+      return route.track === 'workshops' ? '#/math/workshops' : '#/math';
+    case 'curriculum':
+      return `#/math/sync/${encodeURIComponent(route.levelId)}`;
     case 'report':
       return '#/report';
     case 'teacher':
@@ -145,6 +173,12 @@ export function isSamePortalLocation(a: PortalLocation, b: PortalLocation): bool
   if (a.route.name !== b.route.name) return false;
   if (a.route.name === 'portal') {
     return a.tab === b.tab;
+  }
+  if (a.route.name === 'math-hub') {
+    return (a.route.track ?? 'sync') === ((b.route as typeof a.route).track ?? 'sync');
+  }
+  if (a.route.name === 'curriculum') {
+    return a.route.levelId === (b.route as typeof a.route).levelId;
   }
   if (
     a.route.name === 'balance' ||

@@ -155,6 +155,9 @@ const isSolved = computed(() => {
   return evaluation.value.isBalanced;
 });
 
+const factClues = computed(() => (props.level.clues ?? []).filter((c) => !c.note));
+const hintClues = computed(() => (props.level.clues ?? []).filter((c) => Boolean(c.note)));
+
 watch(isSolved, (solved) => {
   if (solved && !hasReportedComplete.value) {
     hasReportedComplete.value = true;
@@ -279,16 +282,32 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
       </div>
     </div>
 
-    <div v-if="level.clues && level.clues.length > 0" class="clue-board" aria-label="魔法线索卡">
-      <div v-for="(clue, idx) in level.clues" :key="idx" class="clue-item">
+    <div v-if="factClues.length > 0" class="clue-board" aria-label="题目已知条件">
+      <div v-for="(clue, idx) in factClues" :key="idx" class="clue-item">
         <div class="clue-eq">
           <span>{{ clue.leftText }}</span>
           <span style="color: var(--amber-deep);">=</span>
           <span>{{ clue.rightText }}</span>
         </div>
-        <span v-if="clue.note" class="clue-note">✨ {{ clue.note }}</span>
       </div>
     </div>
+    <details
+      v-if="hintClues.length > 0"
+      :key="`clue-hint-${level.id}`"
+      class="clue-hint-toggle"
+    >
+      <summary>🔍 需要思路锦囊？点此展开提示（先自己想想更厉害！）</summary>
+      <div class="clue-hint-list">
+        <div v-for="(clue, idx) in hintClues" :key="idx" class="clue-item">
+          <div class="clue-eq">
+            <span>{{ clue.leftText }}</span>
+            <span style="color: var(--amber-deep);">=</span>
+            <span>{{ clue.rightText }}</span>
+          </div>
+          <span v-if="clue.note" class="clue-note">✨ {{ clue.note }}</span>
+        </div>
+      </div>
+    </details>
     <div v-if="level.ratioHint" class="clue-board" aria-label="比例线索卡">
       <div class="clue-item">
         <span class="clue-note">✨ {{ level.ratioHint }}</span>

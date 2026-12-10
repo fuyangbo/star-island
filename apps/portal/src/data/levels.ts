@@ -231,7 +231,9 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     palette: [
       { id: 'r1', label: '1 只兔', emoji: '🐇', weight: 1 },
       { id: 'r2', label: '2 只兔', emoji: '🐇', weight: 2 },
-      { id: 'r3', label: '3 只兔', emoji: '🐇', weight: 3 }
+      { id: 'r3', label: '3 只兔', emoji: '🐇', weight: 3 },
+      { id: 'r4', label: '4 只兔', emoji: '🐇', weight: 4 },
+      { id: 'r5', label: '5 只兔', emoji: '🐇', weight: 5 }
     ],
     unknownAnswer: 2,
     parentGuide: {

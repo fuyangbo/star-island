@@ -7,6 +7,10 @@ import {
   getCatalogForGrade
 } from '../data/levelsCatalog';
 import {
+  CURRICULUM_LEVEL_COUNT,
+  getCurriculumCatalogForGrade
+} from '../data/curriculumCatalog';
+import {
   ACTIVITY_SUBJECT_LABELS,
   buildChineseGradeSummaries,
   buildRecentActivityDays,
@@ -38,7 +42,7 @@ const emit = defineEmits<{
   openSubmodule: [href: string, label: string];
 }>();
 
-const totalLevels = TOTAL_LEVEL_COUNT;
+const totalLevels = TOTAL_LEVEL_COUNT + CURRICULUM_LEVEL_COUNT;
 const totalChineseStories = CHINESE_STORY_CATALOG.length;
 
 const totalDone = computed(() => Object.keys(props.state.completedLevels).length);
@@ -89,21 +93,25 @@ const gradeSummaries = computed(() => {
   const doneIn = (list: readonly { id: string }[]) =>
     list.filter((l) => Boolean(props.state.completedLevels[l.id])).length;
   return ([4, 5, 6] as const).map((g) => {
+    const sync = getCurriculumCatalogForGrade(g);
     const bal = getCatalogForGrade('balance', g);
     const pot = getCatalogForGrade('potion', g);
     const geo = getCatalogForGrade('geometry', g);
     const log = getCatalogForGrade('logic', g);
 
+    const syncDone = doneIn(sync);
     const balDone = doneIn(bal);
     const potDone = doneIn(pot);
     const geoDone = doneIn(geo);
     const logDone = doneIn(log);
 
-    const total = bal.length + pot.length + geo.length + log.length;
-    const done = balDone + potDone + geoDone + logDone;
+    const total = sync.length + bal.length + pot.length + geo.length + log.length;
+    const done = syncDone + balDone + potDone + geoDone + logDone;
     return {
       grade: g,
       meta: GRADE_META[g],
+      syncDone,
+      syncTotal: sync.length,
       balDone,
       balTotal: bal.length,
       potDone,
@@ -403,6 +411,19 @@ function printKeepsake() {
           </div>
 
           <div class="report-bars">
+            <div>
+              <div class="report-bar-label">
+                <span>📘 人教版教材同步</span>
+                <strong>{{ item.syncDone }} / {{ item.syncTotal }} 关</strong>
+              </div>
+              <div class="progress-bar-track">
+                <div
+                  class="progress-bar-fill"
+                  :style="{ width: percentOf(item.syncDone, item.syncTotal) + '%' }"
+                ></div>
+              </div>
+            </div>
+
             <div>
               <div class="report-bar-label">
                 <span>⚖️ 魔法天平屋</span>

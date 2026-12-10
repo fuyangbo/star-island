@@ -6,6 +6,7 @@ import '../../../packages/shared/styles/star-tokens.css';
 import './styles/tokens-and-base.css';
 import './styles/portal-home.css';
 import './styles/workshops.css';
+import './styles/curriculum.css';
 import './styles/chinese.css';
 import './styles/auth-and-report.css';
 

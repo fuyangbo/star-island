@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPortalHistoryUrl,
+  findGradeForCurriculumLevel,
   findGradeForWorkshopLevel,
   isSamePortalLocation,
   parsePortalLocationFromHash,
@@ -16,7 +17,12 @@ describe('portalRouter hash history sync', () => {
       { hash: '#/tab/math', expected: { route: { name: 'portal' }, tab: 'math' } },
       { hash: '#/tab/english', expected: { route: { name: 'portal' }, tab: 'english' } },
       { hash: '#/tab/report', expected: { route: { name: 'portal' }, tab: 'report' } },
-      { hash: '#/math', expected: { route: { name: 'math-hub' }, tab: 'math' } },
+      { hash: '#/math', expected: { route: { name: 'math-hub', track: 'sync' }, tab: 'math' } },
+      { hash: '#/math/workshops', expected: { route: { name: 'math-hub', track: 'workshops' }, tab: 'math' } },
+      {
+        hash: '#/math/sync/pep-g4d-u3-3',
+        expected: { route: { name: 'curriculum', levelId: 'pep-g4d-u3-3' }, tab: 'math' }
+      },
       { hash: '#/math/teacher', expected: { route: { name: 'teacher' }, tab: 'math' } },
       {
         hash: '#/math/balance/bal-g4-8',
@@ -63,7 +69,7 @@ describe('portalRouter hash history sync', () => {
       tab: 'ai'
     });
     expect(parsePortalLocationFromHash('#/math/balance', 'ai')).toEqual({
-      route: { name: 'math-hub' },
+      route: { name: 'math-hub', track: 'sync' },
       tab: 'math'
     });
   });
@@ -111,5 +117,9 @@ describe('portalRouter hash history sync', () => {
     expect(findGradeForWorkshopLevel('balance', 'bal-g5-1')).toBe(5);
     expect(findGradeForWorkshopLevel('potion', 'pot-g6-1')).toBe(6);
     expect(findGradeForWorkshopLevel('logic', 'non-existent')).toBeNull();
+    expect(findGradeForCurriculumLevel('pep-g4u-u1-1')).toBe(4);
+    expect(findGradeForCurriculumLevel('pep-g5u-u1-3')).toBe(5);
+    expect(findGradeForCurriculumLevel('pep-g6d-u3-3')).toBe(6);
+    expect(findGradeForCurriculumLevel('non-existent')).toBeNull();
   });
 });

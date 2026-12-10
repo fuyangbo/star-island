@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   BALANCE_LEVELS,
   GEOMETRY_LEVELS,
@@ -7,18 +7,34 @@ import {
   LOGIC_LEVELS,
   POTION_LEVELS
 } from '../data/levels';
-import type { GradeLevel, StarIslandState, WorkshopId } from '../types/game';
+import {
+  TIER_META,
+  getCurriculumCatalogForGrade,
+  getCurriculumCatalogForUnit,
+  getCurriculumUnitsForGrade
+} from '../data/curriculumCatalog';
+import type {
+  CurriculumSemester,
+  GradeLevel,
+  StarIslandState,
+  WorkshopId
+} from '../types/game';
 import TabletIcons from './TabletIcons.vue';
+
+export type MathHubTrack = 'sync' | 'workshops';
 
 const props = defineProps<{
   state: StarIslandState;
   activeGrade: GradeLevel;
   totalStars?: number;
+  track?: MathHubTrack;
 }>();
 
 const emit = defineEmits<{
   backHome: [];
   selectGrade: [grade: GradeLevel];
+  changeTrack: [track: MathHubTrack];
+  openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
   openPotionLevel: [levelId: string];
   openGeometryLevel: [levelId: string];
@@ -29,6 +45,66 @@ const emit = defineEmits<{
   toggleEyeCare: [];
   toggleSound: [];
 }>();
+
+const activeTrack = ref<MathHubTrack>(props.track ?? 'sync');
+watch(
+  () => props.track,
+  (next) => {
+    if (next) activeTrack.value = next;
+  }
+);
+
+function switchTrack(next: MathHubTrack) {
+  activeTrack.value = next;
+  emit('changeTrack', next);
+}
+
+const semesterFilter = ref<'all' | CurriculumSemester>('all');
+watch(
+  () => props.activeGrade,
+  () => {
+    semesterFilter.value = 'all';
+  }
+);
+
+const syncCatalogForGrade = computed(() => getCurriculumCatalogForGrade(props.activeGrade));
+const syncDoneCount = computed(
+  () => syncCatalogForGrade.value.filter((lv) => Boolean(props.state.completedLevels[lv.id])).length
+);
+const nextSyncLevel = computed(
+  () =>
+    syncCatalogForGrade.value.find((lv) => !props.state.completedLevels[lv.id]) ??
+    syncCatalogForGrade.value[0]
+);
+const visibleSyncUnits = computed(() =>
+  getCurriculumUnitsForGrade(
+    props.activeGrade,
+    semesterFilter.value === 'all' ? undefined : semesterFilter.value
+  ).map((unit) => {
+    const levels = getCurriculumCatalogForUnit(unit.unitId);
+    const done = levels.filter((lv) => Boolean(props.state.completedLevels[lv.id])).length;
+    return {
+      ...unit,
+      levels,
+      done,
+      complete: levels.length > 0 && done === levels.length
+    };
+  })
+);
+const workshopsTotalForGrade = computed(
+  () =>
+    balanceLevelsForGrade.value.length +
+    potionLevelsForGrade.value.length +
+    geometryLevelsForGrade.value.length +
+    logicLevelsForGrade.value.length
+);
+const workshopsDoneForGrade = computed(
+  () =>
+    balanceDoneCount.value +
+    potionDoneCount.value +
+    geometryDoneCount.value +
+    logicDoneCount.value
+);
 
 const activeDrawer = ref<WorkshopId>('balance');
 
@@ -181,7 +257,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
               :value="item.grade"
               :data-badge="item.sub"
             >
-              {{ GRADE_META[item.grade].label }} · 4大思维工坊
+              {{ GRADE_META[item.grade].label }} · 教材同步与思维工坊
             </option>
           </select>
           <span class="os2-select-caret" aria-hidden="true">▾</span>
@@ -256,8 +332,133 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
       </aside>
 
       <!-- 右侧纯白超大圆角主体画布 -->
-      <main class="os2-sheet" aria-label="奇思数学思维四大工坊">
-        <!-- 四张柔和马卡龙渐变竖卡（全 4 座工坊均已完整上线！） -->
+      <main class="os2-sheet" aria-label="人教版数学同步与思维工坊">
+        <!-- 顶部双轨切换：人教版教材同步（主线） / 趣味思维工坊 -->
+        <div class="os2-drawer-head" style="margin-bottom: 14px;">
+          <div class="cur-track-switcher" role="tablist" aria-label="切换数学学习模式">
+            <button
+              type="button"
+              role="tab"
+              class="cur-track-btn"
+              :class="{ active: activeTrack === 'sync' }"
+              :aria-selected="activeTrack === 'sync'"
+              @click="switchTrack('sync')"
+            >
+              <span aria-hidden="true">📘</span>
+              <span>人教版教材同步</span>
+              <span class="cur-track-pill">{{ syncDoneCount }}/{{ syncCatalogForGrade.length }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="cur-track-btn"
+              :class="{ active: activeTrack === 'workshops' }"
+              :aria-selected="activeTrack === 'workshops'"
+              @click="switchTrack('workshops')"
+            >
+              <span aria-hidden="true">🎡</span>
+              <span>趣味思维工坊</span>
+              <span class="cur-track-pill">{{ workshopsDoneForGrade }}/{{ workshopsTotalForGrade }}</span>
+            </button>
+          </div>
+
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+            <button
+              v-if="activeTrack === 'sync' && nextSyncLevel"
+              type="button"
+              class="btn btn-primary"
+              @click="emit('openCurriculumLevel', nextSyncLevel.id)"
+            >
+              继续挑战：{{ nextSyncLevel.unitCode }} →
+            </button>
+            <button type="button" class="os2-parent-mini-link" @click="emit('openParentCorner')">
+              <span aria-hidden="true">🔒</span> 家长角设置
+            </button>
+          </div>
+        </div>
+
+        <!-- 轨道 1：人教版教材单元同步闯关 -->
+        <section v-if="activeTrack === 'sync'" aria-label="人教版教材单元同步闯关">
+          <div class="cur-semester-bar">
+            <div class="cur-semester-tabs" role="tablist" aria-label="筛选上下册">
+              <button
+                type="button"
+                role="tab"
+                class="cur-sem-tab"
+                :class="{ active: semesterFilter === 'all' }"
+                :aria-selected="semesterFilter === 'all'"
+                @click="semesterFilter = 'all'"
+              >
+                全部单元 ({{ syncCatalogForGrade.length }}关)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="cur-sem-tab"
+                :class="{ active: semesterFilter === 'upper' }"
+                :aria-selected="semesterFilter === 'upper'"
+                @click="semesterFilter = 'upper'"
+              >
+                {{ activeGrade }}年级上册
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="cur-sem-tab"
+                :class="{ active: semesterFilter === 'lower' }"
+                :aria-selected="semesterFilter === 'lower'"
+                @click="semesterFilter = 'lower'"
+              >
+                {{ activeGrade }}年级下册
+              </button>
+            </div>
+            <span class="cur-sync-summary">
+              每单元含「基础 2★ → 变式 3★ → 压轴 4★」三阶手算防蒙题
+            </span>
+          </div>
+
+          <div class="cur-units-grid">
+            <article
+              v-for="unit in visibleSyncUnits"
+              :key="unit.unitId"
+              class="cur-unit-card"
+              :class="{ 'is-complete': unit.complete }"
+            >
+              <div class="cur-unit-head">
+                <div>
+                  <span class="cur-unit-code">{{ unit.unitCode }}</span>
+                  <h2 class="cur-unit-title">{{ unit.unitTitle }}</h2>
+                  <p class="cur-unit-focus">{{ unit.focus }}</p>
+                </div>
+                <span class="cur-unit-progress">
+                  {{ unit.complete ? '已精通 ✓' : `${unit.done}/${unit.levels.length} 关` }}
+                </span>
+              </div>
+
+              <div class="cur-tier-list">
+                <button
+                  v-for="lv in unit.levels"
+                  :key="lv.id"
+                  type="button"
+                  class="cur-tier-btn"
+                  :class="{ done: Boolean(state.completedLevels[lv.id]) }"
+                  @click="emit('openCurriculumLevel', lv.id)"
+                >
+                  <span class="cur-tier-top">
+                    <span class="cur-tier-tag" :class="`is-${lv.tier}`">
+                      {{ TIER_META[lv.tier].short }}
+                    </span>
+                    <span>{{ state.completedLevels[lv.id] ? '✓' : `★${lv.stars}` }}</span>
+                  </span>
+                  <span class="cur-tier-name">{{ lv.title }}</span>
+                </button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 轨道 2：原有四张柔和马卡龙渐变竖卡（全 4 座工坊均已完整上线！） -->
+        <template v-else>
         <section class="os2-four-cards">
           <!-- 卡 1：冰透天蓝 · 魔法天平屋 -->
           <article class="os2-pillar cyan compact">
@@ -531,6 +732,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
             </button>
           </div>
         </section>
+        </template>
       </main>
     </div>
   </div>

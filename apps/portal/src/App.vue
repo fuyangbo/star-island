@@ -15,6 +15,7 @@ import TabletTopBar from './components/TabletTopBar.vue';
 
 // 非首屏重量级视图按需异步分包加载，降低首屏 JS 解析与下载体积
 const BalanceWorkshop = defineAsyncComponent(() => import('./components/BalanceWorkshop.vue'));
+const CurriculumChallenge = defineAsyncComponent(() => import('./components/CurriculumChallenge.vue'));
 const GeometryWorkshop = defineAsyncComponent(() => import('./components/GeometryWorkshop.vue'));
 const GrowthReportView = defineAsyncComponent(() => import('./components/GrowthReportView.vue'));
 const LogicWorkshop = defineAsyncComponent(() => import('./components/LogicWorkshop.vue'));
@@ -23,6 +24,7 @@ const ParentCornerDialog = defineAsyncComponent(() => import('./components/Paren
 const PotionWorkshop = defineAsyncComponent(() => import('./components/PotionWorkshop.vue'));
 const TeacherMode = defineAsyncComponent(() => import('./components/TeacherMode.vue'));
 import { getCatalogForGrade } from './data/levelsCatalog';
+import { getCurriculumCatalogForGrade } from './data/curriculumCatalog';
 import {
   applyPortalCloudState,
   clampPortalGrade,
@@ -91,6 +93,7 @@ import {
 } from './utils/eyeCareSync';
 import {
   buildPortalHistoryUrl,
+  findGradeForCurriculumLevel,
   findGradeForWorkshopLevel,
   isSamePortalLocation,
   parsePortalLocationFromHash,
@@ -122,6 +125,13 @@ const inviteToken = ref<string>(initialEntry.inviteToken ?? '');
 const pendingNextPath = ref<string | null>(initialEntry.nextPath ?? null);
 
 function alignGradeForRoute(nextRoute: ViewRoute) {
+  if (nextRoute.name === 'curriculum') {
+    const syncGrade = findGradeForCurriculumLevel(nextRoute.levelId);
+    if (syncGrade) {
+      activeGrade.value = syncGrade;
+    }
+    return;
+  }
   if (
     nextRoute.name === 'balance' ||
     nextRoute.name === 'potion' ||
@@ -978,6 +988,7 @@ watch(
 
 const isGameStage = computed(
   () =>
+    route.value.name === 'curriculum' ||
     route.value.name === 'balance' ||
     route.value.name === 'potion' ||
     route.value.name === 'geometry' ||
@@ -986,6 +997,7 @@ const isGameStage = computed(
 );
 
 const stageTitle = computed(() => {
+  if (route.value.name === 'curriculum') return '人教同步';
   if (route.value.name === 'balance') return '魔法天平屋';
   if (route.value.name === 'potion') return '魔药拆拼台';
   if (route.value.name === 'geometry') return '空间割补屋';
@@ -1015,6 +1027,27 @@ function ensureFullLevelsLoaded(): Promise<void> {
   return levelsLoadPromise;
 }
 
+type FullCurriculumModule = typeof import('./data/curriculumLevels');
+const fullCurriculum = shallowRef<FullCurriculumModule | null>(null);
+const curriculumLoadFailed = ref(false);
+let curriculumLoadPromise: Promise<void> | null = null;
+
+function ensureFullCurriculumLoaded(): Promise<void> {
+  if (fullCurriculum.value) return Promise.resolve();
+  if (!curriculumLoadPromise) {
+    curriculumLoadFailed.value = false;
+    curriculumLoadPromise = import('./data/curriculumLevels')
+      .then((mod) => {
+        fullCurriculum.value = mod;
+      })
+      .catch(() => {
+        curriculumLoadFailed.value = true;
+        curriculumLoadPromise = null;
+      });
+  }
+  return curriculumLoadPromise;
+}
+
 const needsFullLevels = computed(
   () =>
     route.value.name === 'balance' ||
@@ -1023,12 +1056,35 @@ const needsFullLevels = computed(
     route.value.name === 'logic'
 );
 
+const needsFullCurriculum = computed(() => route.value.name === 'curriculum');
+
 watch(
   needsFullLevels,
   (needed) => {
     if (needed) void ensureFullLevelsLoaded();
   },
   { immediate: true }
+);
+
+watch(
+  needsFullCurriculum,
+  (needed) => {
+    if (needed) void ensureFullCurriculumLoaded();
+  },
+  { immediate: true }
+);
+
+const activeCurriculumLevels = computed(() => getCurriculumCatalogForGrade(activeGrade.value));
+const currentCurriculumLevel = computed(() => {
+  const r = route.value;
+  return r.name === 'curriculum'
+    ? fullCurriculum.value?.findCurriculumLevel(r.levelId) ?? null
+    : null;
+});
+const currentCurriculumIndex = computed(() =>
+  currentCurriculumLevel.value
+    ? activeCurriculumLevels.value.findIndex((l) => l.id === currentCurriculumLevel.value?.id)
+    : 0
 );
 
 const activeBalanceLevels = computed(() => getCatalogForGrade('balance', activeGrade.value));
@@ -1201,6 +1257,15 @@ function handleCompleteLevel(levelId: string, stars: number) {
   const next = recordLevelCompletion(prev, levelId, stars);
   state.value = next;
   maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
+}
+
+function handleNextCurriculum() {
+  const next = activeCurriculumLevels.value[currentCurriculumIndex.value + 1];
+  if (next) {
+    navigatePortal({ name: 'curriculum', levelId: next.id }, { replace: true });
+  } else {
+    navigatePortal({ name: 'math-hub', track: 'sync' });
+  }
 }
 
 function handleNextBalance() {
@@ -1421,7 +1486,7 @@ async function handleResyncFromCloud() {
       :active-grade="activeGrade"
       :stage-title="stageTitle"
       :total-stars="resolvedStars.total"
-      @back-math="navigatePortal({ name: 'math-hub' })"
+      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' ? 'sync' : 'workshops' })"
       @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -1441,7 +1506,8 @@ async function handleResyncFromCloud() {
       :sync-error="syncErrorNotice"
       @update:rail-tab="handleDesktopTabChange"
       @select-grade="handleSelectGrade"
-      @enter-math-full="navigatePortal({ name: 'math-hub' })"
+      @enter-math-full="(track) => navigatePortal({ name: 'math-hub', track: track ?? 'sync' })"
+      @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-math-level="openMathLevelDirect"
       @open-balance-quick="openQuickBalance"
       @open-potion-quick="openQuickPotion"
@@ -1466,8 +1532,11 @@ async function handleResyncFromCloud() {
       :state="state"
       :active-grade="activeGrade"
       :total-stars="resolvedStars.total"
+      :track="route.track ?? 'sync'"
       @back-home="navigatePortal({ name: 'portal' })"
       @select-grade="handleSelectGrade"
+      @change-track="(track) => navigatePortal({ name: 'math-hub', track }, { replace: true })"
+      @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
       @open-potion-level="(id) => navigatePortal({ name: 'potion', levelId: id })"
       @open-geometry-level="(id) => navigatePortal({ name: 'geometry', levelId: id })"
@@ -1494,6 +1563,50 @@ async function handleResyncFromCloud() {
       @toggle-sound="handleToggleSound"
       @open-submodule="handleOpenSubmodule"
     />
+
+    <CurriculumChallenge
+      v-else-if="route.name === 'curriculum' && currentCurriculumLevel"
+      :level="currentCurriculumLevel"
+      :level-index="Math.max(0, currentCurriculumIndex)"
+      :total-in-grade="activeCurriculumLevels.length"
+      :is-completed="Boolean(state.completedLevels[currentCurriculumLevel.id])"
+      :total-stars="resolvedStars.total"
+      @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
+      @complete="handleCompleteLevel"
+      @next-level="handleNextCurriculum"
+    />
+
+    <div
+      v-else-if="needsFullCurriculum"
+      class="boot-skeleton-screen level-loading-screen"
+      role="status"
+      aria-live="polite"
+    >
+      <div v-if="curriculumLoadFailed" class="star-error-state" role="alert">
+        <strong>网络打了个盹，同步关卡暂时没打开</strong>
+        <p>可以再试一次，或先回星星桌面看看其他内容。</p>
+        <div class="os1-inline-actions">
+          <button type="button" class="btn btn-sky" @click="ensureFullCurriculumLoaded">
+            重试
+          </button>
+          <button type="button" class="star-home-btn" @click="navigatePortal({ name: 'portal' })">
+            星星桌面
+          </button>
+        </div>
+      </div>
+      <div v-else-if="fullCurriculum" class="star-empty-state">
+        <strong>这一节同步闯关还没找到</strong>
+        <p>回教材单元目录挑选一关继续挑战吧。</p>
+        <button type="button" class="btn btn-sky" @click="navigatePortal({ name: 'math-hub', track: 'sync' })">
+          回到单元目录
+        </button>
+      </div>
+      <div v-else class="boot-skeleton-card">
+        <div class="star-skeleton boot-skeleton-bar" aria-hidden="true"></div>
+        <div class="star-skeleton boot-skeleton-sub" aria-hidden="true"></div>
+        <p>正在打开教材同步关…</p>
+      </div>
+    </div>
 
     <BalanceWorkshop
       v-else-if="route.name === 'balance' && currentBalanceLevel"
