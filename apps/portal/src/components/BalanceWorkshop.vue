@@ -276,7 +276,6 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap;">
         <button type="button" class="btn btn-soft" @click="resetStage">↺ 重摆这一关</button>
-        <button type="button" class="btn btn-subtle" @click="emit('back')">← 返回工坊列表</button>
       </div>
     </div>
 

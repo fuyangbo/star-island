@@ -226,7 +226,6 @@ const pieGradient = computed(() => {
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap;">
         <button type="button" class="btn btn-soft" @click="resetLevel">↺ 重新调配</button>
-        <button type="button" class="btn btn-subtle" @click="emit('back')">← 返回工坊列表</button>
       </div>
     </div>
 

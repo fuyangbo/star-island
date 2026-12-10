@@ -219,7 +219,6 @@ function startAnotherRound() {
           <template v-else>🎉 太棒啦！小老师教学成功！</template>
         </h2>
       </div>
-      <button type="button" class="btn btn-subtle" @click="emit('back')">← 返回数学工坊</button>
     </div>
 
     <!-- STEP 1: Child builds the puzzle -->

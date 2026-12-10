@@ -330,7 +330,6 @@ const geoDims = computed(() => {
 
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
         <button type="button" class="btn btn-subtle" @click="resetLevel">↺ 重来一局</button>
-        <button type="button" class="btn btn-subtle" @click="emit('back')">← 返回工坊</button>
       </div>
     </div>
 
