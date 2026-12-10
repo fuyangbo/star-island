@@ -440,14 +440,14 @@ main > .star-back-btn {
   background: var(--star-surface-muted, #edf3fc);
 }
 
-/* ==================== 首页首屏精简重构 ==================== */
+/* ==================== 首页首屏精简重构（清透冰蓝柔光玻璃横幅） ==================== */
 .hero.home-hero-compact {
   position: relative;
   min-height: 224px;
   border-radius: 26px;
-  background: linear-gradient(145deg, var(--star-panel-start, #5b6ff0) 0%, var(--star-panel-mid, #4a5fe0) 54%, var(--star-panel-end, #4458dc) 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  box-shadow: var(--star-shadow-lg);
+  background: linear-gradient(145deg, #f4f8ff 0%, #e7f0ff 56%, #dde9ff 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 14px 30px rgba(74, 110, 192, 0.11);
   display: flex;
   align-items: center;
   overflow: hidden;
@@ -472,27 +472,27 @@ main > .star-back-btn {
   gap: 4px;
   padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(74, 108, 212, 0.22);
+  color: #2f45a8;
   font-variant-numeric: tabular-nums;
   font-size: var(--star-text-2xs, 0.8rem);
   font-weight: 700;
 }
 
 .hero.home-hero-compact h1 {
-  color: #ffffff;
+  color: #1d2f52;
   font-size: clamp(24px, 2.8vw, 34px);
   line-height: 1.35;
 }
 
 .hero.home-hero-compact h1::after {
-  background: #fde047;
+  background: #60a5fa;
   margin-top: 8px;
 }
 
 .hero.home-hero-compact p {
-  color: rgba(255, 255, 255, 0.94);
+  color: #4b5f82;
   font-size: 15px;
   line-height: 1.65;
   margin-top: 0;
@@ -508,8 +508,8 @@ main > .star-back-btn {
 
 .hero.home-hero-compact .button.secondary {
   background: rgba(255, 255, 255, 0.95);
-  color: var(--star-brand-700, #3f51cc);
-  border-color: #ffffff;
+  color: #2f45a8;
+  border-color: rgba(74, 108, 212, 0.24);
 }
 
 .hero.home-hero-compact .island-art {
@@ -1045,9 +1045,27 @@ body.eye-care .account-banner .text-button {
 
 body.eye-care .hero,
 body.eye-care .hero.home-hero-compact {
-  background: linear-gradient(145deg, var(--star-panel-start, #6477b2) 0%, var(--star-panel-mid, #50639e) 54%, var(--star-panel-end, #44558a) 100%);
-  border-color: rgba(252, 247, 235, 0.28);
-  box-shadow: var(--star-shadow-lg);
+  background: linear-gradient(145deg, #faf3e2 0%, #f3e8cf 100%);
+  border-color: rgba(122, 92, 50, 0.22);
+  box-shadow: 0 12px 26px rgba(108, 82, 46, 0.1);
+}
+
+body.eye-care .hero.home-hero-compact h1 {
+  color: #34291d;
+}
+
+body.eye-care .hero.home-hero-compact h1::after {
+  background: #c59b57;
+}
+
+body.eye-care .hero.home-hero-compact p {
+  color: #645440;
+}
+
+body.eye-care .hero-eyebrow-pill {
+  background: rgba(253, 249, 239, 0.92);
+  border-color: rgba(122, 92, 50, 0.24);
+  color: #4c3718;
 }
 
 body.eye-care .hero .island-art {

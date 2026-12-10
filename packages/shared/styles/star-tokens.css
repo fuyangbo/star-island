@@ -177,7 +177,7 @@ html.eye-care {
   box-shadow: var(--star-focus-shadow);
 }
 
-:where(.hero, .star-dark-surface)
+:where(.star-dark-surface)
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: none;
   box-shadow: var(--star-focus-shadow-dark);
