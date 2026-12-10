@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   applyEyeCareClass,
+  markManualEyeCareOverride,
   readSharedEyeCare,
+  resolveAutoEyeCare,
   subscribeEyeCareSync,
   writeSharedEyeCare,
 } from '../../../packages/shared/src/eyeCare';
@@ -15,7 +17,7 @@ import {
   CACHED_SESSION_KEY,
   useAuth,
 } from './stores/auth';
-import { toastState } from './utils/toast';
+import { showToast, toastState } from './utils/toast';
 
 const EYE_CARE_FALLBACK_KEYS = [
   'math-eyecare',
@@ -141,10 +143,23 @@ function applyAndTrackEyeCare(next: boolean, persist = false) {
 }
 
 function toggleEyeCare() {
+  markManualEyeCareOverride();
   applyAndTrackEyeCare(!eyeCare.value, true);
 }
 
+function checkAutoEyeCareSchedule() {
+  const target = resolveAutoEyeCare(eyeCare.value);
+  if (target === null) return;
+  applyAndTrackEyeCare(target, true);
+  showToast(
+    target
+      ? '已到晚间护眼时段，自动切换暖纸护眼模式'
+      : '已离开晚间护眼时段，恢复清透模式',
+  );
+}
+
 let crossPageSyncTimer: ReturnType<typeof setTimeout> | undefined;
+let eyeCareScheduleTimer: ReturnType<typeof setInterval> | undefined;
 let unsubscribeEyeCare: (() => void) | undefined;
 
 async function syncCrossPageSession() {
@@ -247,6 +262,10 @@ onMounted(() => {
     (enabled) => applyAndTrackEyeCare(enabled, false),
     EYE_CARE_FALLBACK_KEYS,
   );
+  checkAutoEyeCareSchedule();
+  if (typeof window !== 'undefined') {
+    eyeCareScheduleTimer = setInterval(checkAutoEyeCareSchedule, 60_000);
+  }
   if (!loginPage.value && auth.selectedId) {
     void refreshUnifiedStars(auth.selectedId);
   }
@@ -262,6 +281,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearTimeout(crossPageSyncTimer);
+  if (eyeCareScheduleTimer) clearInterval(eyeCareScheduleTimer);
   unsubscribeEyeCare?.();
   if (typeof window !== 'undefined') {
     window.removeEventListener('pageshow', handlePageShow);

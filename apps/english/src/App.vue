@@ -22,7 +22,9 @@ import {
 } from 'lucide-vue-next';
 import {
   applyEyeCareClass,
+  markManualEyeCareOverride,
   readSharedEyeCare,
+  resolveAutoEyeCare,
   subscribeEyeCareSync,
   writeSharedEyeCare
 } from '../../../packages/shared/src/eyeCare.ts';
@@ -331,7 +333,19 @@ function syncEyeCare(next: boolean, persist = false) {
 }
 
 function toggleEyeCare() {
+  markManualEyeCareOverride();
   syncEyeCare(!eyeCare.value, true);
+}
+
+function checkAutoEyeCareSchedule() {
+  const target = resolveAutoEyeCare(eyeCare.value);
+  if (target === null) return;
+  syncEyeCare(target, true);
+  showToast(
+    target
+      ? '已到晚间护眼时段，自动切换暖纸护眼模式'
+      : '已离开晚间护眼时段，恢复清透模式'
+  );
 }
 
 const dateLabel = computed(() =>
@@ -647,6 +661,7 @@ function applyRoute() {
 }
 
 let crossPageSyncTimer: ReturnType<typeof setTimeout> | undefined;
+let eyeCareScheduleTimer: ReturnType<typeof setInterval> | undefined;
 let unsubscribeEyeCare: (() => void) | undefined;
 let unsubscribeReadSize: (() => void) | undefined;
 
@@ -731,6 +746,10 @@ onMounted(() => {
     (enabled) => syncEyeCare(enabled, false),
     EYE_CARE_FALLBACK_KEYS
   );
+  checkAutoEyeCareSchedule();
+  if (typeof window !== 'undefined') {
+    eyeCareScheduleTimer = setInterval(checkAutoEyeCareSchedule, 60_000);
+  }
   unsubscribeReadSize = subscribeReadSizeSync((preset) => syncReadSize(preset));
   window.addEventListener('pageshow', handlePageShow);
   window.addEventListener('storage', handleStorageChange);
@@ -741,6 +760,7 @@ window.addEventListener('hashchange', applyRoute);
 onBeforeUnmount(() => {
   clearTimeout(toastTimer);
   clearTimeout(crossPageSyncTimer);
+  if (eyeCareScheduleTimer) clearInterval(eyeCareScheduleTimer);
   unsubscribeEyeCare?.();
   unsubscribeReadSize?.();
   window.removeEventListener('hashchange', applyRoute);

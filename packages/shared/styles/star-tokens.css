@@ -171,6 +171,17 @@ html.eye-care {
   --star-chip-done-ink: #1e4d2b;
 }
 
+/* 跨同源页面平滑视图过渡（不支持的浏览器自动无感降级） */
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}
+
 /* 统一键盘焦点环：避免在深蓝面板上 1.19:1 消失 */
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: none;

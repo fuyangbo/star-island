@@ -92,6 +92,10 @@ import {
   writeSharedEyeCare
 } from './utils/eyeCareSync';
 import {
+  markManualEyeCareOverride,
+  resolveAutoEyeCare
+} from '../../../packages/shared/src/eyeCare';
+import {
   buildPortalHistoryUrl,
   findGradeForCurriculumLevel,
   findGradeForWorkshopLevel,
@@ -158,6 +162,7 @@ const cloudSyncedChildId = ref<string>('');
 const syncBusy = ref(false);
 const dirtySyncFlag = ref(isDirtySync());
 const offlineNotice = ref('');
+const eyeCareToast = ref('');
 const syncErrorNotice = ref('');
 const pendingRetryChildId = ref('');
 
@@ -173,6 +178,8 @@ let suppressNextCloudSync = false;
 let unsubscribeEyeCareSync: (() => void) | null = null;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 let offlineNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+let eyeCareToastTimer: ReturnType<typeof setTimeout> | undefined;
+let autoEyeCareInterval: ReturnType<typeof setInterval> | undefined;
 let crossTabSyncTimer: ReturnType<typeof setTimeout> | undefined;
 let mutationVersion = 0;
 let syncedMutationVersion = 0;
@@ -220,6 +227,33 @@ function showOfflineNotice(msg: string) {
   offlineNoticeTimer = setTimeout(() => {
     offlineNotice.value = '';
   }, 4200);
+}
+
+function showEyeCareToast(msg: string) {
+  eyeCareToast.value = msg;
+  clearTimeout(eyeCareToastTimer);
+  eyeCareToastTimer = setTimeout(() => {
+    eyeCareToast.value = '';
+  }, 4200);
+}
+
+function evaluateAutoEyeCare() {
+  const target = resolveAutoEyeCare(state.value.eyeCareMode);
+  if (target === null) return;
+  applyEyeCareClass(target);
+  writeSharedEyeCare(target);
+  const canPersist =
+    bootState.value === 'offline-cached' ||
+    (bootState.value === 'authenticated' && Boolean(activeChildId.value));
+  applyLocalStateSilently(
+    { ...state.value, eyeCareMode: target },
+    { persistToBrowser: canPersist }
+  );
+  showEyeCareToast(
+    target
+      ? '已到晚间护眼时段，自动切换暖纸护眼模式'
+      : '已离开晚间护眼时段，恢复清透模式'
+  );
 }
 
 function commitPortalHistory(
@@ -903,12 +937,18 @@ onMounted(() => {
     window.addEventListener('storage', handleStorageChange);
   }
   unsubscribeEyeCareSync = subscribeEyeCareSync(handleSharedEyeCareChange);
+  evaluateAutoEyeCare();
+  autoEyeCareInterval = setInterval(() => {
+    evaluateAutoEyeCare();
+  }, 60_000);
   void runBootCheck();
 });
 
 onBeforeUnmount(() => {
   clearTimeout(syncDebounceTimer);
   clearTimeout(offlineNoticeTimer);
+  clearTimeout(eyeCareToastTimer);
+  clearInterval(autoEyeCareInterval);
   clearTimeout(crossTabSyncTimer);
   unsubscribeEyeCareSync?.();
   unsubscribeEyeCareSync = null;
@@ -1198,6 +1238,7 @@ function openGradeChineseFromReport(grade: GradeLevel) {
 }
 
 function handleToggleEyeCare() {
+  markManualEyeCareOverride();
   state.value = toggleEyeCareMode(state.value);
 }
 
@@ -1721,6 +1762,11 @@ async function handleResyncFromCloud() {
       @refresh-account="handleRefreshAccount"
       @logout="handleLogout"
       @open-submodule="handleOpenSubmodule"
+      @eye-care-schedule-changed="evaluateAutoEyeCare"
     />
+  </div>
+
+  <div v-if="eyeCareToast" class="star-toast" role="status" aria-live="polite">
+    {{ eyeCareToast }}
   </div>
 </template>

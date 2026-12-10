@@ -274,4 +274,99 @@ describe('BookFeature and LearningPage reader UI', () => {
     });
     expect(fallbackHtml).toContain('40 颗英语星');
   });
+
+  it('renders 4A/4B term switch pills on CurriculumPage and auto-selects 4B term for 4b lessons', async () => {
+    const html4B = await renderComponent(CurriculumPage, {
+      selected: '4b-u5-l1',
+      lessonRecords: [],
+      saving: false,
+      selectChapter: async () => {},
+      vocabItems: []
+    });
+    expect(html4B).toContain('4A 上学期');
+    expect(html4B).toContain('4B 下学期');
+    expect(html4B).toContain('当前章节 · 4B');
+    expect(html4B).toContain('A Day Out');
+    expect(html4B).toContain('On Vacation');
+    expect(html4B).not.toContain('Fun Outdoors');
+  });
+
+  it('renders Web Speech controls for 4B lesson without audioSrc and degrades gracefully when unsupported', async () => {
+    const lesson4B = books.find((b) => b.id === '4b-u5-l1')!;
+    expect(lesson4B.audioSrc).toBeUndefined();
+
+    // Without speechSynthesis in Node SSR window
+    const fallbackHtml = await renderComponent(LearningPage, {
+      kind: 'listen',
+      book: lesson4B,
+      done: false,
+      expressions: '',
+      returnLabel: '校内课程',
+      draftScope: 'child-1'
+    });
+    expect(fallbackHtml).toContain('4B Unit 5 · Lesson 1');
+    expect(fallbackHtml).not.toContain('tts-bar');
+    expect(fallbackHtml).toContain('当前浏览器暂不支持语音朗读');
+    expect(fallbackHtml).toContain('Mia and Sam spent a fun day in the city.');
+
+    // With speechSynthesis available
+    const g = globalThis as unknown as {
+      window?: Record<string, unknown>;
+      SpeechSynthesisUtterance?: unknown;
+    };
+    const prevWin = g.window;
+    const prevUtterance = g.SpeechSynthesisUtterance;
+    g.window = {
+      ...(prevWin ?? {}),
+      speechSynthesis: { cancel: () => {}, speak: () => {} }
+    };
+    g.SpeechSynthesisUtterance = class {
+      text: string;
+      lang = '';
+      rate = 1;
+      constructor(text: string) {
+        this.text = text;
+      }
+    };
+    try {
+      const ttsHtml = await renderComponent(LearningPage, {
+        kind: 'listen',
+        book: lesson4B,
+        done: false,
+        expressions: '',
+        returnLabel: '校内课程',
+        draftScope: 'child-1'
+      });
+      expect(ttsHtml).toContain('tts-bar');
+      expect(ttsHtml).toContain('▶ 朗读全篇');
+      expect(ttsHtml).toContain('慢速 0.8×');
+      expect(ttsHtml).toContain('正常 1.0×');
+      expect(ttsHtml).toContain('tts-line-btn');
+    } finally {
+      g.window = prevWin;
+      if (prevUtterance === undefined) {
+        delete g.SpeechSynthesisUtterance;
+      } else {
+        g.SpeechSynthesisUtterance = prevUtterance;
+      }
+    }
+  });
+
+  it('renders desktop keyboard shortcut hint on VocabFlashcards', async () => {
+    const html = await renderComponent(VocabFlashcards, {
+      items: [
+        {
+          id: 'vb-noodles',
+          en: 'noodles',
+          zh: '面条',
+          mastered: false,
+          addedAt: '2026-12-10'
+        }
+      ]
+    });
+    expect(html).toContain('vocab-shortcut-hint');
+    expect(html).toMatch(/<kbd[^>]*>Space<\/kbd>/);
+    expect(html).toMatch(/<kbd[^>]*>←<\/kbd>/);
+    expect(html).toMatch(/<kbd[^>]*>→<\/kbd>/);
+  });
 });

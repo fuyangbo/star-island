@@ -26,6 +26,7 @@ import {
   type ResolvedUnifiedStars
 } from '../utils/crossSubjectApi';
 import TabletIcons from './TabletIcons.vue';
+import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 
 // 非首屏面板按需分包；使用共享 .star-skeleton 结构骨架（>=300ms 才显示，避免闪烁）
 function createPanelLoading(label: string) {
@@ -102,6 +103,10 @@ const quoteExpanded = ref(false);
 const autoOpenChineseStory = ref<string | null>(null);
 const starPopoverOpen = ref(false);
 const starPopoverWrapRef = ref<HTMLElement | null>(null);
+const shortcutDialogRef = ref<HTMLDialogElement | null>(null);
+let cleanupShortcutDialogFallback: (() => void) | null = null;
+
+const RAIL_SHORTCUT_TABS: readonly DesktopRailTab[] = ['ai', 'chinese', 'math', 'english', 'report'];
 
 const resolvedStars = computed<ResolvedUnifiedStars>(() => {
   if (props.unifiedStars) return props.unifiedStars;
@@ -136,9 +141,76 @@ function handleDocumentPointerDown(event: MouseEvent) {
   }
 }
 
+function isEditableElement(node: EventTarget | null): boolean {
+  if (!(node instanceof Element)) return false;
+  const tag = node.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (node instanceof HTMLElement && node.isContentEditable) return true;
+  return Boolean(node.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+}
+
+function hasOtherModalOpen(selfDialog: HTMLDialogElement | null): boolean {
+  if (typeof document === 'undefined') return false;
+  const openDialogs = document.querySelectorAll('dialog[open]');
+  for (const dlg of openDialogs) {
+    if (dlg !== selfDialog) return true;
+  }
+  const ariaModals = document.querySelectorAll('[aria-modal="true"]');
+  for (const el of ariaModals) {
+    if (el !== selfDialog && !selfDialog?.contains(el)) return true;
+  }
+  return false;
+}
+
+function toggleShortcutDialog() {
+  const dlg = shortcutDialogRef.value;
+  if (!dlg) return;
+  if (dlg.open) {
+    dlg.close();
+  } else {
+    starPopoverOpen.value = false;
+    dlg.showModal();
+  }
+}
+
 function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && starPopoverOpen.value) {
     starPopoverOpen.value = false;
+    return;
+  }
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  if (
+    isEditableElement(event.target) ||
+    (typeof document !== 'undefined' && isEditableElement(document.activeElement))
+  ) {
+    return;
+  }
+
+  const selfDialog = shortcutDialogRef.value;
+  if (hasOtherModalOpen(selfDialog)) {
+    return;
+  }
+
+  const isHelpKey = event.key === '?' || (event.shiftKey && event.key === '/');
+  if (isHelpKey) {
+    event.preventDefault();
+    toggleShortcutDialog();
+    return;
+  }
+
+  if (selfDialog?.open || event.shiftKey) {
+    return;
+  }
+
+  const digitIndex = Number(event.key) - 1;
+  if (event.key.length === 1 && digitIndex >= 0 && digitIndex < RAIL_SHORTCUT_TABS.length) {
+    const targetTab = RAIL_SHORTCUT_TABS[digitIndex];
+    if (targetTab) {
+      event.preventDefault();
+      setRail(targetTab);
+    }
   }
 }
 
@@ -147,9 +219,14 @@ onMounted(() => {
     document.addEventListener('mousedown', handleDocumentPointerDown);
     document.addEventListener('keydown', handleDocumentKeydown);
   }
+  if (shortcutDialogRef.value) {
+    cleanupShortcutDialogFallback = attachDialogLightDismissFallback(shortcutDialogRef.value);
+  }
 });
 
 onBeforeUnmount(() => {
+  cleanupShortcutDialogFallback?.();
+  cleanupShortcutDialogFallback = null;
   if (typeof document !== 'undefined') {
     document.removeEventListener('mousedown', handleDocumentPointerDown);
     document.removeEventListener('keydown', handleDocumentKeydown);
@@ -370,7 +447,11 @@ function getStarsLit(done: number, total: number): number {
           :aria-label="state.soundEnabled ? '音效：开' : '音效：关'"
           @click="emit('toggleSound')"
         >
-          <span aria-hidden="true">{{ state.soundEnabled ? '🔊' : '🔇' }}</span>
+          <TabletIcons
+            :name="state.soundEnabled ? 'nav-sound-on' : 'nav-sound-off'"
+            :size="18"
+            class="os1-nav-icon"
+          />
         </button>
 
         <button
@@ -380,7 +461,7 @@ function getStarsLit(done: number, total: number): number {
           :aria-pressed="state.eyeCareMode"
           @click="emit('toggleEyeCare')"
         >
-          <span aria-hidden="true">🌿</span>
+          <TabletIcons name="nav-eyecare" :size="18" class="os1-nav-icon" />
           <span>护眼</span>
         </button>
 
@@ -394,7 +475,7 @@ function getStarsLit(done: number, total: number): number {
             :aria-label="`已收获 ${resolvedStars.total} 颗星星，查看分科明细`"
             @click="toggleStarPopover"
           >
-            <span aria-hidden="true">★</span>
+            <TabletIcons name="nav-star" :size="18" class="os1-nav-icon" />
             <span>{{ resolvedStars.total }}</span>
           </button>
 
@@ -1034,5 +1115,59 @@ function getStarsLit(done: number, total: number): number {
         <span>档案</span>
       </button>
     </nav>
+
+    <!-- 桌面键盘快捷键小提示（原生 dialog，支持 Esc / 点击遮罩 / 按钮关闭） -->
+    <dialog
+      ref="shortcutDialogRef"
+      class="os1-shortcut-dialog"
+      closedby="any"
+      aria-labelledby="os1-shortcut-title"
+    >
+      <div class="dialog-panel os1-shortcut-panel">
+        <div class="dialog-head">
+          <h1 id="os1-shortcut-title">⌨️ 桌面键盘快捷键</h1>
+          <form method="dialog">
+            <button type="submit" class="btn btn-subtle" autofocus>关闭</button>
+          </form>
+        </div>
+        <div class="dialog-body os1-shortcut-body">
+          <ul class="os1-shortcut-list">
+            <li class="os1-shortcut-row">
+              <span class="os1-shortcut-keys">
+                <kbd>1</kbd> – <kbd>5</kbd>
+              </span>
+              <span class="os1-shortcut-desc">
+                切换左侧 5 个学科栏（1 AI智学 · 2 语文 · 3 数学 · 4 英语 · 5 成长档案）
+              </span>
+            </li>
+            <li class="os1-shortcut-row">
+              <span class="os1-shortcut-keys">
+                <kbd>空格</kbd> / <kbd>←</kbd> / <kbd>→</kbd>
+              </span>
+              <span class="os1-shortcut-desc">
+                英语闪卡翻面、切换上一张 / 下一张词卡
+              </span>
+            </li>
+            <li class="os1-shortcut-row">
+              <span class="os1-shortcut-keys">
+                <kbd>?</kbd>
+              </span>
+              <span class="os1-shortcut-desc">
+                打开或关闭本快捷键提示面板（亦可用 <kbd>Shift</kbd> + <kbd>/</kbd>）
+              </span>
+            </li>
+            <li class="os1-shortcut-row">
+              <span class="os1-shortcut-keys">
+                <kbd>Esc</kbd>
+              </span>
+              <span class="os1-shortcut-desc">
+                关闭当前提示面板或浮层
+              </span>
+            </li>
+          </ul>
+          <p class="os1-shortcut-foot">在输入框中打字时快捷键会自动暂停，不会打断输入。</p>
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>

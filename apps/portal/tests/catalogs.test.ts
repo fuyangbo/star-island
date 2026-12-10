@@ -66,6 +66,17 @@ describe('首屏轻量目录与完整题库保持一致', () => {
 
   it('目录版「今日精读」推荐与完整版语义一致：先未读，全部读完则复习本年级第一篇', () => {
     const gradeFour = getCatalogStoriesForGrade(4);
+    expect(gradeFour).toHaveLength(12);
+    for (const pepId of [
+      'g4-pep-tide',
+      'g4-pep-xuemei',
+      'g4-pep-jingwei',
+      'g4-pep-wangrong',
+      'g4-pep-xugongdian',
+      'g4-pep-nangying'
+    ]) {
+      expect(gradeFour.some((s) => s.id === pepId)).toBe(true);
+    }
     expect(getRecommendedCatalogStory(4, []).id).toBe(gradeFour[0]!.id);
     expect(getRecommendedCatalogStory(4, [gradeFour[0]!.id]).id).toBe(gradeFour[1]!.id);
     expect(getRecommendedCatalogStory(4, gradeFour.map((s) => s.id)).id).toBe(gradeFour[0]!.id);

@@ -17,7 +17,11 @@ export type TabletIconName =
   | 'dock-mistakes'
   | 'dock-report'
   | 'badge-star'
-  | 'badge-parent';
+  | 'badge-parent'
+  | 'nav-sound-on'
+  | 'nav-sound-off'
+  | 'nav-eyecare'
+  | 'nav-star';
 
 defineProps<{
   name: TabletIconName;
@@ -26,7 +30,7 @@ defineProps<{
 </script>
 
 <template>
-  <!-- 1. 参考图 1 左上角：萌系 3D 蓝精灵伴学小星宝 -->
+  <!-- 1. 左上角品牌伴学形象：奶油白萌系小羊驼（蓬松云朵刘海 + 竖耳 + 大眼 + 暖粉腮红 + 浅蓝小围巾） -->
   <svg
     v-if="name === 'ai-buddy'"
     :width="size ?? 72"
@@ -36,51 +40,117 @@ defineProps<{
     aria-hidden="true"
   >
     <defs>
-      <linearGradient id="tb-buddy-body" x1="18" y1="12" x2="78" y2="86" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#38d4ff" />
-        <stop offset="55%" stop-color="#1996ff" />
-        <stop offset="100%" stop-color="#1368e8" />
-      </linearGradient>
-      <linearGradient id="tb-buddy-face" x1="28" y1="24" x2="68" y2="56" gradientUnits="userSpaceOnUse">
+      <radialGradient id="tb-alpaca-aura" cx="44" cy="34" r="50" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#f2faff" />
+        <stop offset="62%" stop-color="#d8f0ff" />
+        <stop offset="100%" stop-color="#b8e0ff" />
+      </radialGradient>
+      <linearGradient id="tb-alpaca-wool" x1="24" y1="14" x2="72" y2="84" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stop-color="#ffffff" />
-        <stop offset="100%" stop-color="#dff2ff" />
+        <stop offset="65%" stop-color="#fffaf0" />
+        <stop offset="100%" stop-color="#f6ead6" />
       </linearGradient>
-      <filter id="tb-buddy-shadow" x="4" y="6" width="88" height="88" filterUnits="userSpaceOnUse">
-        <feDropShadow dx="0" dy="6" stdDeviation="4.5" flood-color="#1d6fe8" flood-opacity="0.28" />
+      <linearGradient id="tb-alpaca-ear-in" x1="32" y1="16" x2="36" y2="32" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#ffd2dc" />
+        <stop offset="100%" stop-color="#ffa9bc" />
+      </linearGradient>
+      <linearGradient id="tb-alpaca-scarf" x1="28" y1="62" x2="68" y2="82" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#9ad8ff" />
+        <stop offset="55%" stop-color="#69bcf9" />
+        <stop offset="100%" stop-color="#489be8" />
+      </linearGradient>
+      <filter id="tb-alpaca-shadow" x="6" y="8" width="84" height="84" filterUnits="userSpaceOnUse">
+        <feDropShadow dx="0" dy="4" stdDeviation="3.2" flood-color="#3b82c4" flood-opacity="0.2" />
       </filter>
     </defs>
-    <g filter="url(#tb-buddy-shadow)">
-      <!-- 漂浮光影 -->
-      <ellipse cx="48" cy="86" rx="18" ry="4" fill="#38a2ff" opacity="0.28" />
-      <!-- 小手臂 -->
-      <ellipse cx="22" cy="63" rx="6.5" ry="4.5" transform="rotate(-24 22 63)" fill="url(#tb-buddy-body)" />
-      <ellipse cx="74" cy="63" rx="6.5" ry="4.5" transform="rotate(24 74 63)" fill="url(#tb-buddy-body)" />
-      <!-- 身体 -->
+    <!-- 外围清爽柔光底 -->
+    <circle cx="48" cy="48" r="44" fill="url(#tb-alpaca-aura)" stroke="#ffffff" stroke-width="2.5" />
+    <circle cx="22" cy="24" r="3" fill="#ffffff" opacity="0.85" />
+    <circle cx="77" cy="26" r="2.2" fill="#ffffff" opacity="0.78" />
+    <circle cx="75" cy="70" r="2.6" fill="#ffffff" opacity="0.65" />
+
+    <g filter="url(#tb-alpaca-shadow)">
+      <!-- 蓬松小身体与脖颈 -->
       <path
-        d="M33 56 C33 50 63 50 63 56 L61 73 C60 80 54 83 48 83 C42 83 36 80 35 73 Z"
-        fill="url(#tb-buddy-body)"
+        d="M31 76 C31 64 36 58 48 58 C60 58 65 64 65 76 C65 81 58 84 48 84 C38 84 31 81 31 76 Z"
+        fill="url(#tb-alpaca-wool)"
+        stroke="#e5d4b7"
+        stroke-width="1.6"
       />
-      <!-- 胸前发光小星星 -->
+      <!-- 两只竖起的软萌耳朵 -->
       <path
-        d="M48 61 L50.2 65.4 L55 66.1 L51.5 69.5 L52.3 74.2 L48 72 L43.7 74.2 L44.5 69.5 L41 66.1 L45.8 65.4 Z"
-        fill="#ffe169"
+        d="M31 35 C25 26 24 14 31 12 C37 11 40 20 40 31 Z"
+        fill="url(#tb-alpaca-wool)"
+        stroke="#e5d4b7"
+        stroke-width="1.6"
+        stroke-linejoin="round"
       />
-      <!-- 大头盔 -->
-      <rect x="17" y="13" width="62" height="47" rx="23.5" fill="url(#tb-buddy-body)" />
-      <!-- 顶部高光 -->
-      <ellipse cx="38" cy="19.5" rx="13" ry="3.6" fill="#ffffff" opacity="0.42" />
-      <!-- 脸部屏幕 -->
-      <rect x="25" y="22" width="46" height="31" rx="15.5" fill="url(#tb-buddy-face)" />
-      <!-- 萌系大眼 -->
-      <circle cx="38.5" cy="37" r="4.3" fill="#17386b" />
-      <circle cx="57.5" cy="37" r="4.3" fill="#17386b" />
-      <circle cx="37" cy="35.3" r="1.6" fill="#ffffff" />
-      <circle cx="56" cy="35.3" r="1.6" fill="#ffffff" />
-      <!-- 腮红 -->
-      <ellipse cx="32" cy="43" rx="3.4" ry="2" fill="#ff8ea8" opacity="0.7" />
-      <ellipse cx="64" cy="43" rx="3.4" ry="2" fill="#ff8ea8" opacity="0.7" />
-      <!-- 微笑 -->
-      <path d="M44 43.5 Q48 47.5 52 43.5" stroke="#1e56a0" stroke-width="2.6" stroke-linecap="round" />
+      <path
+        d="M31.8 30.5 C28.5 24 28.4 17.5 31.8 16.5 C34.8 16 36.6 21.5 36.4 28.5 Z"
+        fill="url(#tb-alpaca-ear-in)"
+      />
+      <path
+        d="M65 35 C71 26 72 14 65 12 C59 11 56 20 56 31 Z"
+        fill="url(#tb-alpaca-wool)"
+        stroke="#e5d4b7"
+        stroke-width="1.6"
+        stroke-linejoin="round"
+      />
+      <path
+        d="M64.2 30.5 C67.5 24 67.6 17.5 64.2 16.5 C61.2 16 59.4 21.5 59.6 28.5 Z"
+        fill="url(#tb-alpaca-ear-in)"
+      />
+      <!-- 蓬松羊驼圆脸轮廓（含脸侧软毛） -->
+      <path
+        d="M24 47 C22 39 27 31 35 28 C38 22 44 20 48 21 C52 20 58 22 61 28 C69 31 74 39 72 47 C73 56 66 66 48 66 C30 66 23 56 24 47 Z"
+        fill="url(#tb-alpaca-wool)"
+        stroke="#e5d4b7"
+        stroke-width="1.6"
+        stroke-linejoin="round"
+      />
+      <!-- 头顶蓬松云朵刘海 -->
+      <path
+        d="M34 32 C34 26.5 39 23.5 43.5 25.5 C46 22 50.5 22 53 25.5 C57.5 23.5 62.5 26.5 62 32 C61.5 35.8 57.5 37.5 54 36 C51 38.2 45 38.2 42 36 C38.5 37.5 34.5 35.8 34 32 Z"
+        fill="#ffffff"
+        stroke="#ebdec7"
+        stroke-width="1.2"
+        stroke-linejoin="round"
+      />
+      <!-- 萌系亮晶晶大眼 -->
+      <circle cx="38.5" cy="46.5" r="4.3" fill="#2d2429" />
+      <circle cx="57.5" cy="46.5" r="4.3" fill="#2d2429" />
+      <circle cx="37" cy="44.8" r="1.6" fill="#ffffff" />
+      <circle cx="56" cy="44.8" r="1.6" fill="#ffffff" />
+      <circle cx="40.2" cy="48.2" r="0.85" fill="#ffffff" opacity="0.85" />
+      <circle cx="59.2" cy="48.2" r="0.85" fill="#ffffff" opacity="0.85" />
+      <!-- 暖粉腮红 -->
+      <ellipse cx="31.5" cy="52" rx="4.2" ry="2.5" fill="#ff9eb5" opacity="0.68" />
+      <ellipse cx="64.5" cy="52" rx="4.2" ry="2.5" fill="#ff9eb5" opacity="0.68" />
+      <!-- 小粉鼻与乖巧微笑小嘴 -->
+      <ellipse cx="48" cy="50.2" rx="2.1" ry="1.4" fill="#e88a9d" />
+      <path
+        d="M44.5 53.2 Q46.3 55.6 48 53.4 Q49.7 55.6 51.5 53.2"
+        stroke="#5c463d"
+        stroke-width="1.9"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <!-- 柔和浅蓝小围巾 -->
+      <path
+        d="M32.5 62.5 Q48 68.5 63.5 62.5 C65.8 64.5 65.5 69.5 62.8 71.2 Q48 76.5 33.2 71.2 C30.5 69.5 30.2 64.5 32.5 62.5 Z"
+        fill="url(#tb-alpaca-scarf)"
+        stroke="#ffffff"
+        stroke-width="1.4"
+      />
+      <!-- 围巾垂落小角 -->
+      <path
+        d="M52 69 L60.5 68 L62.5 80.5 C62.7 82 61.2 83 59.8 82.4 L53.2 79.8 C52 79.3 51.4 78 51.6 76.7 Z"
+        fill="url(#tb-alpaca-scarf)"
+        stroke="#ffffff"
+        stroke-width="1.3"
+        stroke-linejoin="round"
+      />
+      <path d="M54 75.5 L60.5 76.8" stroke="#e0f4ff" stroke-width="1.7" stroke-linecap="round" />
     </g>
   </svg>
 
@@ -555,6 +625,76 @@ defineProps<{
     <rect x="6" y="5" width="26" height="30" rx="7" fill="#f43f5e" />
     <rect x="6" y="5" width="7" height="30" rx="3.5" fill="#be123c" />
     <path d="M21 12 L23.2 17 L28.5 17.6 L24.5 21.2 L25.6 26.5 L21 23.8 L16.4 26.5 L17.5 21.2 L13.5 17.6 L18.8 17 Z" fill="#fef08a" />
+  </svg>
+
+  <!-- 11. 顶栏导航 2px 圆角线性图标（currentColor 适配默认/护眼模式） -->
+  <svg
+    v-else-if="name === 'nav-sound-on'"
+    :width="size ?? 18"
+    :height="size ?? 18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M11 5L6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+    <path d="M18.8 5.8a9 9 0 0 1 0 12.4" />
+  </svg>
+
+  <svg
+    v-else-if="name === 'nav-sound-off'"
+    :width="size ?? 18"
+    :height="size ?? 18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M11 5L6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5z" />
+    <path d="M22 9l-6 6" />
+    <path d="M16 9l6 6" />
+  </svg>
+
+  <svg
+    v-else-if="name === 'nav-eyecare'"
+    :width="size ?? 18"
+    :height="size ?? 18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M5 19c-1.5-6.5 3-13 14-14 1 11-5.5 15.5-12 14" />
+    <path d="M4 20l9.5-9.5" />
+  </svg>
+
+  <svg
+    v-else-if="name === 'nav-star'"
+    :width="size ?? 18"
+    :height="size ?? 18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path
+      d="M12 3.2l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.4l-5.2 2.8 1-5.8-4.2-4.1 5.8-.8L12 3.2z"
+      fill="currentColor"
+      fill-opacity="0.16"
+    />
   </svg>
 
   <svg

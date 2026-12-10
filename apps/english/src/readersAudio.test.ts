@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { chapters } from '../../api/src/english/curriculum.ts';
 import { originalReaders } from '../../api/src/english/readers.ts';
 import { validTiming, type NarrationTiming } from './audioTiming';
 
@@ -64,6 +65,43 @@ describe('original readers audio and timing assets', () => {
           `${clipPath} too small`,
         ).toBeGreaterThan(1000);
       }
+    },
+  );
+});
+
+describe('4A and 4B curriculum audio assets (no dead links)', () => {
+  const chapters4A = chapters.filter((c) => c.term === '4A');
+  const chapters4B = chapters.filter((c) => c.term === '4B');
+
+  it('covers 16 4A chapters with existing audio assets and 16 4B chapters without dead links', () => {
+    expect(chapters4A).toHaveLength(16);
+    expect(chapters4B).toHaveLength(16);
+  });
+
+  it.each(chapters4A)(
+    'provides existing follow audio and timing JSON for 4A chapter $id',
+    (chapter) => {
+      expect(chapter.audioSrc).toBe(`/audio/${chapter.id}-follow.m4a`);
+      expect(chapter.timingsSrc).toBe(`/audio/${chapter.id}-follow.json`);
+
+      const followAudioPath = resolve(audioDir, `${chapter.id}-follow.m4a`);
+      expect(existsSync(followAudioPath), `${followAudioPath} missing`).toBe(
+        true,
+      );
+      expect(statSync(followAudioPath).size).toBeGreaterThan(1000);
+
+      const followTimingPath = resolve(audioDir, `${chapter.id}-follow.json`);
+      expect(existsSync(followTimingPath), `${followTimingPath} missing`).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each(chapters4B)(
+    'omits audioSrc and timingsSrc for 4B chapter $id to avoid 404 dead links',
+    (chapter) => {
+      expect(chapter.audioSrc).toBeUndefined();
+      expect(chapter.timingsSrc).toBeUndefined();
     },
   );
 });

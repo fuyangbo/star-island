@@ -498,20 +498,13 @@ body.eye-care .os1-rail-item.active {
   display: none;
 }
 
-/* 第 2 & 3 列通用：清透云端冰蓝柔光玻璃大面板（柔和护眼，深墨蓝高对比文字） */
+/* 第 2 & 3 列通用：与语文/数学页统一的洁净学习机大画布（内嵌马卡龙柔光卡片） */
 .os1-blue-panel {
   border-radius: 28px;
   padding: 22px 24px;
-  background: linear-gradient(
-    160deg,
-    rgba(246, 250, 255, 0.94) 0%,
-    rgba(235, 243, 255, 0.92) 55%,
-    rgba(227, 238, 255, 0.94) 100%
-  );
+  background: var(--surface);
   border: 1.5px solid rgba(255, 255, 255, 0.96);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.86),
-    0 14px 32px rgba(74, 110, 192, 0.11);
+  box-shadow: 0 16px 34px rgba(74, 110, 192, 0.12);
   color: #1d2f52;
   display: flex;
   flex-direction: column;
@@ -519,11 +512,9 @@ body.eye-care .os1-rail-item.active {
 }
 
 body.eye-care .os1-blue-panel {
-  background: linear-gradient(160deg, #faf3e2 0%, #f3e8cf 100%);
+  background: var(--star-surface);
   border-color: rgba(122, 92, 50, 0.2);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.72),
-    0 12px 26px rgba(108, 82, 46, 0.1);
+  box-shadow: 0 12px 26px rgba(108, 82, 46, 0.1);
   color: var(--star-ink);
 }
 
@@ -598,48 +589,71 @@ body.eye-care .os1-progress-pill {
   color: var(--star-ink);
 }
 
-/* 第 2 列：「今天还可以」轻量清单行（任务名主层级 + 时长/进度次要行 + 行尾今日状态） */
+/* 第 2 列：「今天还可以」轻量清单行（与各学科统一的淡雅马卡龙柔光卡） */
 .os1-plan-list {
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 12px;
 }
 
 .os1-plan-row {
   width: 100%;
-  min-height: 64px;
+  min-height: 76px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 10px;
-  border-radius: 16px;
+  padding: 14px 14px;
+  border-radius: 20px;
   text-align: left;
   position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #e7f6ff 0%, #f5fbff 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.24);
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out;
 }
 
-.os1-plan-row + .os1-plan-row::before {
-  content: '';
-  position: absolute;
-  top: -3px;
-  left: 8px;
-  right: 8px;
-  height: 1px;
-  background: rgba(74, 108, 212, 0.14);
+.os1-plan-row:nth-child(2) {
+  background: linear-gradient(135deg, #e2fbf2 0%, #f3fef9 100%);
+  border-color: rgba(16, 185, 129, 0.24);
 }
 
-body.eye-care .os1-plan-row + .os1-plan-row::before {
-  background: rgba(122, 92, 50, 0.16);
+.os1-plan-row:nth-child(3) {
+  background: linear-gradient(135deg, #ffefe0 0%, #fff9f2 100%);
+  border-color: rgba(245, 158, 11, 0.26);
+}
+
+.os1-plan-row:nth-child(4) {
+  background: linear-gradient(135deg, #eee8ff 0%, #f8f6ff 100%);
+  border-color: rgba(139, 92, 246, 0.24);
+}
+
+body.eye-care .os1-plan-row {
+  background: linear-gradient(135deg, #e8f1ee 0%, #f8f5ea 100%);
+  border-color: rgba(122, 92, 50, 0.2);
+}
+
+body.eye-care .os1-plan-row:nth-child(2) {
+  background: linear-gradient(135deg, #e5efe7 0%, #f8f5ea 100%);
+}
+
+body.eye-care .os1-plan-row:nth-child(3) {
+  background: linear-gradient(135deg, #f5ead4 0%, #fbf6ea 100%);
+}
+
+body.eye-care .os1-plan-row:nth-child(4) {
+  background: linear-gradient(135deg, #ece7f1 0%, #f9f5ec 100%);
 }
 
 .os1-plan-row:hover {
-  background: rgba(255, 255, 255, 0.72);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 20px rgba(45, 92, 185, 0.1);
 }
 
 body.eye-care .os1-plan-row:hover {
-  background: rgba(252, 247, 235, 0.75);
+  box-shadow: 0 8px 16px rgba(108, 82, 46, 0.1);
 }
 
 .os1-plan-row.is-done .os1-plan-name {
@@ -780,7 +794,7 @@ body.eye-care .os1-plan-emblem.white {
   background: var(--star-surface);
 }
 
-/* 第 3 列：智慧伴学 1竖大 + 2×2 柔白磨砂内卡 */
+/* 第 3 列：智慧伴学 1竖大 + 2×2 马卡龙柔光格纹卡片（与语文/数学页 .os2-pillar 同源） */
 .os1-bento-grid {
   flex: 1;
   display: grid;
@@ -790,57 +804,139 @@ body.eye-care .os1-plan-emblem.white {
 }
 
 .os1-glass-tile {
-  border-radius: 22px;
-  padding: 16px 14px;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
-  box-shadow: 0 6px 18px rgba(74, 110, 192, 0.07);
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  padding: 18px 14px;
+  background: linear-gradient(180deg, #b8ecff 0%, #e4f8ff 48%, #f4fcff 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 0 6px 18px rgba(42, 108, 196, 0.08);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
   text-align: center;
-  color: #1d2f52;
-  transition: transform 150ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out;
+  color: #1c2e4a;
+  transition: transform 160ms ease-out, box-shadow 160ms ease-out;
+}
+
+/* 与语文/数学卡片统一的顶部微妙方块格子肌理 */
+.os1-glass-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 58% 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.36) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.36) 1px, transparent 1px);
+  background-size: 20px 20px;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.65), transparent);
+  pointer-events: none;
+}
+
+.os1-glass-tile > * {
+  position: relative;
+  z-index: 1;
 }
 
 .os1-glass-tile:hover {
-  background: rgba(255, 255, 255, 0.96);
-  transform: translateY(-2px);
-  box-shadow: 0 12px 24px rgba(74, 110, 192, 0.13);
+  transform: translateY(-3px);
+  box-shadow: 0 14px 28px rgba(42, 108, 196, 0.14);
 }
 
-.os1-glass-tile.tall {
+/* 1. 魔法天平屋：晴空浅青蓝 */
+.os1-glass-tile.tall,
+.os1-glass-tile:nth-child(1) {
   grid-row: span 2;
   gap: 14px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 249, 255, 0.84) 100%);
+  background: linear-gradient(180deg, #a7e8ff 0%, #e2f7ff 46%, #f4fcff 100%);
+  border-color: rgba(56, 189, 248, 0.28);
 }
 
-body.eye-care .os1-glass-tile,
-body.eye-care .os1-glass-tile.tall {
-  background: rgba(253, 249, 239, 0.9);
-  border-color: rgba(122, 92, 50, 0.18);
-  box-shadow: 0 4px 12px rgba(108, 82, 46, 0.07);
+/* 2. 魔药拆拼台：柔薰衣草淡紫 */
+.os1-glass-tile:nth-child(2) {
+  background: linear-gradient(180deg, #d3c6ff 0%, #efeaff 48%, #f8f6ff 100%);
+  border-color: rgba(139, 92, 246, 0.26);
+}
+
+.os1-glass-tile:nth-child(2) strong {
+  color: #36256e;
+}
+
+/* 3. 空间割补屋：清荷薄荷浅绿 */
+.os1-glass-tile:nth-child(3) {
+  background: linear-gradient(180deg, #a8f2d8 0%, #e4fbf2 48%, #f4fef9 100%);
+  border-color: rgba(16, 185, 129, 0.28);
+}
+
+.os1-glass-tile:nth-child(3) strong {
+  color: #065f46;
+}
+
+/* 4. 逻辑侦探社：暖杏香槟浅橙 */
+.os1-glass-tile:nth-child(4) {
+  background: linear-gradient(180deg, #ffd7a6 0%, #fff1de 48%, #fffaf2 100%);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.os1-glass-tile:nth-child(4) strong {
+  color: #5c310e;
+}
+
+/* 5. 女儿当小老师：樱花柔莓浅粉 */
+.os1-glass-tile:nth-child(5) {
+  background: linear-gradient(180deg, #ffc8da 0%, #ffedf3 48%, #fff7fa 100%);
+  border-color: rgba(236, 72, 153, 0.25);
+}
+
+.os1-glass-tile:nth-child(5) strong {
+  color: #7a1e42;
+}
+
+/* 护眼模式：低饱和暖纸马卡龙五色 */
+body.eye-care .os1-glass-tile.tall,
+body.eye-care .os1-glass-tile:nth-child(1) {
+  background: linear-gradient(180deg, #cde8ea 0%, #edf6f3 50%, #f9f6ea 100%);
+  border-color: rgba(122, 92, 50, 0.2);
+}
+
+body.eye-care .os1-glass-tile:nth-child(2) {
+  background: linear-gradient(180deg, #ded7ec 0%, #f2eef4 50%, #faf6eb 100%);
+  border-color: rgba(122, 92, 50, 0.2);
+}
+
+body.eye-care .os1-glass-tile:nth-child(3) {
+  background: linear-gradient(180deg, #cce6d8 0%, #eaf4ec 50%, #f9f6ea 100%);
+  border-color: rgba(122, 92, 50, 0.2);
+}
+
+body.eye-care .os1-glass-tile:nth-child(4) {
+  background: linear-gradient(180deg, #f2dbb6 0%, #f8eed8 50%, #fcf6e9 100%);
+  border-color: rgba(122, 92, 50, 0.2);
+}
+
+body.eye-care .os1-glass-tile:nth-child(5) {
+  background: linear-gradient(180deg, #ecd3cf 0%, #f6eae6 50%, #fbf6eb 100%);
+  border-color: rgba(122, 92, 50, 0.2);
+}
+
+body.eye-care .os1-glass-tile {
+  box-shadow: 0 4px 12px rgba(108, 82, 46, 0.08);
   color: var(--star-ink);
-}
-
-body.eye-care .os1-glass-tile:hover {
-  background: #fdf9ef;
-}
-
-.os1-glass-tile strong {
-  font-size: 1.02rem;
-  font-weight: 800;
-  color: #1d2f52;
 }
 
 body.eye-care .os1-glass-tile strong {
   color: var(--star-ink);
 }
 
+.os1-glass-tile strong {
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: #1c2e4a;
+}
+
 .os1-glass-tile.tall strong {
-  font-size: 1.16rem;
+  font-size: 1.18rem;
 }
 
 .os1-glass-tile small {
@@ -2484,4 +2580,120 @@ body.eye-care .os1-first-step-cta {
   .os1-star-popover {
     right: -54px;
   }
+}
+
+/* 顶栏线性 SVG 图标微调 */
+.os1-nav-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* 晚间自动护眼设置块 */
+.fc-eyecare-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.fc-eyecare-checkbox {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--star-brand-600, #4f63e7);
+  cursor: pointer;
+}
+
+.fc-eyecare-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.fc-eyecare-time-field {
+  min-width: 0;
+}
+
+/* 桌面键盘快捷键帮助弹层 */
+.os1-shortcut-dialog {
+  width: min(92vw, 480px);
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.os1-shortcut-dialog::backdrop {
+  background: rgba(24, 38, 66, 0.36);
+  backdrop-filter: blur(4px);
+}
+
+.os1-shortcut-body {
+  gap: 14px;
+}
+
+.os1-shortcut-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.os1-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 14px);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.os1-shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.os1-shortcut-row kbd,
+.os1-shortcut-desc kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-soft);
+  box-shadow: 0 1px 0 rgba(25, 36, 52, 0.12);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.os1-shortcut-desc {
+  flex: 1;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+.os1-shortcut-foot {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  text-align: center;
 }

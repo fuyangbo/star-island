@@ -1,24 +1,124 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#fff4d6" />
-      <stop offset="100%" stop-color="#ffd580" />
+    <linearGradient id="sky-bg" x1="18" y1="12" x2="174" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e8f6ff" />
+      <stop offset="52%" stop-color="#bae2ff" />
+      <stop offset="100%" stop-color="#7ec2fb" />
     </linearGradient>
-    <linearGradient id="star" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#ffb703" />
-      <stop offset="100%" stop-color="#f97316" />
+    <radialGradient id="sky-glow" cx="96" cy="72" r="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="wool" x1="52" y1="28" x2="144" y2="168" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="65%" stop-color="#fffaf0" />
+      <stop offset="100%" stop-color="#f5e7cf" />
+    </linearGradient>
+    <linearGradient id="ear-pink" x1="60" y1="36" x2="72" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffd2dc" />
+      <stop offset="100%" stop-color="#ffa6bb" />
+    </linearGradient>
+    <linearGradient id="scarf" x1="56" y1="124" x2="136" y2="166" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9ad8ff" />
+      <stop offset="55%" stop-color="#5cb4f8" />
+      <stop offset="100%" stop-color="#3c91e6" />
     </linearGradient>
   </defs>
-  <rect width="192" height="192" rx="44" fill="url(#bg)" />
-  <circle cx="96" cy="148" r="58" fill="#52b788" opacity="0.24" />
+
+  <!-- 浅晴空蓝渐变圆角底 -->
+  <rect width="192" height="192" rx="44" fill="url(#sky-bg)" />
+  <circle cx="96" cy="84" r="76" fill="url(#sky-glow)" />
+  <!-- 轻盈星光点缀 -->
+  <circle cx="36" cy="44" r="5" fill="#ffffff" opacity="0.82" />
+  <circle cx="158" cy="48" r="4" fill="#ffffff" opacity="0.75" />
+  <circle cx="152" cy="142" r="4.5" fill="#ffffff" opacity="0.65" />
+
+  <!-- 奶油白小羊驼身体 -->
   <path
-    d="M96 30 L114 70 L158 75 L125 104 L134 148 L96 126 L58 148 L67 104 L34 75 L78 70 Z"
-    fill="url(#star)"
-    stroke="#ffffff"
-    stroke-width="6"
+    d="M60 156 C60 130 70 118 96 118 C122 118 132 130 132 156 C132 167 118 173 96 173 C74 173 60 167 60 156 Z"
+    fill="url(#wool)"
+    stroke="#e2cfa9"
+    stroke-width="3.2"
+  />
+
+  <!-- 两只竖起的软萌耳朵 -->
+  <path
+    d="M62 72 C49 53 48 28 62 24 C74 22 81 40 80 64 Z"
+    fill="url(#wool)"
+    stroke="#e2cfa9"
+    stroke-width="3.2"
     stroke-linejoin="round"
   />
-  <circle cx="84" cy="92" r="4.5" fill="#4a2c0a" />
-  <circle cx="108" cy="92" r="4.5" fill="#4a2c0a" />
-  <path d="M87 104 Q96 113 105 104" fill="none" stroke="#4a2c0a" stroke-width="4" stroke-linecap="round" />
+  <path
+    d="M63.5 63 C57 49 56.5 36 63.5 33.5 C69.5 32.2 73.5 44 73 59 Z"
+    fill="url(#ear-pink)"
+  />
+  <path
+    d="M130 72 C143 53 144 28 130 24 C118 22 111 40 112 64 Z"
+    fill="url(#wool)"
+    stroke="#e2cfa9"
+    stroke-width="3.2"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M128.5 63 C135 49 135.5 36 128.5 33.5 C122.5 32.2 118.5 44 119 59 Z"
+    fill="url(#ear-pink)"
+  />
+
+  <!-- 蓬松羊驼圆脸 -->
+  <path
+    d="M46 96 C42 79 53 63 69 57 C76 45 88 41 96 43 C104 41 116 45 123 57 C139 63 150 79 146 96 C148 115 134 135 96 135 C58 135 44 115 46 96 Z"
+    fill="url(#wool)"
+    stroke="#e2cfa9"
+    stroke-width="3.2"
+    stroke-linejoin="round"
+  />
+
+  <!-- 头顶蓬松云朵刘海 -->
+  <path
+    d="M67 66 C67 54.5 77 48.5 86.5 52.5 C91.5 45.5 100.5 45.5 105.5 52.5 C115 48.5 125 54.5 124 66 C123 73.5 115 77 108 74 C102 78.5 90 78.5 84 74 C77 77 69 73.5 67 66 Z"
+    fill="#ffffff"
+    stroke="#eadbc0"
+    stroke-width="2.4"
+    stroke-linejoin="round"
+  />
+
+  <!-- 萌系亮晶晶大眼 -->
+  <circle cx="76" cy="95" r="9" fill="#2d2429" />
+  <circle cx="116" cy="95" r="9" fill="#2d2429" />
+  <circle cx="73" cy="91.5" r="3.4" fill="#ffffff" />
+  <circle cx="113" cy="91.5" r="3.4" fill="#ffffff" />
+  <circle cx="79.5" cy="98.5" r="1.8" fill="#ffffff" opacity="0.88" />
+  <circle cx="119.5" cy="98.5" r="1.8" fill="#ffffff" opacity="0.88" />
+
+  <!-- 暖粉腮红 -->
+  <ellipse cx="62" cy="106.5" rx="8.8" ry="5.2" fill="#ff9bb2" opacity="0.7" />
+  <ellipse cx="130" cy="106.5" rx="8.8" ry="5.2" fill="#ff9bb2" opacity="0.7" />
+
+  <!-- 小粉鼻与乖巧微笑小嘴 -->
+  <ellipse cx="96" cy="102.5" rx="4.4" ry="2.9" fill="#e8899d" />
+  <path
+    d="M88.5 108.5 Q92.2 113.8 96 109 Q99.8 113.8 103.5 108.5"
+    stroke="#5c463d"
+    stroke-width="3.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- 柔和浅蓝小围巾 -->
+  <path
+    d="M64 127 Q96 139.5 128 127 C132.5 131 132 141.5 126.5 145 Q96 156 65.5 145 C60 141.5 59.5 131 64 127 Z"
+    fill="url(#scarf)"
+    stroke="#ffffff"
+    stroke-width="2.8"
+  />
+  <!-- 围巾垂落小角 -->
+  <path
+    d="M104 140.5 L122 138.5 L126 164.5 C126.5 167.5 123.5 169.5 120.5 168.3 L106.5 163 C104 162 102.8 159.4 103.2 156.6 Z"
+    fill="url(#scarf)"
+    stroke="#ffffff"
+    stroke-width="2.6"
+    stroke-linejoin="round"
+  />
+  <path d="M108.5 154 L121.5 156.5" stroke="#e0f4ff" stroke-width="3.4" stroke-linecap="round" />
 </svg>

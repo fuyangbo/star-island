@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { BookmarkPlus, Check, Mic, Square } from 'lucide-vue-next';
+import { BookmarkPlus, Check, Mic, Play, Square, Volume2 } from 'lucide-vue-next';
 import { localDate, type Book, type TaskKind } from '../domain';
 import { reviewRetelling } from '../retelling';
 import { account } from '../account';
@@ -34,9 +34,13 @@ const emit = defineEmits<{
   'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }];
 }>();
 
+const bookTerm = computed(() => (props.book.id.startsWith('4b-') ? '4B' : '4A'));
+const hasRecordedAudio = computed(() => Boolean(props.book.audioSrc));
+const hasTextbookAssets = computed(() => Boolean(props.book.unit && props.book.audioSrc));
+
 const vocabSource = computed(() =>
   props.book.unit
-    ? `4A U${props.book.unit}L${props.book.lesson} · ${props.book.title}`
+    ? `${bookTerm.value} U${props.book.unit}L${props.book.lesson} · ${props.book.title}`
     : props.book.title
 );
 
@@ -49,6 +53,7 @@ function firstBoundedSentence(text: string, sepPattern: RegExp): string {
 }
 
 function findSentenceAudio(en: string): string | undefined {
+  if (!hasRecordedAudio.value) return undefined;
   const easyIndex = props.book.easySentences?.indexOf(en) ?? -1;
   if (easyIndex >= 0) return resolveSentenceAudioPath(props.book.id, 'easy', easyIndex);
   const challengeIndex = props.book.sentences?.indexOf(en) ?? -1;
@@ -76,9 +81,130 @@ function isInVocab(en: string): boolean {
   return hasVocabItem(props.vocabItems ?? [], en);
 }
 const titles = { listen: '听故事', read: '一起读故事', speak: '说说你的发现', words: '记下新表达' };
-const audioMode = ref(props.book.unit && account.authenticated.value ? 'textbook' : 'practice');
+const audioMode = ref(hasTextbookAssets.value && account.authenticated.value ? 'textbook' : 'practice');
 const expressionDraft = ref(props.expressions);
 const error = ref('');
+
+const ttsSupported = computed(
+  () =>
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
+);
+const ttsSpeaking = ref(false);
+const ttsMode = ref<'all' | 'line' | null>(null);
+const ttsActiveIndex = ref<number | null>(null);
+const ttsRate = ref<0.8 | 1>(1);
+const ttsMessage = ref('');
+let ttsSeq = 0;
+
+function stopSpeech() {
+  ttsSeq += 1;
+  ttsSpeaking.value = false;
+  ttsMode.value = null;
+  ttsActiveIndex.value = null;
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // 忽略部分浏览器 speechSynthesis 清理异常
+    }
+  }
+}
+
+function speakLineQueue(startIndex: number, mode: 'all' | 'line', seq: number) {
+  const lines = props.book.paragraphs ?? [];
+  if (seq !== ttsSeq || startIndex < 0 || startIndex >= lines.length) {
+    if (seq === ttsSeq) {
+      ttsSpeaking.value = false;
+      ttsMode.value = null;
+      ttsActiveIndex.value = null;
+    }
+    return;
+  }
+  if (!ttsSupported.value) {
+    if (seq === ttsSeq) {
+      ttsSpeaking.value = false;
+      ttsMessage.value = '当前浏览器暂不支持语音朗读，可直接对照中英双语阅读练习。';
+    }
+    return;
+  }
+  try {
+    const utterance = new SpeechSynthesisUtterance(lines[startIndex]!);
+    utterance.lang = 'en-US';
+    utterance.rate = ttsRate.value;
+    ttsSpeaking.value = true;
+    ttsMode.value = mode;
+    ttsActiveIndex.value = startIndex;
+    utterance.onend = () => {
+      if (seq !== ttsSeq) return;
+      if (mode === 'all' && startIndex + 1 < lines.length) {
+        speakLineQueue(startIndex + 1, 'all', seq);
+      } else {
+        ttsSpeaking.value = false;
+        ttsMode.value = null;
+        ttsActiveIndex.value = null;
+      }
+    };
+    utterance.onerror = () => {
+      if (seq !== ttsSeq) return;
+      ttsSpeaking.value = false;
+      ttsMode.value = null;
+      ttsActiveIndex.value = null;
+      ttsMessage.value = '语音朗读暂未就绪，可直接对照文本练习或稍后重试。';
+    };
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    if (seq === ttsSeq) {
+      ttsSpeaking.value = false;
+      ttsMode.value = null;
+      ttsActiveIndex.value = null;
+      ttsMessage.value = '语音朗读暂未就绪，可直接对照文本练习或稍后重试。';
+    }
+  }
+}
+
+function toggleSpeakAll() {
+  ttsMessage.value = '';
+  if (ttsSpeaking.value) {
+    stopSpeech();
+    return;
+  }
+  stopSpeech();
+  const seq = ttsSeq;
+  speakLineQueue(0, 'all', seq);
+}
+
+function speakSentence(index: number) {
+  ttsMessage.value = '';
+  if (ttsSpeaking.value && ttsMode.value === 'line' && ttsActiveIndex.value === index) {
+    stopSpeech();
+    return;
+  }
+  stopSpeech();
+  const seq = ttsSeq;
+  speakLineQueue(index, 'line', seq);
+}
+
+function setTtsRate(rate: 0.8 | 1) {
+  if (ttsRate.value === rate) return;
+  const resumeIndex = ttsActiveIndex.value;
+  const resumeMode = ttsMode.value;
+  ttsRate.value = rate;
+  if (ttsSpeaking.value && resumeIndex !== null && resumeMode) {
+    stopSpeech();
+    speakLineQueue(resumeIndex, resumeMode, ttsSeq);
+  }
+}
+
+watch(
+  () => props.book.id,
+  () => {
+    stopSpeech();
+    ttsMessage.value = '';
+    audioMode.value = hasTextbookAssets.value && account.authenticated.value ? 'textbook' : 'practice';
+  }
+);
 const draftKey = 'island-words-draft:' + props.draftScope + ':' + localDate();
 if (props.kind === 'words') {
   try { expressionDraft.value = sessionStorage.getItem(draftKey) ?? props.expressions; } catch { /* The task still works without browser draft storage. */ }
@@ -162,7 +288,7 @@ function finish() {
 }
 onMounted(() => { window.scrollTo(0, 0); heading.value?.focus({ preventScroll: true }); });
 onBeforeUnmount(() => {
-  closed = true; recognition?.abort(); clearTimeout(recognitionTimer); stopRecording(); stream?.getTracks().forEach(t => t.stop());
+  closed = true; stopSpeech(); recognition?.abort(); clearTimeout(recognitionTimer); stopRecording(); stream?.getTracks().forEach(t => t.stop());
   if (audioUrl.value) URL.revokeObjectURL(audioUrl.value);
 });
 </script>
@@ -178,21 +304,77 @@ onBeforeUnmount(() => {
         <span class="book-level-badge" :class="book.coverTone ? 'tone-' + book.coverTone : ''">{{ book.levelLabel }}</span>
         <span class="muted">{{ book.subtitle }}</span>
       </div>
-      <p v-else class="muted">{{ book.unit ? `4A Unit ${book.unit} · Lesson ${book.lesson} · ${audioMode === 'textbook' ? (kind === 'read' ? '课本阅读' : '课本听力') : '同步练习'}` : '原创示例故事' }} · {{ book.subtitle }}</p>
+      <p v-else class="muted">{{ book.unit ? `${bookTerm} Unit ${book.unit} · Lesson ${book.lesson} · ${hasTextbookAssets && audioMode === 'textbook' ? (kind === 'read' ? '课本阅读' : '课本听力') : '同步练习'}` : '原创示例故事' }} · {{ book.subtitle }}</p>
       <p v-if="book.focus" class="footnote">本课重点：{{ book.focus }}</p>
-      <div v-if="kind === 'listen' && book.unit" class="audio-source-tabs" role="group" aria-label="音频来源"><button :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode = 'textbook'">课本原音频</button><button :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode = 'practice'">同步练习 · 有逐词高亮</button></div>
-      <div v-if="kind === 'read' && book.unit" class="audio-source-tabs" role="group" aria-label="阅读内容"><button type="button" :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode='textbook'">课本原页</button><button type="button" :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode='practice'">自编同步短文</button></div>
-      <template v-if="book.unit && audioMode === 'textbook'"><TextbookAudio :key="book.id" :lesson-id="book.id" /><TextbookPages :key="book.id + '-pages'" :lesson-id="book.id" /><button class="button" @click="emit('quiz',book.id)">进入本课听写选择测验</button></template>
+      <div v-if="kind === 'listen' && hasTextbookAssets" class="audio-source-tabs" role="group" aria-label="音频来源"><button :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode = 'textbook'">课本原音频</button><button :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode = 'practice'">同步练习 · 有逐词高亮</button></div>
+      <div v-if="kind === 'read' && hasTextbookAssets" class="audio-source-tabs" role="group" aria-label="阅读内容"><button type="button" :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode='textbook'">课本原页</button><button type="button" :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode='practice'">自编同步短文</button></div>
+      <template v-if="hasTextbookAssets && audioMode === 'textbook'"><TextbookAudio :key="book.id" :lesson-id="book.id" /><TextbookPages :key="book.id + '-pages'" :lesson-id="book.id" /><button class="button" @click="emit('quiz',book.id)">进入本课听写选择测验</button></template>
       <SyncedNarration v-else-if="(!book.unit || kind === 'listen') && book.audioSrc" :book="book" />
       <template v-else>
         <h3 class="story-title">{{ book.title }}</h3>
-        <p v-if="kind === 'listen'" class="muted">这本书暂未添加音频，可先阅读故事。</p>
-        <div class="story-text"><p v-for="paragraph in book.paragraphs" :key="paragraph">{{ paragraph }}</p></div>
+        <div v-if="!book.audioSrc && ttsSupported" class="tts-bar" role="region" aria-label="英语语音朗读控制条">
+          <div class="tts-bar-main">
+            <button
+              type="button"
+              class="button tts-play-btn"
+              :aria-pressed="ttsSpeaking"
+              @click="toggleSpeakAll"
+            >
+              <Square v-if="ttsSpeaking" :size="15" aria-hidden="true" />
+              <Play v-else :size="16" aria-hidden="true" />
+              <span>{{ ttsSpeaking ? '⏹ 停止' : '▶ 朗读全篇' }}</span>
+            </button>
+            <div class="tts-rate-group" role="group" aria-label="朗读语速">
+              <button
+                type="button"
+                class="tts-rate-btn"
+                :class="{ active: ttsRate === 0.8 }"
+                :aria-pressed="ttsRate === 0.8"
+                @click="setTtsRate(0.8)"
+              >慢速 0.8×</button>
+              <button
+                type="button"
+                class="tts-rate-btn"
+                :class="{ active: ttsRate === 1 }"
+                :aria-pressed="ttsRate === 1"
+                @click="setTtsRate(1)"
+              >正常 1.0×</button>
+            </div>
+          </div>
+          <p class="tts-bar-hint">浏览器原生英语朗读（en-US）· 点击下方任意英文句子可单句跟读</p>
+          <p v-if="ttsMessage" class="footnote" role="status">{{ ttsMessage }}</p>
+        </div>
+        <p v-else-if="!book.audioSrc && kind === 'listen'" class="muted tts-fallback-note">当前浏览器暂不支持语音朗读，可直接对照下方中英短文跟读练习。</p>
+        <div class="story-text">
+          <template v-if="!book.audioSrc">
+            <div
+              v-for="(paragraph, idx) in book.paragraphs"
+              :key="paragraph"
+              class="tts-sentence-block"
+              :class="{ 'is-speaking': ttsActiveIndex === idx }"
+            >
+              <button
+                v-if="ttsSupported"
+                type="button"
+                class="tts-line-btn"
+                :aria-pressed="ttsActiveIndex === idx"
+                :aria-label="'朗读第 ' + (idx + 1) + ' 句：' + paragraph"
+                @click="speakSentence(idx)"
+              >
+                <Volume2 :size="17" class="tts-line-icon" aria-hidden="true" />
+                <span>{{ paragraph }}</span>
+              </button>
+              <p v-else>{{ paragraph }}</p>
+              <p v-if="book.translations?.[idx]" class="paragraph-translation">{{ book.translations[idx] }}</p>
+            </div>
+          </template>
+          <p v-for="paragraph in book.paragraphs" v-else :key="paragraph">{{ paragraph }}</p>
+        </div>
       </template>
-      <p class="footnote">{{ book.unit && audioMode === 'textbook' ? '课本原页、原 CD 与自编同步练习分开提供，打卡按当前课记录。' : book.source ?? '试读示例不代表孩子的正式阅读级别。' }}</p>
+      <p class="footnote">{{ hasTextbookAssets && audioMode === 'textbook' ? '课本原页、原 CD 与自编同步练习分开提供，打卡按当前课记录。' : book.source ?? '试读示例不代表孩子的正式阅读级别。' }}</p>
     </template>
     <template v-else-if="kind === 'speak'">
-      <p v-if="book.unit" class="muted">4A Unit {{ book.unit }} · Lesson {{ book.lesson }} · {{ book.subtitle }}</p>
+      <p v-if="book.unit" class="muted">{{ bookTerm }} Unit {{ book.unit }} · Lesson {{ book.lesson }} · {{ book.subtitle }}</p>
       <div v-else-if="book.levelLabel" class="learning-book-meta">
         <span class="book-level-badge" :class="book.coverTone ? 'tone-' + book.coverTone : ''">{{ book.levelLabel }}</span>
         <span class="muted">{{ book.title }} · {{ book.subtitle }}</span>
@@ -222,7 +404,7 @@ onBeforeUnmount(() => {
         <span class="book-level-badge" :class="book.coverTone ? 'tone-' + book.coverTone : ''">{{ book.levelLabel }}</span>
         <span class="muted">{{ book.title }} · {{ book.subtitle }}</span>
       </div>
-      <p v-else-if="book.unit" class="muted">4A Unit {{ book.unit }} · Lesson {{ book.lesson }} · {{ book.title }} · {{ book.subtitle }}</p>
+      <p v-else-if="book.unit" class="muted">{{ bookTerm }} Unit {{ book.unit }} · Lesson {{ book.lesson }} · {{ book.title }} · {{ book.subtitle }}</p>
       <p v-if="book.words" class="game-hint">本课表达：{{ book.words.map(word => word.en + '（' + word.zh + '）').join(' · ') }}</p><p class="muted">记下今天想用起来的 1–2 个英文表达。</p><label class="field"><span>我的新表达</span><textarea v-model="expressionDraft" rows="5" maxlength="500" placeholder="例如：a whole small world — 一个完整的小世界" /></label>
     </template>
     <section
@@ -232,7 +414,7 @@ onBeforeUnmount(() => {
     >
       <div class="section-heading">
         <h3>重点词句 · 收入生词宝盒</h3>
-        <span class="muted">点一下收藏，自动带上原声与课名</span>
+        <span class="muted">{{ hasRecordedAudio ? '点一下收藏，自动带上原声与课名' : '点一下收藏，闪卡支持英语朗读复习' }}</span>
       </div>
       <div v-if="book.words?.length" class="lesson-vocab-grid">
         <button
@@ -242,7 +424,7 @@ onBeforeUnmount(() => {
           class="lesson-vocab-chip"
           :class="{ collected: isInVocab(word.en) }"
           :aria-pressed="isInVocab(word.en)"
-          @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: resolveWordAudioPath(book.id, idx), source: vocabSource })"
+          @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: hasRecordedAudio ? resolveWordAudioPath(book.id, idx) : undefined, source: vocabSource })"
         >
           <span class="lesson-vocab-text">
             <strong>{{ word.en }}</strong>

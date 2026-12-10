@@ -240,7 +240,7 @@ describe('unified english api routes under /api/english/*', () => {
     );
     expect(curriculum.status).toBe(200);
     expect(curriculum.headers['cache-control']).toBe('no-store');
-    expect(curriculum.data.chapters).toHaveLength(16);
+    expect(curriculum.data.chapters).toHaveLength(32);
 
     const gamesCatalog = await authedJson<{
       games: unknown[];
@@ -1346,7 +1346,7 @@ describe('unified english api routes under /api/english/*', () => {
       }[];
     }>(dad, 'GET', '/api/english/games');
     expect(gamesCatalog.status).toBe(200);
-    expect(gamesCatalog.data.books).toHaveLength(28);
+    expect(gamesCatalog.data.books).toHaveLength(44);
     expect(
       gamesCatalog.data.books.find((b) => b.id === 'greenhouse')?.level,
     ).toBe(5);
@@ -1429,15 +1429,17 @@ describe('unified english api routes under /api/english/*', () => {
       activityDates: string[];
     }>(dad, 'GET', `${base}/overview`);
     expect(overview.status).toBe(200);
-    expect(overview.data.lessons).toHaveLength(16);
+    expect(overview.data.lessons).toHaveLength(32);
     expect(overview.data.lessons.some((l) => l.id === 'library')).toBe(false);
     expect(overview.data.lessons.some((l) => l.id === 'greenhouse')).toBe(
       false,
     );
     expect(overview.data.lessons.some((l) => l.id === 'orchestra')).toBe(false);
-    expect(overview.data.lessons.every((l) => l.id.startsWith('4a-'))).toBe(
-      true,
-    );
+    expect(
+      overview.data.lessons.every(
+        (l) => l.id.startsWith('4a-') || l.id.startsWith('4b-'),
+      ),
+    ).toBe(true);
     expect(overview.data.readerCompletedCount).toBe(3);
     expect(overview.data.readerTotalCount).toBe(12);
     expect(overview.data.activityDates.length).toBeGreaterThanOrEqual(1);

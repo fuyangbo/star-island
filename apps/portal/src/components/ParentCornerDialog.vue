@@ -22,6 +22,12 @@ import {
   type UnifiedChild
 } from '../utils/authClient';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
+import {
+  clearManualEyeCareOverride,
+  readEyeCareSchedule,
+  writeEyeCareSchedule,
+  type EyeCareSchedule
+} from '../../../../packages/shared/src/eyeCare';
 
 const props = defineProps<{
   open: boolean;
@@ -47,6 +53,7 @@ const emit = defineEmits<{
   refreshAccount: [preferredChildId?: string];
   logout: [];
   openSubmodule: [href: string, label: string];
+  eyeCareScheduleChanged: [];
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
@@ -78,6 +85,62 @@ const busy = ref(false);
 const statusNotice = ref('');
 const errorNotice = ref('');
 let cleanupFallback: (() => void) | null = null;
+
+function formatTimeHHMM(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+function parseTimeHHMM(
+  raw: string,
+  fallbackHour: number,
+  fallbackMinute: number
+): { hour: number; minute: number } {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
+  if (!match) return { hour: fallbackHour, minute: fallbackMinute };
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return { hour: fallbackHour, minute: fallbackMinute };
+  }
+  return { hour: h, minute: m };
+}
+
+const initialEyeCareSchedule: EyeCareSchedule = readEyeCareSchedule();
+const eyeCareScheduleEnabled = ref(initialEyeCareSchedule.enabled);
+const eyeCareStartTime = ref(
+  formatTimeHHMM(initialEyeCareSchedule.startHour, initialEyeCareSchedule.startMinute)
+);
+const eyeCareEndTime = ref(
+  formatTimeHHMM(initialEyeCareSchedule.endHour, initialEyeCareSchedule.endMinute)
+);
+
+function syncEyeCareScheduleFromStorage() {
+  const latest = readEyeCareSchedule();
+  eyeCareScheduleEnabled.value = latest.enabled;
+  eyeCareStartTime.value = formatTimeHHMM(latest.startHour, latest.startMinute);
+  eyeCareEndTime.value = formatTimeHHMM(latest.endHour, latest.endMinute);
+}
+
+function handleEyeCareScheduleChange() {
+  const prev = readEyeCareSchedule();
+  const start = parseTimeHHMM(eyeCareStartTime.value, prev.startHour, prev.startMinute);
+  const end = parseTimeHHMM(eyeCareEndTime.value, prev.endHour, prev.endMinute);
+  const saved = writeEyeCareSchedule({
+    enabled: eyeCareScheduleEnabled.value,
+    startHour: start.hour,
+    startMinute: start.minute,
+    endHour: end.hour,
+    endMinute: end.minute
+  });
+  clearManualEyeCareOverride();
+  eyeCareScheduleEnabled.value = saved.enabled;
+  eyeCareStartTime.value = formatTimeHHMM(saved.startHour, saved.startMinute);
+  eyeCareEndTime.value = formatTimeHHMM(saved.endHour, saved.endMinute);
+  statusNotice.value = saved.enabled
+    ? `已开启晚间自动护眼（${eyeCareStartTime.value}–${eyeCareEndTime.value}）。`
+    : '已关闭晚间自动护眼。';
+  emit('eyeCareScheduleChanged');
+}
 
 const isOffline = computed(() => props.bootMode !== 'authenticated');
 
@@ -131,6 +194,7 @@ watch(
       pendingMemberAction.value = null;
       deleteChildPassword.value = '';
       deleteChildConfirm.value = '';
+      syncEyeCareScheduleFromStorage();
       el.showModal();
     } else if (!isOpen && el.open) {
       el.close();
@@ -743,6 +807,51 @@ const potionPercent = computed(() =>
                   取消
                 </button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.5 晚间自动护眼 -->
+        <section class="setting-group" aria-labelledby="fc-eyecare-schedule-title">
+          <div class="fc-group-head">
+            <h2 id="fc-eyecare-schedule-title">🌙 晚间自动护眼</h2>
+            <span class="pill-badge" :class="{ star: eyeCareScheduleEnabled }">
+              {{ eyeCareScheduleEnabled ? `${eyeCareStartTime}–${eyeCareEndTime}` : '未开启' }}
+            </span>
+          </div>
+          <p style="margin: 0; color: var(--ink-muted); font-size: 0.88rem; line-height: 1.55;">
+            开启后在设定时段自动切换为暖纸护眼模式（支持跨午夜时段）；若当天手动点击顶栏「护眼」开关，将尊重当天的手动选择。
+          </p>
+          <label class="fc-eyecare-toggle" for="fc-eyecare-enabled">
+            <input
+              id="fc-eyecare-enabled"
+              v-model="eyeCareScheduleEnabled"
+              type="checkbox"
+              class="fc-eyecare-checkbox"
+              @change="handleEyeCareScheduleChange"
+            />
+            <span>启用晚间定时自动护眼</span>
+          </label>
+          <div class="fc-eyecare-times">
+            <div class="field-row fc-eyecare-time-field">
+              <label for="fc-eyecare-start">开始时间</label>
+              <input
+                id="fc-eyecare-start"
+                v-model="eyeCareStartTime"
+                class="text-input"
+                type="time"
+                @change="handleEyeCareScheduleChange"
+              />
+            </div>
+            <div class="field-row fc-eyecare-time-field">
+              <label for="fc-eyecare-end">结束时间</label>
+              <input
+                id="fc-eyecare-end"
+                v-model="eyeCareEndTime"
+                class="text-input"
+                type="time"
+                @change="handleEyeCareScheduleChange"
+              />
             </div>
           </div>
         </section>

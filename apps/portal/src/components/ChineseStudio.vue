@@ -116,6 +116,31 @@ const isSpeaking = ref(false);
 const speechSlow = ref(false);
 const speakingParagraphIndex = ref<number | null>(null);
 
+// 纯本机跟读录音与回放状态（绝不上传服务器）
+const MAX_RECORD_SECONDS = 60;
+const canRecordAudio = computed(
+  () =>
+    typeof window !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined'
+);
+const isRecording = ref(false);
+const isRequestingMic = ref(false);
+const recordSeconds = ref(0);
+const recordedAudioUrl = ref<string | null>(null);
+const recordedDurationSec = ref(0);
+const isPlayingRecording = ref(false);
+const recordNotice = ref('');
+const recordNoticeTone = ref<'info' | 'warn'>('info');
+const recordedAudioEl = ref<HTMLAudioElement | null>(null);
+
+let mediaRecorder: MediaRecorder | null = null;
+let mediaStream: MediaStream | null = null;
+let recordedChunks: Blob[] = [];
+let recordTimer: number | null = null;
+let recordSessionToken = 0;
+
 const supportsStoryRecite = computed(
   () => activeStory.value.genre === '古诗' || activeStory.value.genre === '小古文'
 );
@@ -379,6 +404,12 @@ function toggleStorySpeech() {
     stopStorySpeech();
     return;
   }
+  if (isRecording.value) {
+    stopFollowRecording();
+  }
+  if (recordedAudioEl.value && !recordedAudioEl.value.paused) {
+    recordedAudioEl.value.pause();
+  }
   playTapSound();
   const started = speaker.speakParagraphs(activeStory.value.paragraphs, {
     rate: speechSlow.value ? 0.8 : 0.96,
@@ -395,6 +426,239 @@ function toggleStorySpeech() {
     }
   });
   isSpeaking.value = started;
+}
+
+function formatRecordTime(sec: number): string {
+  const clamped = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(clamped / 60);
+  const rem = clamped % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+function stopMediaTracks(stream: MediaStream | null | undefined) {
+  if (!stream) return;
+  for (const track of stream.getTracks()) {
+    try {
+      track.stop();
+    } catch {
+      // 忽略已停止轨道的异常
+    }
+  }
+}
+
+function clearRecordTimer() {
+  if (recordTimer !== null) {
+    window.clearInterval(recordTimer);
+    recordTimer = null;
+  }
+}
+
+function revokeRecordedAudio() {
+  if (recordedAudioEl.value) {
+    recordedAudioEl.value.pause();
+    recordedAudioEl.value.currentTime = 0;
+  }
+  isPlayingRecording.value = false;
+  if (recordedAudioUrl.value) {
+    URL.revokeObjectURL(recordedAudioUrl.value);
+    recordedAudioUrl.value = null;
+  }
+  recordedDurationSec.value = 0;
+}
+
+function cleanupFollowRecorder(clearPlayback = true) {
+  recordSessionToken += 1;
+  clearRecordTimer();
+  const recorder = mediaRecorder;
+  mediaRecorder = null;
+  if (recorder) {
+    recorder.ondataavailable = null;
+    recorder.onstop = null;
+    recorder.onerror = null;
+    if (recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // 忽略已停止状态
+      }
+    }
+  }
+  stopMediaTracks(mediaStream);
+  mediaStream = null;
+  recordedChunks = [];
+  isRecording.value = false;
+  isRequestingMic.value = false;
+  recordSeconds.value = 0;
+  if (clearPlayback) {
+    revokeRecordedAudio();
+    recordNotice.value = '';
+  }
+}
+
+function pickPreferredAudioMimeType(): string | undefined {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return undefined;
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus'
+  ];
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type));
+}
+
+async function startFollowRecording() {
+  if (isRecording.value || isRequestingMic.value) return;
+  stopStorySpeech();
+
+  if (!canRecordAudio.value) {
+    recordNoticeTone.value = 'warn';
+    recordNotice.value = '当前浏览器暂不支持本机录音，可换用新版 Chrome、Edge 或 Safari 体验跟读回放哦。';
+    return;
+  }
+
+  playTapSound();
+  revokeRecordedAudio();
+  recordNotice.value = '';
+  isRequestingMic.value = true;
+  const session = ++recordSessionToken;
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (session !== recordSessionToken) {
+      stopMediaTracks(stream);
+      return;
+    }
+
+    mediaStream = stream;
+    recordedChunks = [];
+    const mimeType = pickPreferredAudioMimeType();
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    mediaRecorder = recorder;
+
+    recorder.ondataavailable = (event: BlobEvent) => {
+      if (event.data && event.data.size > 0) {
+        recordedChunks.push(event.data);
+      }
+    };
+
+    recorder.onerror = () => {
+      clearRecordTimer();
+      stopMediaTracks(mediaStream);
+      mediaStream = null;
+      mediaRecorder = null;
+      recordedChunks = [];
+      isRecording.value = false;
+      isRequestingMic.value = false;
+      recordNoticeTone.value = 'warn';
+      recordNotice.value = '录音中途遇到了一点小状况，请再试一次哦。';
+    };
+
+    recorder.onstop = () => {
+      clearRecordTimer();
+      stopMediaTracks(mediaStream);
+      mediaStream = null;
+      mediaRecorder = null;
+      isRecording.value = false;
+      if (session !== recordSessionToken) {
+        recordedChunks = [];
+        return;
+      }
+
+      const chunks = recordedChunks;
+      recordedChunks = [];
+      if (chunks.length === 0) {
+        recordNoticeTone.value = 'info';
+        recordNotice.value = '录音时间太短啦，试着多读一句再点停止吧～';
+        return;
+      }
+
+      const blobType = recorder.mimeType || mimeType || 'audio/webm';
+      const blob = new Blob(chunks, { type: blobType });
+      if (blob.size <= 0) {
+        recordNoticeTone.value = 'info';
+        recordNotice.value = '没有录到声音，靠近麦克风再试一句吧～';
+        return;
+      }
+
+      revokeRecordedAudio();
+      recordedAudioUrl.value = URL.createObjectURL(blob);
+      recordedDurationSec.value = Math.max(1, recordSeconds.value);
+      if (!recordNotice.value) {
+        recordNoticeTone.value = 'info';
+        recordNotice.value = '录好啦！点「听我的朗读」听听自己的声音吧（仅本机回放，不上传）';
+      }
+    };
+
+    recorder.start(250);
+    isRequestingMic.value = false;
+    isRecording.value = true;
+    recordSeconds.value = 0;
+
+    recordTimer = window.setInterval(() => {
+      recordSeconds.value += 1;
+      if (recordSeconds.value >= MAX_RECORD_SECONDS) {
+        recordNoticeTone.value = 'info';
+        recordNotice.value = '已满 60 秒自动停止录音，快来听听你的朗读吧（仅本机回放，不上传）';
+        stopFollowRecording();
+      }
+    }, 1000);
+  } catch (err) {
+    if (session !== recordSessionToken) return;
+    isRequestingMic.value = false;
+    isRecording.value = false;
+    stopMediaTracks(mediaStream);
+    mediaStream = null;
+    const errName = err instanceof Error ? err.name : '';
+    recordNoticeTone.value = 'warn';
+    if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
+      recordNotice.value = '麦克风权限尚未开启，请在浏览器地址栏允许麦克风后再点「录一句听听」。';
+    } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      recordNotice.value = '没有检测到可用的麦克风设备，连接麦克风后再试试吧。';
+    } else if (errName === 'NotReadableError' || errName === 'AbortError') {
+      recordNotice.value = '麦克风正被其他程序占用，稍后再试一次吧。';
+    } else {
+      recordNotice.value = '暂时无法启动本机录音，请检查麦克风设置后再试一次哦。';
+    }
+  }
+}
+
+function stopFollowRecording() {
+  clearRecordTimer();
+  const recorder = mediaRecorder;
+  if (recorder && recorder.state !== 'inactive') {
+    try {
+      recorder.stop();
+      return;
+    } catch {
+      // 回落到手动释放轨道
+    }
+  }
+  stopMediaTracks(mediaStream);
+  mediaStream = null;
+  mediaRecorder = null;
+  isRecording.value = false;
+}
+
+function toggleRecordedPlayback() {
+  const audio = recordedAudioEl.value;
+  if (!audio || !recordedAudioUrl.value) return;
+  stopStorySpeech();
+  if (isPlayingRecording.value) {
+    audio.pause();
+  } else {
+    void audio.play().catch(() => {
+      recordNoticeTone.value = 'warn';
+      recordNotice.value = '暂时无法播放这条录音，可以点「重录」再试一句。';
+    });
+  }
+}
+
+function discardFollowRecording() {
+  playTapSound();
+  revokeRecordedAudio();
+  recordNotice.value = '';
 }
 
 function toggleSpeechSlow() {
@@ -562,6 +826,7 @@ function hideAllSentenceBlanks() {
 
 function loadStoryIntoModal(story: ChineseStory) {
   stopStorySpeech();
+  cleanupFollowRecorder(true);
   activeStory.value = story;
   noteDraft.value = props.chineseState.storyNotes[story.id] ?? '';
   selectedCheckIndex.value = null;
@@ -592,11 +857,13 @@ function selectStoryInDialog(story: ChineseStory) {
 
 function onLessonDialogClose() {
   stopStorySpeech();
+  cleanupFollowRecorder(true);
   resetStoryReciteState();
 }
 
 function closeStoryLesson() {
   stopStorySpeech();
+  cleanupFollowRecorder(true);
   resetStoryReciteState();
   const el = lessonDialogRef.value;
   if (el && el.open) {
@@ -751,12 +1018,17 @@ watch(
   }
 );
 
+function onRecorderPageHide() {
+  cleanupFollowRecorder(false);
+}
+
 onMounted(() => {
   applyReadSizeCssVar(readSize.value);
   unsubscribeReadSize = subscribeReadSizeSync((preset) => {
     readSize.value = preset;
     applyReadSizeCssVar(preset);
   });
+  window.addEventListener('pagehide', onRecorderPageHide);
   for (const dialogEl of [lessonDialogRef.value, sentencesDialogRef.value, journeyDialogRef.value]) {
     if (dialogEl) {
       dialogCleanups.push(attachDialogLightDismissFallback(dialogEl));
@@ -766,7 +1038,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', onRecorderPageHide);
   stopStorySpeech();
+  cleanupFollowRecorder(true);
   speaker.dispose();
   unsubscribeReadSize?.();
   unsubscribeReadSize = null;
@@ -943,6 +1217,28 @@ onBeforeUnmount(() => {
               </button>
 
               <button
+                v-if="!isRecording"
+                type="button"
+                class="cn-recite-toggle cn-record-btn"
+                :disabled="isRequestingMic"
+                :aria-busy="isRequestingMic"
+                @click="startFollowRecording"
+              >
+                <span aria-hidden="true">🎙</span>
+                <span>{{ isRequestingMic ? '连接麦克风…' : '录一句听听' }}</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="cn-recite-toggle cn-record-btn is-recording"
+                aria-pressed="true"
+                @click="stopFollowRecording"
+              >
+                <span class="cn-record-dot" aria-hidden="true"></span>
+                <span>⏹ 停止录音 {{ formatRecordTime(recordSeconds) }}/{{ formatRecordTime(MAX_RECORD_SECONDS) }}</span>
+              </button>
+
+              <button
                 v-if="supportsStoryRuby"
                 type="button"
                 class="cn-recite-toggle"
@@ -1020,6 +1316,65 @@ onBeforeUnmount(() => {
                   </button>
                 </template>
               </div>
+            </div>
+
+            <!-- 本地跟读录音状态与回放条（纯本机 Blob，绝不上传） -->
+            <div
+              v-if="isRecording || recordedAudioUrl || recordNotice"
+              class="cn-record-tray"
+              role="region"
+              aria-label="本机跟读录音与回放"
+            >
+              <div v-if="isRecording" class="cn-record-live" role="status" aria-live="polite">
+                <span class="cn-record-dot" aria-hidden="true"></span>
+                <span class="cn-record-live-text">
+                  正在跟读录音 {{ formatRecordTime(recordSeconds) }} / 1:00（最长 60 秒自动停止）
+                </span>
+                <span class="cn-record-privacy">🔒 仅本机回放，不上传</span>
+              </div>
+
+              <div v-else-if="recordedAudioUrl" class="cn-record-playback">
+                <button
+                  type="button"
+                  class="cn-recite-toggle cn-record-play-btn"
+                  :class="{ active: isPlayingRecording }"
+                  :aria-pressed="isPlayingRecording"
+                  @click="toggleRecordedPlayback"
+                >
+                  <span aria-hidden="true">{{ isPlayingRecording ? '⏸' : '▶' }}</span>
+                  <span>{{ isPlayingRecording ? '暂停回放' : '听我的朗读' }}</span>
+                </button>
+                <audio
+                  ref="recordedAudioEl"
+                  class="cn-record-audio"
+                  controls
+                  :src="recordedAudioUrl"
+                  @play="isPlayingRecording = true"
+                  @pause="isPlayingRecording = false"
+                  @ended="isPlayingRecording = false"
+                ></audio>
+                <button
+                  type="button"
+                  class="cn-recite-action cn-record-reset-btn"
+                  @click="discardFollowRecording"
+                >
+                  <span aria-hidden="true">🗑</span>
+                  <span>重录</span>
+                </button>
+                <span class="cn-record-privacy">
+                  🔒 仅本机回放，不上传<template v-if="recordedDurationSec > 0"> · {{ recordedDurationSec }} 秒</template>
+                </span>
+              </div>
+
+              <p
+                v-if="recordNotice && !isRecording"
+                class="cn-record-notice"
+                :class="recordNoticeTone"
+                role="status"
+                aria-live="polite"
+              >
+                {{ recordNotice }}
+              </p>
             </div>
 
             <div ref="lessonBodyRef" class="dialog-body cn-lesson-body">

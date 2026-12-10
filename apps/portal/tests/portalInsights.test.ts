@@ -236,15 +236,16 @@ describe('portalInsights pure engine', () => {
   });
 
   describe('buildChineseGradeSummaries', () => {
-    it('returns summaries for grades [4, 5, 6] with 6 stories and 12 sentences each', () => {
+    it('returns summaries for grades [4, 5, 6] with synced story counts and 12 sentences each', () => {
       const summaries = buildChineseGradeSummaries([], []);
       expect(summaries).toHaveLength(3);
       expect(summaries.map((s) => s.grade)).toEqual([4, 5, 6]);
 
       for (const item of summaries) {
+        const expectedStories = CHINESE_STORIES.filter((s) => s.grade === item.grade).length;
         expect(item.label).toBe(GRADE_META[item.grade].label);
         expect(item.doneCount).toBe(0);
-        expect(item.totalCount).toBe(6);
+        expect(item.totalCount).toBe(expectedStories);
         expect(item.percent).toBe(0);
         expect(item.favoriteCount).toBe(0);
         expect(item.totalSentences).toBe(12);

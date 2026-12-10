@@ -195,6 +195,36 @@ function handleVisibilityChange() {
   }
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as { tagName?: string; isContentEditable?: boolean };
+  const tag = (el.tagName ?? '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+}
+
+function handleFlashcardKeydown(event: KeyboardEvent) {
+  if (!currentCard.value) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (isEditableTarget(event.target)) return;
+
+  if (event.code === 'Space' || event.key === ' ') {
+    const tag = ((event.target as { tagName?: string } | null)?.tagName ?? '').toUpperCase();
+    if (tag === 'BUTTON' || tag === 'A') return;
+    event.preventDefault();
+    flipCard();
+    return;
+  }
+
+  if (filteredCards.value.length <= 1) return;
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    prevCard();
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    nextCard();
+  }
+}
+
 watch([filter, mode], () => {
   stopPlayback();
   cardIndex.value = 0;
@@ -229,6 +259,7 @@ watch(
 onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', stopPlayback);
+    window.addEventListener('keydown', handleFlashcardKeydown);
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -239,6 +270,7 @@ onBeforeUnmount(() => {
   stopPlayback();
   if (typeof window !== 'undefined') {
     window.removeEventListener('pagehide', stopPlayback);
+    window.removeEventListener('keydown', handleFlashcardKeydown);
   }
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -413,7 +445,7 @@ onBeforeUnmount(() => {
           :aria-label="flipped ? '闪卡背面：点击翻回正面' : '闪卡正面：点击翻看答案'"
           @click="flipCard"
           @keydown.enter.prevent="flipCard"
-          @keydown.space.prevent="flipCard"
+          @keydown.space.stop.prevent="flipCard"
         >
           <template v-if="!flipped">
             <span class="vocab-face-tag">
@@ -483,6 +515,12 @@ onBeforeUnmount(() => {
             <ChevronRight :size="18" aria-hidden="true" />
           </button>
         </div>
+
+        <p class="vocab-shortcut-hint" aria-label="桌面键盘快捷键提示">
+          <span>桌面快捷键：<kbd>Space</kbd> 翻卡</span>
+          <span aria-hidden="true">·</span>
+          <span><kbd>←</kbd> / <kbd>→</kbd> 切换上下张</span>
+        </p>
 
         <div class="vocab-card-footer-actions">
           <button

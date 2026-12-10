@@ -25,8 +25,8 @@ import {
 const SAFE_KEY_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 describe('chinese reading library integrity', () => {
-  it('provides 18 graded stories (6 per grade, 2 per phase) with safe keys and preserves walking-tree', () => {
-    expect(CHINESE_STORIES).toHaveLength(18);
+  it('provides 24 graded stories (12 for grade 4 including 6 PEP classics, 6 each for grades 5 & 6) with safe keys and preserves legacy 18 ids', () => {
+    expect(CHINESE_STORIES).toHaveLength(24);
     const ids = new Set<string>();
     for (const story of CHINESE_STORIES) {
       expect(SAFE_KEY_RE.test(story.id)).toBe(true);
@@ -46,12 +46,40 @@ describe('chinese reading library integrity', () => {
       }
     }
     expect(ids.has('walking-tree')).toBe(true);
-    for (const grade of [4, 5, 6] as const) {
+
+    // 校验四年级新增 6 篇部编版同步精读的元数据与体裁
+    const pepExpected = [
+      { id: 'g4-pep-tide', phase: 1, genre: '写景', title: '观潮' },
+      { id: 'g4-pep-xuemei', phase: 2, genre: '古诗', title: '雪梅' },
+      { id: 'g4-pep-jingwei', phase: 2, genre: '小古文', title: '精卫填海' },
+      { id: 'g4-pep-wangrong', phase: 3, genre: '小古文', title: '王戎不取道旁李' },
+      { id: 'g4-pep-xugongdian', phase: 3, genre: '古诗', title: '宿新市徐公店' },
+      { id: 'g4-pep-nangying', phase: 3, genre: '小古文', title: '囊萤夜读' }
+    ] as const;
+    for (const expected of pepExpected) {
+      const found = CHINESE_STORIES.find((s) => s.id === expected.id);
+      expect(found).toBeDefined();
+      expect(found?.grade).toBe(4);
+      expect(found?.phase).toBe(expected.phase);
+      expect(found?.genre).toBe(expected.genre);
+      expect(found?.title).toBe(expected.title);
+    }
+
+    const g4List = getStoriesForGrade(4);
+    expect(g4List).toHaveLength(12);
+    expect(g4List.filter((s) => s.phase === 1)).toHaveLength(3);
+    expect(g4List.filter((s) => s.phase === 2)).toHaveLength(4);
+    expect(g4List.filter((s) => s.phase === 3)).toHaveLength(5);
+
+    for (const grade of [5, 6] as const) {
       const list = getStoriesForGrade(grade);
       expect(list).toHaveLength(6);
       expect(list.filter((s) => s.phase === 1)).toHaveLength(2);
       expect(list.filter((s) => s.phase === 2)).toHaveLength(2);
       expect(list.filter((s) => s.phase === 3)).toHaveLength(2);
+    }
+
+    for (const grade of [4, 5, 6] as const) {
       expect(CHINESE_GRADE_META[grade].focus.length).toBeGreaterThan(0);
       expect(CHINESE_GRADE_META[grade].phaseGoal.length).toBeGreaterThan(0);
     }
@@ -130,14 +158,22 @@ describe('chineseProgress pure engine', () => {
     const g4Ids = getStoriesForGrade(4).map((s) => s.id);
     expect(getRecommendedChineseStory(4, g4Ids).id).toBe('walking-tree');
 
-    const phases = computeChineseJourneyPhases(4, ['walking-tree', 'g4-rain-alley', 'g4-ants-bridge']);
+    const phases = computeChineseJourneyPhases(4, [
+      'walking-tree',
+      'g4-rain-alley',
+      'g4-pep-tide',
+      'g4-ants-bridge',
+      'g4-grandpa-clock'
+    ]);
     expect(phases[0]!.status).toBe('complete');
     expect(phases[0]!.progressPercent).toBe(100);
-    expect(phases[0]!.stories).toHaveLength(2);
+    expect(phases[0]!.stories).toHaveLength(3);
     expect(phases[1]!.status).toBe('active');
     expect(phases[1]!.progressPercent).toBe(50);
+    expect(phases[1]!.stories).toHaveLength(4);
     expect(phases[2]!.status).toBe('upcoming');
     expect(phases[2]!.progressPercent).toBe(0);
+    expect(phases[2]!.stories).toHaveLength(5);
 
     const phasesZero = computeChineseJourneyPhases(5, []);
     expect(phasesZero[0]!.status).toBe('active');
@@ -180,8 +216,8 @@ describe('chineseProgress pure engine', () => {
     expect(barsG5.every((b) => b.percent === 0)).toBe(true);
 
     const barsG4 = computeChineseSkillBars(4, grade4State);
-    expect(barsG4[0]!.percent).toBe(50);
-    expect(barsG4[2]!.percent).toBe(25);
+    expect(barsG4[0]!.percent).toBe(33);
+    expect(barsG4[2]!.percent).toBe(21);
   });
 
   it('safely splits paragraph by evidenceQuote without losing characters', () => {
@@ -201,7 +237,7 @@ describe('chineseProgress pure engine', () => {
 
   it('builds poem recite cloze segments masking odd lines without losing trailing punctuation', () => {
     const poems = CHINESE_STORIES.filter((s) => s.genre === '古诗');
-    expect(poems).toHaveLength(3);
+    expect(poems).toHaveLength(5);
 
     const punctSet = new Set(['，', '。', '？', '！', '；', '：', '“', '”']);
     for (const poem of poems) {
@@ -232,7 +268,7 @@ describe('chineseProgress pure engine', () => {
 
   it('builds classical Chinese recite cloze segments keeping all punctuation unmasked and keys unique', () => {
     const classicals = CHINESE_STORIES.filter((s) => s.genre === '小古文');
-    expect(classicals).toHaveLength(3);
+    expect(classicals).toHaveLength(6);
 
     const punctRe = /[，。？！；：“”]/;
     for (const story of classicals) {
@@ -313,11 +349,11 @@ describe('chineseProgress pure engine', () => {
     }
   });
 
-  it('builds polyphone-safe ruby segments for all 6 poems and classical texts without losing text', () => {
+  it('builds polyphone-safe ruby segments for all 11 poems and classical texts without losing text', () => {
     const annotatedStories = CHINESE_STORIES.filter(
       (s) => s.genre === '古诗' || s.genre === '小古文'
     );
-    expect(annotatedStories).toHaveLength(6);
+    expect(annotatedStories).toHaveLength(11);
 
     for (const story of annotatedStories) {
       expect(story.rubyGloss && Object.keys(story.rubyGloss).length).toBeGreaterThanOrEqual(3);
@@ -336,6 +372,15 @@ describe('chineseProgress pure engine', () => {
     const p1 = buildRubySegments(shoe.paragraphs[1]!, shoe.rubyGloss);
     expect(p0.find((s) => s.text === '自度')?.ruby).toBe('zì duó');
     expect(p1.find((s) => s.text === '持度')?.ruby).toBe('chí dù');
+
+    // 校验部编版四年级新增篇目关键多音字与生字注音
+    const xuemei = CHINESE_STORIES.find((s) => s.id === 'g4-pep-xuemei')!;
+    const xuemeiP0 = buildRubySegments(xuemei.paragraphs[0]!, xuemei.rubyGloss);
+    expect(xuemeiP0.find((s) => s.text === '降')?.ruby).toBe('xiáng');
+
+    const nangying = CHINESE_STORIES.find((s) => s.id === 'g4-pep-nangying')!;
+    const nangyingP1 = buildRubySegments(nangying.paragraphs[1]!, nangying.rubyGloss);
+    expect(nangyingP1.find((s) => s.text === '盛')?.ruby).toBe('chéng');
   });
 
   it('matches golden sentences by keyword across title, body, tip, and imitation sample', () => {
