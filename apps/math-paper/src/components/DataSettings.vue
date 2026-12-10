@@ -174,7 +174,7 @@ async function exportData() {
       </ul>
     </details>
     <p v-else-if="auth.children.length" class="small">
-      仅家庭创建者可删除孩子档案；如需管理家庭成员或邀请，请前往学习机「家庭与账号中心」。
+      仅家庭创建者可删除孩子档案；如需管理家庭成员或邀请，请前往羊驼学习机「家庭与账号中心」。
     </p>
   </section>
 </template>

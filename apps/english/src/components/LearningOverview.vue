@@ -51,7 +51,7 @@ async function answer(){const item=current.value;const id=account.child.value?.i
     <p>{{ error }}</p>
     <div class="star-error-actions">
       <button type="button" class="button" @click="load">重试</button>
-      <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面"><Home :size="18" aria-hidden="true" /><span>星星桌面</span></a>
+      <a class="star-home-btn" href="/?tab=english" aria-label="回到羊驼桌面"><Home :size="18" aria-hidden="true" /><span>羊驼桌面</span></a>
     </div>
   </div>
   <template v-if="data">

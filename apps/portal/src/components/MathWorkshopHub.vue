@@ -230,7 +230,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
         <button
           type="button"
           class="star-home-btn is-compact-icon"
-          aria-label="回到星星桌面"
+          aria-label="回到羊驼桌面"
           @click="emit('backHome')"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -238,7 +238,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
             <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
             <path d="M9.5 21v-6.5h5V21" />
           </svg>
-          <span class="star-home-label">星星桌面</span>
+          <span class="star-home-label">羊驼桌面</span>
         </button>
 
         <div class="os2-avatar-circle" aria-hidden="true">👧</div>

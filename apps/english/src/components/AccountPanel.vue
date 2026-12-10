@@ -28,7 +28,7 @@ async function handleLogout() {
 <template>
   <section class="account-area">
     <div v-if="!account.ready.value || account.loading.value" class="panel async-view-skeleton" role="status" aria-live="polite">
-      <span class="star-sr-only">正在同步星屿家庭账号…</span>
+      <span class="star-sr-only">正在同步羊驼学习机家庭账号…</span>
       <div class="star-skeleton async-skeleton-title" />
       <div class="star-skeleton async-skeleton-line" />
     </div>
@@ -37,7 +37,7 @@ async function handleLogout() {
       <p>{{ error || account.serviceError.value }}</p>
       <div class="star-error-actions">
         <button type="button" class="button" :disabled="account.loading.value" @click="account.refresh().catch(() => {})">重试</button>
-        <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面"><Home :size="18" aria-hidden="true" /><span>星星桌面</span></a>
+        <a class="star-home-btn" href="/?tab=english" aria-label="回到羊驼桌面"><Home :size="18" aria-hidden="true" /><span>羊驼桌面</span></a>
       </div>
     </div>
 
@@ -75,8 +75,8 @@ async function handleLogout() {
 
         <div v-else class="star-empty-state">
           <Users :size="44" class="star-empty-icon" aria-hidden="true" />
-          <p>当前家庭还没有孩子档案，前往星星桌面的「家庭与账号中心」添加后就能开始记录啦。</p>
-          <a class="button" href="/">前往星星桌面添加孩子</a>
+          <p>当前家庭还没有孩子档案，前往羊驼学习机「家庭与账号中心」添加后就能开始记录啦。</p>
+          <a class="button" href="/">前往羊驼学习机添加孩子</a>
         </div>
 
         <div class="account-actions">
@@ -88,7 +88,7 @@ async function handleLogout() {
             继续 {{ account.child.value.name }} 的英语学习
           </button>
           <a class="button secondary" href="/">
-            前往学习机「家庭与账号中心」管理成员与孩子 →
+            前往羊驼学习机「家庭与账号中心」管理成员与孩子 →
           </a>
         </div>
       </section>

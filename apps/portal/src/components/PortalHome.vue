@@ -318,7 +318,7 @@ function getStarsLit(done: number, total: number): number {
 <template>
   <div class="os-home-screen">
     <!-- 参考图 1 顶部：悬浮 3D 伴学小星宝 + 每日暖心气泡 + 年级/音效/护眼/头像 -->
-    <header class="os1-header" aria-label="学习机桌面顶部栏">
+    <header class="os1-header" aria-label="羊驼学习机桌面顶部栏">
       <div class="os1-buddy-row">
         <button
           type="button"
@@ -336,6 +336,7 @@ function getStarsLit(done: number, total: number): number {
           :aria-expanded="quoteExpanded"
           @click="toggleQuoteBubble"
         >
+          <span class="os1-brand-title">羊驼学习机</span>
           <span class="os1-speech-text">{{ activeQuote }}</span>
         </button>
       </div>

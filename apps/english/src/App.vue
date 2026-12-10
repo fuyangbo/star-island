@@ -765,10 +765,10 @@ onBeforeUnmount(() => {
         <a
           class="star-home-btn is-compact-icon"
           href="/?tab=english"
-          aria-label="回到星星桌面"
+          aria-label="回到羊驼桌面"
         >
           <Home :size="18" aria-hidden="true" />
-          <span class="star-home-label">星星桌面</span>
+          <span class="star-home-label">羊驼桌面</span>
         </a>
       </div>
       <div class="os-header-center">
@@ -916,9 +916,9 @@ onBeforeUnmount(() => {
           >
             {{ account.loading.value ? '正在重试…' : '重试' }}
           </button>
-          <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面">
+          <a class="star-home-btn" href="/?tab=english" aria-label="回到羊驼桌面">
             <Home :size="18" aria-hidden="true" />
-            <span>星星桌面</span>
+            <span>羊驼桌面</span>
           </a>
         </div>
       </section>
@@ -1288,13 +1288,13 @@ onBeforeUnmount(() => {
         <p>{{ storageError }}</p>
         <div class="star-error-actions">
           <button type="button" class="button" @click="refreshState(false)">重试</button>
-          <a class="star-home-btn" href="/?tab=english" aria-label="回到星星桌面">
+          <a class="star-home-btn" href="/?tab=english" aria-label="回到羊驼桌面">
             <Home :size="18" aria-hidden="true" />
-            <span>星星桌面</span>
+            <span>羊驼桌面</span>
           </a>
         </div>
       </div>
-      <footer class="app-footer">家庭学习记录由服务器保存 · 与星屿学习机全科同步</footer>
+      <footer class="app-footer">家庭学习记录由服务器保存 · 与羊驼学习机全科同步</footer>
     </main>
 
     <nav v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review'" class="mobile-nav" aria-label="手机主导航">

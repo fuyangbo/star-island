@@ -55,7 +55,7 @@ describe('English v5 UX upgrade: navigation, a11y, read-size, StarMoment, and CS
     }
   });
 
-  it('renders unified 星星桌面 home button, standardized 护眼 toggle, 英语星 fallback badge, and skeleton loading in App.vue', async () => {
+  it('renders unified 羊驼桌面 home button, standardized 护眼 toggle, 英语星 fallback badge, and skeleton loading in App.vue', async () => {
     (globalThis as { window?: unknown }).window = {
       location: { hash: '#/today', pathname: '/english/', search: '' },
       addEventListener: () => {},
@@ -67,8 +67,8 @@ describe('English v5 UX upgrade: navigation, a11y, read-size, StarMoment, and CS
     account.ready.value = false;
     const loadingHtml = await renderToString(createSSRApp({ render: () => h(App) }));
     expect(loadingHtml).toContain('class="star-home-btn is-compact-icon"');
-    expect(loadingHtml).toContain('aria-label="回到星星桌面"');
-    expect(loadingHtml).toContain('星星桌面');
+    expect(loadingHtml).toContain('aria-label="回到羊驼桌面"');
+    expect(loadingHtml).toContain('羊驼桌面');
     expect(loadingHtml).not.toContain('返回成长岛');
     expect(loadingHtml).toContain('data-star-badge');
     expect(loadingHtml).toContain('英语星');
@@ -83,7 +83,7 @@ describe('English v5 UX upgrade: navigation, a11y, read-size, StarMoment, and CS
     expect(errorHtml).toContain('star-error-state');
     expect(errorHtml).toContain('网络打了个盹');
     expect(errorHtml).toContain('重试');
-    expect(errorHtml).toContain('星星桌面');
+    expect(errorHtml).toContain('羊驼桌面');
   });
 
   it('syncs cross-app read-size preference via star-os:read-size and updates --star-read-size', () => {

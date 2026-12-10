@@ -173,7 +173,7 @@ watch(
         重试
       </button>
       <a href="/?tab=math" class="star-home-btn">
-        <span class="star-home-label">星星桌面</span>
+        <span class="star-home-label">羊驼桌面</span>
       </a>
     </div>
   </section>
@@ -289,7 +289,7 @@ watch(
     </p>
     <div class="actions">
       <a v-if="isChildMode" href="/?tab=math" class="primary-link">
-        回到星星桌面
+        回到羊驼桌面
       </a>
       <template v-else>
         <RouterLink to="/mistakes" class="secondary-link">查看错题库</RouterLink>
@@ -340,12 +340,12 @@ watch(
     <p>
       {{
         isChildMode
-          ? '没有待复习的到期错题，可以回到星星桌面选下一项有趣的任务。'
+          ? '没有待复习的到期错题，可以回到羊驼桌面选下一项有趣的任务。'
           : '今天没有到期题。确认错题后，会自动建立复习安排。'
       }}
     </p>
     <a v-if="isChildMode" href="/?tab=math" class="primary-link">
-      回到星星桌面
+      回到羊驼桌面
     </a>
     <RouterLink v-else to="/mistakes" class="primary-link">
       前往错题库

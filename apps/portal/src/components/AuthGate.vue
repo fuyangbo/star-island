@@ -150,7 +150,7 @@ async function submitAuthedInviteAccept() {
       <div class="auth-brand-chip">
         <TabletIcons name="ai-buddy" :size="44" />
         <div>
-          <strong>星屿学习机</strong>
+          <strong>羊驼学习机</strong>
           <small>star.7niao.top · 全科成长桌面</small>
         </div>
       </div>
@@ -209,7 +209,7 @@ async function submitAuthedInviteAccept() {
             <strong>邀请链接暂时打不开</strong>
             <p>{{ inviteError }}</p>
             <button type="button" class="btn btn-soft" @click="emit('cancelInvite')">
-              {{ authenticated ? '回到星星桌面' : '返回普通登录' }}
+              {{ authenticated ? '回到羊驼桌面' : '返回普通登录' }}
             </button>
           </div>
 
@@ -229,7 +229,7 @@ async function submitAuthedInviteAccept() {
                   {{ busy ? '正在加入…' : `确认加入「${invitePreview.familyName}」` }}
                 </button>
                 <button type="button" class="btn btn-soft" :disabled="busy" @click="emit('cancelInvite')">
-                  返回学习机桌面
+                  返回羊驼桌面
                 </button>
               </div>
             </div>
@@ -403,7 +403,7 @@ async function submitAuthedInviteAccept() {
         <!-- 标准家庭家长统一登录模式 -->
         <template v-else>
           <div class="auth-card-head">
-            <h2 id="auth-card-title">家长登录学习机</h2>
+            <h2 id="auth-card-title">家长登录羊驼学习机</h2>
             <p>使用家庭家长邮箱与密码登录，全科免二次验证。</p>
             <span v-if="nextHintLabel" class="auth-next-chip">
               登录后将直达：{{ nextHintLabel }}

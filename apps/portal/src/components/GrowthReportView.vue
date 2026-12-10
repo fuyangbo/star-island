@@ -210,7 +210,7 @@ function printKeepsake() {
         <button
           type="button"
           class="star-home-btn is-compact-icon"
-          aria-label="回到星星桌面"
+          aria-label="回到羊驼桌面"
           @click="emit('backHome')"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -218,7 +218,7 @@ function printKeepsake() {
             <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
             <path d="M9.5 21v-6.5h5V21" />
           </svg>
-          <span class="star-home-label">星星桌面</span>
+          <span class="star-home-label">羊驼桌面</span>
         </button>
         <div class="os2-avatar-circle" aria-hidden="true">📊</div>
         <div class="os2-course-pill static">
@@ -544,7 +544,7 @@ function printKeepsake() {
         <header class="keepsake-head">
           <span class="keepsake-medal">{{ weekly.badge.emoji }}</span>
           <div>
-            <p class="keepsake-kicker">星星成长岛 · 本周成长纪念卡</p>
+            <p class="keepsake-kicker">羊驼学习机 · 本周成长纪念卡</p>
             <h1 class="keepsake-title">{{ state.childName }}的 {{ weekRangeLabel }} 小勋章</h1>
             <p class="keepsake-badge-line">{{ weekly.badge.title }}：{{ weekly.badge.story }}</p>
           </div>

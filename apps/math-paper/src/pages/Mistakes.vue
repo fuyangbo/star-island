@@ -111,7 +111,7 @@ onMounted(() => {
         重试
       </button>
       <a href="/?tab=math" class="star-home-btn">
-        <span class="star-home-label">星星桌面</span>
+        <span class="star-home-label">羊驼桌面</span>
       </a>
     </div>
   </section>

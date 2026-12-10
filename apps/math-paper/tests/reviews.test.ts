@@ -657,7 +657,7 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
 
     expect(childHtml).toContain('is-child-focus');
     expect(childHtml).toContain('star-home-btn is-compact-icon');
-    expect(childHtml).toContain('星星桌面');
+    expect(childHtml).toContain('羊驼桌面');
     expect(childHtml).toContain('今天的错题挑战');
     expect(childHtml).toContain('data-star-badge');
     expect(childHtml).toContain('>42<');
@@ -692,7 +692,7 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
     expect(parentHtml).toContain('class="bottom-nav"');
     expect(parentHtml).toContain('退出登录');
     expect(parentHtml).not.toContain('os-portal-back');
-    // 全应用仅保留顶栏一处星星桌面回家按钮
+    // 全应用仅保留顶栏一处羊驼桌面回家按钮
     expect(parentHtml.match(/class="star-home-btn/g)?.length).toBe(1);
 
     // 3. 切娃失败时清空上一个孩子的旧星数，绝不跨孩污染

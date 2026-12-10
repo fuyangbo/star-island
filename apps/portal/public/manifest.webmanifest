@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "星星成长岛 · 亲子互动学习总站",
-  "short_name": "星星成长岛",
-  "description": "面向小学四至六年级的 iPad 亲子学习总岛：语文、英语与奇思数学思维工坊",
+  "name": "羊驼学习机",
+  "short_name": "羊驼学习机",
+  "description": "羊驼学习机：语文精读、人教版数学同步与英语听读乐园",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

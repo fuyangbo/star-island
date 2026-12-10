@@ -313,7 +313,7 @@ async function logout() {
           <a
             class="star-home-btn is-compact-icon"
             href="/?tab=math"
-            aria-label="回到星星桌面"
+            aria-label="回到羊驼桌面"
           >
             <svg
               viewBox="0 0 24 24"
@@ -329,7 +329,7 @@ async function logout() {
                 d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5"
               />
             </svg>
-            <span class="star-home-label">星星桌面</span>
+            <span class="star-home-label">羊驼桌面</span>
           </a>
           <template v-if="isChildFocusMode">
             <span class="child-focus-title">今天的错题挑战</span>

@@ -1458,7 +1458,7 @@ async function handleResyncFromCloud() {
       </div>
       <div class="star-skeleton boot-skeleton-bar" aria-hidden="true"></div>
       <div class="star-skeleton boot-skeleton-sub" aria-hidden="true"></div>
-      <p>正在打开星星桌面…</p>
+      <p>正在打开羊驼学习机…</p>
     </div>
   </div>
 
@@ -1584,13 +1584,13 @@ async function handleResyncFromCloud() {
     >
       <div v-if="curriculumLoadFailed" class="star-error-state" role="alert">
         <strong>网络打了个盹，同步关卡暂时没打开</strong>
-        <p>可以再试一次，或先回星星桌面看看其他内容。</p>
+        <p>可以再试一次，或先回羊驼桌面看看其他内容。</p>
         <div class="os1-inline-actions">
           <button type="button" class="btn btn-sky" @click="ensureFullCurriculumLoaded">
             重试
           </button>
           <button type="button" class="star-home-btn" @click="navigatePortal({ name: 'portal' })">
-            星星桌面
+            羊驼桌面
           </button>
         </div>
       </div>
@@ -1668,13 +1668,13 @@ async function handleResyncFromCloud() {
     >
       <div v-if="levelsLoadFailed" class="star-error-state" role="alert">
         <strong>网络打了个盹，关卡暂时没打开</strong>
-        <p>可以再试一次，或先回星星桌面看看其他内容。</p>
+        <p>可以再试一次，或先回羊驼桌面看看其他内容。</p>
         <div class="os1-inline-actions">
           <button type="button" class="btn btn-sky" @click="ensureFullLevelsLoaded">
             重试
           </button>
           <button type="button" class="star-home-btn" @click="navigatePortal({ name: 'portal' })">
-            星星桌面
+            羊驼桌面
           </button>
         </div>
       </div>

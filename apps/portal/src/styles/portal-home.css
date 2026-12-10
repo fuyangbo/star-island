@@ -39,14 +39,29 @@
   flex: 1;
   max-width: 660px;
   min-height: 52px;
-  padding: 11px 22px;
+  padding: 9px 20px;
   border-radius: 18px;
   background: linear-gradient(90deg, rgba(227, 250, 255, 0.94) 0%, rgba(243, 250, 255, 0.94) 100%);
   border: 1.5px solid rgba(255, 255, 255, 0.96);
   box-shadow: 0 8px 22px rgba(98, 146, 224, 0.14);
   text-align: left;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+}
+
+.os1-brand-title {
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: var(--star-brand-700, #3f4fd6);
+  line-height: 1.25;
+}
+
+body.eye-care .os1-brand-title {
+  color: #7c5821;
 }
 
 body.eye-care .os1-speech-pill {

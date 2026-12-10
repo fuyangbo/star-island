@@ -480,7 +480,7 @@ try {
   await page.getByText('✅ 已点亮').waitFor({ state: 'visible' });
   await cloudPutPromise;
 
-  await page.getByRole('button', { name: '回到星星桌面' }).click();
+  await page.getByRole('button', { name: '回到羊驼桌面' }).click();
   await page.locator('.os1-rail-item', { hasText: 'AI智学' }).click();
   await page.locator('.os1-progress-pill', { hasText: /已点亮 1\// }).waitFor({ state: 'visible' });
   await page.getByText(/本年级已读 1\//).waitFor({ state: 'visible' });
@@ -554,7 +554,7 @@ try {
   await page.getByRole('button', { name: /5克/ }).click();
   await page.getByRole('button', { name: /1克/ }).click();
   await page.getByText('✅ 已点亮').waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: '回到星星桌面' }).click();
+  await page.getByRole('button', { name: '回到羊驼桌面' }).click();
 
   const dirtyBeforeRecovery = await page.evaluate(() =>
     localStorage.getItem('star-os:dirty-sync'),
