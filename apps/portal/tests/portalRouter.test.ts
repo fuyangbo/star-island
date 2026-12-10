@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildPortalHistoryUrl,
+  findGradeForWorkshopLevel,
+  isSamePortalLocation,
+  parsePortalLocationFromHash,
+  serializePortalLocationToHash,
+  type PortalLocation
+} from '../src/utils/portalRouter';
+
+describe('portalRouter hash history sync', () => {
+  it('parses all portal views and round-trips cleanly', () => {
+    const cases: Array<{ hash: string; expected: PortalLocation }> = [
+      { hash: '#/', expected: { route: { name: 'portal' }, tab: 'ai' } },
+      { hash: '#/tab/chinese', expected: { route: { name: 'portal' }, tab: 'chinese' } },
+      { hash: '#/tab/math', expected: { route: { name: 'portal' }, tab: 'math' } },
+      { hash: '#/tab/english', expected: { route: { name: 'portal' }, tab: 'english' } },
+      { hash: '#/tab/report', expected: { route: { name: 'portal' }, tab: 'report' } },
+      { hash: '#/math', expected: { route: { name: 'math-hub' }, tab: 'math' } },
+      { hash: '#/math/teacher', expected: { route: { name: 'teacher' }, tab: 'math' } },
+      {
+        hash: '#/math/balance/bal-g4-8',
+        expected: { route: { name: 'balance', levelId: 'bal-g4-8' }, tab: 'math' }
+      },
+      {
+        hash: '#/math/potion/pot-g5-2',
+        expected: { route: { name: 'potion', levelId: 'pot-g5-2' }, tab: 'math' }
+      },
+      {
+        hash: '#/math/geometry/geo-g6-1',
+        expected: { route: { name: 'geometry', levelId: 'geo-g6-1' }, tab: 'math' }
+      },
+      {
+        hash: '#/math/logic/log-g4-3',
+        expected: { route: { name: 'logic', levelId: 'log-g4-3' }, tab: 'math' }
+      },
+      { hash: '#/report', expected: { route: { name: 'report' }, tab: 'report' } }
+    ];
+
+    for (const item of cases) {
+      const parsed = parsePortalLocationFromHash(item.hash, 'ai');
+      expect(parsed).toEqual(item.expected);
+      expect(serializePortalLocationToHash(item.expected)).toBe(item.hash);
+    }
+  });
+
+  it('preserves invite hash without hijacking it as a regular route', () => {
+    expect(parsePortalLocationFromHash('#/invite?token=abc123', 'ai')).toBeNull();
+    expect(parsePortalLocationFromHash('#/INVITE?token=xyz', 'math')).toBeNull();
+  });
+
+  it('uses fallbackTab when hash is empty or root, and falls back safely on unknown hashes', () => {
+    expect(parsePortalLocationFromHash('', 'english')).toEqual({
+      route: { name: 'portal' },
+      tab: 'english'
+    });
+    expect(parsePortalLocationFromHash('#/', 'chinese')).toEqual({
+      route: { name: 'portal' },
+      tab: 'chinese'
+    });
+    expect(parsePortalLocationFromHash('#/unknown/path', 'ai')).toEqual({
+      route: { name: 'portal' },
+      tab: 'ai'
+    });
+    expect(parsePortalLocationFromHash('#/math/balance', 'ai')).toEqual({
+      route: { name: 'math-hub' },
+      tab: 'math'
+    });
+  });
+
+  it('strips stale tab query param while keeping other params when building history URLs', () => {
+    const loc: PortalLocation = {
+      route: { name: 'balance', levelId: 'bal-g4-8' },
+      tab: 'math'
+    };
+
+    expect(buildPortalHistoryUrl('/', '?tab=english', loc, { dropTabQuery: true })).toBe(
+      '/#/math/balance/bal-g4-8'
+    );
+    expect(
+      buildPortalHistoryUrl('/', '?tab=english&next=%2Fmath-paper%2F', loc, {
+        dropTabQuery: true
+      })
+    ).toBe('/?next=%2Fmath-paper%2F#/math/balance/bal-g4-8');
+    expect(buildPortalHistoryUrl('/', '?tab=english', { route: { name: 'portal' }, tab: 'english' })).toBe(
+      '/?tab=english#/tab/english'
+    );
+  });
+
+  it('compares locations accurately and resolves workshop level grades', () => {
+    expect(
+      isSamePortalLocation(
+        { route: { name: 'balance', levelId: 'bal-g4-8' }, tab: 'math' },
+        { route: { name: 'balance', levelId: 'bal-g4-8' }, tab: 'ai' }
+      )
+    ).toBe(true);
+    expect(
+      isSamePortalLocation(
+        { route: { name: 'balance', levelId: 'bal-g4-7' }, tab: 'math' },
+        { route: { name: 'balance', levelId: 'bal-g4-8' }, tab: 'math' }
+      )
+    ).toBe(false);
+    expect(
+      isSamePortalLocation(
+        { route: { name: 'portal' }, tab: 'math' },
+        { route: { name: 'portal' }, tab: 'english' }
+      )
+    ).toBe(false);
+
+    expect(findGradeForWorkshopLevel('balance', 'bal-g4-8')).toBe(4);
+    expect(findGradeForWorkshopLevel('balance', 'bal-g5-1')).toBe(5);
+    expect(findGradeForWorkshopLevel('potion', 'pot-g6-1')).toBe(6);
+    expect(findGradeForWorkshopLevel('logic', 'non-existent')).toBeNull();
+  });
+});

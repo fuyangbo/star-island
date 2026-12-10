@@ -89,29 +89,53 @@ import {
   subscribeEyeCareSync,
   writeSharedEyeCare
 } from './utils/eyeCareSync';
+import {
+  buildPortalHistoryUrl,
+  findGradeForWorkshopLevel,
+  isSamePortalLocation,
+  parsePortalLocationFromHash,
+  type PortalLocation,
+  type PortalViewRoute
+} from './utils/portalRouter';
 
-type ViewRoute =
-  | { name: 'portal' }
-  | { name: 'math-hub' }
-  | { name: 'report' }
-  | { name: 'balance'; levelId: string }
-  | { name: 'potion'; levelId: string }
-  | { name: 'geometry'; levelId: string }
-  | { name: 'logic'; levelId: string }
-  | { name: 'teacher' };
+type ViewRoute = PortalViewRoute;
 
 const state = ref<StarIslandState>(loadStateFromBrowser());
 const activeGrade = ref<GradeLevel>(state.value.currentGrade);
-const route = ref<ViewRoute>({ name: 'portal' });
 
 const initialEntry =
   typeof window !== 'undefined'
     ? resolveEntryAction(window.location.search, window.location.hash)
     : {};
 
-const desktopTab = ref<DesktopRailTab>(initialEntry.initialTab ?? 'ai');
+const initialLocation: PortalLocation =
+  (typeof window !== 'undefined'
+    ? parsePortalLocationFromHash(window.location.hash, initialEntry.initialTab ?? 'ai')
+    : null) ?? {
+    route: { name: 'portal' },
+    tab: initialEntry.initialTab ?? 'ai'
+  };
+
+const route = ref<ViewRoute>(initialLocation.route);
+const desktopTab = ref<DesktopRailTab>(initialLocation.tab);
 const inviteToken = ref<string>(initialEntry.inviteToken ?? '');
 const pendingNextPath = ref<string | null>(initialEntry.nextPath ?? null);
+
+function alignGradeForRoute(nextRoute: ViewRoute) {
+  if (
+    nextRoute.name === 'balance' ||
+    nextRoute.name === 'potion' ||
+    nextRoute.name === 'geometry' ||
+    nextRoute.name === 'logic'
+  ) {
+    const levelGrade = findGradeForWorkshopLevel(nextRoute.name, nextRoute.levelId);
+    if (levelGrade) {
+      activeGrade.value = levelGrade;
+    }
+  }
+}
+
+alignGradeForRoute(initialLocation.route);
 
 const bootState = ref<'loading' | BootMode>('loading');
 const offlineNoCache = ref(false);
@@ -154,6 +178,7 @@ function applyLocalStateSilently(
   suppressNextCloudSync = true;
   state.value = nextState;
   activeGrade.value = nextState.currentGrade;
+  alignGradeForRoute(route.value);
   if (options.persistToBrowser !== false) {
     saveStateToBrowser(nextState);
   }
@@ -187,15 +212,83 @@ function showOfflineNotice(msg: string) {
   }, 4200);
 }
 
-function handleHashChange() {
+function commitPortalHistory(
+  nextLoc: PortalLocation,
+  options: { replace?: boolean; dropTabQuery?: boolean } = {}
+) {
+  if (typeof window === 'undefined' || !window.history) return;
+  if (inviteToken.value || parseInviteTokenFromHash(window.location.hash)) return;
+  const targetUrl = buildPortalHistoryUrl(
+    window.location.pathname,
+    window.location.search,
+    nextLoc,
+    { dropTabQuery: options.dropTabQuery }
+  );
+  const currentUrl = window.location.pathname + window.location.search + window.location.hash;
+  if (targetUrl === currentUrl) return;
+  if (options.replace) {
+    window.history.replaceState(null, '', targetUrl);
+  } else {
+    window.history.pushState(null, '', targetUrl);
+  }
+}
+
+function navigatePortal(
+  nextRoute: ViewRoute,
+  options: { tab?: DesktopRailTab; replace?: boolean } = {}
+) {
+  const prevLoc: PortalLocation = { route: route.value, tab: desktopTab.value };
+  const nextTab = options.tab ?? desktopTab.value;
+  const nextLoc: PortalLocation = { route: nextRoute, tab: nextTab };
+  const routeChanged = prevLoc.route.name !== nextLoc.route.name;
+
+  route.value = nextRoute;
+  desktopTab.value = nextTab;
+  alignGradeForRoute(nextRoute);
+
+  if (!isSamePortalLocation(prevLoc, nextLoc) || options.replace) {
+    commitPortalHistory(nextLoc, {
+      replace: options.replace,
+      dropTabQuery: true
+    });
+  }
+
+  if (routeChanged && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+}
+
+function handleDesktopTabChange(nextTab: DesktopRailTab) {
+  if (route.value.name === 'portal' && desktopTab.value === nextTab) return;
+  navigatePortal({ name: 'portal' }, { tab: nextTab });
+}
+
+function syncLocationFromBrowser() {
   if (typeof window === 'undefined') return;
-  inviteToken.value = parseInviteTokenFromHash(window.location.hash);
+  const nextInvite = parseInviteTokenFromHash(window.location.hash);
+  inviteToken.value = nextInvite;
+  if (nextInvite) return;
+
+  const entry = resolveEntryAction(window.location.search, window.location.hash);
+  const parsed = parsePortalLocationFromHash(window.location.hash, entry.initialTab ?? 'ai');
+  if (!parsed) return;
+  route.value = parsed.route;
+  desktopTab.value = parsed.tab;
+  alignGradeForRoute(parsed.route);
 }
 
 function clearInviteHash() {
+  const hadInvite =
+    Boolean(inviteToken.value) ||
+    Boolean(typeof window !== 'undefined' && parseInviteTokenFromHash(window.location.hash));
   inviteToken.value = '';
-  if (typeof window !== 'undefined' && window.history?.replaceState) {
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  if (hadInvite && typeof window !== 'undefined' && window.history?.replaceState) {
+    const targetUrl = buildPortalHistoryUrl(
+      window.location.pathname,
+      window.location.search,
+      { route: route.value, tab: desktopTab.value }
+    );
+    window.history.replaceState(null, '', targetUrl);
   }
 }
 
@@ -693,7 +786,7 @@ async function handleLogout() {
   dirtySyncFlag.value = false;
   syncedMutationVersion = mutationVersion;
   offlineNoCache.value = false;
-  route.value = { name: 'portal' };
+  navigatePortal({ name: 'portal' }, { tab: 'ai', replace: true });
   const fresh = createDefaultState();
   fresh.eyeCareMode = state.value.eyeCareMode;
   applyLocalStateSilently(fresh, { persistToBrowser: false });
@@ -788,7 +881,14 @@ function handleSharedEyeCareChange(enabled: boolean) {
 
 onMounted(() => {
   if (typeof window !== 'undefined') {
-    window.addEventListener('hashchange', handleHashChange);
+    if (!inviteToken.value && !pendingNextPath.value && !window.location.hash) {
+      commitPortalHistory(
+        { route: route.value, tab: desktopTab.value },
+        { replace: true, dropTabQuery: false }
+      );
+    }
+    window.addEventListener('hashchange', syncLocationFromBrowser);
+    window.addEventListener('popstate', syncLocationFromBrowser);
     window.addEventListener('pageshow', handlePageShow);
     window.addEventListener('storage', handleStorageChange);
   }
@@ -803,7 +903,8 @@ onBeforeUnmount(() => {
   unsubscribeEyeCareSync?.();
   unsubscribeEyeCareSync = null;
   if (typeof window !== 'undefined') {
-    window.removeEventListener('hashchange', handleHashChange);
+    window.removeEventListener('hashchange', syncLocationFromBrowser);
+    window.removeEventListener('popstate', syncLocationFromBrowser);
     window.removeEventListener('pageshow', handlePageShow);
     window.removeEventListener('storage', handleStorageChange);
   }
@@ -987,28 +1088,28 @@ function openQuickBalance() {
   const next =
     activeBalanceLevels.value.find((l) => !state.value.completedLevels[l.id]) ??
     activeBalanceLevels.value[0];
-  if (next) route.value = { name: 'balance', levelId: next.id };
+  if (next) navigatePortal({ name: 'balance', levelId: next.id });
 }
 
 function openQuickPotion() {
   const next =
     activePotionLevels.value.find((l) => !state.value.completedLevels[l.id]) ??
     activePotionLevels.value[0];
-  if (next) route.value = { name: 'potion', levelId: next.id };
+  if (next) navigatePortal({ name: 'potion', levelId: next.id });
 }
 
 function openQuickGeometry() {
   const next =
     activeGeometryLevels.value.find((l) => !state.value.completedLevels[l.id]) ??
     activeGeometryLevels.value[0];
-  if (next) route.value = { name: 'geometry', levelId: next.id };
+  if (next) navigatePortal({ name: 'geometry', levelId: next.id });
 }
 
 function openQuickLogic() {
   const next =
     activeLogicLevels.value.find((l) => !state.value.completedLevels[l.id]) ??
     activeLogicLevels.value[0];
-  if (next) route.value = { name: 'logic', levelId: next.id };
+  if (next) navigatePortal({ name: 'logic', levelId: next.id });
 }
 
 function handleSelectGrade(nextGrade: GradeLevel) {
@@ -1021,24 +1122,23 @@ function handleSelectGrade(nextGrade: GradeLevel) {
 function openMathLevelDirect(workshop: WorkshopId, levelId: string) {
   switch (workshop) {
     case 'balance':
-      route.value = { name: 'balance', levelId };
+      navigatePortal({ name: 'balance', levelId });
       break;
     case 'potion':
-      route.value = { name: 'potion', levelId };
+      navigatePortal({ name: 'potion', levelId });
       break;
     case 'geometry':
-      route.value = { name: 'geometry', levelId };
+      navigatePortal({ name: 'geometry', levelId });
       break;
     case 'logic':
-      route.value = { name: 'logic', levelId };
+      navigatePortal({ name: 'logic', levelId });
       break;
   }
 }
 
 function openGradeChineseFromReport(grade: GradeLevel) {
   handleSelectGrade(grade);
-  desktopTab.value = 'chinese';
-  route.value = { name: 'portal' };
+  navigatePortal({ name: 'portal' }, { tab: 'chinese' });
 }
 
 function handleToggleEyeCare() {
@@ -1086,12 +1186,10 @@ function maybeCelebrateDayComplete(
         streakDays: activity.currentStreak,
         message: '语文精读和数学思维今天都一步一步完成啦，坚持的节奏真稳！',
         onAgain: () => {
-          route.value = { name: 'portal' };
-          desktopTab.value = 'ai';
+          navigatePortal({ name: 'portal' }, { tab: 'ai' });
         },
         onShowParent: () => {
-          route.value = { name: 'portal' };
-          desktopTab.value = 'report';
+          navigatePortal({ name: 'portal' }, { tab: 'report' });
         }
       });
     }, 980);
@@ -1107,22 +1205,38 @@ function handleCompleteLevel(levelId: string, stars: number) {
 
 function handleNextBalance() {
   const next = activeBalanceLevels.value[currentBalanceIndex.value + 1];
-  route.value = next ? { name: 'balance', levelId: next.id } : { name: 'math-hub' };
+  if (next) {
+    navigatePortal({ name: 'balance', levelId: next.id }, { replace: true });
+  } else {
+    navigatePortal({ name: 'math-hub' });
+  }
 }
 
 function handleNextPotion() {
   const next = activePotionLevels.value[currentPotionIndex.value + 1];
-  route.value = next ? { name: 'potion', levelId: next.id } : { name: 'math-hub' };
+  if (next) {
+    navigatePortal({ name: 'potion', levelId: next.id }, { replace: true });
+  } else {
+    navigatePortal({ name: 'math-hub' });
+  }
 }
 
 function handleNextGeometry() {
   const next = activeGeometryLevels.value[currentGeometryIndex.value + 1];
-  route.value = next ? { name: 'geometry', levelId: next.id } : { name: 'math-hub' };
+  if (next) {
+    navigatePortal({ name: 'geometry', levelId: next.id }, { replace: true });
+  } else {
+    navigatePortal({ name: 'math-hub' });
+  }
 }
 
 function handleNextLogic() {
   const next = activeLogicLevels.value[currentLogicIndex.value + 1];
-  route.value = next ? { name: 'logic', levelId: next.id } : { name: 'math-hub' };
+  if (next) {
+    navigatePortal({ name: 'logic', levelId: next.id }, { replace: true });
+  } else {
+    navigatePortal({ name: 'math-hub' });
+  }
 }
 
 function handleCompleteTeacherRound() {
@@ -1307,8 +1421,8 @@ async function handleResyncFromCloud() {
       :active-grade="activeGrade"
       :stage-title="stageTitle"
       :total-stars="resolvedStars.total"
-      @back-math="route = { name: 'math-hub' }"
-      @back-home="route = { name: 'portal' }"
+      @back-math="navigatePortal({ name: 'math-hub' })"
+      @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
       @open-parent-corner="parentDialogOpen = true"
@@ -1316,7 +1430,7 @@ async function handleResyncFromCloud() {
 
     <PortalHome
       v-if="route.name === 'portal'"
-      v-model:rail-tab="desktopTab"
+      :rail-tab="desktopTab"
       :state="state"
       :active-grade="activeGrade"
       :english-summary="englishSummary"
@@ -1325,14 +1439,15 @@ async function handleResyncFromCloud() {
       :boot-mode="bootState"
       :offline-message="offlineNotice"
       :sync-error="syncErrorNotice"
+      @update:rail-tab="handleDesktopTabChange"
       @select-grade="handleSelectGrade"
-      @enter-math-full="route = { name: 'math-hub' }"
+      @enter-math-full="navigatePortal({ name: 'math-hub' })"
       @open-math-level="openMathLevelDirect"
       @open-balance-quick="openQuickBalance"
       @open-potion-quick="openQuickPotion"
       @open-geometry-quick="openQuickGeometry"
       @open-logic-quick="openQuickLogic"
-      @open-teacher-mode="route = { name: 'teacher' }"
+      @open-teacher-mode="navigatePortal({ name: 'teacher' })"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -1351,14 +1466,14 @@ async function handleResyncFromCloud() {
       :state="state"
       :active-grade="activeGrade"
       :total-stars="resolvedStars.total"
-      @back-home="route = { name: 'portal' }"
+      @back-home="navigatePortal({ name: 'portal' })"
       @select-grade="handleSelectGrade"
-      @open-balance-level="(id) => (route = { name: 'balance', levelId: id })"
-      @open-potion-level="(id) => (route = { name: 'potion', levelId: id })"
-      @open-geometry-level="(id) => (route = { name: 'geometry', levelId: id })"
-      @open-logic-level="(id) => (route = { name: 'logic', levelId: id })"
-      @open-teacher-mode="route = { name: 'teacher' }"
-      @open-report="route = { name: 'report' }"
+      @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
+      @open-potion-level="(id) => navigatePortal({ name: 'potion', levelId: id })"
+      @open-geometry-level="(id) => navigatePortal({ name: 'geometry', levelId: id })"
+      @open-logic-level="(id) => navigatePortal({ name: 'logic', levelId: id })"
+      @open-teacher-mode="navigatePortal({ name: 'teacher' })"
+      @open-report="navigatePortal({ name: 'report' })"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -1371,8 +1486,8 @@ async function handleResyncFromCloud() {
       :math-summary="mathSummary"
       :total-stars="resolvedStars.total"
       :offline-mode="bootState === 'offline-cached'"
-      @back-home="route = { name: 'portal' }"
-      @open-grade-math="(g) => { handleSelectGrade(g); route = { name: 'math-hub' }; }"
+      @back-home="navigatePortal({ name: 'portal' })"
+      @open-grade-math="(g) => { handleSelectGrade(g); navigatePortal({ name: 'math-hub' }); }"
       @open-grade-chinese="openGradeChineseFromReport"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
@@ -1387,10 +1502,10 @@ async function handleResyncFromCloud() {
       :total-in-grade="activeBalanceLevels.length"
       :is-completed="Boolean(state.completedLevels[currentBalanceLevel.id])"
       :total-stars="resolvedStars.total"
-      @back="route = { name: 'math-hub' }"
+      @back="navigatePortal({ name: 'math-hub' })"
       @complete="handleCompleteLevel"
       @next-level="handleNextBalance"
-      @open-teacher-mode="route = { name: 'teacher' }"
+      @open-teacher-mode="navigatePortal({ name: 'teacher' })"
     />
 
     <PotionWorkshop
@@ -1400,10 +1515,10 @@ async function handleResyncFromCloud() {
       :total-in-grade="activePotionLevels.length"
       :is-completed="Boolean(state.completedLevels[currentPotionLevel.id])"
       :total-stars="resolvedStars.total"
-      @back="route = { name: 'math-hub' }"
+      @back="navigatePortal({ name: 'math-hub' })"
       @complete="handleCompleteLevel"
       @next-level="handleNextPotion"
-      @open-teacher-mode="route = { name: 'teacher' }"
+      @open-teacher-mode="navigatePortal({ name: 'teacher' })"
     />
 
     <GeometryWorkshop
@@ -1413,10 +1528,10 @@ async function handleResyncFromCloud() {
       :total-in-grade="activeGeometryLevels.length"
       :is-completed="Boolean(state.completedLevels[currentGeometryLevel.id])"
       :total-stars="resolvedStars.total"
-      @back="route = { name: 'math-hub' }"
+      @back="navigatePortal({ name: 'math-hub' })"
       @complete="handleCompleteLevel"
       @next-level="handleNextGeometry"
-      @open-teacher-mode="route = { name: 'teacher' }"
+      @open-teacher-mode="navigatePortal({ name: 'teacher' })"
     />
 
     <LogicWorkshop
@@ -1426,10 +1541,10 @@ async function handleResyncFromCloud() {
       :total-in-grade="activeLogicLevels.length"
       :is-completed="Boolean(state.completedLevels[currentLogicLevel.id])"
       :total-stars="resolvedStars.total"
-      @back="route = { name: 'math-hub' }"
+      @back="navigatePortal({ name: 'math-hub' })"
       @complete="handleCompleteLevel"
       @next-level="handleNextLogic"
-      @open-teacher-mode="route = { name: 'teacher' }"
+      @open-teacher-mode="navigatePortal({ name: 'teacher' })"
     />
 
     <div
@@ -1445,7 +1560,7 @@ async function handleResyncFromCloud() {
           <button type="button" class="btn btn-sky" @click="ensureFullLevelsLoaded">
             重试
           </button>
-          <button type="button" class="star-home-btn" @click="route = { name: 'portal' }">
+          <button type="button" class="star-home-btn" @click="navigatePortal({ name: 'portal' })">
             星星桌面
           </button>
         </div>
@@ -1453,7 +1568,7 @@ async function handleResyncFromCloud() {
       <div v-else-if="fullLevels" class="star-empty-state">
         <strong>这一关还没找到</strong>
         <p>回选关台挑一个你喜欢的关卡开始挑战吧。</p>
-        <button type="button" class="btn btn-sky" @click="route = { name: 'math-hub' }">
+        <button type="button" class="btn btn-sky" @click="navigatePortal({ name: 'math-hub' })">
           回到选关台
         </button>
       </div>
@@ -1468,7 +1583,7 @@ async function handleResyncFromCloud() {
       v-else-if="route.name === 'teacher'"
       :child-name="state.childName"
       :grade="activeGrade"
-      @back="route = { name: 'math-hub' }"
+      @back="navigatePortal({ name: 'math-hub' })"
       @complete-round="handleCompleteTeacherRound"
     />
 
