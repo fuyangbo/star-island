@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue';
 import {
   evaluateCurriculumLevel,
   getCurriculumInputFields,
+  normalizeCurriculumKeyInput,
+  sanitizeCurriculumPaste,
   type CurriculumEvaluation
 } from '../engine/curriculumEngine';
 import { TIER_META } from '../data/curriculumCatalog';
@@ -28,6 +30,7 @@ const emit = defineEmits<{
 
 const inputs = ref<Record<string, string>>({});
 const activeFieldId = ref<string>('');
+const inputElMap = new Map<string, HTMLInputElement>();
 const selectedOptionIds = ref<string[]>([]);
 const selectedStrategyId = ref<string>('');
 const revealedHintCount = ref<number>(0);
@@ -81,8 +84,108 @@ function resetChallenge() {
 
 watch(() => props.level.id, resetChallenge, { immediate: true });
 
-function focusField(fieldId: string) {
+function setInputEl(fieldId: string, el: unknown) {
+  if (el instanceof HTMLInputElement) {
+    inputElMap.set(fieldId, el);
+  } else {
+    inputElMap.delete(fieldId);
+  }
+}
+
+function focusField(fieldId: string, moveDomFocus = false) {
   activeFieldId.value = fieldId;
+  if (moveDomFocus && !solved.value) {
+    inputElMap.get(fieldId)?.focus({ preventScroll: true });
+  }
+}
+
+function focusStepField(delta: 1 | -1) {
+  const fields = inputFields.value;
+  if (fields.length <= 1) return;
+  const idx = fields.findIndex((f) => f.id === activeFieldId.value);
+  const baseIdx = idx >= 0 ? idx : 0;
+  const nextIdx = (baseIdx + delta + fields.length) % fields.length;
+  const nextField = fields[nextIdx];
+  if (nextField) {
+    playTapSound();
+    focusField(nextField.id, true);
+  }
+}
+
+function handleFieldKeydown(event: KeyboardEvent, fieldId: string) {
+  if (solved.value) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  // IME 组合期间不拦截确认键，防止打断系统输入法选词
+  if (event.isComposing || event.keyCode === 229) return;
+
+  activeFieldId.value = fieldId;
+
+  const digit = normalizeCurriculumKeyInput(event.key);
+  if (digit !== null) {
+    event.preventDefault();
+    appendKeypadChar(digit);
+    return;
+  }
+
+  if (event.key === 'Backspace') {
+    event.preventDefault();
+    backspaceKeypad();
+    return;
+  }
+
+  if (event.key === 'Delete') {
+    event.preventDefault();
+    clearCurrentField();
+    return;
+  }
+
+  if (event.key === 'ArrowDown') {
+    if (inputFields.value.length > 1) {
+      event.preventDefault();
+      focusStepField(1);
+    }
+    return;
+  }
+
+  if (event.key === 'ArrowUp') {
+    if (inputFields.value.length > 1) {
+      event.preventDefault();
+      focusStepField(-1);
+    }
+    return;
+  }
+
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    const fields = inputFields.value;
+    const currentIdx = fields.findIndex((f) => f.id === fieldId);
+    const hasNextEmpty = fields.some((f, idx) => idx > currentIdx && !(inputs.value[f.id] ?? '').trim());
+    if (hasNextEmpty && currentIdx >= 0 && currentIdx < fields.length - 1) {
+      const nextEmpty = fields.find((f, idx) => idx > currentIdx && !(inputs.value[f.id] ?? '').trim());
+      if (nextEmpty) {
+        playTapSound();
+        focusField(nextEmpty.id, true);
+        return;
+      }
+    }
+    submitAnswer();
+  }
+}
+
+function handleFieldPaste(event: ClipboardEvent, fieldId: string) {
+  if (solved.value) return;
+  event.preventDefault();
+  const pasted = event.clipboardData?.getData('text') ?? '';
+  const cleaned = sanitizeCurriculumPaste(pasted, 14);
+  if (!cleaned) return;
+  activeFieldId.value = fieldId;
+  inputs.value = {
+    ...inputs.value,
+    [fieldId]: cleaned
+  };
+  if (lastEval.value && !lastEval.value.ok) {
+    lastEval.value = null;
+  }
 }
 
 function appendKeypadChar(ch: string) {
@@ -168,7 +271,7 @@ function submitAnswer() {
   if (!result.ok) {
     playSoftNudgeSound();
     if (result.wrongFieldIds[0]) {
-      activeFieldId.value = result.wrongFieldIds[0];
+      focusField(result.wrongFieldIds[0], true);
     }
     return;
   }
@@ -260,7 +363,7 @@ function getSlotLabel(slotId: string): string {
               'is-filled': Boolean((inputs[tok.id] ?? '').trim()),
               'is-wrong': isFieldWrong(tok.id)
             }"
-            @click="focusField(tok.id)"
+            @click="focusField(tok.id, true)"
           >
             {{ getSlotLabel(tok.id) }}
           </button>
@@ -333,44 +436,80 @@ function getSlotLabel(slotId: string): string {
             'is-wrong': isFieldWrong(field.id),
             'is-solved': solved
           }"
-          @click="focusField(field.id)"
+          @click="focusField(field.id, true)"
         >
           <label :for="`cur-input-${field.id}`" class="cur-field-label">
             <span v-if="inputFields.length > 1" class="cur-step-num">{{ idx + 1 }}</span>
             <span>{{ field.prompt }}</span>
+            <span
+              v-if="inputFields.length > 1 && activeFieldId === field.id && !solved"
+              class="cur-active-pill"
+            >
+              输入中
+            </span>
           </label>
           <div class="cur-input-wrap">
             <input
               :id="`cur-input-${field.id}`"
-              v-model="inputs[field.id]"
+              :ref="(el) => setInputEl(field.id, el)"
+              :value="inputs[field.id] ?? ''"
               type="text"
-              inputmode="decimal"
+              inputmode="none"
+              readonly
               autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
               class="cur-number-input"
-              :placeholder="field.placeholder ?? '输入数字'"
+              :placeholder="field.placeholder ?? '点击下方数字输入'"
               :disabled="solved"
+              :aria-invalid="isFieldWrong(field.id) ? 'true' : undefined"
               @focus="focusField(field.id)"
+              @keydown="handleFieldKeydown($event, field.id)"
+              @paste="handleFieldPaste($event, field.id)"
             />
             <span v-if="field.unit" class="cur-field-unit">{{ field.unit }}</span>
           </div>
         </div>
 
-        <!-- iPad 友好大按键数字小键盘 -->
+        <!-- 平板友好大按键数字小键盘（配合只读输入槽，彻底避免与系统输入法冲突） -->
         <div v-if="!solved" class="cur-keypad" role="group" aria-label="数字输入小键盘">
           <button
             v-for="digit in ['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.']"
             :key="digit"
             type="button"
             class="cur-key"
+            @mousedown.prevent
             @click="appendKeypadChar(digit)"
           >
             {{ digit }}
           </button>
-          <button type="button" class="cur-key is-fn" aria-label="退格删除" @click="backspaceKeypad">
+          <button
+            type="button"
+            class="cur-key is-fn"
+            aria-label="退格删除"
+            @mousedown.prevent
+            @click="backspaceKeypad"
+          >
             ⌫
           </button>
-          <button type="button" class="cur-key is-fn is-wide" @click="clearCurrentField">
+          <button
+            type="button"
+            class="cur-key is-fn"
+            :class="inputFields.length > 1 ? 'is-half' : 'is-full'"
+            @mousedown.prevent
+            @click="clearCurrentField"
+          >
             清空当前空
+          </button>
+          <button
+            v-if="inputFields.length > 1"
+            type="button"
+            class="cur-key is-nav is-half"
+            @mousedown.prevent
+            @click="focusStepField(1)"
+          >
+            下一空 ⇥
           </button>
         </div>
       </div>

@@ -17,6 +17,44 @@ export interface CurriculumEvaluation {
 const DEFAULT_TOLERANCE = 1e-6;
 
 /**
+ * 将实体键盘按键或全角符号归一为数字小键盘字符（仅允许 0-9 与小数点）。
+ */
+export function normalizeCurriculumKeyInput(key: string): string | null {
+  if (!key || key.length !== 1) return null;
+  if (key >= '0' && key <= '9') return key;
+  if (key >= '０' && key <= '９') {
+    return String.fromCharCode(key.charCodeAt(0) - 0xfee0);
+  }
+  if (key === '.' || key === '．' || key === '。') return '.';
+  return null;
+}
+
+/**
+ * 清洗粘贴到数学数值输入槽的文本（兼容全角数字、中文小数点与千位分隔符，保留至多 1 个小数点）。
+ */
+export function sanitizeCurriculumPaste(raw: string, maxLength = 14): string {
+  if (typeof raw !== 'string') return '';
+  let out = '';
+  let hasDot = false;
+  for (const ch of raw.trim()) {
+    const normalized = normalizeCurriculumKeyInput(ch);
+    if (!normalized) continue;
+    if (normalized === '.') {
+      if (hasDot) continue;
+      hasDot = true;
+      if (out === '') {
+        if (out.length + 2 > maxLength) break;
+        out = '0.';
+        continue;
+      }
+    }
+    if (out.length >= maxLength) break;
+    out += normalized;
+  }
+  return out;
+}
+
+/**
  * 解析孩子输入的数字（兼容全角数字、中文小数点、千位逗号与首尾空格）。
  */
 export function parseCurriculumNumber(raw: string): number | null {

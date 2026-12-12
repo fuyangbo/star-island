@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   evaluateCurriculumLevel,
-  parseCurriculumNumber
+  normalizeCurriculumKeyInput,
+  parseCurriculumNumber,
+  sanitizeCurriculumPaste
 } from '../src/engine/curriculumEngine';
 import type { CurriculumLevel } from '../src/types/game';
 
@@ -179,5 +183,28 @@ describe('curriculumEngine', () => {
         inputs: { diff: '7' }
       }).ok
     ).toBe(true);
+  });
+
+  it('normalizes keyboard keys and sanitizes pasted numeric text cleanly', () => {
+    expect(normalizeCurriculumKeyInput('5')).toBe('5');
+    expect(normalizeCurriculumKeyInput('９')).toBe('9');
+    expect(normalizeCurriculumKeyInput('.')).toBe('.');
+    expect(normalizeCurriculumKeyInput('。')).toBe('.');
+    expect(normalizeCurriculumKeyInput('a')).toBeNull();
+    expect(normalizeCurriculumKeyInput('Enter')).toBeNull();
+
+    expect(sanitizeCurriculumPaste(' 504,999 ')).toBe('504999');
+    expect(sanitizeCurriculumPaste('３．６５.8')).toBe('3.658');
+    expect(sanitizeCurriculumPaste('.25')).toBe('0.25');
+    expect(sanitizeCurriculumPaste('abc')).toBe('');
+    expect(sanitizeCurriculumPaste('12345678901234567890', 14)).toBe('12345678901234');
+  });
+
+  it('keeps CurriculumChallenge numeric inputs readonly with inputmode="none" to prevent OS IME conflict', () => {
+    const vuePath = resolve(__dirname, '../src/components/CurriculumChallenge.vue');
+    const source = readFileSync(vuePath, 'utf8');
+    expect(source).toContain('inputmode="none"');
+    expect(source).toMatch(/inputmode="none"[\s\S]{0,80}\breadonly\b/);
+    expect(source).not.toContain('inputmode="decimal"');
   });
 });
