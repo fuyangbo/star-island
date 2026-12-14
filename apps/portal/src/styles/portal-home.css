@@ -35,6 +35,20 @@
   flex-shrink: 0;
 }
 
+.tb-alpaca-avatar {
+  display: block;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 12px rgba(74, 110, 192, 0.16);
+  flex-shrink: 0;
+}
+
+body.eye-care .tb-alpaca-avatar {
+  border-color: rgba(253, 249, 239, 0.96);
+  box-shadow: 0 4px 10px rgba(108, 82, 46, 0.14);
+}
+
 .os1-speech-pill {
   flex: 1;
   max-width: 660px;
@@ -2231,7 +2245,8 @@ body.eye-care .os1-first-step-cta {
     display: none;
   }
 
-  .os1-buddy-btn svg {
+  .os1-buddy-btn svg,
+  .os1-buddy-btn img {
     width: 48px;
     height: 48px;
   }
