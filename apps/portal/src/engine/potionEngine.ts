@@ -54,6 +54,43 @@ export function evaluateSplitChoice(
   };
 }
 
+export function evaluatePotionNumericAnswer(
+  rawInput: string,
+  correctAnswer: number
+): { isCorrect: boolean; parsedValue: number | null; feedback: string } {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return {
+      isCorrect: false,
+      parsedValue: null,
+      feedback: '先用下方数字键盘输入你算出的得数，再点「提交答案」吧！'
+    };
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) {
+    return {
+      isCorrect: false,
+      parsedValue: null,
+      feedback: '请输入有效的数字（整数或小数）哦！'
+    };
+  }
+  if (Math.abs(parsed - correctAnswer) < EPSILON) {
+    return {
+      isCorrect: true,
+      parsedValue: parsed,
+      feedback: `算得太稳啦！最终结果正好是 ${correctAnswer}！`
+    };
+  }
+  return {
+    isCorrect: false,
+    parsedValue: parsed,
+    feedback:
+      parsed > correctAnswer
+        ? `你算的 ${trimmed} 稍微偏大了一点点，顺着上面的拆拼积木再心算一遍试试！`
+        : `你算的 ${trimmed} 稍微偏小了一点点，顺着上面的拆拼积木再检查一下进位或小数点吧！`
+  };
+}
+
 export function evaluateFractionSum(
   selectedSlices: PotionToken[],
   targetTotal: number

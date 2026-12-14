@@ -515,9 +515,46 @@ describe('levels data integrity across grades 4, 5, and 6', () => {
         const safe = getNimSafeNumbers(target, maxStep);
         expect(safe.at(-1)).toBe(target);
         const expectedFirst = target % (maxStep + 1) === 0 ? 'ai' : 'child';
-        expect(level.whoGoesFirst).toBe(expectedFirst);
-        expect(canChildWinOptimalNim(level)).toBe(true);
+          expect(level.whoGoesFirst).toBe(expectedFirst);
+          expect(canChildWinOptimalNim(level)).toBe(true);
+        }
       }
+    });
+
+  it('prevents spoilers, duplicate cycle puzzles, and legacy mascot names across workshops', () => {
+    const splitLevels = POTION_LEVELS.filter((l) => l.mode === 'split-shortcut');
+    expect(splitLevels.length).toBeGreaterThan(0);
+
+    // 最优拆拼方案不能永远排在第 1 位，且 visualBlocks 不应直接印出 `=` 预计算结果
+    const bestAtFirstCount = splitLevels.filter((l) => l.splitOptions?.[0]?.isBest).length;
+    expect(bestAtFirstCount).toBeLessThan(splitLevels.length);
+    for (const lv of splitLevels) {
+      for (const opt of lv.splitOptions ?? []) {
+        for (const blk of opt.visualBlocks) {
+          expect(blk, `${lv.id} visualBlock should not pre-calculate '='`).not.toContain('=');
+        }
+      }
+    }
+
+    // 几何割补题的 question 不应直接泄露 `=` 预计算结果
+    for (const lv of GEOMETRY_LEVELS.filter((l) => l.mode === 'dissect-transform')) {
+      expect(lv.question ?? '', `${lv.id} question should not leak '='`).not.toContain('=');
+    }
+
+    // 同年级周期题不能拥有重复的 (周期长度, 目标位置)
+    for (const grade of [4, 5, 6] as const) {
+      const seen = new Set<string>();
+      for (const lv of LOGIC_LEVELS.filter((l) => l.grade === grade && l.mode === 'cycle-lantern')) {
+        const sig = `${lv.pattern?.length}:${lv.targetPosition}`;
+        expect(seen.has(sig), `Duplicate cycle puzzle ${sig} in grade ${grade}`).toBe(false);
+        seen.add(sig);
+      }
+    }
+
+    // 逻辑工坊文案全面统一为小羊驼，不含旧品牌小星宝
+    for (const lv of LOGIC_LEVELS) {
+      const text = [lv.title, lv.story, lv.strategyTip ?? '', ...(lv.parentGuide.prompts ?? [])].join(' ');
+      expect(text, `${lv.id} should not contain legacy mascot name`).not.toContain('小星宝');
     }
   });
 });

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import {
   checkFriendlyPair,
   evaluateFractionSum,
+  evaluatePotionNumericAnswer,
   evaluateSplitChoice
 } from '../engine/potionEngine';
 import type { PotionLevel, PotionToken } from '../types/game';
@@ -13,7 +14,9 @@ import {
   playTapSound
 } from '../utils/soundEngine';
 import { triggerStarMoment } from '../../../../packages/shared/src/starMoment';
+import MathNumericKeypad from './MathNumericKeypad.vue';
 import ParentHintCard from './ParentHintCard.vue';
+import WorkshopHintDrawer from './WorkshopHintDrawer.vue';
 
 const props = defineProps<{
   level: PotionLevel;
@@ -37,8 +40,10 @@ const fusedPairs = ref<string[]>([]);
 
 // Mode 2: split-shortcut
 const chosenSplitId = ref<string | null>(null);
-const splitBestUnlocked = ref(false);
-const chosenAnswer = ref<number | null>(null);
+const splitStepReady = ref(false);
+const splitAnswerInput = ref('');
+const splitAnswerInvalid = ref(false);
+const splitSolved = ref(false);
 
 // Mode 3: fraction-pie
 const selectedSliceIds = ref<string[]>([]);
@@ -51,8 +56,10 @@ function resetLevel() {
   matchedTokenIds.value = [];
   fusedPairs.value = [];
   chosenSplitId.value = null;
-  splitBestUnlocked.value = false;
-  chosenAnswer.value = null;
+  splitStepReady.value = false;
+  splitAnswerInput.value = '';
+  splitAnswerInvalid.value = false;
+  splitSolved.value = false;
   selectedSliceIds.value = [];
   hasReportedComplete.value = false;
 
@@ -60,7 +67,7 @@ function resetLevel() {
     const opWord = props.level.pairOperation === 'add' ? '加起来' : '乘起来';
     feedbackText.value = `点选两瓶「${opWord}等于 ${props.level.targetPairValue}」的魔药，看看会发生什么！`;
   } else if (props.level.mode === 'split-shortcut') {
-    feedbackText.value = '第 1 步：先挑一种最省力的拆拼方法，把难算的数变简单！';
+    feedbackText.value = '第 1 步：先选一种拆拼思路，再自己算出最终得数！';
   } else {
     feedbackText.value = '点击下面的蛋糕切片放进盘子，不多不少刚好凑满 100%！';
   }
@@ -71,6 +78,28 @@ watch(
   () => resetLevel(),
   { immediate: true }
 );
+
+const chosenSplitOption = computed(() =>
+  (props.level.splitOptions ?? []).find((o) => o.id === chosenSplitId.value) ?? null
+);
+
+const bestSplitOption = computed(() =>
+  (props.level.splitOptions ?? []).find((o) => o.isBest) ?? null
+);
+
+const answerUnit = computed(() => {
+  if (props.level.answerUnit) return props.level.answerUnit;
+  const firstChoiceLabel = (props.level.answerChoices?.[0]?.label ?? '').trim();
+  const match = firstChoiceLabel.match(/^\d+(?:\.\d+)?\s*([^\d.\s].*)$/);
+  return match?.[1]?.trim() ?? '';
+});
+
+const levelHints = computed<string[]>(() => {
+  if (props.level.hints && props.level.hints.length > 0) {
+    return props.level.hints;
+  }
+  return props.level.parentGuide.prompts.slice(0, 2);
+});
 
 const selectedSlices = computed<PotionToken[]>(() => {
   const all = props.level.slices ?? [];
@@ -87,7 +116,7 @@ const isSolved = computed(() => {
     return total > 0 && matchedTokenIds.value.length === total;
   }
   if (props.level.mode === 'split-shortcut') {
-    return splitBestUnlocked.value && chosenAnswer.value === props.level.correctAnswer;
+    return splitSolved.value;
   }
   return fractionEval.value.isMatched;
 });
@@ -153,25 +182,44 @@ function handleFlaskClick(token: PotionToken) {
 }
 
 function handleSplitOption(optionId: string) {
+  if (isSolved.value) return;
   const res = evaluateSplitChoice(props.level.splitOptions ?? [], optionId);
   chosenSplitId.value = optionId;
-  feedbackText.value = res.feedback;
+  splitStepReady.value = true;
+  splitAnswerInvalid.value = false;
   if (res.isBest) {
     playMagicSound();
-    splitBestUnlocked.value = true;
+    feedbackText.value = `${res.feedback} 现在用下面的数字键盘算出最终得数吧！`;
   } else {
-    playSoftNudgeSound();
+    playTapSound();
+    feedbackText.value = `${res.feedback} 你也可以直接用现在这个思路算出答案，或者换一种更省力的巧算！`;
   }
 }
 
-function handleAnswerChoice(value: number) {
-  if (!splitBestUnlocked.value) return;
-  chosenAnswer.value = value;
-  if (value === props.level.correctAnswer) {
-    feedbackText.value = `太丝滑啦！用巧算拆解后一眼算出 ${value}，完全不用打草稿！`;
+function handleSplitInputUpdate(val: string) {
+  splitAnswerInput.value = val;
+  if (splitAnswerInvalid.value) {
+    splitAnswerInvalid.value = false;
+  }
+}
+
+function handleSplitSubmit() {
+  if (!splitStepReady.value || isSolved.value) return;
+  const correct = props.level.correctAnswer ?? 0;
+  const res = evaluatePotionNumericAnswer(splitAnswerInput.value, correct);
+  if (res.isCorrect) {
+    splitAnswerInvalid.value = false;
+    splitSolved.value = true;
+    const usedBest = chosenSplitOption.value?.isBest;
+    const bestLabel = bestSplitOption.value?.label;
+    feedbackText.value =
+      usedBest || !bestLabel
+        ? `太丝滑啦！巧算拆解后独立算出 ${correct}${answerUnit.value}！`
+        : `算得完全正确（${correct}${answerUnit.value}）！巧算彩蛋：下次试试「${bestLabel}」，还能更快一步哦！`;
   } else {
+    splitAnswerInvalid.value = true;
     playSoftNudgeSound();
-    feedbackText.value = `再看一眼上面亮起来的金色积木块，把两块合起来试一次哦！`;
+    feedbackText.value = res.feedback;
   }
 }
 
@@ -266,7 +314,7 @@ const pieGradient = computed(() => {
 
       <div>
         <div style="font-weight: 800; margin-bottom: 10px; color: var(--ink-muted);">
-          第 1 步：选一种最轻松的拆拼魔法
+          第 1 步：挑选一种拆拼思路（选最省力的凑整巧算更轻松！）
         </div>
         <div class="split-options">
           <button
@@ -278,6 +326,7 @@ const pieGradient = computed(() => {
               'chosen-best': chosenSplitId === opt.id && opt.isBest,
               'chosen-other': chosenSplitId === opt.id && !opt.isBest
             }"
+            :disabled="isSolved"
             @click="handleSplitOption(opt.id)"
           >
             <strong style="font-size: 1.04rem;">{{ opt.label }}</strong>
@@ -290,19 +339,18 @@ const pieGradient = computed(() => {
         </div>
       </div>
 
-      <div v-if="splitBestUnlocked" class="palette-bar" style="background: #ecfdf5;">
-        <strong>第 2 步：一秒点出最终得数 →</strong>
-        <button
-          v-for="choice in level.answerChoices"
-          :key="choice.value"
-          type="button"
-          class="weight-btn"
-          :class="{ 'btn-sage': chosenAnswer === choice.value && choice.value === level.correctAnswer }"
-          @click="handleAnswerChoice(choice.value)"
-        >
-          {{ choice.label }}
-        </button>
-      </div>
+      <MathNumericKeypad
+        v-if="splitStepReady"
+        :model-value="splitAnswerInput"
+        :label="`第 2 步：算出 ${level.expression} 的最终得数`"
+        :unit="answerUnit"
+        :disabled="isSolved"
+        :invalid="splitAnswerInvalid"
+        :input-id="`potion-input-${level.id}`"
+        submit-label="提交得数"
+        @update:model-value="handleSplitInputUpdate"
+        @submit="handleSplitSubmit"
+      />
     </template>
 
     <!-- MODE 3: Fraction / Percentage Pie -->
@@ -349,6 +397,8 @@ const pieGradient = computed(() => {
         </div>
       </div>
     </template>
+
+    <WorkshopHintDrawer :level-id="level.id" :hints="levelHints" :solved="isSolved" />
 
     <!-- Zero-shame Live Feedback & Next Level -->
     <div class="feedback-banner" :class="{ success: isSolved }">

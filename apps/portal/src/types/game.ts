@@ -55,6 +55,10 @@ export interface BalanceLevel {
   ratioHint?: string;
   /** ratio 模式下左右盘单位与单份权重配置 */
   ratioConfig?: BalanceRatioConfig;
+  /** 可选自定义称量单位（默认「克」，如「颗」「只」） */
+  unitLabel?: string;
+  /** 可选两级按需锦囊：[思路方向, 关键方法] */
+  hints?: [string, string];
   parentGuide: ParentGuide;
   stars: number;
 }
@@ -133,6 +137,10 @@ export interface PotionLevel {
   /** fraction-pie 模式 */
   targetTotal?: number;
   slices?: PotionToken[];
+  /** 可选答案显示单位（如「元」） */
+  answerUnit?: string;
+  /** 可选两级按需锦囊：[思路方向, 关键方法] */
+  hints?: [string, string];
   parentGuide: ParentGuide;
   stars: number;
 }
@@ -179,6 +187,10 @@ export interface GeometryLevel {
   answerChoices?: GeometryAnswerChoice[];
   correctAnswer?: number | string;
   formulaReveal?: string;
+  /** 可选答案显示单位（如「米」「平方米」「平方厘米」） */
+  answerUnit?: string;
+  /** 可选两级按需锦囊：[思路方向, 关键方法] */
+  hints?: [string, string];
   parentGuide: ParentGuide;
   stars: number;
 }
@@ -230,6 +242,8 @@ export interface LogicLevel {
   maxStep?: number;
   whoGoesFirst?: 'child' | 'ai';
   strategyTip?: string;
+  /** 可选两级按需锦囊：[思路方向, 关键方法] */
+  hints?: [string, string];
   parentGuide: ParentGuide;
   stars: number;
 }

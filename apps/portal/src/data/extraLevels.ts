@@ -92,13 +92,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'stair-perimeter',
     transformButtonLabel: '🪄 把凹进去的边往外平移',
     dimensions: { width: 8, height: 5 },
-    question: '变身完一眼就清楚啦！这个楼梯花园的周长是多少米？',
+    question: '平移变身后，这个楼梯花园的周长是多少米？',
+    answerUnit: '米',
     answerChoices: [
       { label: '22 米', value: 22 },
       { label: '26 米', value: 26 },
       { label: '40 米', value: 40 }
     ],
     correctAnswer: 26,
+    hints: [
+      '点击上面的平移按钮，仔细看凹进去的横边和竖边移到外框后，总长度变了吗？',
+      '它变成了宽 8 米、高 5 米的完整长方形，用 (宽 + 高) × 2 算出周长。'
+    ],
     formulaReveal: '平移法秘诀：楼梯凹进去的横边和竖边往外一推，周长和完整的 8×5 长方形一模一样：(8 + 5) × 2 = 26 米！',
     parentGuide: {
       concept: '四年级 · 平移法巧求不规则图形周长',
@@ -119,13 +124,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'l-area-split',
     transformButtonLabel: '✂️ 切一刀变成两个长方形',
     dimensions: { topW: 6, topH: 3, botW: 4, botH: 2 },
-    question: '上面一块是 6×3，下面一块是 4×2，城堡总面积是多少平方米？',
+    question: '切开看清上下两块长方形的宽和高，城堡总面积是多少平方米？',
+    answerUnit: '平方米',
     answerChoices: [
       { label: '24 平方米', value: 24 },
       { label: '26 平方米', value: 26 },
       { label: '30 平方米', value: 30 }
     ],
     correctAnswer: 26,
+    hints: [
+      '把 L 型切成上下两个独立的长方形，分别算出各自的面积再相加。',
+      '上块是宽 6 米高 3 米，下块是宽 4 米高 2 米，算出两块面积合起来！'
+    ],
     formulaReveal: '分割法秘诀：遇到怪图形别怕，一刀切成两个长方形：6×3 = 18，4×2 = 8，合起来 18 + 8 = 26！',
     parentGuide: {
       concept: '四年级 · 分割法求组合图形面积',
@@ -148,13 +158,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'parallelogram-rect',
     transformButtonLabel: '✂️ 剪下左角移到右边',
     dimensions: { base: 8, height: 5 },
-    question: '变成规规矩矩的长方形啦！它的面积是多少平方厘米？',
+    question: '剪拼成长方形后，它的面积是多少平方厘米？',
+    answerUnit: '平方厘米',
     answerChoices: [
       { label: '26 平方厘米', value: 26 },
       { label: '40 平方厘米', value: 40 },
       { label: '48 平方厘米', value: 48 }
     ],
     correctAnswer: 40,
+    hints: [
+      '把左边的直角三角形剪下来平移到右边，图形总面积有没有增减？',
+      '新长方形的长等于原来的底（8 cm），宽等于原来的高（5 cm），长 × 宽是多少？'
+    ],
     formulaReveal: '割补出公式：平行四边形的面积 = 底 × 高 = 8 × 5 = 40，根本不用死背！',
     parentGuide: {
       concept: '五年级 · 平行四边形面积推导（割补转化）',
@@ -175,13 +190,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'triangle-double',
     transformButtonLabel: '🔄 复制倒扣拼成平行四边形',
     dimensions: { base: 10, height: 6 },
-    question: '两个拼成的平行四边形面积是 10×6 = 60，那其中 1 个三角形的面积是多少？',
+    question: '两个一样的三角形拼出了一个平行四边形，其中 1 个三角形的面积是多少平方厘米？',
+    answerUnit: '平方厘米',
     answerChoices: [
       { label: '30 平方厘米', value: 30 },
       { label: '60 平方厘米', value: 60 },
       { label: '16 平方厘米', value: 16 }
     ],
     correctAnswer: 30,
+    hints: [
+      '先算出两个三角形合起来拼成的平行四边形面积（底 × 高）。',
+      '注意题目问的是其中 1 个三角形的面积，要记得除以 2！'
+    ],
     formulaReveal: '倍拼出公式：三角形面积 = 底 × 高 ÷ 2 = 10 × 6 ÷ 2 = 30，再也不会忘掉 ÷ 2 啦！',
     parentGuide: {
       concept: '五年级 · 三角形面积推导（倍拼转化）',
@@ -202,13 +222,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'trapezoid-double',
     transformButtonLabel: '🔄 倒扣拼成大平行四边形',
     dimensions: { top: 4, bottom: 8, height: 5 },
-    question: '大平行四边形的底变成 4+8 = 12 米，高还是 5 米。那 1 个梯形的面积是多少？',
+    question: '两个一样的梯形拼成了大平行四边形，其中 1 个梯形的面积是多少平方米？',
+    answerUnit: '平方米',
     answerChoices: [
       { label: '30 平方米', value: 30 },
       { label: '40 平方米', value: 40 },
       { label: '60 平方米', value: 60 }
     ],
     correctAnswer: 30,
+    hints: [
+      '先看两个梯形拼成的大平行四边形：底是上底和下底首尾相接，高不变。',
+      '用 (上底 + 下底) × 高 算出大平行四边形面积后，别忘了除以 2 才是 1 个梯形！'
+    ],
     formulaReveal: '梯形面积 = (上底 + 下底) × 高 ÷ 2 = (4 + 8) × 5 ÷ 2 = 30！',
     parentGuide: {
       concept: '五年级 · 梯形面积推导',
@@ -250,13 +275,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'rhombus-kite',
     transformButtonLabel: '✂️ 沿中线剪拼成长方形',
     dimensions: { d1: 10, d2: 6 },
-    question: '拼成长方形后，长是 10 cm、宽变成 6 ÷ 2 = 3 cm！风筝面积是多少平方厘米？',
+    question: '剪拼成长方形后观察它的长和宽，这只风筝的面积是多少平方厘米？',
+    answerUnit: '平方厘米',
     answerChoices: [
       { label: '24 平方厘米', value: 24 },
       { label: '30 平方厘米', value: 30 },
       { label: '60 平方厘米', value: 60 }
     ],
     correctAnswer: 30,
+    hints: [
+      '点击剪拼后，看看新长方形的长等于哪条对角线？宽变成了竖对角线的几分之几？',
+      '新长方形的长是 10 cm，宽是 6 cm 的一半，把长和宽乘起来就是风筝面积！'
+    ],
     formulaReveal: '对角线割补法：对角线互相垂直的菱形/风筝，面积 = 对角线₁ × 对角线₂ ÷ 2 = 10 × 6 ÷ 2 = 30！',
     parentGuide: {
       concept: '五年级进阶 · 菱形与风筝对角线面积推导',
@@ -277,13 +307,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'trapezoid-double',
     transformButtonLabel: '🔄 倒扣拼成大平行四边形',
     dimensions: { top: 6, bottom: 10, height: 5 },
-    question: '两个梯形拼成的大平行四边形底是 6+10 = 16 米，高 5 米。那 1 座梯形桥的面积是多少平方米？',
+    question: '倒扣拼成大平行四边形后，其中 1 座梯形桥的面积是多少平方米？',
+    answerUnit: '平方米',
     answerChoices: [
       { label: '35 平方米', value: 35 },
       { label: '40 平方米', value: 40 },
       { label: '80 平方米', value: 80 }
     ],
     correctAnswer: 40,
+    hints: [
+      '先把上底 6 米和下底 10 米拼成大平行四边形的总底边。',
+      '算出大平行四边形面积（总底 × 高）后，再除以 2 得到 1 座桥的面积。'
+    ],
     formulaReveal: '梯形面积巩固：(上底 + 下底) × 高 ÷ 2 = (6 + 10) × 5 ÷ 2 = 16 × 5 ÷ 2 = 40！',
     parentGuide: {
       concept: '五年级 · 梯形面积公式熟练运用',
@@ -306,13 +341,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'circle-moon-shift',
     transformButtonLabel: '🪄 把右边半圆移进左边凹槽',
     dimensions: { side: 6 },
-    question: '连 π = 3.14 都不用算！移完之后阴影面积其实就是多少平方厘米？',
+    question: '平移割补后，阴影部分的面积是多少平方厘米？',
+    answerUnit: '平方厘米',
     answerChoices: [
       { label: '24 平方厘米', value: 24 },
       { label: '36 平方厘米', value: 36 },
       { label: '18 平方厘米', value: 18 }
     ],
     correctAnswer: 36,
+    hints: [
+      '先别急着算圆周率！观察右边凸出的半圆和左边凹进去的空白大小是不是一模一样？',
+      '移形填补后变成了一个完整的正方形，面积 = 边长 × 边长。'
+    ],
     formulaReveal: '六年级阴影必杀技「割补移形」：凸出的半圆正好填平凹槽，阴影 = 6 × 6 = 36！',
     parentGuide: {
       concept: '六年级 · 组合图形阴影面积割补法',
@@ -328,19 +368,25 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     id: 'geo-g6-2',
     grade: 6,
     title: '正方体展开图：找「对面」',
-    story: '这是一张正方体礼盒的展开图（1-4-1 型）。点击「📦 魔法折起来标记」，看看折成立方体后，谁在「⭐星」的正对面！',
+    story: '这是一张正方体礼盒的展开图（1-4-1 型）。想象把它折成立方体，找找谁会立在「⭐星」的正对面！',
     mode: 'dissect-transform',
     scene: 'cube-net-opposite',
-    transformButtonLabel: '📦 标出折叠后的三组对面',
+    transformButtonLabel: '📦 标出底面参考折痕',
     dimensions: {},
-    question: '折成正方体后，和「⭐星」隔着一格、正好相对的是哪个面？',
+    question: '折成正方体后，在「⭐星」正对面的是哪个面？',
     answerChoices: [
+      { label: '☁️ 云', value: 'cloud' },
       { label: '🌙 月', value: 'moon' },
+      { label: '🌈 虹', value: 'rainbow' },
       { label: '☀️ 日', value: 'sun' },
-      { label: '☁️ 云', value: 'cloud' }
+      { label: '🌸 花', value: 'flower' }
     ],
     correctAnswer: 'sun',
-    formulaReveal: '空间折叠秘诀：同一排里「跳一格就是对面」！⭐星 和 ☀️日 中间正好隔着 🌙月！',
+    hints: [
+      '和「⭐星」直接挨着边的「🌙月」，折起来之后只能和它相邻，不可能是对面。',
+      '把中间的「🌙月」当成盒子底面，左右两边的面往上折起来会面对面哦！'
+    ],
+    formulaReveal: '空间折叠秘诀：同一排里「跳一格就是对面」！⭐星 ↔ ☀️日，🌙月 ↔ 🌈虹，☁️云 ↔ 🌸花！',
     parentGuide: {
       concept: '六年级 · 立体图形展开图与空间想象',
       prompts: [
@@ -360,13 +406,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'ring-path-area',
     transformButtonLabel: '✨ 高亮正方形减去圆的四个角落',
     dimensions: { side: 8, circleArea: 50.24 },
-    question: '大正方形面积是 8×8 = 64 平方米，减去圆草坪 50.24 平方米，四个花坛角共多大？',
+    question: '观察外方内圆的关系，四个花坛角落合起来的面积是多少平方米？',
+    answerUnit: '平方米',
     answerChoices: [
       { label: '13.76 平方米', value: 13.76 },
       { label: '14.24 平方米', value: 14.24 },
       { label: '12.76 平方米', value: 12.76 }
     ],
     correctAnswer: 13.76,
+    hints: [
+      '四个拐角单独算太麻烦，用「整个大正方形面积 - 中间圆形草坪面积」试试！',
+      '先算边长 8 米的大正方形面积，再减去圆草坪的 50.24 平方米（注意小数退位）。'
+    ],
     formulaReveal: '外方内圆法：剩余角落 = 大正方形 64 - 内切圆 50.24 = 13.76（正好也是 0.86 × r²）！',
     parentGuide: {
       concept: '六年级 · 外方内圆面积差（整体减空白）',
@@ -387,13 +438,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'cylinder-unfold',
     transformButtonLabel: '✂️ 沿高剪开展开成平面',
     dimensions: { circumference: 12, height: 5 },
-    question: '侧面展开变成了一个长方形！它的面积是多少平方厘米？',
+    question: '把圆柱侧面剪开展平后，这张侧面彩纸的面积是多少平方厘米？',
+    answerUnit: '平方厘米',
     answerChoices: [
       { label: '34 平方厘米', value: 34 },
       { label: '60 平方厘米', value: 60 },
       { label: '72 平方厘米', value: 72 }
     ],
     correctAnswer: 60,
+    hints: [
+      '沿着高剪开展平，弯曲的圆柱侧面会摊平变成一个什么规则图形？',
+      '展开长方形的长就是底面周长 12 cm，宽就是圆柱的高 5 cm。'
+    ],
     formulaReveal: '立体化平面秘诀：圆柱侧面沿高展开就是长方形，长 = 底面周长，宽 = 高，侧面积 = 12 × 5 = 60！',
     parentGuide: {
       concept: '六年级 · 圆柱侧面积展开推导',
@@ -414,13 +470,18 @@ export const GEOMETRY_LEVELS: GeometryLevel[] = [
     scene: 'circle-moon-shift',
     transformButtonLabel: '🪄 把右边半圆移进左边凹槽',
     dimensions: { side: 10 },
-    question: '平移补齐变成实心大正方形后，阴影总面积是多少平方厘米？',
+    question: '平移割补变成规则图形后，阴影部分的总面积是多少平方厘米？',
+    answerUnit: '平方厘米',
     answerChoices: [
       { label: '78.5 平方厘米', value: 78.5 },
       { label: '100 平方厘米', value: 100 },
       { label: '50 平方厘米', value: 50 }
     ],
     correctAnswer: 100,
+    hints: [
+      '凸出和凹进的两个半圆半径相同，移过去之后还需要算圆周率吗？',
+      '拼成了一个边长 10 cm 的完整正方形，算出它的面积吧！'
+    ],
     formulaReveal: '图形等积变形：右边凸出半圆正好填补左边凹槽，阴影面积 = 10 × 10 = 100 平方厘米！',
     parentGuide: {
       concept: '六年级 · 割补迁移与抗干扰（不被圆周率数值迷惑）',
@@ -532,10 +593,14 @@ export const LOGIC_LEVELS: LogicLevel[] = [
     id: 'log-g4-4',
     grade: 4,
     title: '魔法平底锅：3 张香酥饼',
-    story: '平底锅每次最多烙 2 面，每面要 3 分钟。把 3 张饼的 6 个面安排进 3 锅里（同一张饼的正反面不能同时下锅），9 分钟搞定！',
+    story: '平底锅每次最多烙 2 面，每面要 3 分钟。把 3 张饼的 6 个面安排进 3 锅里（同一张饼的正反面不能同时下锅），怎么安排最省时？',
     mode: 'schedule-pancake',
     pancakeCount: 3,
     perSideMinutes: 3,
+    hints: [
+      '如果前 2 锅只烙 1 号和 2 号饼，第 3 张饼单独烙 2 锅就会浪费空位——试着让 3 张饼交替上锅，保证每锅都放满 2 面！',
+      '第 1 锅先放「1号正、2号正」，第 2 锅留「1号反」并换进「3号正」，第 3 锅正好放剩下的两面！'
+    ],
     parentGuide: {
       concept: '四年级 · 数学广角《烙饼问题》交替统筹',
       prompts: [
@@ -550,7 +615,7 @@ export const LOGIC_LEVELS: LogicLevel[] = [
     id: 'log-g4-5',
     grade: 4,
     title: '森林帽帽大侦探',
-    story: '小猫、小兔、小熊各自戴了一顶不同颜色的帽子。读一读线索卡，在推理板里点出每一行的 ✅ 吧！',
+    story: '小猫、小兔、小熊各自戴了一顶不同颜色的帽子。没有任何直接明牌，结合 3 条间接线索在推理板里破案吧！',
     mode: 'deduce-grid',
     rows: [
       { id: 'cat', label: '小猫', emoji: '🐱' },
@@ -563,39 +628,48 @@ export const LOGIC_LEVELS: LogicLevel[] = [
       { id: 'yellow', label: '黄帽', emoji: '👒' }
     ],
     clues: [
-      '线索 1：小熊戴的正是亮晶晶的「黄帽」。',
-      '线索 2：小猫说：“我戴的不是红帽哦！”'
+      '线索 1：小熊说：“我既没戴红帽，也没戴蓝帽。”',
+      '线索 2：戴「红帽」的小伙伴正在和小猫一起分享小鱼干。',
+      '线索 3：小兔最喜欢看戴「黄帽」的朋友跳舞，自己戴的也不是蓝帽。'
     ],
     solution: {
       bear: 'yellow',
       cat: 'blue',
       rabbit: 'red'
     },
+    hints: [
+      '先从排除最多的线索 1 下手：一共 3 种颜色，小熊排除了两种，那小熊只能戴什么颜色？',
+      '线索 2 说明小猫不是红帽（正在和戴红帽的朋友在一起），再结合小熊的帽子就能推出来！'
+    ],
     parentGuide: {
-      concept: '四年级 · 确定信息优先 + 排除法列表推理',
+      concept: '四年级 · 双重排除与隐含条件列表推理',
       prompts: [
-        '哪条线索直接告诉了我们确定的答案？先把小熊和黄帽打上 ✅！',
-        '小熊选了黄帽，小猫又不是红帽，那小猫只剩下哪种颜色可选啦？'
+        '先看线索 1：小熊排除了红帽和蓝帽，只剩哪顶帽子？先把小熊打上 ✅！',
+        '再看线索 2：“戴红帽的和和小猫一起吃鱼干”，悄悄告诉我们小猫自己不是红帽！'
       ],
-      encouragement: '先抓确定线索，再用排除法收尾，破案思路清清楚楚！'
+      encouragement: '没有一条明牌也能用排除法层层推理出来，破案思路超清晰！'
     },
     stars: 2
   },
   {
     id: 'log-g4-6',
     grade: 4,
-    title: '和小星宝抢第 12 颗糖',
-    story: '轮流拿糖果，每次只能拿 1 颗或 2 颗，谁拿到第 12 颗谁就赢！点「💡 侦探标尺」还能偷偷看必胜台阶哦！',
+    title: '和小羊驼抢第 12 颗糖',
+    story: '轮流拿糖果，每次只能拿 1 颗或 2 颗，谁拿到第 12 颗谁就赢！试着找出每回合稳赢小羊驼的节奏吧！',
     mode: 'nim-game',
     targetCount: 12,
     maxStep: 2,
     whoGoesFirst: 'ai',
     strategyTip: '秘密武器：每回合凑成 1+2=3！只要每次轮到你都抢占 3、6、9、12，就一定能稳赢！',
+    hints: [
+      '倒推想一想：要稳拿到第 12 颗，上一轮你最好先占住哪一颗？（不管对方拿 1 还是 2 你都能拿完）',
+      '每次都和小羊驼凑成 3：它拿 1 你就拿 2，它拿 2 你就拿 1，一路占住 3 → 6 → 9 → 12！'
+    ],
     parentGuide: {
       concept: '四年级 · 凑数配对与逆推必胜策略',
       prompts: [
         '要稳拿到第 12 颗，最好提前占住哪一颗？（第 9 颗！因为不管对方拿 1 还是 2，你都能一把拿完 12！）',
-        '试试每次都和小星宝凑成 3：它拿 1 你拿 2，它拿 2 你拿 1，看看发生了什么？'
+        '试试每次都和小羊驼凑成 3：它拿 1 你拿 2，它拿 2 你拿 1，看看发生了什么？'
       ],
       encouragement: '太酷了！快用这个必胜秘密去考考爸爸妈妈，保证他们惊掉下巴！'
     },
@@ -685,24 +759,29 @@ export const LOGIC_LEVELS: LogicLevel[] = [
   {
     id: 'log-g5-4',
     grade: 5,
-    title: '五色花灯的第 38 盏',
-    story: '元宵长廊按「红、黄、绿、蓝、紫」5 色花灯每组 5 盏依次循环挂起来！不用数，直接算一算第 38 盏是什么花灯？',
+    title: '六色花灯的第 42 盏',
+    story: '元宵长廊按「红、橙、黄、绿、蓝、紫」6 色花灯每组 6 盏依次循环挂起来！不用死数，算一算第 42 盏是什么花灯？',
     mode: 'cycle-lantern',
     pattern: [
       { emoji: '🏮', label: '红花灯', color: '#ef4444' },
+      { emoji: '🍊', label: '橙花灯', color: '#f97316' },
       { emoji: '🌼', label: '黄花灯', color: '#eab308' },
       { emoji: '💚', label: '绿花灯', color: '#10b981' },
       { emoji: '💎', label: '蓝花灯', color: '#3b82f6' },
       { emoji: '🪻', label: '紫花灯', color: '#8b5cf6' }
     ],
-    targetPosition: 38,
+    targetPosition: 42,
+    hints: [
+      '每组有 6 盏花灯，用 42 除以 6，看看有没有余数？',
+      '六七四十二，正好整除没有余数！凡是整除的位置，对应每组的第 1 盏还是最后 1 盏呢？'
+    ],
     parentGuide: {
-      concept: '五年级 · 5 周期规律与尾数余数速判',
+      concept: '五年级 · 6 周期整除边界（余数为 0 = 每组最后一个）',
       prompts: [
-        '每组 5 盏，凡是 5 的倍数（第 5、10、15……35 盏）全是最后一盏什么色？',
-        '38 ÷ 5 = 7 组余 3，再往后数 3 盏就是第 38 盏啦！'
+        '每组 6 盏，第 6 盏、第 12 盏、第 18 盏全都是每组的哪一盏？',
+        '42 ÷ 6 = 7 组正好分完没有余数，所以第 42 盏就是每组的最后一盏紫花灯！'
       ],
-      encouragement: '看到除以 5 看个位余 3，瞬间锁定第 3 盏绿花灯，快准稳！'
+      encouragement: '牢牢记住了“整除没余数看每组最后一个”，六色花灯秒解！'
     },
     stars: 3
   },
@@ -710,7 +789,7 @@ export const LOGIC_LEVELS: LogicLevel[] = [
     id: 'log-g5-5',
     grade: 5,
     title: '科学实验加热统筹表',
-    story: '科学课要把溶液加热 10 分钟！看看哪些桌面任务可以在「加热 10 分钟」的同时顺手做完，把总时间压缩到最省时的 13 分钟！',
+    story: '科学课要把溶液加热 10 分钟！仔细分辨哪些桌面准备工作可以在「加热 10 分钟」的同时顺手做完，排好后点击计时验证！',
     mode: 'schedule-tea',
     boilMinutes: 10,
     optimalMinutes: 13,
@@ -840,12 +919,16 @@ export const LOGIC_LEVELS: LogicLevel[] = [
     id: 'log-g6-3',
     grade: 6,
     title: '冠军挑战：经典「抢 20」',
-    story: '最经典的亲子桌游「抢 20」！每次只能加 1 或加 2，谁先喊到 20 就获胜。你是先手，第一步要抢到几才能一路稳赢？',
+    story: '最经典的亲子桌游「抢 20」！每次只能加 1 或加 2，谁先喊到 20 就获胜。你是先手，第一步要抢到几才能一路稳赢小羊驼？',
     mode: 'nim-game',
     targetCount: 20,
     maxStep: 2,
     whoGoesFirst: 'child',
-    strategyTip: '必胜台阶：20 ÷ 3 = 6 余 2！开局直接占「2」，之后永远跟小星宝凑 3，一路踩着 2 → 5 → 8 → 11 → 14 → 17 → 20 夺冠！',
+    strategyTip: '必胜台阶：20 ÷ 3 = 6 余 2！开局直接占「2」，之后永远跟小羊驼凑 3，一路踩着 2 → 5 → 8 → 11 → 14 → 17 → 20 夺冠！',
+    hints: [
+      '从 20 倒推：想稳拿 20，要先占住 17；想稳拿 17，要先占住 14……一直倒推到开头是几？',
+      '20 ÷ 3 余 2，所以先手第一步直接拿 2，之后每回合都和小羊驼凑成 3！'
+    ],
     parentGuide: {
       concept: '六年级 · 倒推法与余数占位必胜策略',
       prompts: [
@@ -859,18 +942,22 @@ export const LOGIC_LEVELS: LogicLevel[] = [
   {
     id: 'log-g6-4',
     grade: 6,
-    title: '抢 25 大师：后手凑 5 反制',
-    story: '进阶博弈！每次可拿 1～4 颗糖，谁抢到第 25 颗赢！这次小星宝先拿 1 颗，但 25 恰好是 5 的倍数——你用「后手凑 5」就能稳稳反制必胜！',
+    title: '抢 25 大师：后手反制挑战',
+    story: '进阶博弈！每次可拿 1～4 颗糖，谁抢到第 25 颗赢！这次小羊驼先拿了 1 颗，你能找出每回合必胜的节奏反制它吗？',
     mode: 'nim-game',
     targetCount: 25,
     maxStep: 4,
     whoGoesFirst: 'ai',
-    strategyTip: '后手必胜密码：25 ÷ (1+4) = 5 余 0！小星宝先手不管拿几颗，你只要和它凑满 5，稳踩 5 → 10 → 15 → 20 → 25 必赢！',
+    strategyTip: '后手必胜密码：25 ÷ (1+4) = 5 余 0！小羊驼先手不管拿几颗，你只要和它凑满 5，稳踩 5 → 10 → 15 → 20 → 25 必赢！',
+    hints: [
+      '每次最少拿 1 颗、最多拿 4 颗，每回合你想和对手凑成几颗？',
+      '25 正好是 5 的倍数！小羊驼先手后，你每次都和它凑满 5，踩稳 5 → 10 → 15 → 20 → 25！'
+    ],
     parentGuide: {
       concept: '六年级 · 整除周期（25 % 5 === 0）时的后手必胜策略',
       prompts: [
         '对比「抢 20」为什么先手拿 2 必胜，而这次「抢 25（每次 1~4）」却要让对手先手？因为 25 除以 5 没有余数！',
-        '小星宝先拿了 1 颗，你拿几颗就能踩到第 5 颗？之后每轮都和它凑 5！'
+        '小羊驼先拿了 1 颗，你拿几颗就能踩到第 5 颗？之后每轮都和它凑 5！'
       ],
       encouragement: '看穿先手与后手何时必胜的本质规律，你已经是博弈论小高手啦！'
     },

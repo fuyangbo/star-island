@@ -33,8 +33,8 @@ export interface LevelCatalogEntry {
 }
 
 export const BALANCE_CATALOG: readonly LevelCatalogEntry[] = [
-  { id: 'bal-g4-1', grade: 4, title: '小熊的蜂蜜罐' },
-  { id: 'bal-g4-2', grade: 4, title: '已经放好的蛋糕盘' },
+  { id: 'bal-g4-1', grade: 4, title: '小熊的双罐蜂蜜称重' },
+  { id: 'bal-g4-2', grade: 4, title: '双层蛋糕补重台' },
   { id: 'bal-g4-3', grade: 4, title: '西瓜换苹果' },
   { id: 'bal-g4-4', grade: 4, title: '魔法烘焙盒' },
   { id: 'bal-g4-5', grade: 4, title: '小熊和小兔的糖罐' },
@@ -105,17 +105,17 @@ export const LOGIC_CATALOG: readonly LevelCatalogEntry[] = [
   { id: 'log-g4-3', grade: 4, title: '帮妈妈泡热茶（省时统筹）' },
   { id: 'log-g4-4', grade: 4, title: '魔法平底锅：3 张香酥饼' },
   { id: 'log-g4-5', grade: 4, title: '森林帽帽大侦探' },
-  { id: 'log-g4-6', grade: 4, title: '和小星宝抢第 12 颗糖' },
+  { id: 'log-g4-6', grade: 4, title: '和小羊驼抢第 12 颗糖' },
   { id: 'log-g5-1', grade: 5, title: '音乐节拍的第 38 个音符' },
   { id: 'log-g5-2', grade: 5, title: '运动会百米飞人排名' },
   { id: 'log-g5-3', grade: 5, title: '抢 15 颗彩虹糖（每次 1~3 颗）' },
-  { id: 'log-g5-4', grade: 5, title: '五色花灯的第 38 盏' },
+  { id: 'log-g5-4', grade: 5, title: '六色花灯的第 42 盏' },
   { id: 'log-g5-5', grade: 5, title: '科学实验加热统筹表' },
   { id: 'log-g5-6', grade: 5, title: '4×4 社团选择推理局' },
   { id: 'log-g6-1', grade: 6, title: '魔法日历：45 天后是周几？' },
   { id: 'log-g6-2', grade: 6, title: '社团选课大破案' },
   { id: 'log-g6-3', grade: 6, title: '冠军挑战：经典「抢 20」' },
-  { id: 'log-g6-4', grade: 6, title: '抢 25 大师：后手凑 5 反制' },
+  { id: 'log-g6-4', grade: 6, title: '抢 25 大师：后手反制挑战' },
   { id: 'log-g6-5', grade: 6, title: '4×4 研学城市交通破案' },
   { id: 'log-g6-6', grade: 6, title: '星期大周期：第 100 天是周几' }
 ] as const;

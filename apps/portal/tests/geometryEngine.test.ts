@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateAngleCombine,
   evaluateDissectAnswer,
+  evaluateDissectNumericInput,
   evaluateGridShape
 } from '../src/engine/geometryEngine';
 
@@ -61,5 +62,18 @@ describe('geometryEngine', () => {
     const retry = evaluateDissectAnswer(20, 40);
     expect(retry.isCorrect).toBe(false);
     expect(retry.feedback.length).toBeGreaterThan(0);
+  });
+
+  it('evaluates numeric dissection inputs including decimals cleanly', () => {
+    expect(evaluateDissectNumericInput('', 26).isCorrect).toBe(false);
+    expect(evaluateDissectNumericInput('13.76', 13.76).isCorrect).toBe(true);
+
+    const high = evaluateDissectNumericInput('60', 30);
+    expect(high.isCorrect).toBe(false);
+    expect(high.feedback).toContain('偏大');
+
+    const low = evaluateDissectNumericInput('20', 30);
+    expect(low.isCorrect).toBe(false);
+    expect(low.feedback).toContain('偏小');
   });
 });

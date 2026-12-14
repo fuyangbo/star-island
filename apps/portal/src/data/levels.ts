@@ -9,50 +9,64 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
   {
     id: 'bal-g4-1',
     grade: 4,
-    title: '小熊的蜂蜜罐',
-    story: '左边放着一罐 18 克的森林蜂蜜，点击下面的小砝码放进右边托盘，让天平稳稳平齐！',
+    title: '小熊的双罐蜂蜜称重',
+    story: '左边放着 68 克槐花蜜和 57 克枣花蜜，先心算两罐合起来有多重，再点击下面的砝码放进右盘配平天平！',
     mode: 'weight',
-    leftItems: [{ id: 'honey', label: '蜂蜜罐 18g', emoji: '🍯', weight: 18 }],
+    leftItems: [
+      { id: 'honey1', label: '槐花蜜 68g', emoji: '🍯', weight: 68 },
+      { id: 'honey2', label: '枣花蜜 57g', emoji: '🍯', weight: 57 }
+    ],
     rightInitialItems: [],
     palette: [
+      { id: 'w50', label: '50克', emoji: '🧱', weight: 50 },
+      { id: 'w25', label: '25克', emoji: '🧱', weight: 25 },
       { id: 'w10', label: '10克', emoji: '🧱', weight: 10 },
-      { id: 'w5', label: '5克', emoji: '🧱', weight: 5 },
-      { id: 'w3', label: '3克', emoji: '🧱', weight: 3 },
-      { id: 'w2', label: '2克', emoji: '🧱', weight: 2 },
-      { id: 'w1', label: '1克', emoji: '🧱', weight: 1 }
+      { id: 'w5', label: '5克', emoji: '🧱', weight: 5 }
+    ],
+    hints: [
+      '先心算 68 + 57：把 68 想成 70 少 2，或者先算 60 + 50 和 8 + 7。',
+      '合起来是 125 克！用 50 克和 25 克的大砝码组合最省力。'
     ],
     parentGuide: {
-      concept: '四年级 · 数的分合与十进制凑数直觉',
+      concept: '四年级 · 进位加法心算与大面额组合凑整',
       prompts: [
-        '这一关是热身小胜关！先别催她口算，让她随便点几个砝码看看天平怎么翘起来。',
-        '放了一个 10 克后可以问她：“现在左边 18、右边 10，还差多少就能一样重呀？”'
+        '让她先用凑整法心算 68 + 57（比如从 57 借 2 给 68 变成 70 + 55 = 125）。',
+        '配重时可以问她：“只用 50 克和 25 克，最少放几块就能凑出 125 克？”'
       ],
-      encouragement: '真厉害！不用笔算，光靠“先凑 10 再补零头”就让天平稳住了！'
+      encouragement: '进位心算和巧选大砝码一步到位，这就是四年级的好数感！'
     },
     stars: 2
   },
   {
     id: 'bal-g4-2',
     grade: 4,
-    title: '已经放好的蛋糕盘',
-    story: '左边的大草莓蛋糕重 36 克，右边托盘里已经放着 10 克啦，还要再放多少克才能平衡？',
+    title: '双层蛋糕补重台',
+    story: '左边放着 85 克草莓蛋糕和 45 克奶油塔，右边托盘里已经放着 36 克啦，还要再补多少克才能平衡？',
     mode: 'weight',
-    leftItems: [{ id: 'cake', label: '草莓蛋糕 36g', emoji: '🎂', weight: 36 }],
-    rightInitialItems: [{ id: 'base10', label: '已有 10g', emoji: '🧁', weight: 10 }],
+    leftItems: [
+      { id: 'cake', label: '草莓蛋糕 85g', emoji: '🎂', weight: 85 },
+      { id: 'cream', label: '奶油塔 45g', emoji: '🧁', weight: 45 }
+    ],
+    rightInitialItems: [{ id: 'base36', label: '已有 36g', emoji: '🍰', weight: 36 }],
     palette: [
+      { id: 'w50', label: '50克', emoji: '🧱', weight: 50 },
       { id: 'w20', label: '20克', emoji: '🧱', weight: 20 },
       { id: 'w10', label: '10克', emoji: '🧱', weight: 10 },
       { id: 'w5', label: '5克', emoji: '🧱', weight: 5 },
       { id: 'w2', label: '2克', emoji: '🧱', weight: 2 },
       { id: 'w1', label: '1克', emoji: '🧱', weight: 1 }
     ],
+    hints: [
+      '先算出左盘总重量（85 + 45），再减去右盘已经放好的 36 克。',
+      '130 减 36：先减 30 得 100，再减 6 就能算出右盘还要补多少克！'
+    ],
     parentGuide: {
-      concept: '四年级 · 差值直觉（已知总数和一部分求另一部分）',
+      concept: '四年级 · 两步加减与退位减法差值直觉',
       prompts: [
-        '可以先装作糊涂问她：“我直接往右边放 36 克行不行呀？”听她告诉你为什么会太重！',
-        '引导她把“36 - 10 = 26”看成“把右边补到和左边一样高”。'
+        '问她：“左盘 85 + 45 刚好凑出整十数多少呀？（130！）”',
+        '再算 130 - 36 时，可以引导她先减 30 再减 6，比死列竖式快多了。'
       ],
-      encouragement: '你一眼就发现右边已经有 10 克了，没掉进坑里，超细心！'
+      encouragement: '先凑整算出 130，再精准算出还差 94 克，没有被右盘的 36 克绕晕！'
     },
     stars: 2
   },
@@ -123,7 +137,7 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     id: 'bal-g4-5',
     grade: 4,
     title: '小熊和小兔的糖罐',
-    story: '小熊和小兔的糖罐一共重 24 克，小熊的罐子比小兔多 6 克。猜猜左边「小兔的罐子」重几克？',
+    story: '小熊和小兔的糖罐一共重 24 克，小熊的罐子比小兔多 6 克。算出左边「小兔的罐子」重几克，放到右盘松手称重！',
     mode: 'substitution',
     leftItems: [
       { id: 'rabbit', label: '小兔糖罐', emoji: '🐰', weight: 9, isUnknown: true, unknownSymbol: '?' }
@@ -131,7 +145,7 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     rightInitialItems: [],
     clues: [
       { leftText: '🐻 大罐 + 🐰 小罐', rightText: '24 克' },
-      { leftText: '🐻 大罐比 🐰 小罐多', rightText: '6 克', note: '偷偷先拿掉多出的 6 克，两个罐子就一样重啦！' }
+      { leftText: '🐻 大罐 - 🐰 小罐', rightText: '6 克' }
     ],
     palette: [
       { id: 'w10', label: '10克', emoji: '🧱', weight: 10 },
@@ -141,11 +155,15 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       { id: 'w1', label: '1克', emoji: '🧱', weight: 1 }
     ],
     unknownAnswer: 9,
+    hints: [
+      '如果先把小熊罐子多出来的 6 克暂时拿开，两个罐子就会变得一样重！',
+      '拿掉 6 克后，两罐合起来剩 24 - 6 = 18 克，平均分给 2 个一样重的罐子，每个几克？'
+    ],
     parentGuide: {
       concept: '四年级经典痛点 · 和差问题（去多补齐思想）',
       prompts: [
         '别背“(和-差)÷2”的公式！问她：“如果把小熊多出来的 6 克先借给我们保管，现在一共剩多少克？两罐一样重了吗？”',
-        '如果她试放了 12 克，天平向右倾，顺势问：“如果小兔 12 克，那小熊比它多 6 克就是 18 克，合起来 30 克就超 24 啦！”'
+        '如果她试放了 12 克，称重发现右边沉，顺势问：“如果小兔 12 克，那小熊比它多 6 克就是 18 克，合起来 30 克就超 24 啦！”'
       ],
       encouragement: '太牛了！好多孩子最怕的和差应用题，你用“先把多出来的拿走”就秒懂了！'
     },
@@ -155,15 +173,16 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     id: 'bal-g4-6',
     grade: 4,
     title: '摘魔法果（和倍直觉）',
-    story: '妈妈和女儿一共摘了 28 颗魔法果，妈妈摘的是女儿的 3 倍。左边「女儿的果篮」里有几颗？',
+    story: '妈妈和女儿一共摘了 28 颗魔法果，妈妈摘的是女儿的 3 倍。算出左边「女儿果篮」有几颗，放到右盘称重验证！',
     mode: 'substitution',
+    unitLabel: '颗',
     leftItems: [
       { id: 'daughter', label: '女儿果篮', emoji: '🧺', weight: 7, isUnknown: true, unknownSymbol: '?' }
     ],
     rightInitialItems: [],
     clues: [
       { leftText: '👩 妈妈 + 👧 女儿', rightText: '28 颗' },
-      { leftText: '👩 妈妈 = 3 份 🧺', rightText: '👧 女儿 = 1 份 🧺', note: '数一数，两个人合起来一共有几份一样的果篮？' }
+      { leftText: '👩 妈妈摘的数量', rightText: '👧 女儿的 3 倍' }
     ],
     palette: [
       { id: 'w10', label: '10颗', emoji: '🫐', weight: 10 },
@@ -172,6 +191,10 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       { id: 'w1', label: '1颗', emoji: '🫐', weight: 1 }
     ],
     unknownAnswer: 7,
+    hints: [
+      '把女儿摘的看成 1 份，妈妈是她的 3 倍就是 3 份，两人合起来一共有几份？',
+      '一共 1 + 3 = 4 份合起来是 28 颗，用 28 除以总份数就能算出 1 份（女儿）有几颗！'
+    ],
     parentGuide: {
       concept: '四年级经典痛点 · 和倍问题（画“份数”思维）',
       prompts: [
@@ -186,16 +209,17 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     id: 'bal-g4-7',
     grade: 4,
     title: '时光倒流糖果袋',
-    story: '魔法袋里的糖先送了一半给朋友，自己又吃掉 3 颗，现在还剩 6 颗。猜猜「原来」袋里有几颗？',
+    story: '魔法袋里的糖先送了一半给朋友，自己又吃掉 3 颗，现在还剩 6 颗。倒推算出「原来」袋里有几颗糖，放到右盘称重验证！',
     mode: 'substitution',
+    unitLabel: '颗',
     leftItems: [
       { id: 'bag', label: '原来的糖袋', emoji: '🎁', weight: 18, isUnknown: true, unknownSymbol: '?' }
     ],
     rightInitialItems: [],
     clues: [
-      { leftText: '最后剩下', rightText: '6 颗 🍬' },
-      { leftText: '时光倒流第 1 步', rightText: '把吃掉的 3 颗吐回来 → 9 颗' },
-      { leftText: '时光倒流第 2 步', rightText: '把送出去的“另一半”要回来！' }
+      { leftText: '① 先送出', rightText: '袋里糖果的一半' },
+      { leftText: '② 又吃掉', rightText: '3 颗 🍬' },
+      { leftText: '③ 最后剩下', rightText: '6 颗 🍬' }
     ],
     palette: [
       { id: 'w10', label: '10颗', emoji: '🍬', weight: 10 },
@@ -204,6 +228,10 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       { id: 'w1', label: '1颗', emoji: '🍬', weight: 1 }
     ],
     unknownAnswer: 18,
+    hints: [
+      '演一场“倒放电影”：从最后剩下的 6 颗开始，一步一步往前找回刚才少了的糖！',
+      '先把吃掉的 3 颗加回来（得到送出一半后剩下的数量），再把送出去的那一半翻倍找回来！'
+    ],
     parentGuide: {
       concept: '四年级 · 还原问题（倒推逆向思维）',
       prompts: [
@@ -218,29 +246,32 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     id: 'bal-g4-8',
     grade: 4,
     title: '小鸡小兔称脚丫',
-    story: '草地上有 5 只小动物（小鸡和小兔），一共数出 14 条腿！右边放上「小兔的只数」让天平平衡！',
+    story: '草地上有 8 只小动物（小鸡和小兔），一共数出 22 条腿！推理出草地上有几只小兔，在右盘摆出对应只数并松手称重！',
     mode: 'substitution',
+    unitLabel: '只',
     leftItems: [
-      { id: 'rabbits', label: '小兔有几只？', emoji: '🐇', weight: 2, isUnknown: true, unknownSymbol: '?' }
+      { id: 'rabbits', label: '草地上的小兔队', emoji: '🐇', weight: 3, isUnknown: true, unknownSymbol: '?' }
     ],
     rightInitialItems: [],
     clues: [
-      { leftText: '一共有 5 只小动物', rightText: '一共有 14 条腿' },
-      { leftText: '魔法假设：全变 🐥 小鸡', rightText: '5 × 2 = 10 条腿', note: '少了 4 条腿，每只小兔悄悄藏起了 2 条腿哦！' }
+      { leftText: '动物总数（🐥 + 🐇）', rightText: '一共 8 只' },
+      { leftText: '脚丫总数（🐥2条 · 🐇4条）', rightText: '一共 22 条腿' }
     ],
     palette: [
-      { id: 'r1', label: '1 只兔', emoji: '🐇', weight: 1 },
-      { id: 'r2', label: '2 只兔', emoji: '🐇', weight: 2 },
-      { id: 'r3', label: '3 只兔', emoji: '🐇', weight: 3 },
-      { id: 'r4', label: '4 只兔', emoji: '🐇', weight: 4 },
-      { id: 'r5', label: '5 只兔', emoji: '🐇', weight: 5 }
+      { id: 'r1', label: '1 只小兔', emoji: '🐇', weight: 1 },
+      { id: 'r2', label: '2 只小兔', emoji: '🐇', weight: 2 },
+      { id: 'r5', label: '5 只小兔', emoji: '🐇', weight: 5 }
     ],
-    unknownAnswer: 2,
+    unknownAnswer: 3,
+    hints: [
+      '试试“吹哨子抬腿”法：假设 8 只动物全都是 2 条腿的小鸡，地上会有几条腿？',
+      '地上只有 8 × 2 = 16 条腿，比 22 条少了 6 条——每只小兔多出 2 条腿，少掉的 6 条腿对应几只小兔？'
+    ],
     parentGuide: {
       concept: '四年级趣味拓展 · 鸡兔同笼（假设法直觉）',
       prompts: [
-        '和她一起玩“吹哨子抬腿”游戏：假设吹一声哨子，每只动物都只用 2 条腿站着，地上有几条腿？',
-        '天上举起来的 4 条腿，每只小兔举了 2 条，那有几只小兔呢？'
+        '和她一起玩“吹哨子抬腿”游戏：假设吹一声哨子，每只动物都只用 2 条腿站着，地上有几条腿？（8×2=16）',
+        '天上举起来的 22 - 16 = 6 条腿，每只小兔举了 2 条，那有几只小兔呢？'
       ],
       encouragement: '哇！传说中超有名的“鸡兔同笼”被你用吹哨子的方法轻松搞定啦！'
     },
@@ -252,7 +283,7 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     id: 'bal-g5-1',
     grade: 5,
     title: '神秘袋 x 的第一次亮相',
-    story: '天平现在已经平衡啦！左边是「1 个神秘袋 x + 7 克」，右边是 19 克。点下面按钮两边同步操作，找出 x！',
+    story: '天平现在已经平衡啦！左边是「1 个神秘袋 x + 7 克」，右边是 19 克。挑出正确的两边同步操作，只留下 1 个 x！',
     mode: 'equation',
     leftItems: [
       { id: 'x1', label: '神秘袋', emoji: '🎒', weight: 12, isUnknown: true, unknownSymbol: 'x' },
@@ -261,10 +292,16 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     rightInitialItems: [{ id: 'r19', label: '19克', emoji: '🧱', weight: 19 }],
     palette: [],
     equationOps: [
+      { id: 'sub5', label: '两边同时拿走 5 克', kind: 'subtract-both', value: 5 },
       { id: 'sub7', label: '两边同时拿走 7 克', kind: 'subtract-both', value: 7 },
-      { id: 'sub5', label: '两边同时拿走 5 克', kind: 'subtract-both', value: 5 }
+      { id: 'sub10', label: '两边同时拿走 10 克', kind: 'subtract-both', value: 10 },
+      { id: 'div2', label: '两边同时平分成 2 份', kind: 'divide-both', value: 2 }
     ],
     unknownAnswer: 12,
+    hints: [
+      '目标是让左边只剩下 1 个神秘袋 x，现在左边还多出几克小砝码？',
+      '让天平两边同时拿走和左边多出砝码一样重的 7 克，平衡不会破坏！'
+    ],
     parentGuide: {
       concept: '五年级 · 简易方程与等式性质一（同减保持平衡）',
       prompts: [
@@ -289,11 +326,16 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     rightInitialItems: [{ id: 'r18', label: '18克', emoji: '🧱', weight: 18 }],
     palette: [],
     equationOps: [
-      { id: 'sub4', label: '两边同时拿走 4 克', kind: 'subtract-both', value: 4 },
       { id: 'div2', label: '两边同时平分成 2 份', kind: 'divide-both', value: 2 },
-      { id: 'sub2', label: '两边同时拿走 2 克', kind: 'subtract-both', value: 2 }
+      { id: 'sub2', label: '两边同时拿走 2 克', kind: 'subtract-both', value: 2 },
+      { id: 'sub4', label: '两边同时拿走 4 克', kind: 'subtract-both', value: 4 },
+      { id: 'div3', label: '两边同时平分成 3 份', kind: 'divide-both', value: 3 }
     ],
     unknownAnswer: 7,
+    hints: [
+      '左边除了 2 个神秘袋外，还多出了 4 克零头砝码，先把零头清掉！',
+      '两边同时拿走 4 克后变成 2 个神秘袋 = 14 克，再同时平分成 2 份。'
+    ],
     parentGuide: {
       concept: '五年级 · 两步方程 2x + 4 = 18（等式性质一与二）',
       prompts: [
@@ -321,11 +363,16 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     ],
     palette: [],
     equationOps: [
-      { id: 'remx', label: '两边同时拿走 1 个神秘袋', kind: 'remove-unknown-both', value: 1 },
+      { id: 'sub5', label: '两边同时拿走 5 克', kind: 'subtract-both', value: 5 },
       { id: 'div2', label: '两边同时平分成 2 份', kind: 'divide-both', value: 2 },
-      { id: 'sub5', label: '两边同时拿走 5 克', kind: 'subtract-both', value: 5 }
+      { id: 'remx', label: '两边同时拿走 1 个神秘袋', kind: 'remove-unknown-both', value: 1 },
+      { id: 'div3', label: '两边同时平分成 3 份', kind: 'divide-both', value: 3 }
     ],
     unknownAnswer: 5,
+    hints: [
+      '观察左右两盘：哪一样东西两边都有，可以一起请下天平？',
+      '两边同时拿走 1 个神秘袋后变成 2x = 10，再平分成 2 份就求出 x 啦！'
+    ],
     parentGuide: {
       concept: '五年级进阶 · 两边含未知数方程 3x = x + 10',
       prompts: [
@@ -409,7 +456,7 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     rightInitialItems: [],
     clues: [
       { leftText: '1 盒 🎁 礼盒', rightText: '3 袋 🥜 坚果' },
-      { leftText: '1 盒 🎁 + 2 袋 🥜', rightText: '25 克', note: '把 1 盒礼盒换成 3 袋坚果，合起来一共有几袋坚果呢？' }
+      { leftText: '1 盒 🎁 + 2 袋 🥜', rightText: '25 克' }
     ],
     palette: [
       { id: 'nut5', label: '1袋坚果(5克)', emoji: '🥜', weight: 5 },
@@ -419,6 +466,10 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       { id: 'w1', label: '1克', emoji: '🧱', weight: 1 }
     ],
     unknownAnswer: 15,
+    hints: [
+      '把第二条线索里的「1 盒礼盒」用第一条线索替换成「3 袋坚果」，一共几袋坚果重 25 克？',
+      '5 袋坚果 = 25 克，先算出 1 袋坚果重几克，再乘 3 就是 1 盒礼盒的重量！'
+    ],
     parentGuide: {
       concept: '五年级 · 复合等量代换与份数思维',
       prompts: [
@@ -444,14 +495,18 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       { id: 'b4', label: '蓝莓 1 勺', emoji: '🫐', weight: 3 }
     ],
     rightInitialItems: [],
-    ratioHint: '配方比例：每 2 勺 🫐 蓝莓，配 3 勺 🍯 蜂蜜（2 : 3 = 4 : ?）',
+    ratioHint: '配方比例：蓝莓勺数 : 蜂蜜勺数 = 2 : 3',
     clues: [
       { leftText: '标准配方 2 勺 🫐', rightText: '需要 3 勺 🍯' },
-      { leftText: '现在有 4 勺 🫐（翻了 2 倍）', rightText: '蜂蜜也要翻几倍呢？' }
+      { leftText: '当前左盘蓝莓', rightText: '4 勺 🫐' }
     ],
     palette: [
       { id: 'h1', label: '+1 勺蜂蜜', emoji: '🍯', weight: 2 },
       { id: 'h3', label: '+3 勺蜂蜜', emoji: '🍯', weight: 6 }
+    ],
+    hints: [
+      '把左盘 4 勺蓝莓按每 2 勺分成一组，一共可以分成几组标准配方？',
+      '蓝莓变成原来的 2 倍，蜂蜜也要按相同倍数放大（千万别只加 2 哦）！'
     ],
     parentGuide: {
       concept: '六年级 · 比与比例的基本性质（等比缩放）',
@@ -509,7 +564,7 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     rightInitialItems: [],
     clues: [
       { leftText: '🔺 + 💎', rightText: '14 克' },
-      { leftText: '🔺 + 🔺 + 💎', rightText: '23 克', note: '把第一条打包放进第二条里，多出来那个 🔺 是几克？' }
+      { leftText: '🔺 + 🔺 + 💎', rightText: '23 克' }
     ],
     palette: [
       { id: 'w10', label: '10克', emoji: '🧱', weight: 10 },
@@ -518,6 +573,10 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       { id: 'w1', label: '1克', emoji: '🧱', weight: 1 }
     ],
     unknownAnswer: 5,
+    hints: [
+      '对比两条线索：第二条比第一条正好多了哪一个图形？多出了几克？',
+      '用 23 - 14 算出 1 个 🔺 的重量，再代回第一条线索求出 💎！'
+    ],
     parentGuide: {
       concept: '六年级/小升初 · 整体代入与二元一次方程组雏形',
       prompts: [
@@ -543,10 +602,10 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       { id: 'bp6', label: '蓝颜料 1 份', emoji: '🔵', weight: 5 }
     ],
     rightInitialItems: [],
-    ratioHint: '调色配方：每 3 份 🔵 蓝颜料，配 5 份 🟡 黄颜料（3 : 5 = 6 : ?）',
+    ratioHint: '调色配方：蓝颜料份数 : 黄颜料份数 = 3 : 5',
     clues: [
       { leftText: '标准配方 3 份 🔵', rightText: '需要 5 份 🟡' },
-      { leftText: '现在有 6 份 🔵（翻了 2 倍）', rightText: '黄颜料也要一起翻 2 倍哦！' }
+      { leftText: '当前左盘蓝颜料', rightText: '6 份 🔵' }
     ],
     ratioConfig: {
       leftUnitLabel: '份蓝颜料',
@@ -556,6 +615,10 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     palette: [
       { id: 'y1', label: '+1 份黄颜料', emoji: '🟡', weight: 3 },
       { id: 'y5', label: '+5 份黄颜料', emoji: '🟡', weight: 15 }
+    ],
+    hints: [
+      '看看 6 份蓝颜料是标准配方 3 份蓝颜料的几倍？',
+      '蓝颜料放大到 2 倍，黄颜料也要一起乘 2 保持比例不变！'
     ],
     parentGuide: {
       concept: '六年级 · 比例缩放（3 : 5 = 6 : 10）',
@@ -617,10 +680,10 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
       { id: 'tea6', label: '红茶 1 勺', emoji: '🫖', weight: 5 }
     ],
     rightInitialItems: [],
-    ratioHint: '奶茶配方：每 2 勺 🫖 红茶，配 5 勺 🥛 牛奶（2 : 5 = 6 : ?）',
+    ratioHint: '奶茶配方：红茶勺数 : 牛奶勺数 = 2 : 5',
     clues: [
       { leftText: '标准配方 2 勺 🫖', rightText: '需要 5 勺 🥛' },
-      { leftText: '现在有 6 勺 🫖（翻了 3 倍）', rightText: '牛奶勺数也要翻 3 倍哦！' }
+      { leftText: '当前左盘红茶', rightText: '6 勺 🫖' }
     ],
     ratioConfig: {
       leftUnitLabel: '勺红茶',
@@ -630,6 +693,10 @@ export const BALANCE_LEVELS: BalanceLevel[] = [
     palette: [
       { id: 'milk1', label: '+1 勺牛奶', emoji: '🥛', weight: 2 },
       { id: 'milk5', label: '+5 勺牛奶', emoji: '🥛', weight: 10 }
+    ],
+    hints: [
+      '左盘 6 勺红茶里包含几组标准配方的「2 勺红茶」？',
+      '每组配 5 勺牛奶，3 组一共需要 5 × 3 勺牛奶（比例要按倍数同乘，不是同加 4 哦）！'
     ],
     parentGuide: {
       concept: '六年级 · 三倍放大比（2 : 5 = 6 : 15）',
@@ -729,30 +796,30 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g4-4',
     grade: 4,
     title: '借 2 变整百：98 + 47',
-    story: '想一秒算出 98 + 47？先选一种最省力的拆拼魔法，再点出最终答案！',
+    story: '想快速心算 98 + 47？先挑选一种最省力的拆拼思路，再自己算出最终得数！',
     mode: 'split-shortcut',
     expression: '98 + 47',
     splitOptions: [
       {
-        id: 's1',
-        label: '从 47 里借 2 给 98 → (98 + 2) + 45',
-        visualBlocks: ['98 + 2 = 100', '+ 45'],
-        isBest: true,
-        feedback: '绝妙！98 离 100 就差 2，一借过来立刻变成 100 + 45，闭眼都能算！'
+        id: 's2',
+        label: '拆成整十和个位 → (90 + 40) + (8 + 7)',
+        visualBlocks: ['90 + 40', '+ 8 + 7'],
+        isBest: false,
+        feedback: '这个方法完全算得对，不过需要进位两次；看看 98 离整百就差一点点，借一点会更轻松！'
       },
       {
-        id: 's2',
-        label: '拆成 90 + 40 + 8 + 7',
-        visualBlocks: ['90 + 40 = 130', '8 + 7 = 15'],
-        isBest: false,
-        feedback: '这个方法也没错，不过要进位两次；看看 98 离整百就差一点点，借给它 2 会更爽哦！'
+        id: 's1',
+        label: '从 47 里借 2 给 98 → (98 + 2) + 45',
+        visualBlocks: ['98 + 2', '+ 45'],
+        isBest: true,
+        feedback: '绝妙！98 离整百就差 2，一借过来立刻变好算！'
       },
       {
         id: 's3',
         label: '拆成 98 + 40 + 7',
-        visualBlocks: ['98 + 40 = 138', '+ 7'],
+        visualBlocks: ['98 + 40', '+ 7'],
         isBest: false,
-        feedback: '算 138 + 7 还是要进位，试试先让 98 变成 100！'
+        feedback: '这样也可以算出来，不过后面还要再进位一次；先让 98 凑成整百会更顺滑！'
       }
     ],
     answerChoices: [
@@ -761,6 +828,10 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '155', value: 155 }
     ],
     correctAnswer: 145,
+    hints: [
+      '观察 98：它离整百 100 只差几呢？如果从 47 里借一点过来会怎样？',
+      '把 47 拆成 2 + 45，先算 98 + 2 凑成 100，再加剩下的 45。'
+    ],
     parentGuide: {
       concept: '四年级 · 凑整拆补法（接近整百数的巧算）',
       prompts: [
@@ -775,30 +846,30 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g4-5',
     grade: 4,
     title: '帮 25 找到藏起来的 4',
-    story: '算式是 25 × 12，表面上看不到 4，其实它就藏在 12 里面！怎么拆开最轻松？',
+    story: '算式是 25 × 12，怎么拆分 12 能最快凑出整百？先挑思路，再算出结果！',
     mode: 'split-shortcut',
     expression: '25 × 12',
     splitOptions: [
       {
-        id: 's1',
-        label: '把 12 拆成 4 × 3 → (25 × 4) × 3',
-        visualBlocks: ['25 × 4 = 100', '× 3'],
-        isBest: true,
-        feedback: '火眼金睛！把 4 从 12 里揪出来和 25 牵手，瞬间变成 100 × 3！'
-      },
-      {
         id: 's2',
         label: '把 12 拆成 6 × 2 → (25 × 6) × 2',
-        visualBlocks: ['25 × 6 = 150', '× 2'],
+        visualBlocks: ['25 × 6', '× 2'],
         isBest: false,
-        feedback: '这样也能算出来，不过 25 最想找的黄金搭档是 4，把 12 拆出 4 会一秒变 100！'
+        feedback: '这样也能算出来，不过想想 25 最喜欢找哪个数字凑整百？'
       },
       {
         id: 's3',
-        label: '直接竖式硬算 25 × 12',
-        visualBlocks: ['25 × 2 = 50', '25 × 10 = 250'],
+        label: '把 12 拆成 10 + 2 → 25 × 10 + 25 × 2',
+        visualBlocks: ['25 × 10', '+ 25 × 2'],
         isBest: false,
-        feedback: '竖式虽然稳，但今天咱们来玩“偷懒巧算”——找找 12 里面藏着的 4！'
+        feedback: '拆分相加虽然稳，但用乘法结合律凑整百可以更少算一步！'
+      },
+      {
+        id: 's1',
+        label: '把 12 拆成 4 × 3 → (25 × 4) × 3',
+        visualBlocks: ['25 × 4', '× 3'],
+        isBest: true,
+        feedback: '火眼金睛！把 4 从 12 里揪出来和 25 牵手，瞬间凑出整百！'
       }
     ],
     answerChoices: [
@@ -807,6 +878,10 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '320', value: 320 }
     ],
     correctAnswer: 300,
+    hints: [
+      '还记得 25 的乘法黄金好朋友是谁吗？12 可以拆成它乘几？',
+      '把 12 写成 4 × 3，先算 25 × 4，再把结果乘 3。'
+    ],
     parentGuide: {
       concept: '四年级核心 · 乘法结合律（拆数凑 100）',
       prompts: [
@@ -821,30 +896,30 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g4-6',
     grade: 4,
     title: '大 Boss：125 × 24',
-    story: '记住另一对超级搭档：125 × 8 = 1000！看看怎么把 24 拆开，一秒变整千！',
+    story: '大数字相乘也有省力巧办法！想想把 24 怎么拆，能让 125 瞬间凑出整千！',
     mode: 'split-shortcut',
     expression: '125 × 24',
     splitOptions: [
       {
-        id: 's1',
-        label: '把 24 拆成 8 × 3 → (125 × 8) × 3',
-        visualBlocks: ['125 × 8 = 1000', '× 3'],
-        isBest: true,
-        feedback: '完美合体！125 × 8 = 1000，再 × 3 根本不用打草稿！'
-      },
-      {
         id: 's2',
         label: '把 24 拆成 4 × 6 → (125 × 4) × 6',
-        visualBlocks: ['125 × 4 = 500', '× 6'],
+        visualBlocks: ['125 × 4', '× 6'],
         isBest: false,
-        feedback: '500 × 6 也挺巧，但凑出 1000 更快哦，看看 24 里藏着几个 8？'
+        feedback: '这样算也挺巧，但想想 125 乘几能直接凑出整千 1000？'
+      },
+      {
+        id: 's1',
+        label: '把 24 拆成 8 × 3 → (125 × 8) × 3',
+        visualBlocks: ['125 × 8', '× 3'],
+        isBest: true,
+        feedback: '完美合体！找到 125 的整千搭档 8，后面一步就能口算出来！'
       },
       {
         id: 's3',
-        label: '把 24 拆成 20 + 4',
+        label: '把 24 拆成 20 + 4 → 125 × 20 + 125 × 4',
         visualBlocks: ['125 × 20', '+ 125 × 4'],
         isBest: false,
-        feedback: '要算两遍乘法再相加，试试直接从 24 里拆出 125 的好朋友 8！'
+        feedback: '要算两遍乘法再相加，直接拆出 8 用乘法结合律会更省力！'
       }
     ],
     answerChoices: [
@@ -853,6 +928,10 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '3200', value: 3200 }
     ],
     correctAnswer: 3000,
+    hints: [
+      '记住超级黄金搭档：125 × 8 = 1000！看看 24 里藏着几个 8？',
+      '把 24 拆成 8 × 3，先算 125 × 8，再把得到的整千数乘 3。'
+    ],
     parentGuide: {
       concept: '四年级核心 · 125 × 8 = 1000 与拆数结合律',
       prompts: [
@@ -867,23 +946,23 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g4-7',
     grade: 4,
     title: '把相同的 37 合并起来！',
-    story: '算式是 37 × 6 + 37 × 4，就像左边有 6 盒 37 颗糖、右边有 4 盒 37 颗糖，合起来一共几盒？',
+    story: '算式是 37 × 6 + 37 × 4，就像左边有 6 盒 37 颗糖、右边有 4 盒 37 颗糖，哪种算法最省力？',
     mode: 'split-shortcut',
     expression: '37 × 6 + 37 × 4',
     splitOptions: [
       {
-        id: 's1',
-        label: '合并相同的 37 → 37 × (6 + 4)',
-        visualBlocks: ['6 + 4 = 10 盒', '37 × 10'],
-        isBest: true,
-        feedback: '漂亮！6 盒加 4 盒刚好是 10 盒，37 × 10 只要末尾添个 0！'
-      },
-      {
         id: 's2',
         label: '先算 37 × 6，再算 37 × 4，最后相加',
-        visualBlocks: ['37 × 6 = 222', '+ 37 × 4 = 148'],
+        visualBlocks: ['37 × 6', '+ 37 × 4'],
         isBest: false,
-        feedback: '这样算得对但好累呀！看看两边都有一样的 37，把 6 份和 4 份合在一起试试？'
+        feedback: '这样算得对但要算两遍乘法！两边都有一样的 37，把盒数先合起来会快得多！'
+      },
+      {
+        id: 's1',
+        label: '合并相同的 37 → 37 × (6 + 4)',
+        visualBlocks: ['6 + 4 盒', '37 × (6 + 4)'],
+        isBest: true,
+        feedback: '漂亮！把 6 盒和 4 盒先合起来，算整十倍就超轻松啦！'
       }
     ],
     answerChoices: [
@@ -892,6 +971,10 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '410', value: 410 }
     ],
     correctAnswer: 370,
+    hints: [
+      '两段算式里都出现了同一个数 37，就像 6 盒加 4 盒，合起来一共几盒？',
+      '先算括号里的 6 + 4，再用 37 乘以这个整十数！'
+    ],
     parentGuide: {
       concept: '四年级最易错核心 · 乘法分配律逆用（提取公因数）',
       prompts: [
@@ -906,23 +989,23 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g4-8',
     grade: 4,
     title: '99 × 8 补全魔法',
-    story: '99 个 8 太难数了，如果先凑满 100 个 8，再把多算的那 1 个 8 退回去呢？',
+    story: '99 个 8 直接算有点麻烦，想想怎么把 99 变成更容易心算的数，再算出最终得数！',
     mode: 'split-shortcut',
     expression: '99 × 8',
     splitOptions: [
       {
-        id: 's1',
-        label: '先算 100 个 8，再减 1 个 8 → 100×8 - 8',
-        visualBlocks: ['100 × 8 = 800', '- 1 × 8 = 8'],
-        isBest: true,
-        feedback: '神来之笔！800 减 8 只要一秒钟！'
+        id: 's2',
+        label: '拆成整十加个位 → 90 × 8 + 9 × 8',
+        visualBlocks: ['90 × 8', '+ 9 × 8'],
+        isBest: false,
+        feedback: '拆成 90 和 9 也能算对，不过试试先把 99 凑成 100，再减掉多算的会不会更快？'
       },
       {
-        id: 's2',
-        label: '拆成 90 × 8 + 9 × 8',
-        visualBlocks: ['720', '+ 72'],
-        isBest: false,
-        feedback: '720 + 72 也不错，但 800 - 8 是不是更像开挂一样快？点上面那个感受一下！'
+        id: 's1',
+        label: '先凑满 100 个 8，再退回 1 个 8 → 100 × 8 - 1 × 8',
+        visualBlocks: ['100 × 8', '- 1 × 8'],
+        isBest: true,
+        feedback: '神来之笔！先算整百个 8，再减去多算的那 1 个 8 就搞定！'
       }
     ],
     answerChoices: [
@@ -931,6 +1014,10 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '808', value: 808 }
     ],
     correctAnswer: 792,
+    hints: [
+      '99 离 100 只差 1，如果先算 100 个 8，比原来的 99 个 8 多算了几个 8？',
+      '注意减掉的是 1 个 8（也就是 8），不是只减 1 哦！'
+    ],
     parentGuide: {
       concept: '四年级 · 乘法分配律变式（99 = 100 - 1）',
       prompts: [
@@ -973,23 +1060,23 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g5-2',
     grade: 5,
     title: '小数版黄金搭档：0.25 × 16',
-    story: '以前 25 × 4 = 100，现在小数点左移两位，0.25 × 4 就正好等于 1！试试怎么拆 16！',
+    story: '面对小数乘法 0.25 × 16，怎么拆分 16 能立刻把小数变整数？先选思路再算结果！',
     mode: 'split-shortcut',
     expression: '0.25 × 16',
     splitOptions: [
       {
-        id: 's1',
-        label: '把 16 拆成 4 × 4 → (0.25 × 4) × 4',
-        visualBlocks: ['0.25 × 4 = 1', '× 4'],
-        isBest: true,
-        feedback: '太丝滑了！0.25 × 4 直接变身成 1，1 × 4 一秒出结果！'
+        id: 's2',
+        label: '把 16 拆成 10 + 6 → 0.25 × 10 + 0.25 × 6',
+        visualBlocks: ['0.25 × 10', '+ 0.25 × 6'],
+        isBest: false,
+        feedback: '这样算也能算对，不过找 0.25 的乘法搭档直接变整 1 会更省脑筋！'
       },
       {
-        id: 's2',
-        label: '把 16 拆成 10 + 6',
-        visualBlocks: ['0.25 × 10 = 2.5', '+ 0.25 × 6 = 1.5'],
-        isBest: false,
-        feedback: '这样算也能得 4，但找 0.25 的黄金搭档 4 直接变 1 会更省脑筋！'
+        id: 's1',
+        label: '把 16 拆成 4 × 4 → (0.25 × 4) × 4',
+        visualBlocks: ['0.25 × 4', '× 4'],
+        isBest: true,
+        feedback: '太丝滑了！0.25 和 4 牵手直接变整数，快算出结果吧！'
       }
     ],
     answerChoices: [
@@ -998,6 +1085,10 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '40', value: 40 }
     ],
     correctAnswer: 4,
+    hints: [
+      '25 × 4 = 100，小数点往左移两位，0.25 × 4 等于多少呢？',
+      '把 16 拆成 4 × 4，先算 0.25 × 4 = 1，再乘剩下的 4！'
+    ],
     parentGuide: {
       concept: '五年级 · 小数乘法运算律（0.25 × 4 = 1）',
       prompts: [
@@ -1089,30 +1180,30 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g5-6',
     grade: 5,
     title: '小数巧算变形：2.5 × 3.2',
-    story: '算式是 2.5 × 3.2，看见 2.5 就想找好朋友 4！看看怎么把 3.2 拆开，一秒变成 10 乘几？',
+    story: '小数乘小数 2.5 × 3.2，不列竖式怎么拆数凑整最顺滑？先挑思路再算得数！',
     mode: 'split-shortcut',
     expression: '2.5 × 3.2',
     splitOptions: [
       {
-        id: 's1',
-        label: '把 3.2 拆成 4 × 0.8 → (2.5 × 4) × 0.8',
-        visualBlocks: ['2.5 × 4 = 10', '× 0.8'],
-        isBest: true,
-        feedback: '绝了！2.5 × 4 正好等于 10，10 × 0.8 小数点向右移一位就是 8！'
-      },
-      {
         id: 's2',
         label: '把 3.2 拆成 3 + 0.2 → 2.5 × 3 + 2.5 × 0.2',
-        visualBlocks: ['2.5 × 3 = 7.5', '+ 0.5'],
+        visualBlocks: ['2.5 × 3', '+ 2.5 × 0.2'],
         isBest: false,
-        feedback: '7.5 + 0.5 也能得 8，不过直接从 3.2 里拆出 4 跟 2.5 凑 10 更顺滑哦！'
+        feedback: '这样也能算对，不过直接从 3.2 里拆出 2.5 的凑整搭档会更顺滑哦！'
       },
       {
         id: 's3',
-        label: '直接列竖式硬算 2.5 × 3.2',
+        label: '列竖式分位硬算 2.5 × 3.2',
         visualBlocks: ['2.5 × 0.2', '+ 2.5 × 3'],
         isBest: false,
-        feedback: '今天咱们练习偷懒巧算：3.2 其实就是 4 × 0.8，试着点上面那个！'
+        feedback: '竖式虽然稳，试试乘法结合律把 3.2 拆成两个数相乘，会更快！'
+      },
+      {
+        id: 's1',
+        label: '把 3.2 拆成 4 × 0.8 → (2.5 × 4) × 0.8',
+        visualBlocks: ['2.5 × 4', '× 0.8'],
+        isBest: true,
+        feedback: '绝了！2.5 和 4 刚好凑出整十，再乘 0.8 注意小数点位置哦！'
       }
     ],
     answerChoices: [
@@ -1121,6 +1212,10 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '80', value: 80 }
     ],
     correctAnswer: 8,
+    hints: [
+      '看到 2.5 就想起黄金搭档 4！32 = 4 × 8，那 3.2 可以拆成 4 乘几？',
+      '先算 2.5 × 4 = 10，再算 10 × 0.8（小数点向右移一位）。'
+    ],
     parentGuide: {
       concept: '五年级 · 小数乘法结合律拆数（2.5 × 4 = 10）',
       prompts: [
@@ -1188,23 +1283,23 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g6-3',
     grade: 6,
     title: '商场八五折秒算：200 × 85%',
-    story: '一件标价 200 元的魔法披风打八五折（付 85%），用“省掉了 15%”的逆向拆法一秒算出来！',
+    story: '一件标价 200 元的魔法披风打八五折（实付原价的 85%），挑一种省力思路算出折后价！',
     mode: 'split-shortcut',
     expression: '200 × 85%',
     splitOptions: [
       {
-        id: 's1',
-        label: '打八五折 = 少付 15% → 200 - 200 × 15%',
-        visualBlocks: ['原价 200', '- 省下 30 元'],
-        isBest: true,
-        feedback: '逛街神技！每 100 元省 15 元，200 元省 30 元，200 - 30 一秒得答案！'
-      },
-      {
         id: 's2',
-        label: '直接把 200 乘 0.85 列竖式算',
+        label: '把 85% 化成小数直接乘 → 200 × 0.85',
         visualBlocks: ['200 × 0.85'],
         isBest: false,
-        feedback: '能算出答案，不过换个角度想“每 100 块便宜 15 块”，以后逛商场直接当家庭算账小能手！'
+        feedback: '直接算也完全对！换个角度想“每 100 元少付了多少元”会更好心算哦！'
+      },
+      {
+        id: 's1',
+        label: '打八五折 = 少付 15% → 200 - 200 × 15%',
+        visualBlocks: ['原价 200', '- 200 × 15%'],
+        isBest: true,
+        feedback: '逛街神技！先算出省下多少钱，再从原价里减掉即可！'
       }
     ],
     answerChoices: [
@@ -1213,6 +1308,11 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '185 元', value: 185 }
     ],
     correctAnswer: 170,
+    answerUnit: '元',
+    hints: [
+      '打八五折就是付 85%，相当于省掉了 100% - 85% = 15%。',
+      '每 100 元省 15 元，200 元一共省 30 元，再用原价 200 元减掉省下的钱。'
+    ],
     parentGuide: {
       concept: '六年级 · 百分数折扣与分配律生活应用',
       prompts: [
@@ -1252,30 +1352,30 @@ export const POTION_LEVELS: PotionLevel[] = [
     id: 'pot-g6-5',
     grade: 6,
     title: '八八折超级巧算：125 × 88%',
-    story: '一套原价 125 元的实验箱打八八折（125 × 88%）！把 88% 拆成 0.8 和 1.1，不用列竖式一秒算出来！',
+    story: '一套原价 125 元的实验箱打八八折（125 × 88%）！挑一种最省力的拆数方法，再算出折后价！',
     mode: 'split-shortcut',
     expression: '125 × 88%',
     splitOptions: [
-      {
-        id: 's1',
-        label: '把 88% 拆成 0.8 × 1.1 → (125 × 0.8) × 1.1',
-        visualBlocks: ['125 × 0.8 = 100', '× 1.1'],
-        isBest: true,
-        feedback: '太聪明啦！125 × 0.8 = 100，再乘 1.1 直接把小数点右移两位得 110！'
-      },
       {
         id: 's2',
         label: '把 88% 拆成 100% - 12% → 125 - 125 × 0.12',
         visualBlocks: ['125', '- 125 × 0.12'],
         isBest: false,
-        feedback: '算 125 × 0.12 还要再算一遍乘法，试试直接从 0.88 里拆出 125 的最爱 0.8！'
+        feedback: '这样算也成立，不过算 125 × 0.12 还要再乘一遍，从 0.88 里拆出 125 的黄金搭档会更快！'
+      },
+      {
+        id: 's1',
+        label: '把 88% 拆成 0.8 × 1.1 → (125 × 0.8) × 1.1',
+        visualBlocks: ['125 × 0.8', '× 1.1'],
+        isBest: true,
+        feedback: '太聪明啦！先用 125 × 0.8 凑出整百，再乘 1.1 就超好算！'
       },
       {
         id: 's3',
-        label: '直接把 125 × 0.88 列竖式硬算',
-        visualBlocks: ['125 × 0.08', '+ 125 × 0.8'],
+        label: '把 0.88 拆成 0.8 + 0.08 → 125 × 0.8 + 125 × 0.08',
+        visualBlocks: ['125 × 0.8', '+ 125 × 0.08'],
         isBest: false,
-        feedback: '别忘了 125 × 8 = 1000 这个老朋友！把 0.88 拆成 0.8 × 1.1 只要两秒钟！'
+        feedback: '分配律拆开也很好算，不过结合律拆成 0.8 × 1.1 少做一次加法哦！'
       }
     ],
     answerChoices: [
@@ -1284,6 +1384,11 @@ export const POTION_LEVELS: PotionLevel[] = [
       { label: '112', value: 112 }
     ],
     correctAnswer: 110,
+    answerUnit: '元',
+    hints: [
+      '看到 125 想到 8！88% = 0.88，里面藏着 0.8 乘几？',
+      '先算 125 × 0.8 = 100，再把 100 乘 1.1 得出最终价钱。'
+    ],
     parentGuide: {
       concept: '六年级 · 百分数乘法拆数巧算（125 × 0.8 = 100）',
       prompts: [

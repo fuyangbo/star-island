@@ -193,3 +193,40 @@ export function evaluateDissectAnswer(
     feedback: '离答案很近啦！先点上面的魔法割补按钮，观察变身后的长方形或规则图形再算一次吧～'
   };
 }
+
+export function evaluateDissectNumericInput(
+  rawInput: string,
+  correctAnswer: number
+): { isCorrect: boolean; parsedValue: number | null; feedback: string } {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return {
+      isCorrect: false,
+      parsedValue: null,
+      feedback: '先用数字键盘输入你算出的结果，再点「提交答案」吧！'
+    };
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) {
+    return {
+      isCorrect: false,
+      parsedValue: null,
+      feedback: '请输入有效的数字（整数或小数）哦！'
+    };
+  }
+  if (Math.abs(parsed - correctAnswer) < 1e-6) {
+    return {
+      isCorrect: true,
+      parsedValue: parsed,
+      feedback: '太聪明啦！通过割补变身，你自己独立算出了准确答案！'
+    };
+  }
+  return {
+    isCorrect: false,
+    parsedValue: parsed,
+    feedback:
+      parsed > correctAnswer
+        ? `输入的 ${trimmed} 稍微偏大了一些，看看是不是忘了除以 2，或者多算了一块面积？`
+        : `输入的 ${trimmed} 稍微偏小了一些，再对照图形的边长和高重新算一遍试试看！`
+  };
+}

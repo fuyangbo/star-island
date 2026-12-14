@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   checkFriendlyPair,
   evaluateFractionSum,
+  evaluatePotionNumericAnswer,
   evaluateSplitChoice
 } from '../src/engine/potionEngine';
 import type { PotionToken, SplitOption } from '../src/types/game';
@@ -71,5 +72,25 @@ describe('potionEngine', () => {
     const over = evaluateFractionSum([...slices, slices[1]!], 1);
     expect(over.isMatched).toBe(false);
     expect(over.status).toBe('over');
+  });
+
+  it('evaluates numeric split-shortcut answers with gentle hints and decimal tolerance', () => {
+    expect(evaluatePotionNumericAnswer('', 145).isCorrect).toBe(false);
+    expect(evaluatePotionNumericAnswer('abc', 145).isCorrect).toBe(false);
+
+    const tooHigh = evaluatePotionNumericAnswer('155', 145);
+    expect(tooHigh.isCorrect).toBe(false);
+    expect(tooHigh.feedback).toContain('偏大');
+
+    const tooLow = evaluatePotionNumericAnswer('135', 145);
+    expect(tooLow.isCorrect).toBe(false);
+    expect(tooLow.feedback).toContain('偏小');
+
+    const okInt = evaluatePotionNumericAnswer('145', 145);
+    expect(okInt.isCorrect).toBe(true);
+    expect(okInt.parsedValue).toBe(145);
+
+    const okDec = evaluatePotionNumericAnswer('8.0', 8);
+    expect(okDec.isCorrect).toBe(true);
   });
 });

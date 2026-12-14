@@ -21,6 +21,7 @@ import {
 } from '../utils/soundEngine';
 import { triggerStarMoment } from '../../../../packages/shared/src/starMoment';
 import ParentHintCard from './ParentHintCard.vue';
+import WorkshopHintDrawer from './WorkshopHintDrawer.vue';
 
 const props = defineProps<{
   level: BalanceLevel;
@@ -46,13 +47,21 @@ const eqState = ref<EquationState | null>(null);
 const eqFeedback = ref('');
 const hasReportedComplete = ref(false);
 const capNotice = ref('');
+const hasWeighed = ref(false);
 let uidCounter = 0;
+
+const requiresWeighCheck = computed(
+  () => props.level.mode === 'substitution' || props.level.mode === 'ratio'
+);
+
+const unitLabel = computed(() => props.level.unitLabel ?? '克');
 
 function initLevel(lv: BalanceLevel) {
   rightAdded.value = [];
   hasReportedComplete.value = false;
   capNotice.value = '';
   eqFeedback.value = '';
+  hasWeighed.value = false;
 
   if (lv.mode === 'equation') {
     const leftUnknownCount = lv.leftItems.filter((i) => i.isUnknown).length;
@@ -106,6 +115,8 @@ const rightRatioUnits = computed(() => {
   return allRightItems.value.reduce((sum, item) => sum + item.weight / perUnit, 0);
 });
 
+const rawBalance = computed(() => evaluateBalance(props.level.leftItems, allRightItems.value));
+
 const evaluation = computed(() => {
   if (props.level.mode === 'equation') {
     return {
@@ -117,7 +128,21 @@ const evaluation = computed(() => {
       message: eqFeedback.value
     };
   }
-  const base = evaluateBalance(props.level.leftItems, allRightItems.value);
+  const base = rawBalance.value;
+
+  // 代换与比例关：未点击「松手称一称」前锁住横梁，不实时泄露轻重或精确差值
+  if (requiresWeighCheck.value && !hasWeighed.value) {
+    return {
+      ...base,
+      tiltAngle: 0,
+      isBalanced: false,
+      message:
+        allRightItems.value.length === 0
+          ? '先读懂上面的已知条件并心算答案，把对应数量放进右盘后，点「⚖️ 松手称一称」验证！'
+          : `右盘已放好 ${rightWeightCaption.value}，点「⚖️ 松手称一称」看看天平平不平吧！`
+    };
+  }
+
   if (props.level.mode === 'ratio') {
     const leftCaption = `${props.level.leftItems.length} ${ratioConfig.value.leftUnitLabel}`;
     const rightCaption = `${formatWeight(rightRatioUnits.value)} ${ratioConfig.value.rightUnitLabel}`;
@@ -131,10 +156,22 @@ const evaluation = computed(() => {
       ...base,
       message:
         base.diff < 0
-          ? `现在是 ${leftCaption} 配 ${rightCaption}，右边配比还少一点（比例偏低），再往右盘多加几${ratioConfig.value.rightUnitLabel}试试！`
-          : `现在是 ${leftCaption} 配 ${rightCaption}，右边配比多了一点（比例偏高），点一点盘里的${ratioConfig.value.rightUnitLabel}拿走一些吧！`
+          ? `现在是 ${leftCaption} 配 ${rightCaption}，右盘配比偏少啦！再算算按同样倍数放大需要几${ratioConfig.value.rightUnitLabel}，调整后再称一次！`
+          : `现在是 ${leftCaption} 配 ${rightCaption}，右盘配比偏多啦！拿走一些再重新称一称吧！`
     };
   }
+
+  // 代换关称重后只告知轻重方向，绝不直接剧透精确差值（避免 0 + 差值 = 答案）
+  if (props.level.mode === 'substitution' && !base.isBalanced) {
+    return {
+      ...base,
+      message:
+        base.diff < 0
+          ? '称重结果：左边更沉，右盘还偏轻哦！结合线索再算一算，往右盘多加一点后再称一次吧！'
+          : '称重结果：右边更沉，右盘放多啦！点一下盘里的道具拿走一些，调整后再称一次吧！'
+    };
+  }
+
   return base;
 });
 
@@ -152,11 +189,25 @@ const isEquationDone = computed(() => {
 
 const isSolved = computed(() => {
   if (props.level.mode === 'equation') return isEquationDone.value;
-  return evaluation.value.isBalanced;
+  if (requiresWeighCheck.value) return hasWeighed.value && rawBalance.value.isBalanced;
+  return rawBalance.value.isBalanced;
 });
 
 const factClues = computed(() => (props.level.clues ?? []).filter((c) => !c.note));
-const hintClues = computed(() => (props.level.clues ?? []).filter((c) => Boolean(c.note)));
+
+const levelHints = computed<string[]>(() => {
+  if (props.level.hints && props.level.hints.length > 0) {
+    return props.level.hints;
+  }
+  const clueNotes = (props.level.clues ?? [])
+    .filter((c) => Boolean(c.note))
+    .map((c) => (c.note ? `${c.leftText} = ${c.rightText}（${c.note}）` : `${c.leftText} = ${c.rightText}`));
+  if (clueNotes.length >= 2) return clueNotes.slice(0, 2);
+  if (clueNotes.length === 1) {
+    return [clueNotes[0]!, props.level.parentGuide.prompts[0] ?? ''];
+  }
+  return props.level.parentGuide.prompts.slice(0, 2);
+});
 
 watch(isSolved, (solved) => {
   if (solved && !hasReportedComplete.value) {
@@ -181,15 +232,36 @@ function addWeight(item: BalanceItem) {
     return;
   }
   capNotice.value = '';
+  if (requiresWeighCheck.value) {
+    hasWeighed.value = false;
+  }
   playTapSound();
   uidCounter += 1;
   rightAdded.value = [...rightAdded.value, { ...item, uid: `${item.id}-${uidCounter}` }];
 }
 
 function removeWeight(uid: string) {
+  if (isSolved.value) return;
   capNotice.value = '';
+  if (requiresWeighCheck.value) {
+    hasWeighed.value = false;
+  }
   playTapSound();
   rightAdded.value = rightAdded.value.filter((i) => i.uid !== uid);
+}
+
+function handleWeighCheck() {
+  if (!requiresWeighCheck.value || isSolved.value) return;
+  if (allRightItems.value.length === 0) {
+    playSoftNudgeSound();
+    capNotice.value = '右盘还是空的呢！先点下面的道具放进右盘，再松手称重吧！';
+    return;
+  }
+  capNotice.value = '';
+  hasWeighed.value = true;
+  if (!rawBalance.value.isBalanced) {
+    playSoftNudgeSound();
+  }
 }
 
 function resetStage() {
@@ -244,8 +316,10 @@ const leftWeightCaption = computed(() => {
     return `${props.level.leftItems.length} ${ratioConfig.value.leftUnitLabel}`;
   }
   const hasUnknown = props.level.leftItems.some((i) => i.isUnknown);
-  if (hasUnknown && !isSolved.value) return '神秘重量 ?';
-  return `${formatWeight(evaluation.value.leftWeight)} 克`;
+  if (hasUnknown && !isSolved.value) {
+    return unitLabel.value === '克' ? '神秘重量 ?' : `神秘${unitLabel.value}数 ?`;
+  }
+  return `${formatWeight(rawBalance.value.leftWeight)} ${unitLabel.value}`;
 });
 
 const rightWeightCaption = computed(() => {
@@ -253,10 +327,11 @@ const rightWeightCaption = computed(() => {
   if (props.level.mode === 'ratio') {
     return `${formatWeight(rightRatioUnits.value)} ${ratioConfig.value.rightUnitLabel}`;
   }
-  return `${formatWeight(evaluation.value.rightWeight)} 克`;
+  return `${formatWeight(rawBalance.value.rightWeight)} ${unitLabel.value}`;
 });
 
 const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evaluation.value.tiltAngle));
+const isBeamLocked = computed(() => requiresWeighCheck.value && !hasWeighed.value && !isSolved.value);
 </script>
 
 <template>
@@ -291,26 +366,9 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
         </div>
       </div>
     </div>
-    <details
-      v-if="hintClues.length > 0"
-      :key="`clue-hint-${level.id}`"
-      class="clue-hint-toggle"
-    >
-      <summary>🔍 需要思路锦囊？点此展开提示（先自己想想更厉害！）</summary>
-      <div class="clue-hint-list">
-        <div v-for="(clue, idx) in hintClues" :key="idx" class="clue-item">
-          <div class="clue-eq">
-            <span>{{ clue.leftText }}</span>
-            <span style="color: var(--amber-deep);">=</span>
-            <span>{{ clue.rightText }}</span>
-          </div>
-          <span v-if="clue.note" class="clue-note">✨ {{ clue.note }}</span>
-        </div>
-      </div>
-    </details>
-    <div v-if="level.ratioHint" class="clue-board" aria-label="比例线索卡">
+    <div v-if="level.ratioHint" class="clue-board" aria-label="比例条件">
       <div class="clue-item">
-        <span class="clue-note">✨ {{ level.ratioHint }}</span>
+        <span class="clue-note">🧪 {{ level.ratioHint }}</span>
       </div>
     </div>
 
@@ -319,9 +377,14 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
         class="scale-svg"
         viewBox="0 0 640 245"
         role="img"
-        :aria-label="isSolved ? '天平已经完全平衡' : '天平正在倾斜中'"
+        :aria-label="
+          isSolved
+            ? '天平已经完全平衡'
+            : isBeamLocked
+              ? '天平已锁止等待放好砝码后松手称重'
+              : '天平正在倾斜中'
+        "
       >
-        <!-- Base & Pillar -->
         <defs>
           <linearGradient id="pillarGrad" x1="0" y1="0" x2="1" y2="0">
             <stop offset="0%" stop-color="#f59e0b" />
@@ -332,13 +395,11 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
         <rect x="242" y="206" width="156" height="20" rx="10" fill="url(#pillarGrad)" />
         <rect x="308" y="64" width="24" height="148" rx="12" fill="url(#pillarGrad)" />
 
-        <!-- Tilting Beam & Gravity-Aligned Hanging Pans -->
         <g class="scale-beam-group" :style="{ transform: `rotate(${tiltDegrees}deg)` }">
           <rect x="108" y="61" width="424" height="14" rx="7" fill="#b45309" />
           <circle cx="128" cy="68" r="8" fill="#fef3c7" stroke="#b45309" stroke-width="3" />
           <circle cx="512" cy="68" r="8" fill="#fef3c7" stroke="#b45309" stroke-width="3" />
 
-          <!-- Left Pan hangs vertically by counter-rotating around its hook (128, 68) -->
           <g class="scale-pan-left" :style="{ transform: `rotate(${-tiltDegrees}deg)` }">
             <line x1="128" y1="74" x2="86" y2="152" stroke="#b45309" stroke-width="3" />
             <line x1="128" y1="74" x2="170" y2="152" stroke="#b45309" stroke-width="3" />
@@ -349,7 +410,6 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
             </text>
           </g>
 
-          <!-- Right Pan hangs vertically by counter-rotating around its hook (512, 68) -->
           <g class="scale-pan-right" :style="{ transform: `rotate(${-tiltDegrees}deg)` }">
             <line x1="512" y1="74" x2="470" y2="152" stroke="#b45309" stroke-width="3" />
             <line x1="512" y1="74" x2="554" y2="152" stroke="#b45309" stroke-width="3" />
@@ -361,24 +421,23 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
           </g>
         </g>
 
-        <!-- Center Balance Indicator sits cleanly on top of fulcrum -->
         <circle
           cx="320"
           cy="68"
           r="21"
-          :fill="isSolved ? '#10b981' : '#fffbeb'"
-          :stroke="isSolved ? '#059669' : '#d97706'"
+          :fill="isSolved ? '#10b981' : isBeamLocked ? '#e0f2fe' : '#fffbeb'"
+          :stroke="isSolved ? '#059669' : isBeamLocked ? '#0284c7' : '#d97706'"
           stroke-width="5"
         />
         <text
           x="320"
           y="75"
           text-anchor="middle"
-          font-size="18"
+          font-size="16"
           font-weight="800"
-          :fill="isSolved ? '#ffffff' : '#92400e'"
+          :fill="isSolved ? '#ffffff' : isBeamLocked ? '#0369a1' : '#92400e'"
         >
-          {{ isSolved ? '✓' : '=' }}
+          {{ isSolved ? '✓' : isBeamLocked ? '🔒' : '=' }}
         </text>
       </svg>
 
@@ -498,7 +557,28 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
           <span>{{ item.label }}</span>
         </button>
       </div>
+
+      <!-- 代换与比例关：显式松手称重验证条，杜绝实时倾斜二分瞎猜 -->
+      <div v-if="requiresWeighCheck && !isSolved" class="ws-weigh-bar">
+        <span class="ws-weigh-status">
+          {{
+            hasWeighed
+              ? `上次称重：右盘 ${rightWeightCaption}（可继续增减后再称）`
+              : `🔒 天平已锁止 · 当前右盘：${rightWeightCaption}`
+          }}
+        </span>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="allRightItems.length === 0"
+          @click="handleWeighCheck"
+        >
+          ⚖️ 松手称一称
+        </button>
+      </div>
     </template>
+
+    <WorkshopHintDrawer :level-id="level.id" :hints="levelHints" :solved="isSolved" />
 
     <!-- Zero-shame Live Feedback & Next Level -->
     <div class="feedback-banner" :class="{ success: isSolved }">
@@ -506,12 +586,12 @@ const tiltDegrees = computed(() => (props.level.mode === 'equation' ? 0 : evalua
         <span v-if="isSolved" :key="level.id" class="star-stamp" aria-hidden="true">★</span>
         <div>
           <span>{{ isSolved ? '🎉 ' : '💬 ' }}{{ level.mode === 'equation' ? eqFeedback : evaluation.message }}</span>
-        <div
-          v-if="isSolved && level.unknownAnswer !== undefined"
-          style="margin-top: 4px; font-size: 0.94rem;"
-        >
-          真相揭晓：神秘答案正好是 <strong>{{ formatWeight(level.unknownAnswer) }}</strong>！
-        </div>
+          <div
+            v-if="isSolved && level.unknownAnswer !== undefined"
+            style="margin-top: 4px; font-size: 0.94rem;"
+          >
+            真相揭晓：神秘答案正好是 <strong>{{ formatWeight(level.unknownAnswer) }} {{ unitLabel }}</strong>！
+          </div>
         </div>
       </div>
 

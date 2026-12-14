@@ -1128,6 +1128,119 @@ body.eye-care .balance-cap-notice {
   gap: 8px;
 }
 
+/* ==================== 共享数字作答键盘 & 按需分级锦囊 & 天平称重验证 ==================== */
+.ws-numpad-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--star-surface-soft);
+  border: 1.5px solid var(--star-border);
+}
+
+.ws-numpad-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--star-surface);
+  border: 2px solid var(--star-border);
+  cursor: pointer;
+}
+
+.ws-numpad-row.is-invalid {
+  border-color: var(--star-danger-ink);
+  background: var(--star-danger-bg);
+}
+
+.ws-numpad-row.is-solved {
+  border-color: var(--star-success-ink);
+  background: var(--star-success-bg);
+}
+
+.ws-numpad-label {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--star-ink);
+  flex: 1 1 220px;
+}
+
+.ws-numpad-input-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-numpad-input {
+  width: 172px;
+}
+
+.ws-numpad-unit {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--star-ink-muted);
+}
+
+.ws-numpad-submit {
+  min-height: 46px;
+  padding: 8px 18px;
+}
+
+.ws-hint-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-hint-trigger-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-hint-btn {
+  min-height: 44px;
+}
+
+.ws-hint-caption {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--star-ink-muted);
+}
+
+.ws-weigh-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--star-surface);
+  border: 1.5px solid var(--star-border);
+}
+
+.ws-weigh-status {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--star-ink-muted);
+}
+
+.ws-check-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 /* ==================== 工坊自身的响应式（统一收敛为 599 / 1023 断点） ==================== */
 @media (max-width: 1023px) {
   .geo-grid-layout,
@@ -1144,5 +1257,9 @@ body.eye-care .balance-cap-notice {
 @media (max-width: 599px) {
   .pan-items-grid {
     grid-template-columns: 1fr;
+  }
+
+  .ws-numpad-input {
+    width: 144px;
   }
 }

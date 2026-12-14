@@ -18,6 +18,7 @@ import {
 } from '../utils/soundEngine';
 import { triggerStarMoment } from '../../../../packages/shared/src/starMoment';
 import ParentHintCard from './ParentHintCard.vue';
+import WorkshopHintDrawer from './WorkshopHintDrawer.vue';
 
 const props = defineProps<{
   level: LogicLevel;
@@ -38,10 +39,11 @@ const emit = defineEmits<{
 const showCycleGroups = ref(false);
 const pickedCycleIndex = ref<number | null>(null);
 
-// Mode 2: schedule-tea
+// Mode 2: schedule-tea（先排方案，再点击计时验证）
 const parallelTaskIds = ref<string[]>([]);
+const teaChecked = ref(false);
 
-// Mode 3: schedule-pancake
+// Mode 3: schedule-pancake（移除代填按钮，改为完整排锅或按需两级文字锦囊）
 const PANCAKE_SIDES: Array<{ id: PancakeSideId; label: string }> = [
   { id: '1A', label: '1号正' },
   { id: '1B', label: '1号反' },
@@ -62,20 +64,55 @@ const gridMarks = ref<Record<string, CellMark>>({});
 const deduceCheckedMsg = ref('');
 const deduceSolved = ref(false);
 
-// Mode 5: nim-game
+// Mode 5: nim-game（小羊驼对手 + 侦探标尺先试玩/看锦囊后解锁）
 const nimCount = ref(0);
 const nimTurn = ref<'child' | 'ai'>('child');
 const nimWinner = ref<'child' | 'ai' | null>(null);
 const nimHistory = ref<string[]>([]);
 const showNimRuler = ref(false);
+const nimAttempts = ref(0);
+const revealedHintDepth = ref(0);
 
 const feedbackText = ref('');
 const hasReportedComplete = ref(false);
+
+const levelHints = computed<string[]>(() => {
+  if (props.level.hints && props.level.hints.length > 0) {
+    return props.level.hints;
+  }
+  return props.level.parentGuide.prompts.slice(0, 2);
+});
+
+const canUnlockNimRuler = computed(
+  () => nimAttempts.value > 0 || revealedHintDepth.value >= 2 || nimWinner.value !== null
+);
+
+function startNimRound(keepAttempts = false) {
+  nimCount.value = 0;
+  nimWinner.value = null;
+  nimHistory.value = [];
+  if (!keepAttempts) {
+    nimAttempts.value = 0;
+    showNimRuler.value = false;
+  }
+  const first = props.level.whoGoesFirst ?? 'child';
+  nimTurn.value = first;
+  if (first === 'ai') {
+    const aiFirst = 1;
+    nimCount.value = aiFirst;
+    nimTurn.value = 'child';
+    nimHistory.value = [`🦙 小羊驼先拿了 ${aiFirst} 颗（走到第 ${aiFirst} 颗）`];
+    feedbackText.value = `小羊驼先拿了 ${aiFirst} 颗！轮到你啦，拿 1 ~ ${props.level.maxStep} 颗试试看！`;
+  } else {
+    feedbackText.value = `你先手出招！每次拿 1 ~ ${props.level.maxStep} 颗，抢到第 ${props.level.targetCount} 颗就获胜！`;
+  }
+}
 
 function resetLevel() {
   showCycleGroups.value = false;
   pickedCycleIndex.value = null;
   parallelTaskIds.value = [];
+  teaChecked.value = false;
   pancakeRounds.value = [
     [null, null],
     [null, null],
@@ -84,32 +121,19 @@ function resetLevel() {
   gridMarks.value = {};
   deduceCheckedMsg.value = '';
   deduceSolved.value = false;
-  nimCount.value = 0;
-  nimWinner.value = null;
-  nimHistory.value = [];
-  showNimRuler.value = false;
+  revealedHintDepth.value = 0;
   hasReportedComplete.value = false;
 
   if (props.level.mode === 'cycle-lantern') {
-    feedbackText.value = `先点「📦 按组圈一圈」看清规律，再选出第 ${props.level.targetPosition} 个的答案吧！`;
+    feedbackText.value = `先观察每组有几个循环，也可以点「📦 按组圈一圈」看清分组，再自己心算第 ${props.level.targetPosition} 个的答案！`;
   } else if (props.level.mode === 'schedule-tea') {
-    feedbackText.value = '点击下面的小任务卡片，把能在烧水期间顺手做的放进「⚡ 同步区」吧！';
+    feedbackText.value = '把可以在烧水期间顺手一起做的任务移到右侧「⚡ 同步区」，排好后点「⏱️ 开始计时验证」！';
   } else if (props.level.mode === 'schedule-pancake') {
-    feedbackText.value = '点击 6 张饼面放进下面 3 口平底锅，每锅放 2 面、同张饼正反面不同锅，9 分钟搞定！';
+    feedbackText.value = '把 6 个饼面安排进 3 口平底锅，每锅 2 面、同一张饼的正反面不能同时下锅！';
   } else if (props.level.mode === 'deduce-grid') {
-    feedbackText.value = '点表格里的方格切换「❌排除 / ✅就是它」，每行每列各留 1 个 ✅，再点宣布破案！';
+    feedbackText.value = '点表格里的方格切换「✅就是它 / ❌排除」，每行每列各留 1 个 ✅，再点宣布破案！';
   } else {
-    const first = props.level.whoGoesFirst ?? 'child';
-    nimTurn.value = first;
-    if (first === 'ai') {
-      const aiFirst = 1;
-      nimCount.value = aiFirst;
-      nimTurn.value = 'child';
-      nimHistory.value = [`🤖 小星宝先拿了 ${aiFirst} 颗（走到第 ${aiFirst} 颗）`];
-      feedbackText.value = `小星宝先拿了 ${aiFirst} 颗！轮到你啦，拿 1 颗还是 ${props.level.maxStep} 颗？`;
-    } else {
-      feedbackText.value = `你先手出招！每次拿 1 ~ ${props.level.maxStep} 颗，抢到第 ${props.level.targetCount} 颗就获胜！`;
-    }
+    startNimRound(false);
   }
 }
 
@@ -142,7 +166,7 @@ function handlePickCycle(idx: number) {
     feedbackText.value = cycleEval.value.explanation;
   } else {
     playSoftNudgeSound();
-    feedbackText.value = `再数一下余数哦～点击上面的「按组圈一圈」看每组有几个，肯定马上就对！`;
+    feedbackText.value = `差一点点哦！先数清每组有 ${props.level.pattern?.length} 个，再用 ${props.level.targetPosition} 除以每组个数看看余几（余 0 就是每组最后一个）！`;
   }
 }
 
@@ -156,13 +180,29 @@ const teaEval = computed(() =>
   )
 );
 
+const selectedParallelMinutes = computed(() =>
+  (props.level.teaTasks ?? [])
+    .filter((t) => parallelTaskIds.value.includes(t.id))
+    .reduce((sum, t) => sum + t.minutes, 0)
+);
+
 function toggleTeaParallel(taskId: string) {
   if (isSolved.value) return;
   playTapSound();
+  teaChecked.value = false;
   if (parallelTaskIds.value.includes(taskId)) {
     parallelTaskIds.value = parallelTaskIds.value.filter((id) => id !== taskId);
   } else {
     parallelTaskIds.value = [...parallelTaskIds.value, taskId];
+  }
+  feedbackText.value = '已更新排程！调整满意后点「⏱️ 开始计时验证」看看总耗时吧！';
+}
+
+function handleCheckTeaSchedule() {
+  if (isSolved.value) return;
+  teaChecked.value = true;
+  if (!teaEval.value.isOptimal) {
+    playSoftNudgeSound();
   }
 }
 
@@ -205,16 +245,6 @@ function removePancakeSlot(roundIdx: number, slotIdx: number) {
   pancakeRounds.value = next;
 }
 
-function fillPancakeHint() {
-  playMagicSound();
-  pancakeRounds.value = [
-    ['1A', '2A'],
-    ['1B', '3A'],
-    [null, null]
-  ];
-  feedbackText.value = '前 2 锅已经帮你示范摆好了！把剩下的 2 个面放进第 3 锅试试看！';
-}
-
 // Deduce grid helpers
 function cellKey(rowId: string, colId: string): string {
   return `${rowId}:${colId}`;
@@ -232,7 +262,6 @@ function cycleCellMark(rowId: string, colId: string) {
   const nextMark: CellMark = current === 'empty' ? 'yes' : current === 'yes' ? 'no' : 'empty';
   const updated = { ...gridMarks.value };
   if (nextMark === 'yes') {
-    // Clear other 'yes' in the same row to reduce clicks for kids
     for (const c of props.level.cols ?? []) {
       const k = cellKey(rowId, c.id);
       if (updated[k] === 'yes') updated[k] = 'empty';
@@ -285,17 +314,22 @@ function handleChildNimTake(step: number) {
   const aiStep = computeAiNimMove(next, target, props.level.maxStep ?? 2);
   const afterAi = Math.min(target, next + aiStep);
   nimCount.value = afterAi;
-  nimHistory.value = [...nimHistory.value.slice(-4), `🤖 小星宝拿了 ${aiStep} 颗（走到第 ${afterAi} 颗）`];
+  nimHistory.value = [...nimHistory.value.slice(-4), `🦙 小羊驼拿了 ${aiStep} 颗（走到第 ${afterAi} 颗）`];
 
   if (afterAi >= target) {
     nimWinner.value = 'ai';
+    nimAttempts.value += 1;
     playSoftNudgeSound();
-    feedbackText.value = '哎呀这局被小星宝抢到啦！点「💡 打开侦探标尺」看看金色皇冠数字，再来一局肯定赢它！';
+    feedbackText.value = '哎呀这局被小羊驼抢到啦！现在可以点「💡 打开侦探标尺」观察必胜台阶，再来一局赢回来！';
     return;
   }
 
   nimTurn.value = 'child';
-  feedbackText.value = `小星宝拿了 ${aiStep} 颗，现在到第 ${afterAi} 颗啦！轮到你出招！`;
+  feedbackText.value = `小羊驼拿了 ${aiStep} 颗，现在到第 ${afterAi} 颗啦！轮到你出招！`;
+}
+
+function handleHintRevealed(count: number) {
+  revealedHintDepth.value = Math.max(revealedHintDepth.value, count);
 }
 
 const isSolved = computed(() => {
@@ -303,7 +337,7 @@ const isSolved = computed(() => {
     return pickedCycleIndex.value === cycleEval.value.answerIndex;
   }
   if (props.level.mode === 'schedule-tea') {
-    return teaEval.value.isOptimal;
+    return teaChecked.value && teaEval.value.isOptimal;
   }
   if (props.level.mode === 'schedule-pancake') {
     return pancakeEval.value.isOptimal;
@@ -330,7 +364,9 @@ watch(isSolved, (solved) => {
 });
 
 const activeBannerText = computed(() => {
-  if (props.level.mode === 'schedule-tea') return teaEval.value.feedback;
+  if (props.level.mode === 'schedule-tea') {
+    return teaChecked.value ? teaEval.value.feedback : feedbackText.value;
+  }
   if (props.level.mode === 'schedule-pancake') return pancakeEval.value.feedback;
   if (props.level.mode === 'deduce-grid' && deduceCheckedMsg.value) return deduceCheckedMsg.value;
   return feedbackText.value;
@@ -345,7 +381,7 @@ const activeBannerText = computed(() => {
           <span class="pill-badge" style="background: var(--amber-soft); color: #92400e; border-color: rgba(245,158,11,0.38);">
             🕵️ 逻辑侦探社 · 第 {{ levelIndex + 1 }} / {{ totalInGrade }} 关
           </span>
-          <span v-if="isCompleted" class="pill-badge star">✅ 已点亮</span>
+          <span v-if="isCompleted || isSolved" class="pill-badge star">✅ 已点亮</span>
         </div>
         <h2 style="margin: 8px 0 0; font-size: 1.5rem; font-weight: 900;">{{ level.title }}</h2>
         <p class="stage-story">{{ level.story }}</p>
@@ -386,10 +422,10 @@ const activeBannerText = computed(() => {
             class="btn btn-sky"
             @click="playMagicSound(); showCycleGroups = !showCycleGroups"
           >
-            {{ showCycleGroups ? '隐藏分组提示' : `📦 按每组 ${level.pattern?.length} 个圈一圈` }}
+            {{ showCycleGroups ? '隐藏视觉分组' : `📦 按每组 ${level.pattern?.length} 个圈一圈` }}
           </button>
-          <span v-if="showCycleGroups" class="pill-badge star">
-            {{ level.targetPosition }} ÷ {{ level.pattern?.length }} = {{ cycleEval.fullGroups }} 组……余 {{ cycleEval.remainder }}
+          <span v-if="showCycleGroups && !isSolved" class="pill-badge">
+            每组 {{ level.pattern?.length }} 个重复循环 · 算算第 {{ level.targetPosition }} 个余几？
           </span>
         </div>
 
@@ -414,14 +450,15 @@ const activeBannerText = computed(() => {
       </div>
     </template>
 
-    <!-- ==================== MODE 2: 烧水沏茶双轨统筹 ==================== -->
+    <!-- ==================== MODE 2: 烧水沏茶双轨统筹（先排方案再计时验证） ==================== -->
     <template v-else-if="level.mode === 'schedule-tea'">
       <div class="logic-stage-box">
         <div class="tea-summary-bar">
-          <span class="pill-badge" :class="teaEval.isOptimal ? 'star' : ''">
-            ⏱️ 当前总耗时：{{ teaEval.totalMinutes }} 分钟（目标最省时：{{ level.optimalMinutes }} 分钟）
+          <span class="pill-badge">🔥 烧水窗口：{{ level.boilMinutes }} 分钟</span>
+          <span class="pill-badge">⚡ 已安排同步任务合计：{{ selectedParallelMinutes }} 分钟</span>
+          <span v-if="teaChecked" class="pill-badge" :class="teaEval.isOptimal ? 'star' : ''">
+            ⏱️ 本次验证耗时：{{ teaEval.totalMinutes }} 分钟
           </span>
-          <span class="pill-badge">🔥 烧水窗口：{{ level.boilMinutes }} 分钟（已利用 {{ teaEval.parallelMinutes }} 分钟）</span>
         </div>
 
         <div class="tea-tracks">
@@ -434,6 +471,7 @@ const activeBannerText = computed(() => {
                 :key="t.id"
                 type="button"
                 class="token-pill removable"
+                :disabled="isSolved"
                 @click="toggleTeaParallel(t.id)"
               >
                 {{ t.emoji }} {{ t.label }}（{{ t.minutes }}分） → 移去同步
@@ -449,7 +487,8 @@ const activeBannerText = computed(() => {
                 :key="t.id"
                 type="button"
                 class="token-pill"
-                :class="{ unknown: !t.canRunWhileBoiling }"
+                :class="{ unknown: teaChecked && !t.canRunWhileBoiling }"
+                :disabled="isSolved"
                 @click="toggleTeaParallel(t.id)"
               >
                 {{ t.emoji }} {{ t.label }}（{{ t.minutes }}分） ×
@@ -459,6 +498,12 @@ const activeBannerText = computed(() => {
               </span>
             </div>
           </div>
+        </div>
+
+        <div v-if="!isSolved" class="ws-check-bar">
+          <button type="button" class="btn btn-primary" @click="handleCheckTeaSchedule">
+            ⏱️ 开始计时验证
+          </button>
         </div>
       </div>
     </template>
@@ -474,15 +519,12 @@ const activeBannerText = computed(() => {
               :key="side.id"
               type="button"
               class="weight-btn"
-              :disabled="placedPancakeSides.has(side.id)"
+              :disabled="placedPancakeSides.has(side.id) || isSolved"
               @click="placePancakeSide(side.id)"
             >
               🥞 {{ side.label }}
             </button>
           </div>
-          <button type="button" class="btn btn-soft" @click="fillPancakeHint">
-            💡 示范前 2 锅
-          </button>
         </div>
 
         <div class="pancake-pans-grid">
@@ -512,7 +554,7 @@ const activeBannerText = computed(() => {
       </div>
     </template>
 
-    <!-- ==================== MODE 4: 3×3 侦探线索推理板 ==================== -->
+    <!-- ==================== MODE 4: 侦探线索推理板 ==================== -->
     <template v-else-if="level.mode === 'deduce-grid'">
       <div class="logic-stage-box">
         <div class="clue-board">
@@ -595,13 +637,14 @@ const activeBannerText = computed(() => {
 
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button
+              v-if="canUnlockNimRuler"
               type="button"
               class="btn btn-soft"
               @click="playMagicSound(); showNimRuler = !showNimRuler"
             >
-              {{ showNimRuler ? '隐藏侦探标尺' : '💡 打开侦探标尺' }}
+              {{ showNimRuler ? '隐藏侦探标尺' : '👑 打开侦探标尺' }}
             </button>
-            <button v-if="nimWinner === 'ai'" type="button" class="btn btn-sky" @click="resetLevel">
+            <button v-if="nimWinner === 'ai'" type="button" class="btn btn-sky" @click="startNimRound(true)">
               🔄 再来挑战一局
             </button>
           </div>
@@ -614,6 +657,13 @@ const activeBannerText = computed(() => {
         </div>
       </div>
     </template>
+
+    <WorkshopHintDrawer
+      :level-id="level.id"
+      :hints="levelHints"
+      :solved="isSolved"
+      @revealed="handleHintRevealed"
+    />
 
     <!-- 温和反馈与通关横幅 -->
     <div class="feedback-banner" :class="{ success: isSolved }">
@@ -631,6 +681,6 @@ const activeBannerText = computed(() => {
       </div>
     </div>
 
-    <ParentHintCard :guide="level.parentGuide" />
+    <ParentHintCard :guide="level.parentGuide" :solved="isSolved" />
   </section>
 </template>
