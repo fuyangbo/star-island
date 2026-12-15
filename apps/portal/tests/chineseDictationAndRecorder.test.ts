@@ -19,6 +19,7 @@ import {
   __resetMemoryRecordingStoreForTests,
   deleteLessonRecording,
   listLessonRecordingMeta,
+  listStoryRecordings,
   loadLessonRecording,
   MAX_LESSON_RECORDINGS,
   saveLessonRecording
@@ -162,10 +163,30 @@ describe('chineseRecorderDb memory fallback & LRU eviction', () => {
     expect(metaA).toHaveLength(1);
     expect(metaA[0]?.storyId).toBe('walking-tree');
 
+    // listStoryRecordings 按 childScope 严格隔离并返回完整 Blob 与倒序排列
+    await saveLessonRecording(
+      'child-a',
+      'g4-pep-tide',
+      new Blob(['audio-tide'], { type: 'audio/webm' }),
+      14,
+      'audio/webm',
+      4500
+    );
+    const recordingsA = await listStoryRecordings('child-a');
+    expect(recordingsA).toHaveLength(2);
+    expect(recordingsA.map((r) => r.storyId)).toEqual(['g4-pep-tide', 'walking-tree']);
+    expect(await recordingsA[0]?.blob.text()).toBe('audio-tide');
+    expect(recordingsA.every((r) => r.childScope === 'child-a')).toBe(true);
+
+    const recordingsB = await listStoryRecordings('child-b');
+    expect(recordingsB).toHaveLength(1);
+    expect(recordingsB[0]?.storyId).toBe('walking-tree');
+
     // 删除后只清理该孩子的记录
     await deleteLessonRecording('child-a', 'walking-tree');
     expect(await loadLessonRecording('child-a', 'walking-tree')).toBeNull();
     expect(await loadLessonRecording('child-b', 'walking-tree')).not.toBeNull();
+    expect((await listStoryRecordings('child-a')).map((r) => r.storyId)).toEqual(['g4-pep-tide']);
   });
 
   it('evicts the oldest recordings when exceeding 30 entries', async () => {

@@ -9,14 +9,24 @@
   gap: 18px;
 }
 
-/* 顶部无框状态栏 */
+/* 顶部浮空玻璃圆角状态栏（与 math-paper 顶栏视觉统一） */
 .os1-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 2px 4px;
+  padding: 10px 16px;
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-sm);
+  backdrop-filter: blur(12px);
   flex-wrap: wrap;
+}
+
+body.eye-care .os1-header {
+  background: var(--star-surface-glass);
+  border-color: var(--star-border);
 }
 
 .os1-buddy-row {
@@ -52,12 +62,12 @@ body.eye-care .tb-alpaca-avatar {
 .os1-speech-pill {
   flex: 1;
   max-width: 660px;
-  min-height: 52px;
-  padding: 9px 20px;
+  min-height: 50px;
+  padding: 8px 18px;
   border-radius: 18px;
-  background: linear-gradient(90deg, rgba(227, 250, 255, 0.94) 0%, rgba(243, 250, 255, 0.94) 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
-  box-shadow: 0 8px 22px rgba(98, 146, 224, 0.14);
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-subcard-border);
+  box-shadow: none;
   text-align: left;
   display: flex;
   flex-direction: column;
@@ -70,7 +80,7 @@ body.eye-care .tb-alpaca-avatar {
   font-size: 0.82rem;
   font-weight: 900;
   letter-spacing: 0.04em;
-  color: var(--star-brand-700, #3f4fd6);
+  color: var(--pt-pill-sky-ink);
   line-height: 1.25;
 }
 
@@ -80,11 +90,11 @@ body.eye-care .os1-brand-title {
 
 body.eye-care .os1-speech-pill {
   background: linear-gradient(90deg, rgba(252, 244, 224, 0.96) 0%, rgba(254, 249, 236, 0.96) 100%);
-  border-color: rgba(212, 184, 134, 0.45);
+  border-color: rgba(122, 92, 50, 0.24);
 }
 
 .os1-speech-pill:hover {
-  box-shadow: 0 10px 26px rgba(98, 146, 224, 0.22);
+  box-shadow: var(--pt-shadow-sm);
 }
 
 .os1-speech-text {
@@ -110,8 +120,8 @@ body.eye-care .os1-speech-text {
   padding: 8px 22px;
   border-radius: var(--radius-pill);
   background: var(--surface);
-  border: 1.5px solid rgba(255, 255, 255, 0.95);
-  box-shadow: 0 6px 18px rgba(84, 114, 206, 0.14);
+  border: 1.5px solid var(--pt-subcard-border);
+  box-shadow: var(--pt-shadow-sm);
   font-size: 1rem;
   font-weight: 800;
   color: var(--ink);
@@ -310,9 +320,9 @@ body.eye-care .os2-select-caret {
   min-height: 44px;
   padding: 8px 14px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.78);
-  border: 1.5px solid rgba(255, 255, 255, 0.95);
-  box-shadow: 0 5px 14px rgba(84, 114, 206, 0.1);
+  background: var(--surface);
+  border: 1.5px solid var(--pt-subcard-border);
+  box-shadow: var(--pt-shadow-sm);
   font-size: 0.88rem;
   font-weight: 700;
   color: var(--ink-muted);
@@ -323,9 +333,9 @@ body.eye-care .os2-select-caret {
 }
 
 .os1-eye-pill.active {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #92400e;
+  background: var(--pt-pill-apricot-bg);
+  border-color: var(--pt-pill-apricot-border);
+  color: var(--pt-pill-apricot-ink);
 }
 
 body.eye-care .os1-eye-pill.active,
@@ -386,12 +396,12 @@ body.eye-care .os1-star-pill {
 
 .os1-avatar-btn {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #ffffff, #dbeafe);
-  border: 2.5px solid #ffffff;
-  box-shadow: 0 6px 18px rgba(84, 114, 206, 0.18);
+  background: var(--pt-nav-active-bg);
+  border: 2px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-sm);
   display: grid;
   place-items: center;
   padding: 0;
@@ -433,78 +443,96 @@ body.eye-care .os1-avatar-btn {
   min-height: 416px;
 }
 
-/* 第 1 列：左侧半透明蓝紫竖排栏（固定在一屏舒适高度并吸顶跟随，不随长内容页拉伸变形） */
+/* 第 1 列：左侧清透白底圆角浮动侧栏（与 math-paper 侧栏风格统一） */
 .os1-left-rail {
   position: sticky;
   top: 18px;
   align-self: start;
   height: min(calc(100dvh - 36px), clamp(420px, calc(100dvh - 232px), 720px));
-  border-radius: 26px;
-  background: var(--rail-bg);
-  border: 1.5px solid rgba(255, 255, 255, 0.82);
-  box-shadow: 0 12px 28px rgba(84, 110, 210, 0.12);
+  padding: 10px 8px;
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-soft);
   display: flex;
   flex-direction: column;
+  gap: 6px;
   overflow: hidden;
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
+}
+
+body.eye-care .os1-left-rail {
+  background: var(--star-surface-glass);
+  border-color: var(--star-border);
 }
 
 .os1-rail-item {
   flex: 1;
   min-height: 56px;
   padding: 12px 10px;
+  border-radius: 18px;
+  border: 1px solid transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 1.04rem;
-  font-weight: 700;
-  color: #2f3e63;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--ink);
   position: relative;
+}
+
+.os1-rail-item + .os1-rail-item::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 22%;
+  right: 22%;
+  height: 1px;
+  background: rgba(116, 174, 222, 0.16);
+}
+
+.os1-rail-item:hover:not(.active) {
+  background: var(--pt-card-sky);
+  color: var(--star-brand-700);
+}
+
+.os1-rail-item.active {
+  flex: 1.38;
+  border-radius: 18px;
+  background: var(--pt-nav-active-bg);
+  border: 1px solid var(--pt-nav-active-border);
+  color: var(--pt-nav-active-ink);
+  font-weight: 900;
+  box-shadow: 0 6px 14px rgba(74, 118, 176, 0.1);
+  --star-rail-bulb-fill: #3f51cc;
+  --star-rail-bulb-base: #7ea8e8;
+  --star-rail-bulb-plus: #ffffff;
+  z-index: 2;
 }
 
 body.eye-care .os1-rail-item:not(.active) {
   color: #4c3d29;
 }
 
+body.eye-care .os1-rail-item:hover:not(.active) {
+  background: var(--pt-card-sky);
+  color: #5c3f14;
+}
+
+body.eye-care .os1-rail-item + .os1-rail-item::before {
+  background: rgba(122, 92, 50, 0.14);
+}
+
 body.eye-care .os1-rail-item.active {
-  background: linear-gradient(180deg, #f0e3c6 0%, #e6d5b2 100%);
+  background: linear-gradient(135deg, #f0e3c6 0%, #e5e4c8 100%);
   border-color: rgba(122, 92, 50, 0.28);
   color: #4a3518;
-  box-shadow: 0 8px 18px rgba(108, 82, 46, 0.12);
+  box-shadow: 0 6px 14px rgba(108, 82, 46, 0.1);
   --star-rail-bulb-fill: #7a531e;
   --star-rail-bulb-base: #b08a52;
   --star-rail-bulb-plus: #fcf7eb;
-}
-
-.os1-rail-item + .os1-rail-item::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 20%;
-  right: 20%;
-  height: 1px;
-  background: rgba(92, 114, 210, 0.14);
-}
-
-.os1-rail-item:hover:not(.active) {
-  background: rgba(255, 255, 255, 0.36);
-  color: var(--star-brand-700);
-}
-
-.os1-rail-item.active {
-  flex: 1.45;
-  border-radius: 24px;
-  background: linear-gradient(180deg, #e5efff 0%, #d4e4ff 100%);
-  border: 1.5px solid rgba(91, 126, 232, 0.28);
-  color: #2b42a0;
-  font-weight: 800;
-  box-shadow: 0 10px 22px rgba(74, 108, 212, 0.14);
-  --star-rail-bulb-fill: #4a63dc;
-  --star-rail-bulb-base: #8ea9f6;
-  --star-rail-bulb-plus: #ffffff;
-  z-index: 2;
 }
 
 .os1-rail-item.active::before,
@@ -512,14 +540,15 @@ body.eye-care .os1-rail-item.active {
   display: none;
 }
 
-/* 第 2 & 3 列通用：与语文/数学页统一的洁净学习机大画布（内嵌马卡龙柔光卡片） */
+/* 第 2 & 3 列通用：浮空玻璃白卡舞台容器（内嵌柔和粉彩语义子卡） */
 .os1-blue-panel {
-  border-radius: 28px;
+  border-radius: var(--pt-radius-card, 24px);
   padding: 22px 24px;
-  background: var(--surface);
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
-  box-shadow: 0 16px 34px rgba(74, 110, 192, 0.12);
-  color: #1d2f52;
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-soft);
+  backdrop-filter: blur(12px);
+  color: var(--ink);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -528,7 +557,7 @@ body.eye-care .os1-rail-item.active {
 body.eye-care .os1-blue-panel {
   background: var(--star-surface);
   border-color: rgba(122, 92, 50, 0.2);
-  box-shadow: 0 12px 26px rgba(108, 82, 46, 0.1);
+  box-shadow: 0 10px 22px rgba(108, 82, 46, 0.1);
   color: var(--star-ink);
 }
 
@@ -582,28 +611,28 @@ body.eye-care .os1-panel-date {
   min-height: 44px;
   padding: 8px 16px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(74, 108, 212, 0.22);
-  color: #2f45a8;
+  background: var(--pt-pill-sky-bg);
+  border: 1px solid var(--pt-pill-sky-border);
+  color: var(--pt-pill-sky-ink);
   font-size: 0.86rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: 800;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(74, 108, 212, 0.08);
+  box-shadow: none;
 }
 
 .os1-progress-pill:hover {
-  background: #ffffff;
-  border-color: rgba(74, 108, 212, 0.36);
+  filter: brightness(0.98);
+  border-color: rgba(2, 132, 199, 0.36);
 }
 
 body.eye-care .os1-progress-pill {
-  background: rgba(252, 247, 235, 0.9);
+  background: rgba(252, 247, 235, 0.92);
   border-color: rgba(122, 92, 50, 0.24);
   color: var(--star-ink);
 }
 
-/* 第 2 列：「今天还可以」轻量清单行（与各学科统一的淡雅马卡龙柔光卡） */
+/* 第 2 列：「今天还可以」轻量清单行（四套柔和粉彩语义子卡） */
 .os1-plan-list {
   flex: 1;
   display: flex;
@@ -624,41 +653,44 @@ body.eye-care .os1-progress-pill {
   text-align: left;
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, #e7f6ff 0%, #f5fbff 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.24);
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-subcard-border);
   transition: transform 150ms ease-out, box-shadow 150ms ease-out;
 }
 
 .os1-plan-row:nth-child(2) {
-  background: linear-gradient(135deg, #e2fbf2 0%, #f3fef9 100%);
-  border-color: rgba(16, 185, 129, 0.24);
+  background: var(--pt-card-mint);
+  border-color: var(--pt-pill-mint-border);
 }
 
 .os1-plan-row:nth-child(3) {
-  background: linear-gradient(135deg, #ffefe0 0%, #fff9f2 100%);
-  border-color: rgba(245, 158, 11, 0.26);
+  background: var(--pt-card-apricot);
+  border-color: var(--pt-pill-apricot-border);
 }
 
 .os1-plan-row:nth-child(4) {
-  background: linear-gradient(135deg, #eee8ff 0%, #f8f6ff 100%);
-  border-color: rgba(139, 92, 246, 0.24);
+  background: var(--pt-card-lavender);
+  border-color: var(--pt-pill-lavender-border);
 }
 
 body.eye-care .os1-plan-row {
-  background: linear-gradient(135deg, #e8f1ee 0%, #f8f5ea 100%);
+  background: var(--pt-card-sky);
   border-color: rgba(122, 92, 50, 0.2);
 }
 
 body.eye-care .os1-plan-row:nth-child(2) {
-  background: linear-gradient(135deg, #e5efe7 0%, #f8f5ea 100%);
+  background: var(--pt-card-mint);
+  border-color: rgba(122, 92, 50, 0.2);
 }
 
 body.eye-care .os1-plan-row:nth-child(3) {
-  background: linear-gradient(135deg, #f5ead4 0%, #fbf6ea 100%);
+  background: var(--pt-card-apricot);
+  border-color: rgba(122, 92, 50, 0.2);
 }
 
 body.eye-care .os1-plan-row:nth-child(4) {
-  background: linear-gradient(135deg, #ece7f1 0%, #f9f5ec 100%);
+  background: var(--pt-card-lavender);
+  border-color: rgba(122, 92, 50, 0.2);
 }
 
 .os1-plan-row:hover {
@@ -820,31 +852,31 @@ body.eye-care .os1-plan-emblem.white {
 .os1-glass-tile {
   position: relative;
   overflow: hidden;
-  border-radius: 24px;
+  border-radius: 22px;
   padding: 18px 14px;
-  background: linear-gradient(180deg, #b8ecff 0%, #e4f8ff 48%, #f4fcff 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.28);
-  box-shadow: 0 6px 18px rgba(42, 108, 196, 0.08);
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-subcard-border);
+  box-shadow: var(--pt-shadow-sm);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
   text-align: center;
-  color: #1c2e4a;
+  color: #1e2d48;
   transition: transform 160ms ease-out, box-shadow 160ms ease-out;
 }
 
-/* 与语文/数学卡片统一的顶部微妙方块格子肌理 */
+/* 顶部微妙方块格子肌理 */
 .os1-glass-tile::before {
   content: '';
   position: absolute;
   inset: 0 0 58% 0;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.36) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.36) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.42) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.42) 1px, transparent 1px);
   background-size: 20px 20px;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.65), transparent);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55), transparent);
   pointer-events: none;
 }
 
@@ -855,52 +887,52 @@ body.eye-care .os1-plan-emblem.white {
 
 .os1-glass-tile:hover {
   transform: translateY(-3px);
-  box-shadow: 0 14px 28px rgba(42, 108, 196, 0.14);
+  box-shadow: 0 12px 24px rgba(74, 118, 176, 0.13);
 }
 
-/* 1. 魔法天平屋：晴空浅青蓝 */
+/* 1. 魔法天平屋：天空蓝清透粉彩 */
 .os1-glass-tile.tall,
 .os1-glass-tile:nth-child(1) {
   grid-row: span 2;
   gap: 14px;
-  background: linear-gradient(180deg, #a7e8ff 0%, #e2f7ff 46%, #f4fcff 100%);
-  border-color: rgba(56, 189, 248, 0.28);
+  background: linear-gradient(180deg, #dcf4ff 0%, #edf9ff 52%, #f8fcff 100%);
+  border-color: rgba(116, 174, 222, 0.28);
 }
 
-/* 2. 魔药拆拼台：柔薰衣草淡紫 */
+/* 2. 魔药拆拼台：淡薰衣草粉彩 */
 .os1-glass-tile:nth-child(2) {
-  background: linear-gradient(180deg, #d3c6ff 0%, #efeaff 48%, #f8f6ff 100%);
-  border-color: rgba(139, 92, 246, 0.26);
+  background: linear-gradient(180deg, #ebe5ff 0%, #f4f0ff 52%, #fbfaff 100%);
+  border-color: rgba(112, 68, 214, 0.22);
 }
 
 .os1-glass-tile:nth-child(2) strong {
-  color: #36256e;
+  color: #462a8f;
 }
 
-/* 3. 空间割补屋：清荷薄荷浅绿 */
+/* 3. 空间割补屋：薄荷绿清透粉彩 */
 .os1-glass-tile:nth-child(3) {
-  background: linear-gradient(180deg, #a8f2d8 0%, #e4fbf2 48%, #f4fef9 100%);
-  border-color: rgba(16, 185, 129, 0.28);
+  background: linear-gradient(180deg, #daf8ec 0%, #ecfcf5 52%, #f7fefb 100%);
+  border-color: rgba(4, 120, 87, 0.22);
 }
 
 .os1-glass-tile:nth-child(3) strong {
   color: #065f46;
 }
 
-/* 4. 逻辑侦探社：暖杏香槟浅橙 */
+/* 4. 逻辑侦探社：暖奶杏粉彩 */
 .os1-glass-tile:nth-child(4) {
-  background: linear-gradient(180deg, #ffd7a6 0%, #fff1de 48%, #fffaf2 100%);
-  border-color: rgba(245, 158, 11, 0.28);
+  background: linear-gradient(180deg, #ffecd6 0%, #fff5e9 52%, #fffbf6 100%);
+  border-color: rgba(180, 83, 9, 0.22);
 }
 
 .os1-glass-tile:nth-child(4) strong {
-  color: #5c310e;
+  color: #7c3810;
 }
 
-/* 5. 女儿当小老师：樱花柔莓浅粉 */
+/* 5. 女儿当小老师：柔粉莓果粉彩 */
 .os1-glass-tile:nth-child(5) {
-  background: linear-gradient(180deg, #ffc8da 0%, #ffedf3 48%, #fff7fa 100%);
-  border-color: rgba(236, 72, 153, 0.25);
+  background: linear-gradient(180deg, #ffe5ee 0%, #fff2f7 52%, #fff9fb 100%);
+  border-color: rgba(219, 39, 119, 0.2);
 }
 
 .os1-glass-tile:nth-child(5) strong {
@@ -969,19 +1001,25 @@ body.eye-care .os1-glass-tile small {
   gap: 5px;
 }
 
-/* 左侧 5 栏页内切换时的纯白圆角学习机舞台面板（数学/语文/英语/成长档案统一交互） */
+/* 左侧 5 栏页内切换时的浮空玻璃白卡舞台面板（数学/语文/英语/成长档案统一交互） */
 .os1-white-stage {
   grid-column: span 2;
-  background: var(--surface);
-  border-radius: 28px;
+  background: var(--pt-card-glass);
+  border-radius: var(--pt-radius-card, 24px);
   padding: 20px 22px;
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
-  box-shadow: 0 18px 36px rgba(74, 98, 224, 0.14);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-soft);
+  backdrop-filter: blur(12px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
   min-width: 0;
+}
+
+body.eye-care .os1-white-stage {
+  background: var(--star-surface);
+  border-color: var(--star-border);
 }
 
 .os1-white-head {
@@ -1267,7 +1305,18 @@ body.eye-care .os1-dock-tile.purple {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 8px 16px;
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-sm);
+  backdrop-filter: blur(12px);
   flex-wrap: wrap;
+}
+
+body.eye-care .os2-topbar {
+  background: var(--star-surface-glass);
+  border-color: var(--star-border);
 }
 
 .os2-topbar-left,
@@ -1301,23 +1350,23 @@ body.eye-care .os1-dock-tile.purple {
   min-height: 44px;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.85);
-  border: 1.5px solid #ffffff;
+  background: var(--surface);
+  border: 1.5px solid var(--pt-subcard-border);
   color: var(--ink);
   font-weight: 800;
   font-size: 0.9rem;
 }
 
 .os2-avatar-circle {
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #ffffff, #e0f2fe);
-  border: 2.5px solid #ffffff;
-  box-shadow: 0 6px 14px rgba(30, 96, 180, 0.16);
+  background: var(--pt-nav-active-bg);
+  border: 2px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-sm);
   display: grid;
   place-items: center;
-  font-size: 24px;
+  font-size: 22px;
   flex-shrink: 0;
 }
 
@@ -1325,9 +1374,9 @@ body.eye-care .os1-dock-tile.purple {
   min-height: 44px;
   padding: 8px 20px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.92);
-  border: 1.5px solid #ffffff;
-  box-shadow: 0 6px 16px rgba(36, 108, 198, 0.12);
+  background: var(--surface);
+  border: 1.5px solid var(--pt-subcard-border);
+  box-shadow: var(--pt-shadow-sm);
   font-size: 1rem;
   font-weight: 800;
   color: var(--ink);
@@ -1345,17 +1394,17 @@ body.eye-care .os1-dock-tile.purple {
   min-block-size: 44px;
   padding: 7px 14px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.78);
-  border: 1.5px solid rgba(255, 255, 255, 0.94);
+  background: var(--surface);
+  border: 1.5px solid var(--pt-subcard-border);
   font-size: 0.86rem;
   font-weight: 700;
   color: var(--ink-muted);
 }
 
 .os2-eye-mini.active {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #92400e;
+  background: var(--pt-pill-apricot-bg);
+  border-color: var(--pt-pill-apricot-border);
+  color: var(--pt-pill-apricot-ink);
 }
 
 /* 参考图 2 右上角立体徽章胶囊按钮 */
@@ -1443,17 +1492,17 @@ body.eye-care .os2-badge-pill.gold {
   min-height: 92px;
   padding: 12px 8px;
   border-radius: 22px 0 0 22px;
-  background: rgba(255, 255, 255, 0.8);
-  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
   border-right: none;
-  color: #516686;
+  color: var(--ink-muted);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
   text-align: center;
-  box-shadow: -4px 6px 16px rgba(45, 110, 195, 0.08);
+  box-shadow: -4px 6px 16px rgba(74, 118, 176, 0.08);
   position: relative;
 }
 
@@ -1474,10 +1523,10 @@ body.eye-care .os2-badge-pill.gold {
 }
 
 .os2-side-tab.active {
-  background: linear-gradient(180deg, var(--star-brand-600) 0%, var(--star-brand-700) 100%);
-  border-color: var(--star-brand-500);
-  color: #ffffff;
-  box-shadow: -4px 10px 22px rgba(63, 81, 204, 0.3);
+  background: var(--pt-nav-active-bg);
+  border-color: var(--pt-nav-active-border);
+  color: var(--pt-nav-active-ink);
+  box-shadow: -4px 8px 18px rgba(74, 118, 176, 0.12);
   z-index: 2;
 }
 
@@ -1489,7 +1538,24 @@ body.eye-care .os2-badge-pill.gold {
   bottom: 22%;
   width: 4px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.88);
+  background: var(--star-brand-600);
+}
+
+body.eye-care .os2-side-tab {
+  background: var(--star-surface-glass);
+  border-color: var(--star-border);
+  color: var(--star-ink-muted);
+}
+
+body.eye-care .os2-side-tab.active {
+  background: linear-gradient(135deg, #f0e3c6 0%, #e5e4c8 100%);
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #4a3518;
+  box-shadow: -4px 8px 16px rgba(108, 82, 46, 0.1);
+}
+
+body.eye-care .os2-side-tab.active::before {
+  background: #7a531e;
 }
 
 .os2-compass-deco {
@@ -1499,18 +1565,24 @@ body.eye-care .os2-badge-pill.gold {
   pointer-events: none;
 }
 
-/* 纯白圆角大画布 */
+/* 浮空玻璃白卡大画布 */
 .os2-sheet {
-  background: var(--surface);
-  border-radius: 30px;
+  background: var(--pt-card-glass);
+  border-radius: var(--pt-radius-card, 24px);
   padding: 24px 26px 20px;
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
-  box-shadow: 0 20px 44px rgba(42, 108, 196, 0.14);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-soft);
+  backdrop-filter: blur(12px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 18px;
   min-width: 0;
+}
+
+body.eye-care .os2-sheet {
+  background: var(--star-surface);
+  border-color: var(--star-border);
 }
 
 /* 参考图 2 马卡龙渐变竖卡（支持 3 联报告 & 4 联全工坊） */
@@ -1580,23 +1652,23 @@ body.eye-care .os2-badge-pill.gold {
 }
 
 .os2-pillar.cyan {
-  background: linear-gradient(180deg, #98e6ff 0%, #e1f7ff 46%, #f3fcff 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.28);
+  background: linear-gradient(180deg, #daf4ff 0%, #edf9ff 50%, #f8fcff 100%);
+  border: 1px solid rgba(116, 174, 222, 0.28);
 }
 
 .os2-pillar.violet {
-  background: linear-gradient(180deg, #cbbcff 0%, #eee9ff 46%, #f8f6ff 100%);
-  border: 1.5px solid rgba(139, 92, 246, 0.25);
+  background: linear-gradient(180deg, #eae4ff 0%, #f3efff 50%, #fbfaff 100%);
+  border: 1px solid rgba(112, 68, 214, 0.22);
 }
 
 .os2-pillar.mint {
-  background: linear-gradient(180deg, #9ef0d2 0%, #e3fbf2 46%, #f3fef9 100%);
-  border: 1.5px solid rgba(16, 185, 129, 0.28);
+  background: linear-gradient(180deg, #d7f8eb 0%, #ebfcf5 50%, #f7fefb 100%);
+  border: 1px solid rgba(4, 120, 87, 0.22);
 }
 
 .os2-pillar.amber {
-  background: linear-gradient(180deg, #ffd29d 0%, #fff0dc 46%, #fff9f0 100%);
-  border: 1.5px solid rgba(245, 158, 11, 0.28);
+  background: linear-gradient(180deg, #ffebd3 0%, #fff4e8 50%, #fffbf5 100%);
+  border: 1px solid rgba(180, 83, 9, 0.22);
 }
 
 body.eye-care .os2-pillar.cyan {
@@ -1793,6 +1865,7 @@ body.eye-care .os2-chamfer-btn.amber {
   padding: 4px;
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
+  border: 1px solid var(--pt-subcard-border);
 }
 
 .os2-drawer-tab {
@@ -1800,6 +1873,7 @@ body.eye-care .os2-chamfer-btn.amber {
   min-block-size: 44px;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
+  border: 1px solid transparent;
   font-size: 0.88rem;
   font-weight: 800;
   color: var(--ink-muted);
@@ -1807,9 +1881,10 @@ body.eye-care .os2-chamfer-btn.amber {
 }
 
 .os2-drawer-tab.active {
-  background: var(--surface);
-  color: var(--star-brand-700);
-  box-shadow: 0 4px 10px rgba(63, 81, 204, 0.14);
+  background: var(--pt-nav-active-bg);
+  border-color: var(--pt-nav-active-border);
+  color: var(--pt-nav-active-ink);
+  box-shadow: var(--pt-shadow-sm);
 }
 
 .os2-route-tip {
@@ -1902,23 +1977,27 @@ body.eye-care .os2-chamfer-btn.amber {
 }
 
 .os2-metric-tile.amber {
-  background: linear-gradient(135deg, #fff7e6, #ffefc7);
-  color: var(--star-warn-ink);
+  background: var(--pt-card-apricot);
+  border: 1px solid var(--pt-pill-apricot-border);
+  color: var(--pt-pill-apricot-ink);
 }
 
 .os2-metric-tile.emerald {
-  background: linear-gradient(135deg, #ecfdf5, #d1fae5);
-  color: #047857;
+  background: var(--pt-card-mint);
+  border: 1px solid var(--pt-pill-mint-border);
+  color: var(--pt-pill-mint-ink);
 }
 
 .os2-metric-tile.sky {
-  background: linear-gradient(135deg, #eff6ff, #dbeafe);
-  color: #1d4ed8;
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-pill-sky-border);
+  color: var(--pt-pill-sky-ink);
 }
 
 .os2-metric-tile.violet {
-  background: linear-gradient(135deg, #f5f3ff, #ede9fe);
-  color: #6d28d9;
+  background: var(--pt-card-lavender);
+  border: 1px solid var(--pt-pill-lavender-border);
+  color: var(--pt-pill-lavender-ink);
 }
 
 body.eye-care .os2-metric-tile.amber {
@@ -2025,11 +2104,11 @@ body.eye-care .os2-metric-tile.violet {
   align-items: center;
   gap: 16px;
   padding: 16px 20px;
-  border-radius: 24px;
-  background: var(--surface);
-  border: 1.5px solid var(--star-border);
-  border-left: 6px solid var(--first-step-accent);
-  box-shadow: var(--star-shadow-md);
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-hero-bg);
+  border: 1px solid var(--pt-hero-border);
+  border-left: 5px solid var(--first-step-accent);
+  box-shadow: var(--pt-shadow-soft);
 }
 
 .os1-first-step.kind-math-review {
@@ -2080,7 +2159,14 @@ body.eye-care .os2-metric-tile.violet {
   display: grid;
   place-items: center;
   font-size: 28px;
-  background: var(--star-surface-muted);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--pt-subcard-border);
+  box-shadow: var(--pt-shadow-sm);
+}
+
+body.eye-care .os1-first-step-emblem {
+  background: var(--star-surface);
+  border-color: var(--star-border);
 }
 
 .os1-first-step-copy {
@@ -2114,26 +2200,26 @@ body.eye-care .os2-metric-tile.violet {
 
 .os1-first-step-cta {
   flex-shrink: 0;
-  min-height: 52px;
+  min-height: 50px;
   padding: 12px 26px;
   border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, #e4efff 0%, #cde0ff 100%);
-  border: 1.5px solid rgba(74, 114, 224, 0.32);
-  color: #234099;
+  background: linear-gradient(135deg, #dff4ff 0%, #dbf8ec 100%);
+  border: 1.5px solid rgba(74, 118, 176, 0.34);
+  color: #1e2d48;
   font-size: 1rem;
   font-weight: 900;
   white-space: nowrap;
-  box-shadow: 0 3px 0 rgba(91, 126, 232, 0.24), 0 8px 16px rgba(74, 114, 224, 0.12);
+  box-shadow: 0 3px 0 rgba(74, 118, 176, 0.2), 0 8px 16px rgba(74, 118, 176, 0.12);
   transition: transform 150ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out;
 }
 
 .os1-first-step-cta:hover:not(:disabled) {
-  background: linear-gradient(180deg, #dcebff 0%, #c0d8ff 100%);
+  background: linear-gradient(135deg, #d2efff 0%, #cef4e5 100%);
 }
 
 .os1-first-step-cta:active:not(:disabled) {
   transform: translateY(2px);
-  box-shadow: 0 1px 0 rgba(91, 126, 232, 0.24);
+  box-shadow: 0 1px 0 rgba(74, 118, 176, 0.22);
 }
 
 body.eye-care .os1-first-step-cta {
@@ -2291,7 +2377,7 @@ body.eye-care .os1-first-step-cta {
     flex: 1;
     min-height: 62px;
     border-radius: 18px;
-    border: 1.5px solid rgba(255, 255, 255, 0.92);
+    border: 1.5px solid var(--pt-card-border);
     flex-direction: row;
     gap: 8px;
   }
@@ -2329,6 +2415,7 @@ body.eye-care .os1-first-step-cta {
     z-index: var(--star-z-nav, 40);
     align-self: stretch;
     height: auto;
+    padding: 6px;
     flex-direction: row;
     border-radius: 20px;
   }
@@ -2424,6 +2511,13 @@ body.eye-care .os1-first-step-cta {
     display: none;
   }
 
+  .os1-header,
+  .os2-topbar {
+    padding: 8px 10px;
+    border-radius: 18px;
+    gap: 8px;
+  }
+
   .os1-mobile-tabbar {
     position: fixed;
     left: 0;
@@ -2434,10 +2528,10 @@ body.eye-care .os1-first-step-cta {
     grid-template-columns: repeat(5, minmax(0, 1fr));
     min-height: calc(64px + env(safe-area-inset-bottom));
     padding: 0 4px env(safe-area-inset-bottom);
-    background: var(--star-surface-glass);
+    background: var(--pt-card-glass);
     backdrop-filter: blur(14px);
-    border-top: 1px solid var(--star-border);
-    box-shadow: 0 -6px 20px rgba(30, 45, 72, 0.08);
+    border-top: 1px solid var(--pt-subcard-border);
+    box-shadow: 0 -6px 20px rgba(74, 118, 176, 0.08);
   }
 
   .os1-mobile-tab {
@@ -2488,19 +2582,30 @@ body.eye-care .os1-first-step-cta {
     width: 100%;
     justify-content: space-between;
     flex-wrap: nowrap;
-    gap: 6px;
+    gap: 4px;
+    min-width: 0;
   }
 
   .os1-grade-pill.os1-grade-select {
-    min-width: 84px;
-    padding: 0 26px 0 12px;
+    min-width: 76px;
+    padding: 0 22px 0 10px;
     font-size: var(--star-text-xs);
   }
 
   .os1-eye-pill,
   .os1-star-pill {
-    padding: 0 10px;
+    padding: 0 9px;
     font-size: var(--star-text-xs);
+    flex-shrink: 0;
+  }
+
+  .os1-right-controls .os1-eye-label {
+    display: none;
+  }
+
+  .os1-right-controls .star-focus-pill {
+    min-width: 44px;
+    flex-shrink: 0;
   }
 
   .os1-avatar-btn {

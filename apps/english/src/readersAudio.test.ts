@@ -107,7 +107,7 @@ describe('4A and 4B curriculum audio assets (all 32 chapters)', () => {
   );
 
   it.each(chapters4B)(
-    'provides existing follow audio and valid timing JSON for 4B chapter $id',
+    'provides existing follow audio, valid timing JSON, and 12 game clips for 4B chapter $id',
     (chapter) => {
       expect(chapter.audioSrc).toBe(`/audio/${chapter.id}-follow.m4a`);
       expect(chapter.timingsSrc).toBe(`/audio/${chapter.id}-follow.json`);
@@ -131,6 +131,30 @@ describe('4A and 4B curriculum audio assets (all 32 chapters)', () => {
         validTiming(timing, fullText),
         `invalid timing for ${chapter.id}`,
       ).toBe(true);
+
+      expect(chapter.words).toHaveLength(6);
+      expect(chapter.easySentences).toHaveLength(3);
+      expect(chapter.sentences).toHaveLength(3);
+
+      const expectedGameClips = [
+        ...chapter.words.map((_, i) => `${chapter.id}-word-${i}.m4a`),
+        ...chapter.easySentences.map(
+          (_, i) => `${chapter.id}-easy-sentence-${i}.m4a`,
+        ),
+        ...chapter.sentences.map(
+          (_, i) => `${chapter.id}-challenge-sentence-${i}.m4a`,
+        ),
+      ];
+      expect(expectedGameClips).toHaveLength(12);
+
+      for (const clip of expectedGameClips) {
+        const clipPath = resolve(gamesAudioDir, clip);
+        expect(existsSync(clipPath), `${clipPath} missing`).toBe(true);
+        expect(
+          statSync(clipPath).size,
+          `${clipPath} too small`,
+        ).toBeGreaterThan(1000);
+      }
     },
   );
 });

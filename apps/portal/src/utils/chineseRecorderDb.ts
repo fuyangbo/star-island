@@ -21,6 +21,10 @@ export interface LessonRecordingMeta {
   size: number;
 }
 
+export interface LessonRecordingItem extends LessonRecordingMeta {
+  blob: Blob;
+}
+
 const memoryStore = new Map<string, LessonRecordingRecord>();
 
 function normalizeSegment(raw: string | undefined, fallback: string): string {
@@ -56,6 +60,13 @@ function toMeta(rec: LessonRecordingRecord): LessonRecordingMeta {
     durationSec: rec.durationSec,
     updatedAt: rec.updatedAt,
     size: rec.blob?.size ?? 0
+  };
+}
+
+function toItem(rec: LessonRecordingRecord): LessonRecordingItem {
+  return {
+    ...toMeta(rec),
+    blob: rec.blob
   };
 }
 
@@ -291,6 +302,43 @@ export async function listLessonRecordingMeta(
   return records
     .map(toMeta)
     .filter((meta) => !normalizedScope || meta.childScope === normalizedScope)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/**
+ * 列出指定孩子保存的全部背诵录音完整记录（含 Blob，供作品集直接试听与删除），
+ * 严格按 childScope 隔离并按保存时间倒序排列。
+ */
+export async function listStoryRecordings(
+  childScope?: string
+): Promise<LessonRecordingItem[]> {
+  const normalizedScope =
+    childScope !== undefined ? normalizeSegment(childScope, 'local') : undefined;
+  const db = await openRecorderDb();
+  let records: LessonRecordingRecord[] = [];
+
+  if (!db) {
+    records = Array.from(memoryStore.values());
+  } else {
+    try {
+      const tx = db.transaction(RECORDER_STORE_NAME, 'readonly');
+      const store = tx.objectStore(RECORDER_STORE_NAME);
+      records = await readAllFromStore(store);
+    } catch {
+      records = Array.from(memoryStore.values());
+    } finally {
+      try {
+        db.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  return records
+    .filter((rec) => Boolean(rec && rec.blob))
+    .map(toItem)
+    .filter((item) => !normalizedScope || item.childScope === normalizedScope)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 

@@ -9,10 +9,10 @@
 .boot-skeleton-card {
   width: min(360px, 100%);
   padding: 32px 24px;
-  border-radius: 28px;
-  background: var(--surface-glass);
-  border: 1.5px solid rgba(255, 255, 255, 0.94);
-  box-shadow: var(--shadow-card);
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-soft);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -66,9 +66,10 @@
   gap: 12px;
   padding: 6px 16px 6px 8px;
   border-radius: var(--radius-pill);
-  background: var(--surface-glass);
-  border: 1.5px solid rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 20px rgba(84, 114, 206, 0.12);
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-sm);
+  backdrop-filter: blur(12px);
 }
 
 .auth-brand-chip strong {
@@ -93,28 +94,21 @@
 }
 
 .auth-hero-card {
-  border-radius: 30px;
+  border-radius: var(--pt-radius-card, 24px);
   padding: 32px 30px;
-  background: linear-gradient(
-    160deg,
-    rgba(246, 250, 255, 0.96) 0%,
-    rgba(234, 243, 255, 0.94) 56%,
-    rgba(226, 238, 255, 0.95) 100%
-  );
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
-    0 16px 34px rgba(74, 110, 192, 0.12);
-  color: #1d2f52;
+  background: var(--pt-hero-bg);
+  border: 1px solid var(--pt-hero-border);
+  box-shadow: var(--pt-shadow-soft);
+  color: var(--ink);
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
 body.eye-care .auth-hero-card {
-  background: linear-gradient(160deg, #faf3e2 0%, #f3e8cf 100%);
-  border-color: rgba(122, 92, 50, 0.22);
-  box-shadow: 0 14px 30px rgba(108, 82, 46, 0.11);
+  background: var(--pt-hero-bg);
+  border-color: var(--pt-hero-border);
+  box-shadow: var(--pt-shadow-soft);
   color: var(--star-ink);
 }
 
@@ -148,9 +142,9 @@ body.eye-care .auth-hero-buddy {
   align-self: flex-start;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(74, 108, 212, 0.22);
-  color: #2f45a8;
+  background: var(--pt-pill-mint-bg);
+  border: 1px solid var(--pt-pill-mint-border);
+  color: var(--pt-pill-mint-ink);
   font-size: 0.86rem;
   font-weight: 800;
 }
@@ -210,15 +204,20 @@ body.eye-care .auth-feature-list li {
 }
 
 .auth-form-card {
-  border-radius: 30px;
+  border-radius: var(--pt-radius-card, 24px);
   padding: 30px 28px;
-  background: var(--surface-glass);
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
-  box-shadow: 0 20px 44px rgba(42, 108, 196, 0.14);
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-soft);
   backdrop-filter: blur(14px);
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+body.eye-care .auth-form-card {
+  background: var(--star-surface);
+  border-color: var(--star-border);
 }
 
 .auth-card-head h2 {
@@ -238,8 +237,8 @@ body.eye-care .auth-feature-list li {
   margin-top: 10px;
   padding: 5px 12px;
   border-radius: var(--radius-pill);
-  background: var(--sky-soft);
-  color: var(--sky-deep);
+  background: var(--pt-pill-sky-bg);
+  color: var(--pt-pill-sky-ink);
   font-size: 0.82rem;
   font-weight: 800;
 }
@@ -282,9 +281,9 @@ body.eye-care .auth-feature-list li {
 }
 
 .auth-mode-tab.active {
-  background: var(--surface);
-  color: var(--sky-deep);
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.12);
+  background: var(--pt-nav-active-bg);
+  color: var(--pt-nav-active-ink);
+  box-shadow: var(--pt-shadow-sm);
 }
 
 .auth-form {
@@ -638,9 +637,9 @@ body.eye-care .grade-pill:hover {
 
 .activity-strip-card {
   padding: 12px 16px;
-  border-radius: 18px;
-  background: var(--surface-soft);
-  border: 1.5px solid rgba(58, 92, 168, 0.16);
+  border-radius: 20px;
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-subcard-border);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -670,7 +669,7 @@ body.eye-care .grade-pill:hover {
 .activity-strip-meta {
   font-size: 0.82rem;
   font-weight: 800;
-  color: #3657c9;
+  color: var(--pt-pill-sky-ink);
 }
 
 .activity-dots-grid {
@@ -686,8 +685,8 @@ body.eye-care .grade-pill:hover {
   min-width: 0;
   padding: 5px 2px;
   border-radius: 11px;
-  background: #ffffff;
-  border: 1.5px solid rgba(58, 92, 168, 0.22);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--pt-subcard-border);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -712,9 +711,9 @@ body.eye-care .grade-pill:hover {
 }
 
 .activity-day-cell.active {
-  background: linear-gradient(180deg, #d1fae5 0%, #a7f3d0 100%);
-  border-color: #059669;
-  color: #064e3b;
+  background: var(--pt-pill-mint-bg);
+  border-color: rgba(4, 120, 87, 0.36);
+  color: var(--pt-pill-mint-ink);
 }
 
 .activity-day-cell.today {
@@ -909,16 +908,17 @@ body.eye-care .report-secondary-btn:hover {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px 20px;
-  border-radius: 22px;
-  background: linear-gradient(135deg, var(--star-gold-bg) 0%, #ffefc7 100%);
-  border: 1.5px solid rgba(180, 83, 9, 0.28);
+  padding: 18px 22px;
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-hero-bg);
+  border: 1px solid var(--pt-hero-border);
+  box-shadow: var(--pt-shadow-soft);
   color: var(--star-ink);
 }
 
 .weekly-badge-banner.tone-waiting {
-  background: linear-gradient(135deg, var(--star-surface-soft) 0%, var(--star-surface-muted) 100%);
-  border-color: var(--star-border);
+  background: var(--pt-card-sky);
+  border-color: var(--pt-subcard-border);
 }
 
 .weekly-badge-medal {
@@ -931,7 +931,7 @@ body.eye-care .report-secondary-btn:hover {
   font-size: 34px;
   background: var(--star-gold-badge-bg);
   border: 3px solid #ffffff;
-  box-shadow: var(--star-shadow-sm);
+  box-shadow: var(--pt-shadow-sm);
 }
 
 .weekly-badge-copy {
@@ -947,14 +947,14 @@ body.eye-care .report-secondary-btn:hover {
   font-size: 0.8rem;
   font-weight: 800;
   letter-spacing: 0.04em;
-  color: var(--star-warn-ink);
+  color: var(--pt-pill-apricot-ink);
 }
 
 .weekly-badge-title {
   margin: 0;
   font-size: 1.24rem;
   font-weight: 900;
-  color: var(--star-gold-badge-ink);
+  color: var(--star-ink);
 }
 
 .weekly-badge-story {
@@ -980,8 +980,8 @@ body.eye-care .report-secondary-btn:hover {
   gap: 6px;
   padding: 4px 12px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(180, 83, 9, 0.2);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--pt-subcard-border);
   font-size: 0.82rem;
 }
 
@@ -1001,8 +1001,8 @@ body.eye-care .report-secondary-btn:hover {
   padding: 10px 18px;
   border-radius: var(--radius-pill);
   background: var(--surface);
-  border: 1.5px solid rgba(180, 83, 9, 0.4);
-  color: var(--star-gold-badge-ink);
+  border: 1.5px solid var(--pt-nav-active-border);
+  color: var(--star-ink);
   font-size: 0.92rem;
   font-weight: 800;
   line-height: 1.3;
@@ -1010,16 +1010,24 @@ body.eye-care .report-secondary-btn:hover {
 }
 
 .weekly-print-btn:hover {
-  background: #ffffff;
-  border-color: var(--star-gold-ink);
+  background: var(--pt-nav-active-bg);
+  border-color: var(--star-brand-600);
 }
 
 body.eye-care .weekly-badge-banner {
-  background: linear-gradient(135deg, #f8edcf 0%, #f2e1b6 100%);
+  background: var(--pt-hero-bg);
+  border-color: var(--pt-hero-border);
 }
 
 body.eye-care .weekly-badge-stats li {
   background: rgba(252, 247, 235, 0.92);
+  border-color: rgba(122, 92, 50, 0.22);
+}
+
+body.eye-care .weekly-print-btn {
+  background: var(--star-surface);
+  border-color: rgba(122, 92, 50, 0.34);
+  color: #4a3518;
 }
 
 @media (max-width: 599px) {

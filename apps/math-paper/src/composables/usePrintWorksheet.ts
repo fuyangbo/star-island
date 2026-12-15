@@ -6,7 +6,10 @@ import {
   writeStoredPrintSpacing,
   type PrintSpacing,
 } from '../utils/printSpacing';
+import { consumePendingPrintSelection } from '../utils/printSelectionBridge';
 import { showToast } from '../utils/toast';
+
+export const MAX_PRINT_SELECTED = 10;
 
 export type PrintableMistakeItem = {
   id: string;
@@ -95,12 +98,107 @@ export function usePrintWorksheet(options?: {
     }
   }
 
+  function applyPendingSelection(mistakeIds: readonly string[]) {
+    if (!mistakeIds.length) return;
+    const pendingSet = new Set(mistakeIds);
+    const matchedItems = items.value.filter(
+      (item) => pendingSet.has(item.id) || pendingSet.has(item.questionId),
+    );
+    const readyMatched = matchedItems.filter(
+      (item) => item.printableStatus === 'ready',
+    );
+    const notReadyCount = matchedItems.length - readyMatched.length;
+    const missingCount = Math.max(0, mistakeIds.length - matchedItems.length);
+
+    const uniqueReadyQuestionIds = Array.from(
+      new Set(readyMatched.map((item) => item.questionId)),
+    );
+    const overflowCount = Math.max(
+      0,
+      uniqueReadyQuestionIds.length - MAX_PRINT_SELECTED,
+    );
+    const preselected = uniqueReadyQuestionIds.slice(0, MAX_PRINT_SELECTED);
+
+    selected.value = preselected;
+    if (preselected.length > 0) {
+      changed();
+    }
+
+    if (
+      preselected.length > 0 &&
+      notReadyCount === 0 &&
+      missingCount === 0 &&
+      overflowCount === 0
+    ) {
+      const modeText =
+        spacing.value === 'spacious' ? '当前大留白草稿版' : '当前标准省纸版';
+      notifyFn(
+        `已从错题库带入 ${preselected.length} 道题，${modeText}，点击即可出卷`,
+        'success',
+      );
+      return;
+    }
+
+    if (preselected.length > 0) {
+      const notes: string[] = [];
+      if (notReadyCount > 0 && missingCount > 0) {
+        notes.push(
+          `另有 ${notReadyCount} 题尚未清洁、${missingCount} 题不在当前页`,
+        );
+      } else if (notReadyCount > 0) {
+        notes.push(
+          `另有 ${notReadyCount} 题尚未清洁，可在下方列表清洁后再印`,
+        );
+      } else if (missingCount > 0) {
+        notes.push(`另有 ${missingCount} 题不在当前页，可翻页查看`);
+      }
+      if (overflowCount > 0) {
+        notes.push(
+          `单卷最多 ${MAX_PRINT_SELECTED} 题，已自动截取前 ${MAX_PRINT_SELECTED} 题`,
+        );
+      }
+      notifyFn(`已自动预选 ${preselected.length} 题；${notes.join('；')}`);
+      return;
+    }
+
+    if (notReadyCount > 0 && missingCount > 0) {
+      notifyFn(
+        `带入的题目中有 ${notReadyCount} 题尚未清洁、${missingCount} 题不在当前页，清洁后即可打印`,
+      );
+    } else if (notReadyCount > 0) {
+      notifyFn(
+        `带入的 ${notReadyCount} 题尚未清洁，可在下方列表清洁后再印`,
+      );
+    } else {
+      notifyFn(
+        `带入的 ${mistakeIds.length} 题不在当前页，可翻页或切换孩子后勾选`,
+      );
+    }
+  }
+
   async function init() {
     loading.value = true;
+    const pending = consumePendingPrintSelection();
     try {
       await auth.loadChildren();
+      if (
+        pending?.childId &&
+        auth.children.some((c) => c.id === pending.childId)
+      ) {
+        auth.selectedId = pending.childId;
+      }
       ensureSelectedChild();
       await load();
+      const pendingMatchesChild =
+        !pending?.childId || pending.childId === auth.selectedId;
+      if (
+        pending &&
+        pendingMatchesChild &&
+        pending.mistakeIds.length > 0 &&
+        !error.value
+      ) {
+        applyPendingSelection(pending.mistakeIds);
+      }
     } catch (e) {
       error.value = e instanceof Error ? e.message : '加载孩子档案失败';
     } finally {

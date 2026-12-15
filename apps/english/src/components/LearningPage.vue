@@ -35,7 +35,7 @@ const emit = defineEmits<{
 }>();
 
 const bookTerm = computed(() => (props.book.id.startsWith('4b-') ? '4B' : '4A'));
-const hasRecordedGameAudio = computed(() => Boolean(props.book.audioSrc && bookTerm.value !== '4B'));
+const hasRecordedGameAudio = computed(() => Boolean(props.book.audioSrc));
 const hasTextbookAssets = computed(() => Boolean(props.book.unit && bookTerm.value === '4A'));
 
 const vocabSource = computed(() =>

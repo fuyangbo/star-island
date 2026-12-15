@@ -16,6 +16,10 @@ import {
   readStoredPrintSpacing,
   writeStoredPrintSpacing,
 } from '../src/utils/printSpacing';
+import {
+  PENDING_PRINT_SELECTION_KEY,
+  savePendingPrintSelection,
+} from '../src/utils/printSelectionBridge';
 
 function createMemoryStorage() {
   const map = new Map<string, string>();
@@ -195,6 +199,308 @@ describe('Print spacing preference, Print page SSR, and brand unification', () =
 
     expect(html).toContain('羊驼错题本');
     expect(html).toContain('src="/icon.svg"');
+    expect(html).toContain('star-focus-pill');
     expect(html).not.toContain('数学成长岛');
+  });
+
+  it('consumes pending print selection, switches active child, and preselects all ready questions', async () => {
+    const auth = useAuth();
+    const children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+      {
+        id: 'child-2',
+        familyId: 'fam-1',
+        nickname: '小宝',
+        grade: 5,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.children = children;
+    auth.selectedId = 'child-1';
+
+    savePendingPrintSelection({
+      childId: 'child-2',
+      mistakeIds: ['m2', 'm3'],
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/math/mistakes?childId=child-2')) {
+        return new Response(
+          JSON.stringify({
+            total: 2,
+            items: [
+              {
+                id: 'm2',
+                questionId: 'q2',
+                paperId: 'p2',
+                questionNo: '2',
+                stemText: '360 ÷ 12 = ?',
+                printableStatus: 'ready',
+              },
+              {
+                id: 'm3',
+                questionId: 'q3',
+                paperId: 'p2',
+                questionNo: '3',
+                stemText: '45 × 20 = ?',
+                printableStatus: 'ready',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/math/print-jobs?childId=child-2')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const notify = vi.fn();
+    const state = usePrintWorksheet({ notify });
+    await state.init();
+
+    expect(auth.selectedId).toBe('child-2');
+    expect(state.selected.value).toEqual(['q2', 'q3']);
+    expect(sessionStorage.getItem(PENDING_PRINT_SELECTION_KEY)).toBeNull();
+    expect(notify).toHaveBeenCalledWith(
+      '已从错题库带入 2 道题，当前大留白草稿版，点击即可出卷',
+      'success',
+    );
+  });
+
+  it('ignores pending print selection belonging to a child outside the active account', async () => {
+    const auth = useAuth();
+    const children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.children = children;
+    auth.selectedId = 'child-1';
+
+    savePendingPrintSelection({
+      childId: 'foreign-child-999',
+      mistakeIds: ['m1'],
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/math/mistakes')) {
+        return new Response(
+          JSON.stringify({
+            total: 1,
+            items: [
+              {
+                id: 'm1',
+                questionId: 'q1',
+                paperId: 'p1',
+                questionNo: '1',
+                stemText: '25 × 4 = ?',
+                printableStatus: 'ready',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/math/print-jobs')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const notify = vi.fn();
+    const state = usePrintWorksheet({ notify });
+    await state.init();
+
+    expect(auth.selectedId).toBe('child-1');
+    expect(state.selected.value).toEqual([]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('skips non-ready mistakes and notifies user gently when partial or missing items occur', async () => {
+    const auth = useAuth();
+    const children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.children = children;
+    auth.selectedId = 'child-1';
+
+    savePendingPrintSelection({
+      childId: 'child-1',
+      mistakeIds: ['m1', 'm2', 'm-other-page'],
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/math/mistakes')) {
+        return new Response(
+          JSON.stringify({
+            total: 2,
+            items: [
+              {
+                id: 'm1',
+                questionId: 'q1',
+                paperId: 'p1',
+                questionNo: '1',
+                stemText: '125 × 8 = ?',
+                printableStatus: 'ready',
+              },
+              {
+                id: 'm2',
+                questionId: 'q2',
+                paperId: 'p1',
+                questionNo: '2',
+                stemText: '应用题待清洁',
+                printableStatus: 'pending',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/math/print-jobs')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const notify = vi.fn();
+    const state = usePrintWorksheet({ notify });
+    await state.init();
+
+    expect(state.selected.value).toEqual(['q1']);
+    expect(notify).toHaveBeenCalledTimes(1);
+    const toastMsg = String(notify.mock.calls[0]?.[0]);
+    expect(toastMsg).toContain('已自动预选 1 题');
+    expect(toastMsg).toContain('1 题尚未清洁');
+    expect(toastMsg).toContain('1 题不在当前页');
+  });
+
+  it('guides user to clean questions when all bridged mistakes are not ready yet', async () => {
+    const auth = useAuth();
+    const children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.children = children;
+    auth.selectedId = 'child-1';
+
+    savePendingPrintSelection({
+      childId: 'child-1',
+      mistakeIds: ['m-pending-1', 'm-pending-2'],
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/math/mistakes')) {
+        return new Response(
+          JSON.stringify({
+            total: 2,
+            items: [
+              {
+                id: 'm-pending-1',
+                questionId: 'q-p1',
+                paperId: 'p1',
+                questionNo: '4',
+                stemText: '待清洁题 1',
+                printableStatus: 'pending',
+              },
+              {
+                id: 'm-pending-2',
+                questionId: 'q-p2',
+                paperId: 'p1',
+                questionNo: '5',
+                stemText: '待清洁题 2',
+                printableStatus: 'draft',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/math/print-jobs')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const notify = vi.fn();
+    const state = usePrintWorksheet({ notify });
+    await state.init();
+
+    expect(state.selected.value).toEqual([]);
+    expect(notify).toHaveBeenCalledWith(
+      '带入的 2 题尚未清洁，可在下方列表清洁后再印',
+    );
   });
 });

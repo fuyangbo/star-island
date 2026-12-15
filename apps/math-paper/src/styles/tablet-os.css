@@ -20,6 +20,10 @@
       linear-gradient(155deg, #eef8ff 0%, #f3fbf8 52%, #fff8f0 100%);
     --accent: var(--star-brand-600, #4a5fe0);
     --muted: var(--star-ink-muted, #4b5f82);
+    /* 补齐共享 star-focus 弹层所需的 CSS Token 兜底值 */
+    --star-z-modal: 860;
+    --star-radius-xl: 24px;
+    --star-text-base: 1rem;
 
     /* 柔和粉彩语义色板（对标主学习机清透玻璃卡风格，全色对符合 WCAG AA） */
     --mp-hero-bg: linear-gradient(
@@ -389,6 +393,71 @@
     background: var(--star-surface, #fcf7eb);
   }
 
+  /* 护眼模式：错因诊断看板、首页诊断快览与多选重练操作栏暖纸色阶 */
+  body.eye-care .mp-diagnosis-card {
+    background: var(--mp-card-lavender);
+    border-color: var(--star-border, rgba(122, 92, 50, 0.22));
+  }
+  body.eye-care .mp-home-diagnosis {
+    background: var(--mp-card-apricot);
+    border-color: var(--star-border, rgba(122, 92, 50, 0.22));
+  }
+  body.eye-care .mp-mastery-seg.is-mastered,
+  body.eye-care .mp-mastery-chip.is-mastered .mp-mastery-dot {
+    background: #3f7a50;
+  }
+  body.eye-care .mp-mastery-seg.is-reviewing,
+  body.eye-care .mp-mastery-chip.is-reviewing .mp-mastery-dot {
+    background: #4e7ca0;
+  }
+  body.eye-care .mp-mastery-seg.is-learning,
+  body.eye-care .mp-mastery-chip.is-learning .mp-mastery-dot {
+    background: #b97d32;
+  }
+  body.eye-care .mp-mastery-seg.is-paused,
+  body.eye-care .mp-mastery-chip.is-paused .mp-mastery-dot {
+    background: #8c7b66;
+  }
+  body.eye-care .mp-reason-bar-btn,
+  body.eye-care .mp-home-diag-item {
+    background: var(--mp-option-bg, #faf3e3);
+    border-color: rgba(122, 92, 50, 0.22);
+  }
+  body.eye-care .mp-reason-bar-btn.is-active {
+    background: var(--mp-option-active-bg);
+    border-color: var(--mp-option-active-border);
+  }
+  body.eye-care .mp-reason-fill {
+    background: linear-gradient(90deg, #5d7ea6 0%, #50639e 100%);
+  }
+  body.eye-care .mp-reason-bar-btn.is-top .mp-reason-fill,
+  body.eye-care .mp-home-diag-item.is-primary .mp-reason-fill {
+    background: linear-gradient(90deg, #c28034 0%, #9c5d1d 100%);
+  }
+  body.eye-care .mp-diagnosis-tip {
+    background: rgba(252, 247, 235, 0.94);
+    border-color: rgba(122, 92, 50, 0.22);
+  }
+  body.eye-care .mp-diagnosis-tip strong,
+  body.eye-care .mp-select-page-btn {
+    color: #5c3f14;
+  }
+  body.eye-care .mp-mistake-select-label,
+  body.eye-care .mp-selection-ghost-btn,
+  body.eye-care .mp-select-page-btn {
+    background: var(--star-surface-soft, #f6f0df);
+    border-color: rgba(122, 92, 50, 0.26);
+    color: var(--star-ink, #34291d);
+  }
+  body.eye-care .mp-mistake-card.is-selected {
+    background: var(--mp-option-active-bg);
+    border-color: var(--mp-option-active-border);
+  }
+  body.eye-care .mp-selection-bar {
+    background: rgba(252, 247, 235, 0.96);
+    border-color: rgba(122, 92, 50, 0.3);
+  }
+
   .primary-link,
   .settings-submit {
     background: linear-gradient(
@@ -473,12 +542,16 @@
     main {
       padding: 22px 20px;
     }
+
+    .mp-selection-bar {
+      bottom: calc(74px + env(safe-area-inset-bottom));
+    }
   }
 
-  /* compact（<=599px）：手机端紧凑布局 */
+  /* compact（<=599px）：手机端紧凑单行顶栏（390px 严丝合缝不换行、不溢出） */
   @media (max-width: 599px) {
     .app {
-      padding: 8px 8px calc(74px + env(safe-area-inset-bottom));
+      padding: 8px 6px calc(74px + env(safe-area-inset-bottom));
       gap: 10px;
     }
 
@@ -487,43 +560,68 @@
     }
 
     .topbar {
-      padding: 6px 8px;
+      padding: 4px 6px;
       gap: 4px;
       border-radius: var(--star-radius-md, 16px);
       flex-wrap: nowrap;
     }
 
     .topbar-left {
-      gap: 6px;
+      gap: 4px;
+      flex: 1 1 auto;
       min-width: 0;
+      overflow: hidden;
     }
 
     .topbar-right {
-      gap: 4px;
+      gap: 3px;
       flex-wrap: nowrap;
       flex-shrink: 0;
     }
 
     .mobile-brand {
-      gap: 5px;
-      font-size: 0.9rem;
+      gap: 4px;
+      font-size: 0.82rem;
+      letter-spacing: -0.02em;
       white-space: nowrap;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .mobile-brand-avatar {
-      width: 26px;
-      height: 26px;
+      width: 24px;
+      height: 24px;
     }
 
     .os-top-pill {
-      padding: 4px 8px;
-      font-size: 0.78rem;
+      padding: 0 7px;
+      gap: 2px;
+      font-size: 0.76rem;
       white-space: nowrap;
+    }
+
+    .topbar-right .star-focus-pill {
+      padding: 0 7px;
+      gap: 3px;
+      font-size: 0.76rem;
+      min-height: var(--star-target-min, 44px);
+    }
+
+    .topbar-right .topbar-logout-btn {
+      padding: 0 6px;
+      min-width: var(--star-target-min, 44px);
+      font-size: 0.76rem;
+      white-space: nowrap;
+    }
+
+    .topbar-logout-suffix {
+      display: none;
     }
 
     .topbar-right .ghost {
       padding: 4px 6px;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       white-space: nowrap;
     }
 
@@ -539,6 +637,20 @@
 
     .review-note {
       padding: 18px 16px;
+    }
+  }
+
+  /* 极窄屏兜底（<=380px）：进一步收紧顶栏内边距，保证单行零溢出 */
+  @media (max-width: 380px) {
+    .topbar {
+      padding: 4px;
+      gap: 3px;
+    }
+    .os-top-pill,
+    .topbar-right .star-focus-pill,
+    .topbar-right .topbar-logout-btn {
+      padding: 0 5px;
+      font-size: 0.74rem;
     }
   }
 }

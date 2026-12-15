@@ -125,10 +125,16 @@ body.eye-care .btn-sky {
 }
 
 .card {
-  background: var(--surface);
-  border: 1.5px solid rgba(255, 255, 255, 0.94);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-card);
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  border-radius: var(--pt-radius-card, 24px);
+  box-shadow: var(--pt-shadow-soft);
+  backdrop-filter: blur(12px);
+}
+
+body.eye-care .card {
+  background: var(--star-surface);
+  border-color: var(--star-border);
 }
 
 /* 关卡横滑条 */
@@ -147,9 +153,9 @@ body.eye-care .btn-sky {
   min-height: 62px;
   padding: 9px 13px;
   border-radius: var(--radius-md);
-  border: 1.5px solid var(--border-soft);
+  border: 1px solid var(--pt-subcard-border);
   background: var(--surface-soft);
-  box-shadow: 0 4px 0 rgba(36, 92, 180, 0.08);
+  box-shadow: 0 3px 0 rgba(74, 118, 176, 0.08);
   text-align: left;
   display: flex;
   flex-direction: column;
@@ -158,15 +164,15 @@ body.eye-care .btn-sky {
 }
 
 .level-chip.done {
-  background: #ecfdf5;
-  border-color: rgba(16, 185, 129, 0.45);
-  box-shadow: 0 4px 0 rgba(16, 185, 129, 0.2);
+  background: var(--pt-card-mint);
+  border-color: var(--pt-pill-mint-border);
+  box-shadow: 0 3px 0 rgba(4, 120, 87, 0.14);
 }
 
 .level-chip.current {
-  background: #eff6ff;
-  border-color: #3b82f6;
-  box-shadow: 0 4px 0 rgba(59, 130, 246, 0.26);
+  background: var(--pt-nav-active-bg);
+  border-color: var(--pt-nav-active-border);
+  box-shadow: 0 3px 0 rgba(74, 118, 176, 0.18);
 }
 
 .level-chip-top {
@@ -214,18 +220,18 @@ body.eye-care .btn-sky {
   gap: 10px;
   padding: 14px;
   border-radius: var(--radius-lg);
-  background: #fff8e6;
-  border: 1.5px solid rgba(245, 158, 11, 0.3);
+  background: var(--pt-card-apricot);
+  border: 1px solid var(--pt-pill-apricot-border);
 }
 
 .clue-item {
-  background: var(--surface);
+  background: var(--pt-card-glass);
   border-radius: 14px;
   padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--pt-subcard-border);
 }
 
 .clue-eq {
@@ -238,14 +244,14 @@ body.eye-care .btn-sky {
 
 .clue-note {
   font-size: 0.86rem;
-  color: #92400e;
+  color: var(--pt-pill-apricot-ink);
 }
 
 /* Balance Scale SVG Stage */
 .scale-arena {
-  background: linear-gradient(180deg, #f8fcff 0%, #edf6ff 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.25);
-  border-radius: var(--radius-xl);
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-subcard-border);
+  border-radius: var(--pt-radius-card, 24px);
   padding: 10px 16px 14px;
   display: flex;
   flex-direction: column;
@@ -299,9 +305,9 @@ body.eye-care .scale-arena {
 }
 
 .pan-box {
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--pt-card-glass);
   border-radius: var(--radius-md);
-  border: 1.5px solid var(--border-soft);
+  border: 1px solid var(--pt-subcard-border);
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -409,9 +415,9 @@ body.eye-care .balance-cap-notice {
   font-weight: 700;
   font-size: 1rem;
   line-height: 1.5;
-  background: #eff6ff;
-  border: 1.5px solid rgba(59, 130, 246, 0.3);
-  color: #1e3a8a;
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-pill-sky-border);
+  color: var(--pt-pill-sky-ink);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -420,9 +426,9 @@ body.eye-care .balance-cap-notice {
 }
 
 .feedback-banner.success {
-  background: linear-gradient(135deg, #ecfdf5, #d1fae5);
-  border-color: rgba(16, 185, 129, 0.5);
-  color: #065f46;
+  background: var(--pt-card-mint);
+  border-color: var(--pt-pill-mint-border);
+  color: var(--pt-pill-mint-ink);
 }
 
 .feedback-live {
@@ -516,12 +522,12 @@ body.eye-care .balance-cap-notice {
   text-align: center;
   padding: 20px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, #f5f3ff, #ede9fe);
-  border: 2px solid rgba(139, 92, 246, 0.32);
+  background: var(--pt-card-lavender);
+  border: 1.5px solid var(--pt-pill-lavender-border);
   font-size: clamp(1.8rem, 3.6vw, 2.5rem);
   font-weight: 900;
   letter-spacing: 0.03em;
-  color: #4c1d95;
+  color: var(--pt-pill-lavender-ink);
 }
 
 .split-options {
@@ -561,8 +567,8 @@ body.eye-care .balance-cap-notice {
 .visual-block {
   padding: 6px 12px;
   border-radius: 10px;
-  background: #ede9fe;
-  color: #5b21b6;
+  background: var(--pt-pill-lavender-bg);
+  color: var(--pt-pill-lavender-ink);
   font-weight: 800;
   font-size: 0.92rem;
 }
@@ -648,20 +654,26 @@ body.eye-care .balance-cap-notice {
 
 /* Dialog Content */
 .dialog-panel {
-  background: var(--surface-soft);
-  border-radius: var(--radius-xl);
-  border: 2px solid var(--border-soft);
-  box-shadow: 0 24px 60px rgba(25, 36, 52, 0.28);
+  background: linear-gradient(180deg, #f6fbff 0%, #f7fdfb 100%);
+  border-radius: var(--pt-radius-card, 24px);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: 0 20px 52px rgba(42, 84, 148, 0.22);
   overflow: hidden;
   display: flex;
   flex-direction: column;
   max-height: calc(100dvh - 32px);
 }
 
+body.eye-care .dialog-panel {
+  background: var(--star-surface-soft);
+  border-color: var(--star-border);
+  box-shadow: 0 20px 48px rgba(84, 62, 32, 0.24);
+}
+
 .dialog-head {
   padding: 18px 24px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border-soft);
+  background: var(--pt-hero-bg);
+  border-bottom: 1px solid var(--pt-hero-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -683,13 +695,18 @@ body.eye-care .balance-cap-notice {
 }
 
 .setting-group {
-  background: var(--surface);
+  background: var(--pt-card-glass);
   border-radius: var(--radius-lg);
-  border: 1.5px solid var(--border-soft);
+  border: 1px solid var(--pt-subcard-border);
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+body.eye-care .setting-group {
+  background: var(--star-surface);
+  border-color: var(--star-border);
 }
 
 .setting-group h2 {
@@ -739,8 +756,8 @@ body.eye-care .balance-cap-notice {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  background: linear-gradient(165deg, var(--surface) 0%, #fff7ed 100%);
-  border-color: rgba(245, 158, 11, 0.32);
+  background: var(--pt-card-apricot);
+  border: 1px solid var(--pt-pill-apricot-border);
 }
 
 .choice-row {
@@ -753,17 +770,17 @@ body.eye-care .balance-cap-notice {
   min-height: 46px;
   padding: 8px 16px;
   border-radius: var(--radius-md);
-  border: 2px solid var(--border-soft);
-  background: var(--surface);
-  box-shadow: 0 3px 0 rgba(36, 92, 180, 0.08);
+  border: 1.5px solid var(--pt-subcard-border);
+  background: var(--pt-card-glass);
+  box-shadow: 0 3px 0 rgba(74, 118, 176, 0.08);
   font-weight: 800;
 }
 
 .choice-btn.active {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #92400e;
-  box-shadow: 0 3px 0 rgba(217, 119, 6, 0.25);
+  background: var(--pt-pill-apricot-bg);
+  border-color: var(--pt-pill-apricot-border);
+  color: var(--pt-pill-apricot-ink);
+  box-shadow: 0 3px 0 rgba(180, 83, 9, 0.18);
 }
 
 /* ==================== 空间割补屋 & 逻辑侦探社互动舞台 ==================== */
@@ -775,9 +792,9 @@ body.eye-care .balance-cap-notice {
 }
 
 .geo-dissect-canvas {
-  background: linear-gradient(180deg, #f8fcff 0%, #eef7ff 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.24);
-  border-radius: var(--radius-xl);
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-subcard-border);
+  border-radius: var(--pt-radius-card, 24px);
   padding: 10px 16px;
   display: flex;
   justify-content: center;
@@ -813,9 +830,9 @@ body.eye-care .balance-cap-notice {
   display: grid;
   gap: 6px;
   padding: 14px;
-  border-radius: var(--radius-xl);
-  background: #f0fdf4;
-  border: 2px solid rgba(16, 185, 129, 0.28);
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-card-mint);
+  border: 1.5px solid var(--pt-pill-mint-border);
 }
 
 .geo-cell {
@@ -893,9 +910,9 @@ body.eye-care .balance-cap-notice {
   gap: 8px;
   justify-content: center;
   padding: 14px;
-  border-radius: var(--radius-xl);
-  background: linear-gradient(180deg, #f8fbff, #eef4ff);
-  border: 1.5px solid var(--border-soft);
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-card-sky);
+  border: 1px solid var(--pt-subcard-border);
 }
 
 .cycle-bead-card {
@@ -1065,15 +1082,15 @@ body.eye-care .balance-cap-notice {
 }
 
 .deduce-cell-btn.yes {
-  background: #ecfdf5;
-  border-color: #10b981;
-  color: #065f46;
+  background: var(--pt-pill-mint-bg);
+  border-color: var(--pt-pill-mint-border);
+  color: var(--pt-pill-mint-ink);
 }
 
 .deduce-cell-btn.no {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
-  color: #5a6d8a;
+  background: var(--surface-soft);
+  border-color: var(--pt-subcard-border);
+  color: var(--ink-muted);
 }
 
 /* 逻辑侦探社：抢糖果博弈桌游 */
@@ -1082,9 +1099,9 @@ body.eye-care .balance-cap-notice {
   grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
   gap: 8px;
   padding: 14px;
-  border-radius: var(--radius-xl);
-  background: linear-gradient(180deg, #fffdf5, #fef3c7);
-  border: 1.5px solid rgba(245, 158, 11, 0.3);
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--pt-card-apricot);
+  border: 1px solid var(--pt-pill-apricot-border);
 }
 
 .nim-stone {
@@ -1280,9 +1297,9 @@ body.eye-care .balance-cap-notice {
 }
 
 .cur-mistake-card.is-clear {
-  border-color: rgba(16, 185, 129, 0.28);
-  background: linear-gradient(135deg, #f3fcf8 0%, #f5faff 100%);
-  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.06);
+  border-color: var(--pt-pill-mint-border);
+  background: var(--pt-card-mint);
+  box-shadow: var(--pt-shadow-sm);
 }
 
 .cur-mistake-card-main {

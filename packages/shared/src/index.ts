@@ -311,3 +311,30 @@ export {
   subscribeEyeCareSync,
 } from './eyeCare.js';
 export type { MinimalStorage } from './eyeCare.js';
+
+export {
+  SHARED_FOCUS_TIMER_KEY,
+  FOCUS_PRESET_MINUTES,
+  DEFAULT_FOCUS_MINUTES,
+  EYE_BREAK_SECONDS,
+  getBeijingDateKey,
+  normalizePresetMinutes,
+  createIdleFocusTimer,
+  reconcileFocusTimer,
+  startFocusTimer,
+  pauseFocusTimer,
+  resumeFocusTimer,
+  resetFocusTimer,
+  startEyeBreak,
+  dismissEyeBreak,
+  getRemainingMs,
+  formatCountdown,
+  readFocusTimerState,
+  writeFocusTimerState,
+  subscribeFocusTimerSync,
+} from './focusTimer.js';
+export type {
+  FocusPresetMinutes,
+  FocusTimerPhase,
+  FocusTimerState,
+} from './focusTimer.js';

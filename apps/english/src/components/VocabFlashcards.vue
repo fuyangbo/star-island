@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
+  ArrowRight,
   BookmarkCheck,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Delete,
+  Lightbulb,
   Plus,
+  RotateCcw,
   RotateCw,
+  Sparkles,
   Trash2,
   Volume2
 } from 'lucide-vue-next';
+import { triggerStarMoment } from '../../../../packages/shared/src/starMoment.ts';
 import { assetUrl } from '../paths';
 import {
   filterVocabItems,
@@ -17,11 +24,28 @@ import {
   type FlashcardMode,
   type VocabFilter
 } from '../vocabBox';
+import {
+  buildLetterTiles,
+  evaluateSpelling,
+  extractSpellingTarget,
+  getNextHintIndex,
+  type LetterTile,
+  type SpellingEvaluation,
+  type SpellingSlot
+} from '../vocabSpelling';
+
+export type VocabStudyView = 'flashcard' | 'spelling';
+
+interface SpellingEntry {
+  char: string;
+  tileId?: string;
+}
 
 const props = defineProps<{
   items: EnglishVocabItem[];
   saving?: boolean;
   syncHint?: string;
+  initialStudyView?: VocabStudyView;
 }>();
 
 const emit = defineEmits<{
@@ -32,6 +56,7 @@ const emit = defineEmits<{
   back: [];
 }>();
 
+const studyView = ref<VocabStudyView>(props.initialStudyView ?? 'flashcard');
 const filter = ref<VocabFilter>('all');
 const mode = ref<FlashcardMode>('listen-guess');
 const cardIndex = ref(0);
@@ -43,6 +68,14 @@ const draftSource = ref('');
 const formError = ref('');
 const isSpeaking = ref(false);
 const audioNotice = ref('');
+
+// 听音拼词状态
+const spellingEntries = ref<SpellingEntry[]>([]);
+const spellingResult = ref<SpellingEvaluation | null>(null);
+const spellingFeedback = ref('');
+const spellingPassedCard = ref<EnglishVocabItem | null>(null);
+const spellingAutoMastered = ref(false);
+const spellingSeedCounter = ref(0);
 
 let activeAudio: HTMLAudioElement | undefined;
 let playbackSeq = 0;
@@ -56,8 +89,57 @@ const currentCard = computed<EnglishVocabItem | undefined>(() => {
   return list[safeIdx];
 });
 
+// 拼词模式下若刚拼对触发了自动掌握重排，锁定展示刚完成的词卡直到点击「下一词」
+const activeSpellingCard = computed<EnglishVocabItem | undefined>(
+  () => spellingPassedCard.value ?? currentCard.value
+);
+
+const spellingTarget = computed(() =>
+  activeSpellingCard.value ? extractSpellingTarget(activeSpellingCard.value.en) : null
+);
+
+const spellingTiles = computed<LetterTile[]>(() => {
+  const card = activeSpellingCard.value;
+  if (!card) return [];
+  return buildLetterTiles(card.en, `${card.id}-${spellingSeedCounter.value}`);
+});
+
+const usedTileIds = computed(() => {
+  const set = new Set<string>();
+  for (const entry of spellingEntries.value) {
+    if (entry.tileId) set.add(entry.tileId);
+  }
+  return set;
+});
+
+const spellingWordGroups = computed<SpellingSlot[][]>(() => {
+  const slots = spellingTarget.value?.slots ?? [];
+  const groups: SpellingSlot[][] = [];
+  let current: SpellingSlot[] = [];
+  for (const slot of slots) {
+    if (slot.kind === 'space') {
+      if (current.length) {
+        groups.push(current);
+        current = [];
+      }
+    } else {
+      current.push(slot);
+    }
+  }
+  if (current.length) groups.push(current);
+  return groups;
+});
+
+const spellingSolved = computed(() => Boolean(spellingResult.value?.isCorrect));
+const spellingWrong = computed(
+  () => Boolean(spellingResult.value && !spellingResult.value.isCorrect)
+);
+
 const speechSupported = computed(
-  () => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined'
+  () =>
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
 );
 
 function stopPlayback() {
@@ -79,7 +161,11 @@ function stopPlayback() {
 }
 
 function speakWithSynthesis(text: string, seq: number) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+  if (
+    typeof window === 'undefined' ||
+    !('speechSynthesis' in window) ||
+    typeof SpeechSynthesisUtterance === 'undefined'
+  ) {
     if (seq === playbackSeq) {
       isSpeaking.value = false;
       audioNotice.value = '当前浏览器暂不支持语音朗读，可直接对照词义记忆。';
@@ -97,7 +183,7 @@ function speakWithSynthesis(text: string, seq: number) {
     utterance.onerror = () => {
       if (seq === playbackSeq) {
         isSpeaking.value = false;
-        audioNotice.value = '语音朗读暂未就绪，可直接翻看拼写复习。';
+        audioNotice.value = '语音朗读暂未就绪，可直接对照词义或点击提示继续。';
       }
     };
     isSpeaking.value = true;
@@ -105,7 +191,7 @@ function speakWithSynthesis(text: string, seq: number) {
   } catch {
     if (seq === playbackSeq) {
       isSpeaking.value = false;
-      audioNotice.value = '语音朗读暂未就绪，可直接翻看拼写复习。';
+      audioNotice.value = '语音朗读暂未就绪，可直接对照词义或点击提示继续。';
     }
   }
 }
@@ -137,10 +223,30 @@ function playItemAudio(item: EnglishVocabItem) {
   speakWithSynthesis(item.en, seq);
 }
 
+function autoPlayIfBrowser(card: EnglishVocabItem | undefined) {
+  if (!card || typeof window === 'undefined') return;
+  if (studyView.value !== 'spelling') return;
+  playItemAudio(card);
+}
+
+function resetSpellingState(options: { keepSeed?: boolean; clearPassed?: boolean } = {}) {
+  spellingEntries.value = [];
+  spellingResult.value = null;
+  spellingFeedback.value = '';
+  spellingAutoMastered.value = false;
+  if (options.clearPassed !== false) {
+    spellingPassedCard.value = null;
+  }
+  if (!options.keepSeed) {
+    spellingSeedCounter.value += 1;
+  }
+}
+
 function selectCard(index: number) {
   stopPlayback();
   flipped.value = false;
   audioNotice.value = '';
+  resetSpellingState();
   if (!filteredCards.value.length) {
     cardIndex.value = 0;
     return;
@@ -168,6 +274,165 @@ function jumpToCard(id: string) {
   }
 }
 
+function switchStudyView(nextView: VocabStudyView) {
+  if (studyView.value === nextView) return;
+  stopPlayback();
+  flipped.value = false;
+  audioNotice.value = '';
+  resetSpellingState();
+  studyView.value = nextView;
+  if (nextView === 'spelling' && currentCard.value) {
+    autoPlayIfBrowser(currentCard.value);
+  }
+}
+
+function findUnusedTileForChar(char: string, excludeIds = new Set<string>()): LetterTile | undefined {
+  const lower = char.toLowerCase();
+  const used = usedTileIds.value;
+  return (
+    spellingTiles.value.find(
+      (tile) => !tile.isDistractor && tile.char === lower && !used.has(tile.id) && !excludeIds.has(tile.id)
+    ) ??
+    spellingTiles.value.find(
+      (tile) => tile.char === lower && !used.has(tile.id) && !excludeIds.has(tile.id)
+    )
+  );
+}
+
+function pickSpellingTile(tile: LetterTile) {
+  const target = spellingTarget.value;
+  if (!target || spellingSolved.value) return;
+  if (usedTileIds.value.has(tile.id)) return;
+  if (spellingEntries.value.length >= target.letters.length) return;
+  if (spellingResult.value) {
+    spellingResult.value = null;
+    spellingFeedback.value = '';
+  }
+  spellingEntries.value = [...spellingEntries.value, { char: tile.char, tileId: tile.id }];
+}
+
+function inputSpellingChar(rawChar: string) {
+  const target = spellingTarget.value;
+  if (!target || spellingSolved.value) return;
+  const char = rawChar.toLowerCase();
+  if (!/^[a-z]$/.test(char)) return;
+  if (spellingEntries.value.length >= target.letters.length) return;
+  if (spellingResult.value) {
+    spellingResult.value = null;
+    spellingFeedback.value = '';
+  }
+  const matchedTile = findUnusedTileForChar(char);
+  spellingEntries.value = [
+    ...spellingEntries.value,
+    { char, ...(matchedTile ? { tileId: matchedTile.id } : {}) }
+  ];
+}
+
+function removeSpellingEntryAt(index: number) {
+  if (spellingSolved.value) return;
+  if (index < 0 || index >= spellingEntries.value.length) return;
+  spellingResult.value = null;
+  spellingFeedback.value = '';
+  spellingEntries.value = spellingEntries.value.filter((_, idx) => idx !== index);
+}
+
+function backspaceSpelling() {
+  if (spellingSolved.value || spellingEntries.value.length === 0) return;
+  spellingResult.value = null;
+  spellingFeedback.value = '';
+  spellingEntries.value = spellingEntries.value.slice(0, -1);
+}
+
+function clearSpelling() {
+  if (spellingSolved.value) return;
+  spellingResult.value = null;
+  spellingFeedback.value = '';
+  spellingEntries.value = [];
+}
+
+function hintNextLetter() {
+  const card = activeSpellingCard.value;
+  const target = spellingTarget.value;
+  if (!card || !target || !target.letters.length || spellingSolved.value) return;
+
+  const typed = spellingEntries.value.map((entry) => entry.char);
+  const nextIdx = getNextHintIndex(card.en, typed);
+  if (nextIdx < 0) return;
+
+  const expectedChar = target.letters[nextIdx]!;
+  spellingResult.value = null;
+
+  // 若错误出现在已输入位置，截断错误位及之后内容，再精准补上这一位正确字母
+  const prefix = spellingEntries.value.slice(0, nextIdx);
+  const prefixUsed = new Set(prefix.map((e) => e.tileId).filter(Boolean) as string[]);
+  const matchedTile =
+    spellingTiles.value.find(
+      (tile) => !tile.isDistractor && tile.char === expectedChar && !prefixUsed.has(tile.id)
+    ) ??
+    spellingTiles.value.find((tile) => tile.char === expectedChar && !prefixUsed.has(tile.id));
+
+  spellingEntries.value = [
+    ...prefix,
+    { char: expectedChar, ...(matchedTile ? { tileId: matchedTile.id } : {}) }
+  ];
+  spellingFeedback.value = `已提示第 ${nextIdx + 1} 个字母：${expectedChar.toUpperCase()}`;
+}
+
+function submitSpelling() {
+  const card = activeSpellingCard.value;
+  const target = spellingTarget.value;
+  if (!card || !target || !target.letters.length || spellingSolved.value) return;
+
+  const typed = spellingEntries.value.map((entry) => entry.char);
+  const evaluation = evaluateSpelling(card.en, typed);
+  spellingResult.value = evaluation;
+
+  if (evaluation.isCorrect) {
+    spellingPassedCard.value = { ...card };
+    const shouldAutoMaster = !card.mastered;
+    spellingAutoMastered.value = shouldAutoMaster;
+    spellingFeedback.value = shouldAutoMaster
+      ? '太棒了！拼写完全正确，已自动标为「已掌握」✨'
+      : '太棒了！拼写依然稳稳拿捏 ✨';
+    triggerStarMoment({ tier: 'tap', message: `拼对了 ${card.en}` });
+    if (shouldAutoMaster) {
+      emit('toggle-mastered', card.id);
+    }
+    return;
+  }
+
+  spellingFeedback.value = evaluation.isComplete
+    ? `有 ${evaluation.totalLetters - evaluation.correctCount} 处字母还没对上，对照下方正确拼写再试一次吧！`
+    : `还差 ${evaluation.totalLetters - typed.length} 个字母没填完，继续拼完再核对吧。`;
+}
+
+function retrySpelling() {
+  spellingResult.value = null;
+  spellingFeedback.value = '';
+  spellingEntries.value = [];
+  if (activeSpellingCard.value) {
+    autoPlayIfBrowser(activeSpellingCard.value);
+  }
+}
+
+function goNextSpellingCard() {
+  const finishedId = spellingPassedCard.value?.id ?? currentCard.value?.id;
+  stopPlayback();
+  resetSpellingState();
+  const list = filteredCards.value;
+  if (!list.length) {
+    cardIndex.value = 0;
+    return;
+  }
+  const safeIdx = Math.min(Math.max(cardIndex.value, 0), list.length - 1);
+  if (list[safeIdx]?.id === finishedId && list.length > 1) {
+    cardIndex.value = (safeIdx + 1) % list.length;
+  } else {
+    cardIndex.value = safeIdx;
+  }
+  autoPlayIfBrowser(currentCard.value);
+}
+
 function submitCustomVocab() {
   formError.value = '';
   const en = draftEn.value.trim();
@@ -187,6 +452,7 @@ function submitCustomVocab() {
   showAddForm.value = false;
   cardIndex.value = 0;
   flipped.value = false;
+  resetSpellingState();
 }
 
 function handleVisibilityChange() {
@@ -203,10 +469,38 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function handleFlashcardKeydown(event: KeyboardEvent) {
-  if (!currentCard.value) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (isEditableTarget(event.target)) return;
 
+  if (studyView.value === 'spelling') {
+    if (!activeSpellingCard.value) return;
+    if (/^[a-zA-Z]$/.test(event.key)) {
+      event.preventDefault();
+      inputSpellingChar(event.key);
+      return;
+    }
+    if (event.key === 'Backspace') {
+      event.preventDefault();
+      backspaceSpelling();
+      return;
+    }
+    if (event.key === 'Enter') {
+      const tag = ((event.target as { tagName?: string } | null)?.tagName ?? '').toUpperCase();
+      if (tag === 'BUTTON' || tag === 'A') return;
+      event.preventDefault();
+      if (spellingSolved.value) {
+        goNextSpellingCard();
+      } else if (spellingWrong.value) {
+        retrySpelling();
+      } else if (spellingEntries.value.length > 0) {
+        submitSpelling();
+      }
+      return;
+    }
+    return;
+  }
+
+  if (!currentCard.value) return;
   if (event.code === 'Space' || event.key === ' ') {
     const tag = ((event.target as { tagName?: string } | null)?.tagName ?? '').toUpperCase();
     if (tag === 'BUTTON' || tag === 'A') return;
@@ -230,7 +524,21 @@ watch([filter, mode], () => {
   cardIndex.value = 0;
   flipped.value = false;
   audioNotice.value = '';
+  resetSpellingState();
 });
+
+watch(
+  () => props.items,
+  (nextItems) => {
+    if (
+      spellingPassedCard.value &&
+      !nextItems.some((item) => item.id === spellingPassedCard.value?.id)
+    ) {
+      stopPlayback();
+      resetSpellingState();
+    }
+  }
+);
 
 watch(
   () => filteredCards.value.length,
@@ -238,21 +546,30 @@ watch(
     if (len === 0) {
       cardIndex.value = 0;
       flipped.value = false;
-      stopPlayback();
+      if (!spellingPassedCard.value) {
+        stopPlayback();
+      }
     } else if (cardIndex.value >= len) {
       cardIndex.value = len - 1;
       flipped.value = false;
-      stopPlayback();
+      if (!spellingPassedCard.value) {
+        stopPlayback();
+      }
     }
   }
 );
 
 watch(
   () => currentCard.value?.id,
-  () => {
+  (nextId, prevId) => {
+    if (spellingPassedCard.value) return;
     stopPlayback();
     flipped.value = false;
     audioNotice.value = '';
+    resetSpellingState();
+    if (studyView.value === 'spelling' && nextId && nextId !== prevId) {
+      autoPlayIfBrowser(currentCard.value);
+    }
   }
 );
 
@@ -263,6 +580,9 @@ onMounted(() => {
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+  if (studyView.value === 'spelling' && currentCard.value) {
+    autoPlayIfBrowser(currentCard.value);
   }
 });
 
@@ -299,7 +619,7 @@ onBeforeUnmount(() => {
     <div class="page-heading vocab-heading">
       <span class="game-eyebrow">PERSONAL FLASHCARD BOX · 随身闪卡</span>
       <h1 id="vocab-box-title">个人生词好句闪卡宝盒</h1>
-      <p>随时收藏课本和绘本里的好词好句，用听音猜义和看中想英两种方式反复巩固。</p>
+      <p>随时收藏课本和绘本里的好词好句，用翻卡记忆和听音拼词两种方式反复巩固。</p>
       <div class="vocab-stats-strip" role="status" aria-live="polite">
         <span class="vocab-stat-pill">全部 <strong>{{ summary.total }}</strong></span>
         <span class="vocab-stat-pill is-pending">待巩固 <strong>{{ summary.pending }}</strong></span>
@@ -355,6 +675,29 @@ onBeforeUnmount(() => {
     </form>
 
     <div class="panel vocab-controls-panel">
+      <div class="vocab-study-switch" role="group" aria-label="选择练习模式">
+        <button
+          type="button"
+          class="vocab-study-pill"
+          :class="{ active: studyView === 'flashcard' }"
+          :aria-pressed="studyView === 'flashcard'"
+          @click="switchStudyView('flashcard')"
+        >
+          <span aria-hidden="true">🗂️</span>
+          <span>翻卡记忆</span>
+        </button>
+        <button
+          type="button"
+          class="vocab-study-pill"
+          :class="{ active: studyView === 'spelling' }"
+          :aria-pressed="studyView === 'spelling'"
+          @click="switchStudyView('spelling')"
+        >
+          <span aria-hidden="true">🔤</span>
+          <span>听音拼词</span>
+        </button>
+      </div>
+
       <div class="vocab-toolbar">
         <div class="vocab-chip-group" role="group" aria-label="按掌握状态筛选">
           <button
@@ -386,7 +729,12 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="vocab-chip-group" role="group" aria-label="切换闪卡自测模式">
+        <div
+          v-if="studyView === 'flashcard'"
+          class="vocab-chip-group"
+          role="group"
+          aria-label="切换闪卡自测模式"
+        >
           <button
             type="button"
             class="shelf-filter-btn"
@@ -410,7 +758,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="!filteredCards.length" class="star-empty-state vocab-empty">
+      <div v-if="!filteredCards.length && !spellingPassedCard" class="star-empty-state vocab-empty">
         <BookmarkCheck :size="48" class="star-empty-icon" aria-hidden="true" />
         <template v-if="items.length === 0">
           <h3>宝盒里还没有词卡</h3>
@@ -427,7 +775,8 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <div v-else-if="currentCard" class="vocab-stage-wrap">
+      <!-- 翻卡记忆模式 -->
+      <div v-else-if="studyView === 'flashcard' && currentCard" class="vocab-stage-wrap">
         <div class="vocab-card-meta">
           <span class="vocab-progress-label">第 {{ Math.min(cardIndex + 1, filteredCards.length) }} / {{ filteredCards.length }} 张</span>
           <span v-if="currentCard.source" class="vocab-source-tag">{{ currentCard.source }}</span>
@@ -544,6 +893,241 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
+
+      <!-- 听音拼词互动模式 -->
+      <div v-else-if="studyView === 'spelling' && activeSpellingCard && spellingTarget" class="vocab-stage-wrap spelling-stage">
+        <div class="vocab-card-meta">
+          <span class="vocab-progress-label">
+            <template v-if="filteredCards.length">
+              第 {{ Math.min(cardIndex + 1, filteredCards.length) }} / {{ filteredCards.length }} 词
+            </template>
+            <template v-else>本轮拼写完成</template>
+          </span>
+          <span v-if="activeSpellingCard.source" class="vocab-source-tag">{{ activeSpellingCard.source }}</span>
+          <span
+            class="book-status-badge"
+            :class="(spellingSolved || activeSpellingCard.mastered) ? 'completed' : 'started'"
+          >
+            <span v-if="spellingSolved || activeSpellingCard.mastered" aria-hidden="true">✓ </span>
+            {{ (spellingSolved || activeSpellingCard.mastered) ? '已掌握' : '待巩固' }}
+          </span>
+        </div>
+
+        <div class="spelling-prompt-card">
+          <span class="vocab-face-tag">
+            <span aria-hidden="true">🔤</span>
+            <span>听音拼词 · 共 {{ spellingTarget.letters.length }} 个字母</span>
+          </span>
+          <p class="vocab-main-zh">{{ activeSpellingCard.zh }}</p>
+          <button
+            type="button"
+            class="button spelling-listen-btn"
+            @click="playItemAudio(activeSpellingCard)"
+          >
+            <Volume2 :size="22" aria-hidden="true" />
+            <span>{{ isSpeaking ? '正在朗读… 点击重听' : '听读音' }}</span>
+          </button>
+          <p class="vocab-audio-type">
+            {{ activeSpellingCard.audio ? '原声词句音频' : speechSupported ? '英文语音朗读（en-US）' : '对照中文释义点选下方字母拼写' }}
+          </p>
+        </div>
+
+        <p v-if="audioNotice" class="footnote" role="status">{{ audioNotice }}</p>
+
+        <template v-if="spellingTarget.letters.length > 0">
+          <!-- 字母填空槽位（按词组排布，词间自动留空） -->
+          <div class="spelling-slots-board" aria-label="拼写填空槽位">
+            <div
+              v-for="(wordSlots, wordIdx) in spellingWordGroups"
+              :key="wordIdx"
+              class="spelling-word-group"
+            >
+              <template v-for="(slot, slotIdx) in wordSlots" :key="slotIdx">
+                <button
+                  v-if="slot.kind === 'letter'"
+                  type="button"
+                  class="spelling-slot"
+                  :class="{
+                    'is-filled': Boolean(spellingEntries[slot.letterIndex]),
+                    'is-active': !spellingSolved && slot.letterIndex === spellingEntries.length,
+                    'is-correct': spellingResult?.statuses[slot.letterIndex] === 'correct',
+                    'is-wrong': spellingResult?.statuses[slot.letterIndex] === 'wrong'
+                  }"
+                  :disabled="!spellingEntries[slot.letterIndex] || spellingSolved"
+                  :aria-label="
+                    spellingEntries[slot.letterIndex]
+                      ? `第 ${slot.letterIndex + 1} 位已填字母 ${spellingEntries[slot.letterIndex]!.char}，点击撤回`
+                      : `第 ${slot.letterIndex + 1} 位空槽`
+                  "
+                  @click="removeSpellingEntryAt(slot.letterIndex)"
+                >
+                  {{ spellingEntries[slot.letterIndex]?.char ?? '' }}
+                </button>
+                <span v-else-if="slot.kind === 'static'" class="spelling-static-char" aria-hidden="true">
+                  {{ slot.text }}
+                </span>
+              </template>
+            </div>
+          </div>
+
+          <!-- 核对结果反馈区 -->
+          <div
+            v-if="spellingSolved"
+            class="spelling-feedback-box is-success"
+            role="status"
+            aria-live="polite"
+          >
+            <div class="spelling-feedback-head">
+              <Sparkles :size="20" aria-hidden="true" />
+              <strong>{{ spellingFeedback }}</strong>
+            </div>
+            <p class="spelling-answer-reveal">{{ activeSpellingCard.en }} · {{ activeSpellingCard.zh }}</p>
+            <div class="spelling-result-actions">
+              <button type="button" class="button" @click="goNextSpellingCard">
+                <span>{{ filteredCards.length > 0 ? '下一词' : '完成本轮' }}</span>
+                <ArrowRight :size="18" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="button secondary"
+                @click="playItemAudio(activeSpellingCard)"
+              >
+                <Volume2 :size="17" aria-hidden="true" />
+                <span>再听一遍</span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-else-if="spellingWrong"
+            class="spelling-feedback-box is-wrong"
+            role="status"
+            aria-live="polite"
+          >
+            <strong>{{ spellingFeedback }}</strong>
+            <p class="spelling-answer-compare">
+              <span>正确拼写：</span>
+              <strong>{{ activeSpellingCard.en }}</strong>
+            </p>
+            <div class="spelling-result-actions">
+              <button type="button" class="button" @click="retrySpelling">
+                <RotateCcw :size="17" aria-hidden="true" />
+                <span>再拼一次</span>
+              </button>
+              <button
+                type="button"
+                class="button secondary"
+                @click="playItemAudio(activeSpellingCard)"
+              >
+                <Volume2 :size="17" aria-hidden="true" />
+                <span>重听读音</span>
+              </button>
+            </div>
+          </div>
+
+          <p v-else-if="spellingFeedback" class="spelling-hint-banner" role="status" aria-live="polite">
+            {{ spellingFeedback }}
+          </p>
+
+          <!-- 打乱字母块区（44px+ 大号粉彩触控块，点击拼写不唤起输入法） -->
+          <div v-if="!spellingSolved" class="spelling-tiles-section">
+            <p class="spelling-tiles-label">点选字母块拼出单词（含少量干扰字母）</p>
+            <div class="spelling-tiles-grid" role="group" aria-label="候选字母块">
+              <button
+                v-for="tile in spellingTiles"
+                :key="tile.id"
+                type="button"
+                class="spelling-tile"
+                :class="{ 'is-used': usedTileIds.has(tile.id) }"
+                :disabled="usedTileIds.has(tile.id) || spellingEntries.length >= spellingTarget.letters.length"
+                :aria-label="'选择字母 ' + tile.char"
+                @click="pickSpellingTile(tile)"
+              >
+                {{ tile.char }}
+              </button>
+            </div>
+
+            <div class="spelling-controls">
+              <button
+                type="button"
+                class="button secondary"
+                :disabled="spellingEntries.length === 0"
+                @click="backspaceSpelling"
+              >
+                <Delete :size="17" aria-hidden="true" />
+                <span>退格</span>
+              </button>
+              <button
+                type="button"
+                class="button secondary"
+                :disabled="spellingEntries.length === 0"
+                @click="clearSpelling"
+              >
+                <RotateCcw :size="16" aria-hidden="true" />
+                <span>清空</span>
+              </button>
+              <button
+                type="button"
+                class="button secondary"
+                @click="hintNextLetter"
+              >
+                <Lightbulb :size="17" aria-hidden="true" />
+                <span>提示一字母</span>
+              </button>
+              <button
+                type="button"
+                class="button"
+                :disabled="spellingEntries.length === 0"
+                @click="submitSpelling"
+              >
+                <Check :size="18" aria-hidden="true" />
+                <span>提交核对</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="!spellingSolved" class="vocab-stage-actions">
+            <button
+              type="button"
+              class="button secondary"
+              :disabled="filteredCards.length <= 1"
+              @click="prevCard"
+            >
+              <ChevronLeft :size="18" aria-hidden="true" />
+              <span>上一词</span>
+            </button>
+            <button
+              type="button"
+              class="button secondary"
+              :disabled="filteredCards.length <= 1"
+              @click="nextCard"
+            >
+              <span>跳过，下一词</span>
+              <ChevronRight :size="18" aria-hidden="true" />
+            </button>
+          </div>
+
+          <p class="vocab-shortcut-hint" aria-label="桌面键盘拼写快捷键提示">
+            <span>电脑键盘支持：<kbd>A</kbd>–<kbd>Z</kbd> 直接拼字母</span>
+            <span aria-hidden="true">·</span>
+            <span><kbd>Backspace</kbd> 退格</span>
+            <span aria-hidden="true">·</span>
+            <span><kbd>Enter</kbd> 提交 / 下一词</span>
+          </p>
+        </template>
+
+        <div v-else class="star-empty-state vocab-empty">
+          <p>这张词卡不含可拼写的英文字母，可以切换到「翻卡记忆」或看下一张。</p>
+          <button
+            type="button"
+            class="button secondary"
+            :disabled="filteredCards.length <= 1"
+            @click="nextCard"
+          >
+            下一词
+          </button>
+        </div>
+      </div>
     </div>
 
     <section v-if="filteredCards.length" class="panel vocab-list-panel" aria-label="生词宝盒列表">
@@ -622,7 +1206,8 @@ onBeforeUnmount(() => {
 }
 
 .vocab-heading {
-  padding: 8px 0 6px;
+  padding: 22px 26px;
+  margin: 0;
 }
 
 .vocab-stats-strip {
@@ -640,8 +1225,8 @@ onBeforeUnmount(() => {
   min-height: 36px;
   padding: 6px 14px;
   border-radius: 999px;
-  background: var(--star-surface, #ffffff);
-  border: 1px solid var(--star-border, rgba(58, 92, 168, 0.14));
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(116, 174, 222, 0.28);
   color: var(--star-ink, #1e2d48);
   font-size: var(--star-text-xs, 0.875rem);
   font-weight: 700;
@@ -649,13 +1234,15 @@ onBeforeUnmount(() => {
 }
 
 .vocab-stat-pill.is-pending {
-  background: var(--star-warn-bg, #fffbeb);
-  color: var(--star-warn-ink, #92400e);
+  background: #ffefdc;
+  border-color: rgba(180, 83, 9, 0.24);
+  color: #92400e;
 }
 
 .vocab-stat-pill.is-mastered {
-  background: var(--star-success-bg, #ecfdf5);
-  color: var(--star-success-ink, #047857);
+  background: #dff7ec;
+  border-color: rgba(4, 120, 87, 0.22);
+  color: #065f46;
 }
 
 .vocab-saving-badge {
@@ -672,6 +1259,42 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+/* 顶部柔和粉彩模式切换胶囊：翻卡记忆 / 听音拼词 */
+.vocab-study-switch {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 16px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #e7f6ff 0%, #e4fbf2 100%);
+  border: 1.5px solid rgba(116, 174, 222, 0.28);
+}
+
+.vocab-study-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 20px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--star-ink-muted, #4b5f82);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.vocab-study-pill.active {
+  background: linear-gradient(135deg, #566be8 0%, #4a5fe0 100%);
+  color: #ffffff;
+  box-shadow: 0 5px 14px rgba(74, 95, 224, 0.24);
 }
 
 .vocab-toolbar {
@@ -728,17 +1351,17 @@ onBeforeUnmount(() => {
   font-weight: 700;
   padding: 4px 10px;
   border-radius: 999px;
-  background: var(--star-surface-soft, #f5f9ff);
-  color: var(--star-ink-muted, #5a6d8a);
-  border: 1px solid var(--star-border, rgba(58, 92, 168, 0.14));
+  background: #e4f4ff;
+  color: #075985;
+  border: 1px solid rgba(2, 132, 199, 0.22);
 }
 
 .vocab-flashcard {
   min-height: 240px;
   padding: 26px 24px;
   border-radius: 22px;
-  border: 2px solid var(--star-border, rgba(58, 92, 168, 0.2));
-  background: linear-gradient(155deg, #f8fbff 0%, #eef5ff 100%);
+  border: 1.5px solid rgba(2, 132, 199, 0.22);
+  background: linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -750,8 +1373,239 @@ onBeforeUnmount(() => {
 }
 
 .vocab-flashcard.is-flipped {
-  background: linear-gradient(155deg, #f4fdf8 0%, #e7f9ef 100%);
-  border-color: rgba(4, 120, 87, 0.35);
+  background: linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%);
+  border-color: rgba(4, 120, 87, 0.28);
+}
+
+/* 听音拼词提示卡片 */
+.spelling-prompt-card {
+  padding: 24px 20px;
+  border-radius: 22px;
+  border: 1.5px solid rgba(112, 68, 214, 0.22);
+  background: linear-gradient(135deg, #f0ecff 0%, #faf8ff 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.spelling-listen-btn {
+  min-height: 50px;
+  padding: 12px 28px;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.spelling-slots-board {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px 24px;
+  padding: 20px 16px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #f4fbff 0%, #f6fefb 100%);
+  border: 1.5px dashed rgba(116, 174, 222, 0.45);
+}
+
+.spelling-word-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.spelling-slot {
+  min-width: 44px;
+  min-height: 48px;
+  padding: 4px 8px;
+  border-radius: 14px;
+  border: 2px solid rgba(58, 92, 168, 0.22);
+  background: var(--star-surface, #ffffff);
+  color: var(--star-ink, #1e2d48);
+  font-size: 22px;
+  font-weight: 850;
+  font-family: ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.spelling-slot.is-active {
+  border-color: var(--star-brand-600, #4a5fe0);
+  box-shadow: 0 0 0 3px rgba(74, 95, 224, 0.16);
+}
+
+.spelling-slot.is-filled {
+  background: #edf4ff;
+  border-color: rgba(74, 95, 224, 0.45);
+}
+
+.spelling-slot.is-correct {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #065f46;
+}
+
+.spelling-slot.is-wrong {
+  background: #ffe4e6;
+  border-color: #e11d48;
+  color: #9f1239;
+}
+
+.spelling-slot:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.spelling-static-char {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--star-ink-muted, #5a6d8a);
+  padding: 0 2px;
+}
+
+.spelling-tiles-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.spelling-tiles-label {
+  margin: 0;
+  font-size: var(--star-text-xs, 0.875rem);
+  font-weight: 700;
+  color: var(--star-ink-muted, #5a6d8a);
+}
+
+.spelling-tiles-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+}
+
+.spelling-tile {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 15px;
+  border: 1.5px solid rgba(116, 174, 222, 0.36);
+  background: linear-gradient(180deg, #ffffff 0%, #eff8ff 100%);
+  color: var(--star-ink, #1e2d48);
+  font-size: 21px;
+  font-weight: 850;
+  font-family: ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
+  box-shadow: 0 3px 8px rgba(74, 118, 176, 0.1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.spelling-tile:hover:not(:disabled) {
+  background: linear-gradient(135deg, #e7f6ff 0%, #e4fbf2 100%);
+  border-color: var(--star-brand-600, #4a5fe0);
+  transform: translateY(-1px);
+}
+
+.spelling-tile:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.spelling-tile.is-used {
+  opacity: 0.32;
+  background: var(--star-surface-muted, #edf3fc);
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.spelling-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.spelling-controls .button {
+  min-height: 44px;
+}
+
+.spelling-hint-banner {
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff1e2 0%, #fffaf4 100%);
+  border: 1px solid rgba(180, 83, 9, 0.24);
+  color: #92400e;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.spelling-feedback-box {
+  padding: 18px 20px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.spelling-feedback-box.is-success {
+  background: linear-gradient(155deg, #ecfdf5 0%, #dcfce7 100%);
+  border: 1.5px solid rgba(4, 120, 87, 0.32);
+  color: #065f46;
+}
+
+.spelling-feedback-box.is-wrong {
+  background: linear-gradient(155deg, #fff5f6 0%, #ffe8ec 100%);
+  border: 1.5px solid rgba(190, 24, 93, 0.28);
+  color: #9f1239;
+}
+
+.spelling-feedback-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+
+.spelling-answer-reveal {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 850;
+  color: var(--star-ink, #1e2d48);
+}
+
+.spelling-answer-compare {
+  margin: 0;
+  font-size: 16px;
+  color: var(--star-ink, #1e2d48);
+}
+
+.spelling-answer-compare strong {
+  font-size: 20px;
+  color: var(--star-brand-700, #3f51cc);
+  margin-left: 4px;
+}
+
+.spelling-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .vocab-face-tag {
@@ -831,17 +1685,18 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding: 12px 14px;
   border-radius: 16px;
-  border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
-  background: var(--star-surface-soft, #f5f9ff);
+  border: 1.5px solid rgba(116, 174, 222, 0.2);
+  background: rgba(255, 255, 255, 0.94);
 }
 
 .vocab-list-row.active {
   border-color: var(--star-brand-600, #4a5fe0);
-  background: #edf4ff;
+  background: linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%);
 }
 
 .vocab-list-row.mastered {
-  background: #f3fbf7;
+  background: linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%);
+  border-color: rgba(4, 120, 87, 0.22);
 }
 
 .vocab-row-select {
@@ -896,12 +1751,42 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 599px) {
+  .vocab-heading {
+    padding: 16px;
+  }
   .vocab-form-grid {
     grid-template-columns: 1fr;
   }
-  .vocab-flashcard {
-    padding: 22px 16px;
-    min-height: 220px;
+  .vocab-study-switch {
+    display: flex;
+    width: 100%;
+  }
+  .vocab-study-pill {
+    flex: 1;
+    padding: 8px 12px;
+  }
+  .vocab-flashcard,
+  .spelling-prompt-card {
+    padding: 20px 14px;
+    min-height: 200px;
+  }
+  .spelling-slots-board {
+    padding: 16px 10px;
+    gap: 10px 16px;
+  }
+  .spelling-slot {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 20px;
+  }
+  .spelling-tile {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 19px;
+  }
+  .spelling-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .vocab-list-row {
     flex-direction: column;
@@ -914,7 +1799,22 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-body.eye-care .vocab-page .vocab-flashcard {
+body.eye-care .vocab-page .vocab-study-switch {
+  background: #f5ecd8;
+  border-color: rgba(122, 92, 50, 0.24);
+}
+
+body.eye-care .vocab-page .vocab-study-pill {
+  color: #5e4f3c;
+}
+
+body.eye-care .vocab-page .vocab-study-pill.active {
+  background: linear-gradient(135deg, #50639e 0%, #425387 100%);
+  color: #fcf7eb;
+}
+
+body.eye-care .vocab-page .vocab-flashcard,
+body.eye-care .vocab-page .spelling-prompt-card {
   background: linear-gradient(155deg, #f8f2e2 0%, #f1e6cc 100%);
   border-color: rgba(122, 92, 50, 0.25);
 }
@@ -924,8 +1824,72 @@ body.eye-care .vocab-page .vocab-flashcard.is-flipped {
   border-color: rgba(54, 87, 59, 0.35);
 }
 
-body.eye-care .vocab-page .vocab-face-tag {
+body.eye-care .vocab-page .spelling-slots-board {
+  background: #f6f0df;
+  border-color: rgba(122, 92, 50, 0.3);
+}
+
+body.eye-care .vocab-page .spelling-slot {
   background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.26);
+  color: #34291d;
+}
+
+body.eye-care .vocab-page .spelling-slot.is-filled {
+  background: #efe3c8;
+  border-color: #6b4e24;
+}
+
+body.eye-care .vocab-page .spelling-slot.is-correct {
+  background: #dfe9d4;
+  border-color: #36573b;
+  color: #244028;
+}
+
+body.eye-care .vocab-page .spelling-slot.is-wrong {
+  background: #f2d8d3;
+  border-color: #9e3d35;
+  color: #6f221c;
+}
+
+body.eye-care .vocab-page .spelling-tile {
+  background: linear-gradient(180deg, #fcf7eb 0%, #f2e7ce 100%);
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #34291d;
+  box-shadow: 0 3px 0 rgba(122, 92, 50, 0.18);
+}
+
+body.eye-care .vocab-page .spelling-tile:hover:not(:disabled) {
+  background: #eadcc0;
+  border-color: #6b4e24;
+}
+
+body.eye-care .vocab-page .spelling-tile.is-used {
+  background: #eee4cc;
+}
+
+body.eye-care .vocab-page .spelling-hint-banner {
+  background: #f5ebd1;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #6b4712;
+}
+
+body.eye-care .vocab-page .spelling-feedback-box.is-success {
+  background: #e6eedd;
+  border-color: rgba(54, 87, 59, 0.34);
+  color: #27442b;
+}
+
+body.eye-care .vocab-page .spelling-feedback-box.is-wrong {
+  background: #f3dfd9;
+  border-color: rgba(158, 61, 53, 0.3);
+  color: #6f221c;
+}
+
+body.eye-care .vocab-page .vocab-face-tag,
+body.eye-care .vocab-page .vocab-source-tag {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.22);
   color: #5e4f3c;
 }
 

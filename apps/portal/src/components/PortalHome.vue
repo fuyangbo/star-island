@@ -26,6 +26,7 @@ import {
   type ResolvedUnifiedStars
 } from '../utils/crossSubjectApi';
 import TabletIcons from './TabletIcons.vue';
+import FocusTimerWidget from './FocusTimerWidget.vue';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 
 // 非首屏面板按需分包；使用共享 .star-skeleton 结构骨架（>=300ms 才显示，避免闪烁）
@@ -461,11 +462,14 @@ function getStarsLit(done: number, total: number): number {
           class="os1-eye-pill"
           :class="{ active: state.eyeCareMode }"
           :aria-pressed="state.eyeCareMode"
+          :aria-label="state.eyeCareMode ? '护眼模式：开' : '护眼模式：关'"
           @click="emit('toggleEyeCare')"
         >
           <TabletIcons name="nav-eyecare" :size="18" class="os1-nav-icon" />
-          <span>护眼</span>
+          <span class="os1-eye-label">护眼</span>
         </button>
+
+        <FocusTimerWidget />
 
         <div ref="starPopoverWrapRef" class="os1-star-popover-wrap">
           <button

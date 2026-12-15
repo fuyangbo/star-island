@@ -1,31 +1,59 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import type { PaperSummary } from '@math/shared';
+import type { MistakeView, PaperSummary } from '@math/shared';
 import { request } from '../api/client';
 import { listPapers } from '../api/papers';
 import SkeletonBlock from '../components/SkeletonBlock.vue';
 import { useAuth } from '../stores/auth';
+import { computeMistakeDiagnosis } from '../utils/mistakeStats';
 
 const auth = useAuth();
 const due = ref(0);
 const error = ref('');
 const loading = ref(true);
 const papers = ref<PaperSummary[]>([]);
+const recentMistakes = ref<MistakeView[]>([]);
+
 const pendingPapersCount = computed(
   () => papers.value.filter((p) => p.pendingCount > 0).length,
 );
 
+const homeDiagnosis = computed(() =>
+  computeMistakeDiagnosis(recentMistakes.value),
+);
+
+const topTwoReasons = computed(() =>
+  homeDiagnosis.value.activeReasons.slice(0, 2),
+);
+
+let loadSequence = 0;
+
 async function loadPapers() {
+  const own = ++loadSequence;
+  error.value = '';
+  const childQuery = auth.selectedId
+    ? `childId=${encodeURIComponent(auth.selectedId)}`
+    : '';
   try {
-    papers.value = (await listPapers(auth.selectedId || undefined)).papers;
-    due.value = (
-      await request<{ items: unknown[] }>(
-        '/math/reviews/today' +
-          (auth.selectedId ? '?childId=' + auth.selectedId : ''),
-      )
-    ).items.length;
+    const [paperRes, dueRes, mistakesResult] = await Promise.all([
+      listPapers(auth.selectedId || undefined),
+      request<{ items: unknown[] }>(
+        `/math/reviews/today${childQuery ? '?' + childQuery : ''}`,
+      ),
+      request<{ items: MistakeView[] }>(
+        `/math/mistakes?page=1${childQuery ? '&' + childQuery : ''}`,
+      ).catch(() => ({ items: [] as MistakeView[] })),
+    ]);
+    if (own !== loadSequence) return;
+    papers.value = paperRes.papers;
+    due.value = dueRes.items.length;
+    recentMistakes.value = Array.isArray(mistakesResult?.items)
+      ? mistakesResult.items
+      : [];
   } catch (e) {
-    error.value = (e as Error).message;
+    if (own === loadSequence) {
+      error.value = (e as Error).message;
+    }
   }
 }
 
@@ -146,6 +174,50 @@ onMounted(async () => {
         </ol>
       </aside>
     </div>
+
+    <section
+      v-if="homeDiagnosis.totalMistakes > 0"
+      class="mp-home-diagnosis"
+      aria-label="最近错因诊断快览"
+    >
+      <div class="mp-card-head">
+        <div class="mp-diagnosis-title-group">
+          <h2>最近错因诊断快览</h2>
+          <span class="mp-status-pill is-mint">
+            已掌握 {{ homeDiagnosis.masteredRate }}%
+          </span>
+          <span class="mp-status-pill is-sky">
+            近 {{ homeDiagnosis.totalMistakes }} 题
+          </span>
+        </div>
+        <RouterLink to="/mistakes" class="secondary-link mp-home-diag-link">
+          去错题库看看
+        </RouterLink>
+      </div>
+      <div class="mp-home-diag-grid">
+        <div
+          v-for="(stat, idx) in topTwoReasons"
+          :key="stat.reason"
+          class="mp-home-diag-item"
+          :class="idx === 0 ? 'is-primary' : 'is-secondary'"
+        >
+          <div class="mp-home-diag-meta">
+            <strong>{{ stat.reason }}</strong>
+            <span>{{ stat.count }} 题 · {{ stat.percent }}%</span>
+          </div>
+          <div class="mp-reason-track" aria-hidden="true">
+            <span
+              class="mp-reason-fill"
+              :style="{ width: Math.max(8, stat.percent) + '%' }"
+            />
+          </div>
+        </div>
+      </div>
+      <p class="mp-diagnosis-tip">
+        <strong>陪伴小建议：</strong>{{ homeDiagnosis.companionTip }}
+      </p>
+    </section>
+
     <section class="recent">
       <div class="mp-card-head">
         <h2>最近上传</h2>

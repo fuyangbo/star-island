@@ -15,6 +15,7 @@ import { parseInviteTokenFromHash } from './crossSubjectApi';
 export type PortalViewRoute =
   | { name: 'portal' }
   | { name: 'math-hub'; track?: 'sync' | 'workshops' }
+  | { name: 'mental-math' }
   | { name: 'curriculum'; levelId: string }
   | { name: 'report' }
   | { name: 'balance'; levelId: string }
@@ -114,6 +115,12 @@ export function parsePortalLocationFromHash(
         tab: 'math'
       };
     }
+    if (segments[1] === 'mental') {
+      return {
+        route: { name: 'mental-math' },
+        tab: 'math'
+      };
+    }
     if (segments[1] === 'sync' && segments[2]) {
       const levelId = safeDecodeSegment(segments[2]);
       if (levelId) {
@@ -155,6 +162,8 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return tab === 'ai' ? '#/' : `#/tab/${tab}`;
     case 'math-hub':
       return route.track === 'workshops' ? '#/math/workshops' : '#/math';
+    case 'mental-math':
+      return '#/math/mental';
     case 'curriculum':
       return `#/math/sync/${encodeURIComponent(route.levelId)}`;
     case 'report':

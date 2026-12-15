@@ -1,26 +1,59 @@
 :root {
-  /* 学习机默认主题色板（参考图 1 梦幻蓝紫 + 参考图 2 晴空天蓝） */
+  /* 学习机默认主题色板（清透薄荷粉彩弥散柔光浅底，与 math-paper 统一视觉语言） */
   --os-home-bg:
-    radial-gradient(circle at 12% 14%, rgba(160, 198, 255, 0.42), transparent 36%),
-    radial-gradient(circle at 90% 18%, rgba(186, 194, 255, 0.36), transparent 38%),
-    radial-gradient(circle at 18% 92%, rgba(173, 218, 255, 0.34), transparent 40%),
-    linear-gradient(145deg, #e7efff 0%, #eef2ff 50%, #e4ecff 100%);
+    radial-gradient(circle at 12% 10%, rgba(166, 224, 255, 0.48), transparent 38%),
+    radial-gradient(circle at 86% 14%, rgba(176, 240, 214, 0.4), transparent 40%),
+    radial-gradient(circle at 74% 88%, rgba(255, 224, 188, 0.34), transparent 42%),
+    linear-gradient(155deg, #eef8ff 0%, #f3fbf8 52%, #fff8f0 100%);
 
   --os-study-bg:
-    radial-gradient(circle at 12% 12%, rgba(255, 255, 255, 0.45), transparent 34%),
-    radial-gradient(circle at 86% 8%, rgba(147, 214, 255, 0.42), transparent 36%),
-    linear-gradient(180deg, #cbe8ff 0%, #b7dfff 55%, #c4e5ff 100%);
+    radial-gradient(circle at 12% 10%, rgba(166, 224, 255, 0.48), transparent 38%),
+    radial-gradient(circle at 86% 14%, rgba(176, 240, 214, 0.4), transparent 40%),
+    radial-gradient(circle at 74% 88%, rgba(255, 224, 188, 0.34), transparent 42%),
+    linear-gradient(155deg, #eef8ff 0%, #f3fbf8 52%, #fff8f0 100%);
 
   --surface: var(--star-surface);
-  --surface-glass: var(--star-surface-glass);
-  --surface-soft: var(--star-surface-soft);
+  --surface-glass: rgba(255, 255, 255, 0.94);
+  --surface-soft: #f5fbff;
   --ink: var(--star-ink);
   --ink-muted: var(--star-ink-muted);
-  --border-soft: var(--star-border);
-  --shadow-card: var(--star-shadow-md);
+  --border-soft: rgba(116, 174, 222, 0.24);
+  --shadow-card: 0 12px 26px rgba(74, 118, 176, 0.1);
   --shadow-hover: var(--star-shadow-lg);
 
-  --rail-bg: rgba(215, 224, 248, 0.78);
+  /* 清透浮空玻璃容器 & 柔和粉彩语义色板（全色对满足 WCAG AA >= 4.5:1） */
+  --rail-bg: rgba(255, 255, 255, 0.94);
+  --pt-card-glass: rgba(255, 255, 255, 0.94);
+  --pt-card-border: rgba(255, 255, 255, 0.95);
+  --pt-subcard-border: rgba(116, 174, 222, 0.24);
+  --pt-shadow-soft: 0 12px 26px rgba(74, 118, 176, 0.1);
+  --pt-shadow-sm: 0 4px 12px rgba(74, 118, 176, 0.08);
+  --pt-radius-card: 24px;
+
+  --pt-hero-bg: linear-gradient(135deg, #e5f6ff 0%, #e7fbf2 55%, #fff4e6 100%);
+  --pt-hero-border: rgba(116, 174, 222, 0.28);
+
+  --pt-nav-active-bg: linear-gradient(135deg, #e4f5ff 0%, #e6faf1 100%);
+  --pt-nav-active-border: rgba(116, 174, 222, 0.34);
+  --pt-nav-active-ink: #1e2d48;
+
+  --pt-card-mint: linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%);
+  --pt-card-sky: linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%);
+  --pt-card-apricot: linear-gradient(135deg, #fff1e2 0%, #fffaf4 100%);
+  --pt-card-lavender: linear-gradient(135deg, #f0ecff 0%, #faf8ff 100%);
+
+  --pt-pill-mint-bg: #dff7ec;
+  --pt-pill-mint-border: rgba(4, 120, 87, 0.22);
+  --pt-pill-mint-ink: #065f46;
+  --pt-pill-sky-bg: #e4f4ff;
+  --pt-pill-sky-border: rgba(2, 132, 199, 0.22);
+  --pt-pill-sky-ink: #075985;
+  --pt-pill-apricot-bg: #ffefdc;
+  --pt-pill-apricot-border: rgba(180, 83, 9, 0.24);
+  --pt-pill-apricot-ink: #92400e;
+  --pt-pill-lavender-bg: #efeaff;
+  --pt-pill-lavender-border: rgba(112, 68, 214, 0.22);
+  --pt-pill-lavender-ink: #5230a8;
 
   --amber: #f59e0b;
   --amber-deep: #d97706;
@@ -35,23 +68,65 @@
   --berry-deep: #be185d;
   --berry-soft: #fce7f3;
 
-  --radius-xl: 28px;
-  --radius-lg: 22px;
+  --radius-xl: 24px;
+  --radius-lg: 20px;
   --radius-md: 16px;
   --radius-pill: 999px;
+  /* 补齐共享 star-tokens.css 专注钟浮层引用的语义变量 */
+  --star-z-modal: 860;
+  --star-text-base: var(--star-text-md, 1rem);
+  --star-radius-xl: var(--radius-xl, 24px);
   /* 所有可点按钮至少 44px 触控高度（与共享 --star-target-min 对齐，不再区分粗/细指针） */
   --target-size: var(--star-target-min, 44px);
 }
 
-/* 护眼柔光纸张模式：表面/文字/阴影统一由 star-tokens.css 驱动，此处仅保留学习机桌面底纹 */
-body.eye-care {
+/* 护眼柔光纸张模式：完整保留独立低蓝光暖纸色阶，覆盖全套粉彩与玻璃容器语义 Token */
+body.eye-care,
+html.eye-care {
   --os-home-bg:
-    radial-gradient(circle at 12% 14%, rgba(240, 214, 162, 0.34), transparent 40%),
-    linear-gradient(145deg, #f5ecd8 0%, #f6efde 52%, #efe4cc 100%);
+    radial-gradient(circle at 12% 14%, rgba(232, 204, 150, 0.34), transparent 40%),
+    radial-gradient(circle at 86% 20%, rgba(214, 212, 174, 0.28), transparent 42%),
+    linear-gradient(150deg, #f5ecd8 0%, #f6efde 52%, #efe4cc 100%);
   --os-study-bg:
     radial-gradient(circle at 14% 12%, rgba(255, 248, 228, 0.5), transparent 36%),
+    radial-gradient(circle at 86% 20%, rgba(214, 212, 174, 0.26), transparent 42%),
     linear-gradient(180deg, #eee4cc 0%, #e7dcc0 60%, #efe5ce 100%);
-  --rail-bg: rgba(227, 216, 192, 0.84);
+  --surface-glass: var(--star-surface-glass, rgba(252, 247, 235, 0.94));
+  --surface-soft: var(--star-surface-soft, #f6f0df);
+  --border-soft: var(--star-border, rgba(122, 92, 50, 0.2));
+  --shadow-card: var(--star-shadow-md, 0 10px 24px rgba(108, 82, 46, 0.11));
+
+  --rail-bg: rgba(252, 247, 235, 0.95);
+  --pt-card-glass: rgba(252, 247, 235, 0.96);
+  --pt-card-border: rgba(122, 92, 50, 0.2);
+  --pt-subcard-border: rgba(122, 92, 50, 0.22);
+  --pt-shadow-soft: 0 10px 22px rgba(108, 82, 46, 0.1);
+  --pt-shadow-sm: 0 4px 12px rgba(108, 82, 46, 0.08);
+
+  --pt-hero-bg: linear-gradient(135deg, #f3e7ce 0%, #ece9d4 55%, #f6ebd4 100%);
+  --pt-hero-border: rgba(122, 92, 50, 0.24);
+
+  --pt-nav-active-bg: linear-gradient(135deg, #f0e3c6 0%, #e5e4c8 100%);
+  --pt-nav-active-border: rgba(122, 92, 50, 0.28);
+  --pt-nav-active-ink: #4a3518;
+
+  --pt-card-mint: linear-gradient(135deg, #e6eedf 0%, #f7f3e6 100%);
+  --pt-card-sky: linear-gradient(135deg, #e7ece9 0%, #f8f4e8 100%);
+  --pt-card-apricot: linear-gradient(135deg, #f5e6cc 0%, #fbf5e8 100%);
+  --pt-card-lavender: linear-gradient(135deg, #eee7e8 0%, #f9f4e9 100%);
+
+  --pt-pill-mint-bg: #dbe6d0;
+  --pt-pill-mint-border: rgba(30, 77, 43, 0.24);
+  --pt-pill-mint-ink: #1e4d2b;
+  --pt-pill-sky-bg: #dce3e8;
+  --pt-pill-sky-border: rgba(45, 86, 118, 0.24);
+  --pt-pill-sky-ink: #234966;
+  --pt-pill-apricot-bg: #f3e2be;
+  --pt-pill-apricot-border: rgba(122, 83, 30, 0.28);
+  --pt-pill-apricot-ink: #5c3f14;
+  --pt-pill-lavender-bg: #e7dfec;
+  --pt-pill-lavender-border: rgba(99, 73, 158, 0.24);
+  --pt-pill-lavender-ink: #473275;
 }
 
 *,
@@ -194,5 +269,12 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+@media print {
+  .star-focus-popover,
+  .star-eye-break-backdrop {
+    display: none !important;
+  }
 }
 

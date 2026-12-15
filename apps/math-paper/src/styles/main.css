@@ -2089,6 +2089,379 @@ button:disabled {
   margin-top: 0 !important;
 }
 
+/* ==================== v8 错因诊断看板、首页诊断快览与多选重练操作栏 ==================== */
+.mp-diagnosis-card,
+.mp-home-diagnosis {
+  margin-bottom: 22px;
+  padding: 20px 22px;
+  border-radius: var(--star-radius-lg, 24px);
+  border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+  background: var(--mp-card-lavender, var(--star-surface, #ffffff));
+  box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
+  display: grid;
+  gap: 16px;
+}
+.mp-home-diagnosis {
+  margin-top: 22px;
+  margin-bottom: 0;
+  background: var(--mp-card-sky, var(--star-surface, #ffffff));
+}
+.mp-diagnosis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mp-diagnosis-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mp-diagnosis-summary-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mp-mastery-overview {
+  display: grid;
+  gap: 10px;
+}
+.mp-mastery-bar {
+  display: flex;
+  width: 100%;
+  height: 12px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--star-surface-muted, #edf3fc);
+  overflow: hidden;
+  gap: 2px;
+}
+.mp-mastery-seg {
+  min-width: 6px;
+  height: 100%;
+  transition: flex-grow 200ms ease-out;
+}
+.mp-mastery-seg.is-mastered,
+.mp-mastery-chip.is-mastered .mp-mastery-dot {
+  background: #10b981;
+}
+.mp-mastery-seg.is-reviewing,
+.mp-mastery-chip.is-reviewing .mp-mastery-dot {
+  background: #38bdf8;
+}
+.mp-mastery-seg.is-learning,
+.mp-mastery-chip.is-learning .mp-mastery-dot {
+  background: #f59e0b;
+}
+.mp-mastery-seg.is-paused,
+.mp-mastery-chip.is-paused .mp-mastery-dot {
+  background: #94a3b8;
+}
+.mp-mastery-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.mp-mastery-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--star-text-xs, 0.875rem);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-weight: 600;
+}
+.mp-mastery-chip strong {
+  color: var(--star-ink, #1e2d48);
+  font-weight: 800;
+}
+.mp-mastery-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.mp-reason-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mp-reason-bar-btn {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 14px;
+  border-radius: var(--star-radius-md, 16px);
+  border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
+  background: var(--mp-card-glass, rgba(255, 255, 255, 0.94));
+  color: var(--star-ink, #1e2d48);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out,
+    transform 150ms ease-out;
+}
+.mp-reason-bar-btn:hover {
+  border-color: var(--mp-option-active-border, var(--accent));
+}
+.mp-reason-bar-btn:active {
+  transform: scale(0.99);
+}
+.mp-reason-bar-btn.is-active {
+  background: var(--mp-option-active-bg, #e4f5ff);
+  border: 2px solid var(--mp-option-active-border, var(--accent));
+  box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
+}
+.mp-reason-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.mp-reason-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.mp-reason-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--star-ink, #1e2d48);
+}
+.mp-reason-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--star-radius-pill, 999px);
+  font-size: 12px;
+  font-weight: 700;
+}
+.mp-reason-tag.is-top {
+  background: var(--mp-pill-apricot-bg, #ffefdc);
+  color: var(--mp-pill-apricot-ink, #92400e);
+}
+.mp-reason-tag.is-selected {
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  color: var(--mp-pill-mint-ink, #065f46);
+}
+.mp-reason-metric {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mp-reason-track {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--star-surface-muted, #edf3fc);
+  overflow: hidden;
+}
+.mp-reason-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--star-radius-pill, 999px);
+  background: linear-gradient(90deg, #60a5fa 0%, #5b6ff0 100%);
+  transition: width 220ms ease-out;
+}
+.mp-reason-bar-btn.is-top .mp-reason-fill {
+  background: linear-gradient(90deg, #fb923c 0%, #f59e0b 100%);
+}
+.mp-diagnosis-tip {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--star-radius-md, 16px);
+  background: var(--mp-pill-bg, rgba(255, 255, 255, 0.88));
+  border: 1px solid var(--star-border, rgba(58, 92, 168, 0.14));
+  color: var(--star-ink, #1e2d48);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.mp-diagnosis-tip strong {
+  color: var(--star-brand-700, #3f51cc);
+}
+.mp-diagnosis-empty p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.mp-home-diag-link {
+  margin-top: 0;
+}
+.mp-home-diag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mp-home-diag-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--star-radius-md, 16px);
+  background: var(--mp-card-glass, rgba(255, 255, 255, 0.94));
+  border: 1px solid var(--star-border, rgba(58, 92, 168, 0.14));
+}
+.mp-home-diag-item.is-primary .mp-reason-fill {
+  background: linear-gradient(90deg, #fb923c 0%, #f59e0b 100%);
+}
+.mp-home-diag-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+.mp-home-diag-meta strong {
+  color: var(--star-ink, #1e2d48);
+  font-weight: 800;
+}
+.mp-home-diag-meta span {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* 错题多选卡片与底部悬浮重练操作栏 */
+.mp-mistakes-page.has-selection-bar {
+  padding-bottom: 92px;
+}
+.mp-mistakes-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mp-mistakes-toolbar p {
+  margin: 0;
+}
+.mp-select-page-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--star-target-min, 44px);
+  padding: 6px 14px;
+  border-radius: var(--star-radius-pill, 999px);
+  border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.2));
+  background: var(--mp-pill-bg, rgba(255, 255, 255, 0.9));
+  color: var(--star-brand-700, #3f51cc);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mp-mistake-card {
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out,
+    background-color 150ms ease-out;
+}
+.mp-mistake-card.is-selected {
+  border: 2px solid var(--mp-option-active-border, var(--accent));
+  background: var(--mp-option-active-bg, #f0f8ff);
+  box-shadow: var(--mp-shadow-soft, var(--star-shadow-md));
+}
+.mp-mistake-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.mp-mistake-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--star-target-min, 44px);
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: var(--star-radius-pill, 999px);
+  border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.18));
+  background: var(--mp-pill-bg, rgba(255, 255, 255, 0.9));
+  color: var(--star-ink, #1e2d48);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+.mp-mistake-select-label input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.mp-mistake-card-links {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.mp-mistake-card-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--star-target-min, 44px);
+  font-weight: 700;
+}
+.mp-selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(760px, calc(100vw - 24px));
+  padding: 10px 16px;
+  border-radius: var(--star-radius-lg, 24px);
+  border: 1.5px solid rgba(74, 95, 224, 0.24);
+  background: var(--mp-card-glass, rgba(255, 255, 255, 0.96));
+  box-shadow: var(--star-shadow-lg, 0 18px 38px rgba(45, 92, 185, 0.17));
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mp-selection-bar-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mp-selection-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--star-target-min, 44px);
+  padding: 6px 14px;
+  border-radius: var(--star-radius-pill, 999px);
+  border: 1px solid var(--star-border, rgba(58, 92, 168, 0.2));
+  background: var(--star-surface-soft, #f5f9ff);
+  color: var(--star-ink, #1e2d48);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mp-selection-primary-btn {
+  margin-top: 0 !important;
+  white-space: nowrap;
+}
+
 /* ==================== 响应式断点：v5 统一三档（<=599 / 600-1023 / >=1024） ==================== */
 
 /* expanded（>=1024px）：iPad 横屏 / 桌面展示左侧边栏与双列工作区 */
@@ -2364,6 +2737,30 @@ button:disabled {
   .child-verify-submit {
     width: 100%;
   }
+  .mp-diagnosis-card,
+  .mp-home-diagnosis {
+    padding: 16px 14px;
+    border-radius: var(--star-radius-md, 16px);
+  }
+  .mp-reason-bars,
+  .mp-home-diag-grid {
+    grid-template-columns: 1fr;
+  }
+  .mp-home-diag-link {
+    width: 100%;
+  }
+  .mp-mistakes-page.has-selection-bar {
+    padding-bottom: 132px;
+  }
+  .mp-selection-bar {
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    width: calc(100vw - 16px);
+    padding: 10px 12px;
+    border-radius: var(--star-radius-md, 16px);
+  }
+  .mp-selection-primary-btn {
+    width: 100%;
+  }
 }
 
 /* 打印保护：确保 A4 打印预览保持清洁稿，不受导航与孩子模式外壳干扰 */
@@ -2374,7 +2771,10 @@ button:disabled {
   .footnote,
   .star-toast,
   .star-moment-fly,
-  .star-moment-drawer-backdrop {
+  .star-moment-drawer-backdrop,
+  .star-focus-popover,
+  .star-eye-break-backdrop,
+  .mp-selection-bar {
     display: none !important;
   }
   .app,

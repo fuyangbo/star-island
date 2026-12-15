@@ -11,6 +11,7 @@ import {
 } from '../../../packages/shared/src/eyeCare';
 import { redirectToPortalLogin } from './api/client';
 import ConfirmDialog from './components/ConfirmDialog.vue';
+import FocusTimerWidget from './components/FocusTimerWidget.vue';
 import { useUnifiedStars } from './composables/useUnifiedStars';
 import { ACTIVE_CHILD_KEY, CACHED_SESSION_KEY, useAuth } from './stores/auth';
 import { showToast, toastState } from './utils/toast';
@@ -441,11 +442,13 @@ async function logout() {
               </p>
             </div>
           </div>
+          <FocusTimerWidget />
           <button
             type="button"
-            class="os-top-pill"
+            class="os-top-pill eye-care-btn"
             :class="{ active: eyeCare }"
             :aria-pressed="eyeCare"
+            aria-label="切换护眼模式"
             @click="toggleEyeCare"
           >
             <span aria-hidden="true">🌿</span>护眼
@@ -453,10 +456,11 @@ async function logout() {
           <button
             v-if="!isChildFocusMode"
             type="button"
-            class="text-button"
+            class="text-button topbar-logout-btn"
+            aria-label="退出登录"
             @click="logout"
           >
-            退出登录
+            退出<span class="topbar-logout-suffix">登录</span>
           </button>
         </div>
       </header>

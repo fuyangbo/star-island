@@ -311,13 +311,21 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
     for (const key of keys) {
       if (
         key.startsWith('star-os:english-vocab:') ||
-        key.startsWith('star-os:english-vocab-dirty:')
+        key.startsWith('star-os:english-vocab-dirty:') ||
+        key.startsWith('star-os:mental-math:')
       ) {
         store.removeItem(key);
       }
     }
   } catch {
     // 忽略枚举存储键失败
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('star-os:mp-pending-print');
+    }
+  } catch {
+    // 忽略 sessionStorage 清理异常
   }
 }
 

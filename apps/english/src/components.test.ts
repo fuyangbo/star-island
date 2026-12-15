@@ -6,6 +6,7 @@ import BookFeature from './components/BookFeature.vue';
 import CurriculumPage from './components/CurriculumPage.vue';
 import LearningPage from './components/LearningPage.vue';
 import VocabFlashcards from './components/VocabFlashcards.vue';
+import FocusTimerWidget from './components/FocusTimerWidget.vue';
 
 const originalWindow = (globalThis as { window?: unknown }).window;
 if (!originalWindow) {
@@ -400,5 +401,56 @@ describe('BookFeature and LearningPage reader UI', () => {
     expect(html).toMatch(/<kbd[^>]*>Space<\/kbd>/);
     expect(html).toMatch(/<kbd[^>]*>←<\/kbd>/);
     expect(html).toMatch(/<kbd[^>]*>→<\/kbd>/);
+  });
+
+  it('renders VocabFlashcards study mode toggle and spelling mode slots, tiles, and controls', async () => {
+    const html = await renderComponent(VocabFlashcards, {
+      initialStudyView: 'spelling',
+      items: [
+        {
+          id: 'vb-ice-cream',
+          en: 'ice cream',
+          zh: '冰淇淋',
+          audio: '/audio/games/4b-u5-l3-word-0.m4a',
+          source: '4B U5L3 · Reading: The Missing Wallet',
+          mastered: false,
+          addedAt: '2026-12-15'
+        }
+      ]
+    });
+    expect(html).toContain('翻卡记忆');
+    expect(html).toContain('听音拼词');
+    expect(html).toContain('冰淇淋');
+    expect(html).toContain('听读音');
+    expect(html).toContain('原声词句音频');
+    expect(html).toContain('spelling-slots-board');
+    expect(html).toContain('spelling-tiles-grid');
+    expect(html).toContain('退格');
+    expect(html).toContain('清空');
+    expect(html).toContain('提示一字母');
+    expect(html).toContain('提交核对');
+    expect(html).toContain('共 8 个字母');
+  });
+
+  it('marks 4B lesson vocab collection as having recorded game audio on LearningPage', async () => {
+    const lesson4B = books.find((b) => b.id === '4b-u5-l1')!;
+    const html = await renderComponent(LearningPage, {
+      kind: 'read',
+      book: lesson4B,
+      done: false,
+      expressions: '',
+      returnLabel: '校内课程',
+      draftScope: 'child-1',
+      vocabItems: []
+    });
+    expect(html).toContain('点一下收藏，自动带上原声与课名');
+  });
+
+  it('renders FocusTimerWidget pill with 20:00 default countdown', async () => {
+    const html = await renderComponent(FocusTimerWidget, {});
+    expect(html).toContain('star-focus-wrap');
+    expect(html).toContain('star-focus-pill');
+    expect(html).toContain('专注');
+    expect(html).toContain('20:00');
   });
 });

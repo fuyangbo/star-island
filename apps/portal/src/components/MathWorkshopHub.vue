@@ -14,12 +14,17 @@ import {
   getCurriculumUnitsForGrade
 } from '../data/curriculumCatalog';
 import { getActiveCurriculumMistakes } from '../store/progressStore';
+import {
+  formatMentalMathDuration,
+  loadMentalMathRecord
+} from '../engine/mentalMathEngine';
 import type {
   CurriculumSemester,
   GradeLevel,
   StarIslandState,
   WorkshopId
 } from '../types/game';
+import FocusTimerWidget from './FocusTimerWidget.vue';
 import TabletIcons from './TabletIcons.vue';
 
 export type MathHubTrack = 'sync' | 'workshops';
@@ -27,6 +32,7 @@ export type MathHubTrack = 'sync' | 'workshops';
 const props = defineProps<{
   state: StarIslandState;
   activeGrade: GradeLevel;
+  childScope?: string;
   totalStars?: number;
   track?: MathHubTrack;
 }>();
@@ -35,6 +41,7 @@ const emit = defineEmits<{
   backHome: [];
   selectGrade: [grade: GradeLevel];
   changeTrack: [track: MathHubTrack];
+  openMentalMath: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
   openPotionLevel: [levelId: string];
@@ -295,6 +302,16 @@ function handleGradeSelectChange(event: Event) {
   }
 }
 
+const mentalMathRecord = computed(() =>
+  loadMentalMathRecord(props.childScope || props.state.childName)
+);
+
+const mentalMathHighlight = computed(() => {
+  if (props.activeGrade === 4) return '整十整百乘除 · 分配律凑百 · 小数加减';
+  if (props.activeGrade === 5) return '小数乘除口算 · 简易方程心算 · 面积体积';
+  return '百分数与分数互化 · 比与比例 · 分数约分化简';
+});
+
 const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: string }> = [
   { grade: 4, short: '四年级', sub: '起步筑基', icon: '🌱' },
   { grade: 5, short: '五年级', sub: '方程跃迁', icon: '🚀' },
@@ -366,6 +383,8 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           <span aria-hidden="true">🌿</span> 护眼
         </button>
 
+        <FocusTimerWidget />
+
         <button type="button" class="os2-badge-pill pink" @click="emit('openTeacherMode')">
           <span class="os2-badge-icon" aria-hidden="true">
             <TabletIcons name="badge-star" :size="34" />
@@ -413,6 +432,37 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
 
       <!-- 右侧纯白超大圆角主体画布 -->
       <main class="os2-sheet" aria-label="人教版数学同步与思维工坊">
+        <!-- 顶部醒目粉彩入口：每日 3 分钟口算热身营 -->
+        <section class="mm-hub-banner" aria-label="每日 3 分钟口算热身营入口">
+          <div class="mm-hub-banner-main">
+            <div class="mm-hub-banner-head">
+              <span class="mm-hub-badge">⚡ 每日 3 分钟口算热身营</span>
+              <span class="mm-hub-stat">
+                今日 {{ mentalMathRecord.todayRounds }} 局
+                <template v-if="mentalMathRecord.bestAccuracy > 0">
+                  · 最佳 {{ mentalMathRecord.bestAccuracy }}%
+                </template>
+                <template v-if="mentalMathRecord.bestTimeMs">
+                  · {{ formatMentalMathDuration(mentalMathRecord.bestTimeMs) }}
+                </template>
+              </span>
+            </div>
+            <h2 class="mm-hub-title">
+              {{ GRADE_META[activeGrade].label }}速算 10 题 · 错题当场巧算回炉
+            </h2>
+            <p class="mm-hub-desc">
+              {{ mentalMathHighlight }} · 正确率 ≥ 60% 奖 2 颗星，满分 3 颗星！
+            </p>
+          </div>
+          <button
+            type="button"
+            class="mm-hub-cta"
+            @click="emit('openMentalMath')"
+          >
+            开始 3 分钟热身 →
+          </button>
+        </section>
+
         <!-- 顶部双轨切换：人教版教材同步（主线） / 趣味思维工坊 -->
         <div class="os2-drawer-head" style="margin-bottom: 14px;">
           <div class="cur-track-switcher" role="tablist" aria-label="切换数学学习模式">

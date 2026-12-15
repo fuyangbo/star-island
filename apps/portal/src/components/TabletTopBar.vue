@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { GRADE_META } from '../data/levelsCatalog';
 import type { GradeLevel, StarIslandState } from '../types/game';
+import FocusTimerWidget from './FocusTimerWidget.vue';
 import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
@@ -74,6 +75,8 @@ const displayStars = computed(() => props.totalStars ?? props.state.totalStars);
       >
         <span aria-hidden="true">🌿</span> 护眼
       </button>
+
+      <FocusTimerWidget />
 
       <span class="os2-badge-pill pink static-pill" data-star-badge>
         <span class="os2-badge-icon" aria-hidden="true">

@@ -1,4 +1,4 @@
-/* 星星成长岛三端共享视觉底座（portal / english / math-paper）
+/* 羊驼学习机三端共享视觉底座（portal / english / math-paper）
  * 所有前景/背景色对均按 WCAG 2.1 AA（正文 >= 4.5:1，大字/UI 控件 >= 3:1）校准。
  */
 :root {
@@ -55,6 +55,7 @@
   --star-radius-sm: 10px;
   --star-radius-md: 16px;
   --star-radius-lg: 24px;
+  --star-radius-xl: 28px;
   --star-radius-pill: 999px;
 
   /* 3 阶阴影 */
@@ -82,6 +83,7 @@
   --star-text-2xs: 0.8rem;
   --star-text-xs: 0.875rem;
   --star-text-sm: 0.9375rem;
+  --star-text-base: 1rem;
   --star-text-md: 1rem;
   --star-text-lg: 1.125rem;
   --star-text-xl: 1.375rem;
@@ -107,6 +109,7 @@
   --star-dur-reward: 900ms;
   --star-z-nav: 40;
   --star-z-sheet: 800;
+  --star-z-modal: 900;
   --star-z-toast: 950;
   --star-z-reward: 960;
 
@@ -643,6 +646,296 @@ html.eye-care {
 
 .star-error-state strong {
   color: var(--star-warn-ink);
+}
+
+/* v8 跨三端共享「20 分钟护眼专注钟」顶栏胶囊、下拉面板与远眺小歇遮罩 */
+.star-focus-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.star-focus-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--star-target-min);
+  padding: 0 12px;
+  border-radius: var(--star-radius-pill);
+  border: 1px solid var(--star-border);
+  background: var(--star-surface-glass);
+  color: var(--star-ink);
+  font-size: var(--star-text-sm);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: transform var(--star-dur-fast) var(--star-ease-out),
+    background-color var(--star-dur-fast) var(--star-ease-out),
+    border-color var(--star-dur-fast) var(--star-ease-out);
+}
+
+.star-focus-pill:hover {
+  background: var(--star-surface);
+}
+
+.star-focus-pill:active {
+  transform: scale(0.97);
+}
+
+.star-focus-pill.is-running {
+  background: #ecfdf5;
+  border-color: rgba(5, 150, 105, 0.32);
+  color: #065f46;
+}
+
+.star-focus-pill.is-paused {
+  background: var(--star-warn-bg);
+  border-color: rgba(146, 64, 14, 0.28);
+  color: var(--star-warn-ink);
+}
+
+.star-focus-pill.is-break {
+  background: #eff6ff;
+  border-color: rgba(37, 99, 235, 0.34);
+  color: #1d4ed8;
+}
+
+body.eye-care .star-focus-pill.is-running {
+  background: #e5ead7;
+  border-color: rgba(47, 94, 49, 0.34);
+  color: #2f5e31;
+}
+
+body.eye-care .star-focus-pill.is-break {
+  background: #ebe2ce;
+  border-color: rgba(114, 78, 35, 0.34);
+  color: #5b3f1c;
+}
+
+.star-focus-time {
+  font-family: var(--star-font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.star-focus-popover {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  z-index: var(--star-z-modal);
+  width: min(320px, calc(100vw - 24px));
+  padding: 16px;
+  border-radius: var(--star-radius-lg);
+  border: 1px solid var(--star-border);
+  background: var(--star-surface);
+  color: var(--star-ink);
+  box-shadow: var(--star-shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.star-focus-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.star-focus-pop-head strong {
+  font-size: var(--star-text-base);
+  font-weight: 800;
+}
+
+.star-focus-pop-close {
+  min-width: var(--star-target-min);
+  min-height: var(--star-target-min);
+  border-radius: var(--star-radius-pill);
+  border: 1px solid var(--star-border);
+  background: var(--star-surface-soft);
+  color: var(--star-ink-muted);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.star-focus-pop-sub {
+  margin: 0;
+  font-size: var(--star-text-xs);
+  color: var(--star-ink-muted);
+  line-height: 1.5;
+}
+
+.star-focus-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.star-focus-preset-btn {
+  min-height: var(--star-target-min);
+  border-radius: var(--star-radius-md);
+  border: 1px solid var(--star-border);
+  background: var(--star-surface-soft);
+  color: var(--star-ink);
+  font-size: var(--star-text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.star-focus-preset-btn.is-active {
+  background: var(--star-brand-600);
+  border-color: var(--star-brand-600);
+  color: #ffffff;
+}
+
+.star-focus-big-clock {
+  text-align: center;
+  font-family: var(--star-font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--star-ink);
+  padding: 6px 0;
+}
+
+.star-focus-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.star-focus-actions button {
+  flex: 1;
+  min-height: var(--star-target-min);
+  border-radius: var(--star-radius-pill);
+  border: 1px solid var(--star-border);
+  background: var(--star-surface-soft);
+  color: var(--star-ink);
+  font-size: var(--star-text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.star-focus-actions button.is-primary {
+  background: var(--star-brand-600);
+  border-color: var(--star-brand-600);
+  color: #ffffff;
+}
+
+.star-focus-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--star-text-xs);
+  color: var(--star-ink-muted);
+  padding-top: 6px;
+  border-top: 1px solid var(--star-border);
+}
+
+.star-eye-break-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--star-z-modal) + 10);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.star-eye-break-card {
+  width: min(440px, 100%);
+  border-radius: var(--star-radius-xl);
+  border: 1px solid var(--star-border);
+  background: var(--star-surface);
+  color: var(--star-ink);
+  box-shadow: var(--star-shadow-lg);
+  padding: 24px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.star-eye-break-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: var(--star-radius-pill);
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: var(--star-text-xs);
+  font-weight: 800;
+}
+
+body.eye-care .star-eye-break-badge {
+  background: #e5ead7;
+  color: #2f5e31;
+}
+
+.star-eye-break-card h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+
+.star-eye-break-card p {
+  margin: 0;
+  font-size: var(--star-text-sm);
+  color: var(--star-ink-muted);
+  line-height: 1.65;
+}
+
+.star-eye-break-countdown {
+  font-family: var(--star-font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 2.5rem;
+  font-weight: 800;
+  color: var(--star-brand-600);
+  margin: 4px 0;
+}
+
+.star-eye-break-actions {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.star-eye-break-actions button {
+  flex: 1 1 140px;
+  min-height: var(--star-target-min);
+  padding: 0 16px;
+  border-radius: var(--star-radius-pill);
+  border: 1px solid var(--star-border);
+  background: var(--star-surface-soft);
+  color: var(--star-ink);
+  font-size: var(--star-text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.star-eye-break-actions button.is-primary {
+  background: var(--star-brand-600);
+  border-color: var(--star-brand-600);
+  color: #ffffff;
+}
+
+@media (max-width: 599px) {
+  .star-focus-pill {
+    padding: 0 8px;
+    gap: 4px;
+    font-size: 0.78rem;
+  }
+  .star-focus-pill .star-focus-idle-label {
+    display: none;
+  }
 }
 
 /* 三端统一减弱动态效果（WCAG 2.3.3） */

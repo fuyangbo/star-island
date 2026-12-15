@@ -20,11 +20,16 @@ const GeometryWorkshop = defineAsyncComponent(() => import('./components/Geometr
 const GrowthReportView = defineAsyncComponent(() => import('./components/GrowthReportView.vue'));
 const LogicWorkshop = defineAsyncComponent(() => import('./components/LogicWorkshop.vue'));
 const MathWorkshopHub = defineAsyncComponent(() => import('./components/MathWorkshopHub.vue'));
+const MentalMathCamp = defineAsyncComponent(() => import('./components/MentalMathCamp.vue'));
 const ParentCornerDialog = defineAsyncComponent(() => import('./components/ParentCornerDialog.vue'));
 const PotionWorkshop = defineAsyncComponent(() => import('./components/PotionWorkshop.vue'));
 const TeacherMode = defineAsyncComponent(() => import('./components/TeacherMode.vue'));
 import { getCatalogForGrade } from './data/levelsCatalog';
 import { getCurriculumCatalogForGrade } from './data/curriculumCatalog';
+import {
+  getCachedCurriculumLevel,
+  loadCurriculumLevelById
+} from './data/curriculumLoader';
 import {
   applyPortalCloudState,
   clampPortalGrade,
@@ -53,7 +58,13 @@ import {
 import { buildRecentActivityDays } from './engine/portalInsights';
 import { triggerStarMoment } from '../../../packages/shared/src/starMoment';
 import { playCelebrationSound } from './utils/soundEngine';
-import type { GradeLevel, StarIslandState, SubjectLinks, WorkshopId } from './types/game';
+import type {
+  CurriculumLevel,
+  GradeLevel,
+  StarIslandState,
+  SubjectLinks,
+  WorkshopId
+} from './types/game';
 import {
   ACTIVE_CHILD_KEY,
   CACHED_SESSION_KEY,
@@ -1030,6 +1041,7 @@ watch(
 
 const isGameStage = computed(
   () =>
+    route.value.name === 'mental-math' ||
     route.value.name === 'curriculum' ||
     route.value.name === 'balance' ||
     route.value.name === 'potion' ||
@@ -1039,6 +1051,7 @@ const isGameStage = computed(
 );
 
 const stageTitle = computed(() => {
+  if (route.value.name === 'mental-math') return '每日口算热身营';
   if (route.value.name === 'curriculum') return '人教同步';
   if (route.value.name === 'balance') return '魔法天平屋';
   if (route.value.name === 'potion') return '魔药拆拼台';
@@ -1069,25 +1082,43 @@ function ensureFullLevelsLoaded(): Promise<void> {
   return levelsLoadPromise;
 }
 
-type FullCurriculumModule = typeof import('./data/curriculumLevels');
-const fullCurriculum = shallowRef<FullCurriculumModule | null>(null);
+const loadedCurriculumLevel = shallowRef<CurriculumLevel | null>(null);
 const curriculumLoadFailed = ref(false);
-let curriculumLoadPromise: Promise<void> | null = null;
+const curriculumLookupDone = ref(false);
+let curriculumLoadSeq = 0;
 
-function ensureFullCurriculumLoaded(): Promise<void> {
-  if (fullCurriculum.value) return Promise.resolve();
-  if (!curriculumLoadPromise) {
+async function ensureCurrentCurriculumLoaded(targetLevelId?: string): Promise<void> {
+  const levelId =
+    targetLevelId ?? (route.value.name === 'curriculum' ? route.value.levelId : '');
+  if (!levelId) {
+    loadedCurriculumLevel.value = null;
     curriculumLoadFailed.value = false;
-    curriculumLoadPromise = import('./data/curriculumLevels')
-      .then((mod) => {
-        fullCurriculum.value = mod;
-      })
-      .catch(() => {
-        curriculumLoadFailed.value = true;
-        curriculumLoadPromise = null;
-      });
+    curriculumLookupDone.value = false;
+    return;
   }
-  return curriculumLoadPromise;
+
+  const cached = getCachedCurriculumLevel(levelId);
+  if (cached) {
+    loadedCurriculumLevel.value = cached;
+    curriculumLoadFailed.value = false;
+    curriculumLookupDone.value = true;
+    return;
+  }
+
+  const seq = ++curriculumLoadSeq;
+  loadedCurriculumLevel.value = null;
+  curriculumLoadFailed.value = false;
+  curriculumLookupDone.value = false;
+  try {
+    const level = await loadCurriculumLevelById(levelId);
+    if (seq !== curriculumLoadSeq) return;
+    loadedCurriculumLevel.value = level;
+    curriculumLookupDone.value = true;
+  } catch {
+    if (seq !== curriculumLoadSeq) return;
+    curriculumLoadFailed.value = true;
+    curriculumLookupDone.value = false;
+  }
 }
 
 const needsFullLevels = computed(
@@ -1098,7 +1129,10 @@ const needsFullLevels = computed(
     route.value.name === 'logic'
 );
 
-const needsFullCurriculum = computed(() => route.value.name === 'curriculum');
+const currentCurriculumRouteId = computed(() =>
+  route.value.name === 'curriculum' ? route.value.levelId : null
+);
+const needsFullCurriculum = computed(() => currentCurriculumRouteId.value !== null);
 
 watch(
   needsFullLevels,
@@ -1109,9 +1143,16 @@ watch(
 );
 
 watch(
-  needsFullCurriculum,
-  (needed) => {
-    if (needed) void ensureFullCurriculumLoaded();
+  currentCurriculumRouteId,
+  (levelId) => {
+    if (levelId) {
+      void ensureCurrentCurriculumLoaded(levelId);
+    } else {
+      curriculumLoadSeq += 1;
+      loadedCurriculumLevel.value = null;
+      curriculumLoadFailed.value = false;
+      curriculumLookupDone.value = false;
+    }
   },
   { immediate: true }
 );
@@ -1119,9 +1160,8 @@ watch(
 const activeCurriculumLevels = computed(() => getCurriculumCatalogForGrade(activeGrade.value));
 const currentCurriculumLevel = computed(() => {
   const r = route.value;
-  return r.name === 'curriculum'
-    ? fullCurriculum.value?.findCurriculumLevel(r.levelId) ?? null
-    : null;
+  if (r.name !== 'curriculum') return null;
+  return loadedCurriculumLevel.value?.id === r.levelId ? loadedCurriculumLevel.value : null;
 });
 const currentCurriculumIndex = computed(() =>
   currentCurriculumLevel.value
@@ -1300,6 +1340,26 @@ function handleCompleteLevel(levelId: string, stars: number) {
   const next = recordLevelCompletion(prev, levelId, stars);
   state.value = next;
   maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
+}
+
+function handleCompleteMentalMathRound(payload: {
+  levelId: string;
+  stars: number;
+  accuracy: number;
+}) {
+  const prev = state.value;
+  const next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: payload.accuracy === 100 ? '口算热身满分通关！' : '口算热身达标打卡！'
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
 }
 
 function handleNextCurriculum() {
@@ -1546,7 +1606,7 @@ async function handleResyncFromCloud() {
       :active-grade="activeGrade"
       :stage-title="stageTitle"
       :total-stars="resolvedStars.total"
-      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' ? 'sync' : 'workshops' })"
+      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' ? 'sync' : 'workshops' })"
       @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -1593,11 +1653,13 @@ async function handleResyncFromCloud() {
       v-else-if="route.name === 'math-hub'"
       :state="state"
       :active-grade="activeGrade"
+      :child-scope="activeChildId || state.childName"
       :total-stars="resolvedStars.total"
       :track="route.track ?? 'sync'"
       @back-home="navigatePortal({ name: 'portal' })"
       @select-grade="handleSelectGrade"
       @change-track="(track) => navigatePortal({ name: 'math-hub', track }, { replace: true })"
+      @open-mental-math="navigatePortal({ name: 'mental-math' })"
       @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
       @open-potion-level="(id) => navigatePortal({ name: 'potion', levelId: id })"
@@ -1626,6 +1688,16 @@ async function handleResyncFromCloud() {
       @open-submodule="handleOpenSubmodule"
     />
 
+    <MentalMathCamp
+      v-else-if="route.name === 'mental-math'"
+      :key="activeChildId || state.childName"
+      :grade="activeGrade"
+      :child-scope="activeChildId || state.childName"
+      :child-name="state.childName"
+      @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
+      @complete-round="handleCompleteMentalMathRound"
+    />
+
     <CurriculumChallenge
       v-else-if="route.name === 'curriculum' && currentCurriculumLevel"
       :level="currentCurriculumLevel"
@@ -1651,7 +1723,7 @@ async function handleResyncFromCloud() {
         <strong>网络打了个盹，同步关卡暂时没打开</strong>
         <p>可以再试一次，或先回羊驼桌面看看其他内容。</p>
         <div class="os1-inline-actions">
-          <button type="button" class="btn btn-sky" @click="ensureFullCurriculumLoaded">
+          <button type="button" class="btn btn-sky" @click="ensureCurrentCurriculumLoaded()">
             重试
           </button>
           <button type="button" class="star-home-btn" @click="navigatePortal({ name: 'portal' })">
@@ -1659,7 +1731,7 @@ async function handleResyncFromCloud() {
           </button>
         </div>
       </div>
-      <div v-else-if="fullCurriculum" class="star-empty-state">
+      <div v-else-if="curriculumLookupDone" class="star-empty-state">
         <strong>这一节同步闯关还没找到</strong>
         <p>回教材单元目录挑选一关继续挑战吧。</p>
         <button type="button" class="btn btn-sky" @click="navigatePortal({ name: 'math-hub', track: 'sync' })">

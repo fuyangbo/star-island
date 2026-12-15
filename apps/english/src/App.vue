@@ -37,6 +37,7 @@ import {
 import { triggerStarMoment } from '../../../packages/shared/src/starMoment.ts';
 import TaskList from './components/TaskList.vue';
 import BookFeature from './components/BookFeature.vue';
+import FocusTimerWidget from './components/FocusTimerWidget.vue';
 import type { GameId, GameLevel, GameSubmission } from './games';
 import {
   ACTIVE_CHILD_KEY,
@@ -855,6 +856,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+        <FocusTimerWidget />
         <button
           type="button"
           class="os-eye-btn"
@@ -1046,6 +1048,7 @@ onBeforeUnmount(() => {
 
       <VocabFlashcards
         v-else-if="page === 'vocab'"
+        :key="account.child.value?.id || 'none'"
         :items="vocabBox"
         :saving="vocabSaving"
         :sync-hint="vocabSyncNotice"

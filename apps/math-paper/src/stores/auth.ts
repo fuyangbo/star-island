@@ -49,7 +49,8 @@ function wipeSharedAuthCaches() {
     for (const key of Object.keys(localStorage)) {
       if (
         key.startsWith('star-os:english-vocab:') ||
-        key.startsWith('star-os:english-vocab-dirty:')
+        key.startsWith('star-os:english-vocab-dirty:') ||
+        key.startsWith('star-os:mental-math:')
       ) {
         localStorage.removeItem(key);
       }
@@ -59,7 +60,10 @@ function wipeSharedAuthCaches() {
   }
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('math-child-')) {
+      if (
+        key.startsWith('math-child-') ||
+        key === 'star-os:mp-pending-print'
+      ) {
         sessionStorage.removeItem(key);
       }
     }

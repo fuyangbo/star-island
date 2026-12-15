@@ -119,12 +119,20 @@ export function wipeSharedAuthCaches() {
       localStorage.removeItem(key);
     }
     wipeAllLocalVocabStorage(localStorage);
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('star-os:mental-math:')) {
+        localStorage.removeItem(key);
+      }
+    }
   } catch {
     // 忽略隐私模式或存储异常
   }
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('island-words-draft:')) {
+      if (
+        key.startsWith('island-words-draft:') ||
+        key === 'star-os:mp-pending-print'
+      ) {
         sessionStorage.removeItem(key);
       }
     }

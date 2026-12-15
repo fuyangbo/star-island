@@ -114,7 +114,7 @@ async function choose(id: string) {
             class="book-quick-btn chapter-vocab-btn"
             :class="{ done: hasVocabItem(vocabItems ?? [], word.en) }"
             :aria-pressed="hasVocabItem(vocabItems ?? [], word.en)"
-            @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: current.term === '4A' && current.audioSrc ? resolveWordAudioPath(current.id, idx) : undefined, source: `${current.term} U${current.unit}L${current.lesson} · ${current.title}` })"
+            @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: current.audioSrc ? resolveWordAudioPath(current.id, idx) : undefined, source: `${current.term} U${current.unit}L${current.lesson} · ${current.title}` })"
           >
             <span>{{ word.en }} · {{ word.zh }}</span>
             <span><span v-if="hasVocabItem(vocabItems ?? [], word.en)" aria-hidden="true">✓ </span>{{ hasVocabItem(vocabItems ?? [], word.en) ? '已收' : '+ 宝盒' }}</span>
