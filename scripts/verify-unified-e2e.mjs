@@ -404,7 +404,7 @@ try {
     .getByRole('heading', { name: '家长登录学习机' })
     .waitFor({ state: 'visible' });
   await page
-    .getByText('登录后将直达：英语成长岛')
+    .getByText('登录后将直达：羊驼英语')
     .waitFor({ state: 'visible' });
 
   await page.goto(`${baseUrl}/math-paper/#/mistakes`, {
@@ -450,7 +450,7 @@ try {
   // 语文精读笔记
   await page.locator('.os1-rail-item', { hasText: '语文' }).click();
   await page
-    .getByRole('heading', { name: /语文成长岛/ })
+    .getByRole('heading', { name: /羊驼语文/ })
     .waitFor({ state: 'visible' });
   await page.getByRole('button', { name: /开始今日精读/ }).click();
   await page.locator('#cn-lesson-dialog-title').waitFor({ state: 'visible' });

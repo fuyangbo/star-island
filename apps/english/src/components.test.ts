@@ -291,14 +291,46 @@ describe('BookFeature and LearningPage reader UI', () => {
     expect(html4B).not.toContain('Fun Outdoors');
   });
 
-  it('renders Web Speech controls for 4B lesson without audioSrc and degrades gracefully when unsupported', async () => {
+  it('renders SyncedNarration for 4B lessons on both listen and read without 4A textbook tabs', async () => {
     const lesson4B = books.find((b) => b.id === '4b-u5-l1')!;
-    expect(lesson4B.audioSrc).toBeUndefined();
+    expect(lesson4B.audioSrc).toContain('/audio/4b-u5-l1-follow.m4a');
+    expect(lesson4B.timingsSrc).toContain('/audio/4b-u5-l1-follow.json');
+
+    const listenHtml = await renderComponent(LearningPage, {
+      kind: 'listen',
+      book: lesson4B,
+      done: false,
+      expressions: '',
+      returnLabel: '校内课程',
+      draftScope: 'child-1'
+    });
+    expect(listenHtml).toContain('4B Unit 5 · Lesson 1');
+    expect(listenHtml).toContain('synced-narration');
+    expect(listenHtml).toContain('4b-u5-l1-follow.m4a');
+    expect(listenHtml).not.toContain('课本原音频');
+    expect(listenHtml).not.toContain('课本原页');
+
+    const readHtml = await renderComponent(LearningPage, {
+      kind: 'read',
+      book: lesson4B,
+      done: false,
+      expressions: '',
+      returnLabel: '校内课程',
+      draftScope: 'child-1'
+    });
+    expect(readHtml).toContain('synced-narration');
+    expect(readHtml).toContain('4b-u5-l1-follow.m4a');
+    expect(readHtml).not.toContain('课本原页');
+  });
+
+  it('renders Web Speech fallback controls for a lesson without audioSrc and degrades gracefully when unsupported', async () => {
+    const lesson4B = books.find((b) => b.id === '4b-u5-l1')!;
+    const lessonWithoutAudio = { ...lesson4B, audioSrc: undefined, timingsSrc: undefined };
 
     // Without speechSynthesis in Node SSR window
     const fallbackHtml = await renderComponent(LearningPage, {
       kind: 'listen',
-      book: lesson4B,
+      book: lessonWithoutAudio,
       done: false,
       expressions: '',
       returnLabel: '校内课程',
@@ -331,7 +363,7 @@ describe('BookFeature and LearningPage reader UI', () => {
     try {
       const ttsHtml = await renderComponent(LearningPage, {
         kind: 'listen',
-        book: lesson4B,
+        book: lessonWithoutAudio,
         done: false,
         expressions: '',
         returnLabel: '校内课程',

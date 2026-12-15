@@ -13,6 +13,7 @@ import {
   getCurriculumCatalogForUnit,
   getCurriculumUnitsForGrade
 } from '../data/curriculumCatalog';
+import { getActiveCurriculumMistakes } from '../store/progressStore';
 import type {
   CurriculumSemester,
   GradeLevel,
@@ -59,11 +60,15 @@ function switchTrack(next: MathHubTrack) {
   emit('changeTrack', next);
 }
 
+const MISTAKE_QUEUE_STORAGE_KEY = 'star-island:curriculum-mistake-queue';
+
 const semesterFilter = ref<'all' | CurriculumSemester>('all');
+const onlyMistakesFilter = ref(false);
 watch(
   () => props.activeGrade,
   () => {
     semesterFilter.value = 'all';
+    onlyMistakesFilter.value = false;
   }
 );
 
@@ -76,21 +81,96 @@ const nextSyncLevel = computed(
     syncCatalogForGrade.value.find((lv) => !props.state.completedLevels[lv.id]) ??
     syncCatalogForGrade.value[0]
 );
-const visibleSyncUnits = computed(() =>
-  getCurriculumUnitsForGrade(
+const activeMistakesForGrade = computed(() =>
+  getActiveCurriculumMistakes(props.state, props.activeGrade)
+);
+const activeMistakeIdSet = computed(
+  () => new Set(activeMistakesForGrade.value.map((item) => item.levelId))
+);
+const weakUnitsForGrade = computed(() => {
+  const byUnit = new Map<
+    string,
+    {
+      unitId: string;
+      unitCode: string;
+      unitTitle: string;
+      count: number;
+      firstLevelId: string;
+      latestWrongAt: number;
+    }
+  >();
+  for (const item of activeMistakesForGrade.value) {
+    const { unitId, unitCode, unitTitle } = item.catalog;
+    const existing = byUnit.get(unitId);
+    if (existing) {
+      existing.count += 1;
+      if (item.lastWrongAt > existing.latestWrongAt) {
+        existing.latestWrongAt = item.lastWrongAt;
+        existing.firstLevelId = item.levelId;
+      }
+    } else {
+      byUnit.set(unitId, {
+        unitId,
+        unitCode,
+        unitTitle,
+        count: 1,
+        firstLevelId: item.levelId,
+        latestWrongAt: item.lastWrongAt
+      });
+    }
+  }
+  return Array.from(byUnit.values()).sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    return b.latestWrongAt - a.latestWrongAt;
+  });
+});
+
+function startMistakeReview(levelId?: string) {
+  const targetId = levelId ?? activeMistakesForGrade.value[0]?.levelId;
+  if (!targetId) return;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(MISTAKE_QUEUE_STORAGE_KEY, '1');
+    }
+  } catch {
+    // 忽略存储异常
+  }
+  emit('openCurriculumLevel', targetId);
+}
+
+function openNormalCurriculumLevel(levelId: string) {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(MISTAKE_QUEUE_STORAGE_KEY);
+    }
+  } catch {
+    // 忽略存储异常
+  }
+  emit('openCurriculumLevel', levelId);
+}
+
+const visibleSyncUnits = computed(() => {
+  const units = getCurriculumUnitsForGrade(
     props.activeGrade,
     semesterFilter.value === 'all' ? undefined : semesterFilter.value
   ).map((unit) => {
-    const levels = getCurriculumCatalogForUnit(unit.unitId);
-    const done = levels.filter((lv) => Boolean(props.state.completedLevels[lv.id])).length;
+    const allLevels = getCurriculumCatalogForUnit(unit.unitId);
+    const done = allLevels.filter((lv) => Boolean(props.state.completedLevels[lv.id])).length;
+    const mistakeCount = allLevels.filter((lv) => activeMistakeIdSet.value.has(lv.id)).length;
+    const levels = onlyMistakesFilter.value
+      ? allLevels.filter((lv) => activeMistakeIdSet.value.has(lv.id))
+      : allLevels;
     return {
       ...unit,
       levels,
+      totalLevels: allLevels.length,
       done,
-      complete: levels.length > 0 && done === levels.length
+      mistakeCount,
+      complete: allLevels.length > 0 && done === allLevels.length
     };
-  })
-);
+  });
+  return onlyMistakesFilter.value ? units.filter((u) => u.levels.length > 0) : units;
+});
 const workshopsTotalForGrade = computed(
   () =>
     balanceLevelsForGrade.value.length +
@@ -367,7 +447,7 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
               v-if="activeTrack === 'sync' && nextSyncLevel"
               type="button"
               class="btn btn-primary"
-              @click="emit('openCurriculumLevel', nextSyncLevel.id)"
+              @click="openNormalCurriculumLevel(nextSyncLevel.id)"
             >
               继续挑战：{{ nextSyncLevel.unitCode }} →
             </button>
@@ -379,15 +459,75 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
 
         <!-- 轨道 1：人教版教材单元同步闯关 -->
         <section v-if="activeTrack === 'sync'" aria-label="人教版教材单元同步闯关">
+          <!-- 同步错题回炉卡片 -->
+          <div
+            class="cur-mistake-card"
+            :class="activeMistakesForGrade.length > 0 ? 'has-mistakes' : 'is-clear'"
+            role="region"
+            aria-label="同步错题回炉"
+          >
+            <div class="cur-mistake-card-main">
+              <div class="cur-mistake-card-head">
+                <strong class="cur-mistake-card-title">🔁 同步错题回炉</strong>
+                <span v-if="activeMistakesForGrade.length > 0" class="cur-mistake-count-pill">
+                  待回炉 {{ activeMistakesForGrade.length }} 道
+                </span>
+                <span v-else class="cur-mistake-clear-pill">
+                  全部清零 ✓
+                </span>
+              </div>
+
+              <template v-if="activeMistakesForGrade.length > 0">
+                <p class="cur-mistake-card-desc">
+                  首答出错的同步关已自动收录，薄弱单元优先回炉，做对即标为已攻克：
+                </p>
+                <div class="cur-weak-unit-tags" role="group" aria-label="薄弱单元标签">
+                  <button
+                    v-for="weak in weakUnitsForGrade"
+                    :key="weak.unitId"
+                    type="button"
+                    class="cur-weak-unit-tag"
+                    @click="startMistakeReview(weak.firstLevelId)"
+                  >
+                    <span>{{ weak.unitCode }} · {{ weak.unitTitle }}</span>
+                    <strong>{{ weak.count }} 题</strong>
+                  </button>
+                </div>
+              </template>
+              <p v-else class="cur-mistake-card-desc">
+                目前没有待回炉的同步错题，继续保持！
+              </p>
+            </div>
+
+            <div v-if="activeMistakesForGrade.length > 0" class="cur-mistake-card-actions">
+              <button
+                type="button"
+                class="btn btn-primary cur-mistake-start-btn"
+                @click="startMistakeReview()"
+              >
+                🔁 一键开始错题回炉
+              </button>
+              <button
+                type="button"
+                class="cur-sem-tab cur-mistake-filter-chip"
+                :class="{ active: onlyMistakesFilter }"
+                :aria-pressed="onlyMistakesFilter"
+                @click="onlyMistakesFilter = !onlyMistakesFilter"
+              >
+                {{ onlyMistakesFilter ? '查看全部单元' : '只看待回炉' }}
+              </button>
+            </div>
+          </div>
+
           <div class="cur-semester-bar">
             <div class="cur-semester-tabs" role="tablist" aria-label="筛选上下册">
               <button
                 type="button"
                 role="tab"
                 class="cur-sem-tab"
-                :class="{ active: semesterFilter === 'all' }"
-                :aria-selected="semesterFilter === 'all'"
-                @click="semesterFilter = 'all'"
+                :class="{ active: semesterFilter === 'all' && !onlyMistakesFilter }"
+                :aria-selected="semesterFilter === 'all' && !onlyMistakesFilter"
+                @click="semesterFilter = 'all'; onlyMistakesFilter = false"
               >
                 全部单元 ({{ syncCatalogForGrade.length }}关)
               </button>
@@ -411,27 +551,52 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
               >
                 {{ activeGrade }}年级下册
               </button>
+              <button
+                type="button"
+                class="cur-sem-tab cur-mistake-filter-tab"
+                :class="{ active: onlyMistakesFilter }"
+                :aria-pressed="onlyMistakesFilter"
+                @click="onlyMistakesFilter = !onlyMistakesFilter"
+              >
+                🔁 只看待回炉 ({{ activeMistakesForGrade.length }})
+              </button>
             </div>
             <span class="cur-sync-summary">
               每单元含「基础 2★ → 变式 3★ → 压轴 4★」三阶手算防蒙题
             </span>
           </div>
 
-          <div class="cur-units-grid">
+          <div v-if="visibleSyncUnits.length === 0" class="cur-mistake-empty">
+            <p>当前筛选下没有待回炉的同步错题，去挑战新单元吧！</p>
+            <button
+              type="button"
+              class="btn btn-soft"
+              @click="onlyMistakesFilter = false; semesterFilter = 'all'"
+            >
+              查看全部单元
+            </button>
+          </div>
+
+          <div v-else class="cur-units-grid">
             <article
               v-for="unit in visibleSyncUnits"
               :key="unit.unitId"
               class="cur-unit-card"
-              :class="{ 'is-complete': unit.complete }"
+              :class="{ 'is-complete': unit.complete, 'has-mistake': unit.mistakeCount > 0 }"
             >
               <div class="cur-unit-head">
                 <div>
-                  <span class="cur-unit-code">{{ unit.unitCode }}</span>
+                  <div class="cur-unit-code-row">
+                    <span class="cur-unit-code">{{ unit.unitCode }}</span>
+                    <span v-if="unit.mistakeCount > 0" class="cur-unit-mistake-badge">
+                      待回炉 {{ unit.mistakeCount }}
+                    </span>
+                  </div>
                   <h2 class="cur-unit-title">{{ unit.unitTitle }}</h2>
                   <p class="cur-unit-focus">{{ unit.focus }}</p>
                 </div>
                 <span class="cur-unit-progress">
-                  {{ unit.complete ? '已精通 ✓' : `${unit.done}/${unit.levels.length} 关` }}
+                  {{ unit.complete ? '已精通 ✓' : `${unit.done}/${unit.totalLevels} 关` }}
                 </span>
               </div>
 
@@ -441,14 +606,24 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
                   :key="lv.id"
                   type="button"
                   class="cur-tier-btn"
-                  :class="{ done: Boolean(state.completedLevels[lv.id]) }"
-                  @click="emit('openCurriculumLevel', lv.id)"
+                  :class="{
+                    done: Boolean(state.completedLevels[lv.id]),
+                    'is-mistake': activeMistakeIdSet.has(lv.id)
+                  }"
+                  @click="
+                    activeMistakeIdSet.has(lv.id)
+                      ? startMistakeReview(lv.id)
+                      : openNormalCurriculumLevel(lv.id)
+                  "
                 >
                   <span class="cur-tier-top">
                     <span class="cur-tier-tag" :class="`is-${lv.tier}`">
                       {{ TIER_META[lv.tier].short }}
                     </span>
-                    <span>{{ state.completedLevels[lv.id] ? '✓' : `★${lv.stars}` }}</span>
+                    <span v-if="activeMistakeIdSet.has(lv.id)" class="cur-mistake-pill">
+                      待回炉
+                    </span>
+                    <span v-else>{{ state.completedLevels[lv.id] ? '✓' : `★${lv.stars}` }}</span>
                   </span>
                   <span class="cur-tier-name">{{ lv.title }}</span>
                 </button>

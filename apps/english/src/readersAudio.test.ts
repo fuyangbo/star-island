@@ -69,17 +69,17 @@ describe('original readers audio and timing assets', () => {
   );
 });
 
-describe('4A and 4B curriculum audio assets (no dead links)', () => {
+describe('4A and 4B curriculum audio assets (all 32 chapters)', () => {
   const chapters4A = chapters.filter((c) => c.term === '4A');
   const chapters4B = chapters.filter((c) => c.term === '4B');
 
-  it('covers 16 4A chapters with existing audio assets and 16 4B chapters without dead links', () => {
+  it('covers 16 4A chapters and 16 4B chapters with follow audio and timing assets', () => {
     expect(chapters4A).toHaveLength(16);
     expect(chapters4B).toHaveLength(16);
   });
 
   it.each(chapters4A)(
-    'provides existing follow audio and timing JSON for 4A chapter $id',
+    'provides existing follow audio and valid timing JSON for 4A chapter $id',
     (chapter) => {
       expect(chapter.audioSrc).toBe(`/audio/${chapter.id}-follow.m4a`);
       expect(chapter.timingsSrc).toBe(`/audio/${chapter.id}-follow.json`);
@@ -94,14 +94,43 @@ describe('4A and 4B curriculum audio assets (no dead links)', () => {
       expect(existsSync(followTimingPath), `${followTimingPath} missing`).toBe(
         true,
       );
+
+      const timing = JSON.parse(
+        readFileSync(followTimingPath, 'utf8'),
+      ) as NarrationTiming;
+      const fullText = `${chapter.title}.\n\n${chapter.paragraphs.join('\n\n')}`;
+      expect(
+        validTiming(timing, fullText),
+        `invalid timing for ${chapter.id}`,
+      ).toBe(true);
     },
   );
 
   it.each(chapters4B)(
-    'omits audioSrc and timingsSrc for 4B chapter $id to avoid 404 dead links',
+    'provides existing follow audio and valid timing JSON for 4B chapter $id',
     (chapter) => {
-      expect(chapter.audioSrc).toBeUndefined();
-      expect(chapter.timingsSrc).toBeUndefined();
+      expect(chapter.audioSrc).toBe(`/audio/${chapter.id}-follow.m4a`);
+      expect(chapter.timingsSrc).toBe(`/audio/${chapter.id}-follow.json`);
+
+      const followAudioPath = resolve(audioDir, `${chapter.id}-follow.m4a`);
+      expect(existsSync(followAudioPath), `${followAudioPath} missing`).toBe(
+        true,
+      );
+      expect(statSync(followAudioPath).size).toBeGreaterThan(1000);
+
+      const followTimingPath = resolve(audioDir, `${chapter.id}-follow.json`);
+      expect(existsSync(followTimingPath), `${followTimingPath} missing`).toBe(
+        true,
+      );
+
+      const timing = JSON.parse(
+        readFileSync(followTimingPath, 'utf8'),
+      ) as NarrationTiming;
+      const fullText = `${chapter.title}.\n\n${chapter.paragraphs.join('\n\n')}`;
+      expect(
+        validTiming(timing, fullText),
+        `invalid timing for ${chapter.id}`,
+      ).toBe(true);
     },
   );
 });

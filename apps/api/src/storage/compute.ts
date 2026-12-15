@@ -20,7 +20,13 @@ if (input.op === 'metadata') {
   output = await preview(input.path, input.previewPath);
 } else if (input.op === 'pdf') {
   const { makePdfs } = await import('./pdf-render.js');
-  output = await makePdfs(input.root, input.key, input.title, input.questions);
+  output = await makePdfs(
+    input.root,
+    input.key,
+    input.title,
+    input.questions,
+    input.spacing ?? 'standard',
+  );
 } else if (input.op === 'crop') {
   const image = await sharp(input.path)
     .rotate(input.rotation)

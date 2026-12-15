@@ -43,7 +43,7 @@ const invitePreview = ref<{ familyId: string; familyName: string; expiresAt: str
 
 const nextHintLabel = computed(() => {
   if (!props.nextPath) return '';
-  if (props.nextPath.startsWith('/english')) return '英语成长岛';
+  if (props.nextPath.startsWith('/english')) return '羊驼英语';
   if (props.nextPath.startsWith('/math-paper')) return '数学整卷错题本';
   return '';
 });
@@ -175,7 +175,7 @@ async function submitAuthedInviteAccept() {
         <span class="auth-trust-pill">🔒 本设备 30 天免登录 · 家庭私有空间</span>
         <h1>陪孩子稳步成长的<br />全科学习小平板</h1>
         <p>
-          一次登录即可使用语文精读、数学思维 {{ totalMathLevels }} 关、英语成长岛听读测验，以及家长数学整卷错题本与 A4 打印。
+          一次登录即可使用语文精读、数学思维 {{ totalMathLevels }} 关、羊驼英语听读测验，以及家长数学整卷错题本与 A4 打印。
         </p>
         <ul class="auth-feature-list">
           <li>📖 语文笔记与金句跨设备云端同步</li>

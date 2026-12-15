@@ -193,7 +193,7 @@ describe('4A and 4B school curriculum (32 chapters across Units 1-8)', () => {
     expect(isChapter('4b-u8-l4')).toBe(true);
   });
 
-  it('keeps 4A audio paths intact, prevents 4B audio dead links, and supports games for all 4B lessons', () => {
+  it('keeps 4A and 4B follow audio paths intact and supports games for all 4B lessons', () => {
     for (const chapter of chapters) {
       expect(chapter.words).toHaveLength(6);
       expect(new Set(chapter.words.map((w) => w.en)).size).toBe(6);
@@ -204,15 +204,13 @@ describe('4A and 4B school curriculum (32 chapters across Units 1-8)', () => {
       expect(chapter.sentences).toHaveLength(3);
       expect(chapter.steps).toHaveLength(4);
       expect(new Set(chapter.steps).size).toBe(4);
+      expect(chapter.audioSrc).toBe(`/audio/${chapter.id}-follow.m4a`);
+      expect(chapter.timingsSrc).toBe(`/audio/${chapter.id}-follow.json`);
 
       if (chapter.term === '4A') {
         expect(chapter.id).toBe(`4a-u${chapter.unit}-l${chapter.lesson}`);
-        expect(chapter.audioSrc).toBe(`/audio/${chapter.id}-follow.m4a`);
-        expect(chapter.timingsSrc).toBe(`/audio/${chapter.id}-follow.json`);
       } else {
         expect(chapter.id).toBe(`4b-u${chapter.unit}-l${chapter.lesson}`);
-        expect(chapter.audioSrc).toBeUndefined();
-        expect(chapter.timingsSrc).toBeUndefined();
         for (const gid of gameIds) {
           expect(gameAnswers(gid, chapter.id, 'easy')?.length).toBeGreaterThan(0);
           expect(gameAnswers(gid, chapter.id, 'challenge')?.length).toBeGreaterThan(0);

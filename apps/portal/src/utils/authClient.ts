@@ -80,6 +80,12 @@ export interface PortalCloudReciteProgress {
   rewarded?: boolean;
 }
 
+export interface PortalCloudCurriculumMistakeEntry {
+  count: number;
+  lastWrongAt: number;
+  mastered?: boolean;
+}
+
 export interface PortalCloudChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -87,6 +93,7 @@ export interface PortalCloudChineseState {
   readingDates: string[];
   sentenceImitations?: Record<string, string>;
   reciteProgress?: Record<string, PortalCloudReciteProgress>;
+  dictationWrongWords?: Record<string, string[]>;
 }
 
 export interface PortalCloudState {
@@ -94,6 +101,7 @@ export interface PortalCloudState {
   totalStars: number;
   teacherRoundsCompleted: number;
   completedLevels: Record<string, PortalCloudLevelCompletion>;
+  curriculumMistakes?: Record<string, PortalCloudCurriculumMistakeEntry>;
   chinese: PortalCloudChineseState;
   dailyPlayDates: string[];
   preferences: {

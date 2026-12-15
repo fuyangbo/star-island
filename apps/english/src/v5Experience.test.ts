@@ -69,6 +69,8 @@ describe('English v5 UX upgrade: navigation, a11y, read-size, StarMoment, and CS
     expect(loadingHtml).toContain('class="star-home-btn is-compact-icon"');
     expect(loadingHtml).toContain('aria-label="回到羊驼桌面"');
     expect(loadingHtml).toContain('羊驼桌面');
+    expect(loadingHtml).toContain('羊驼英语');
+    expect(loadingHtml).not.toContain('英语成长岛');
     expect(loadingHtml).not.toContain('返回成长岛');
     expect(loadingHtml).toContain('data-star-badge');
     expect(loadingHtml).toContain('英语星');

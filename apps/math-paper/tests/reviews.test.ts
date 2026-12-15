@@ -216,11 +216,28 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
     const payload = JSON.parse(String(printCall?.[1]?.body)) as {
       childId: string;
       questionIds: string[];
+      spacing: string;
     };
     expect(payload.childId).toBe('child-1');
     expect(payload.questionIds).toHaveLength(10);
     expect(payload.questionIds).not.toContain('q-0');
+    expect(payload.spacing).toBe('spacious');
+    expect(job?.spacing).toBe('spacious');
     expect(state.printNotice.value).toContain('1 道未确认清洁题面');
+
+    // 切换为标准省纸模式后，持久记忆并透传 spacing: 'standard'
+    state.setPrintSpacing('standard');
+    expect(state.printSpacing.value).toBe('standard');
+    const standardJob = await state.generateTodayPrintJob();
+    expect(standardJob?.spacing).toBe('standard');
+    const printCalls = fetchMock.mock.calls.filter(
+      ([u]) => u === '/api/math/print-jobs',
+    );
+    expect(printCalls).toHaveLength(2);
+    const secondPayload = JSON.parse(String(printCalls[1]?.[1]?.body)) as {
+      spacing: string;
+    };
+    expect(secondPayload.spacing).toBe('standard');
   });
 
   it('skips print request with gentle notice when no due item is cleanReady and completes focus flow', async () => {
@@ -266,7 +283,10 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (url === '/api/math/mistakes/m-only/reviews' && init?.method === 'POST') {
+      if (
+        url === '/api/math/mistakes/m-only/reviews' &&
+        init?.method === 'POST'
+      ) {
         remaining = [];
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
@@ -316,6 +336,8 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
 
     const html = await renderToString(app);
     expect(html).toContain('一键生成今日到期 A4 重练卷');
+    expect(html).toContain('大留白草稿');
+    expect(html).toContain('标准省纸');
     expect(html).toContain('今天休息');
     expect(html).toContain('专注流');
   });
@@ -565,7 +587,9 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
         });
       }
       if (url === '/api/math/mistakes/m-b/reviews' && init?.method === 'POST') {
-        const body = JSON.parse(String(init.body)) as { idempotencyKey: string };
+        const body = JSON.parse(String(init.body)) as {
+          idempotencyKey: string;
+        };
         secondKeys.push(body.idempotencyKey);
         if (failSecondOnce) {
           failSecondOnce = false;
@@ -623,15 +647,16 @@ describe('Reviews today focus flow, batch snooze, and one-click A4 print', () =>
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            childId: 'child-1',
-            total: 42,
-            bySubject: { math: 10, chinese: 12, english: 15, mathReview: 5 },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              childId: 'child-1',
+              total: 42,
+              bySubject: { math: 10, chinese: 12, english: 15, mathReview: 5 },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
       ),
     );
     await refreshUnifiedStars('child-1');

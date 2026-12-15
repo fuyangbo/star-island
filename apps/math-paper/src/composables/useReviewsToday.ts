@@ -11,6 +11,12 @@ import {
 import { useAuth } from '../stores/auth';
 import { confirmAction, type ConfirmOptions } from '../utils/confirm';
 import { formatShanghaiDate } from '../utils/date';
+import {
+  printSpacingLabel,
+  readStoredPrintSpacing,
+  writeStoredPrintSpacing,
+  type PrintSpacing,
+} from '../utils/printSpacing';
 import { showToast } from '../utils/toast';
 
 export type ReviewTodayItem = {
@@ -38,10 +44,7 @@ export type ReviewsTodayResponse = {
 };
 
 export type ReviewOutcome =
-  | 'independent_correct'
-  | 'wrong'
-  | 'needed_help'
-  | 'skipped';
+  'independent_correct' | 'wrong' | 'needed_help' | 'skipped';
 
 export type ChildSelfChoice = 'mastered' | 'review_hint' | 'later';
 
@@ -56,6 +59,7 @@ export type GeneratedPrintJob = {
   id: string;
   title: string;
   status: string;
+  spacing: PrintSpacing;
   worksheetUrl: string;
   answersUrl: string;
   includedCount: number;
@@ -78,11 +82,12 @@ const OUTCOME_MESSAGES: Record<ReviewOutcome, string> = {
   wrong: '已记录本次重做情况，明天再练一次',
 };
 
-const DEFAULT_OUTCOME_BY_CHILD_CHOICE: Record<ChildSelfChoice, ReviewOutcome> = {
-  mastered: 'independent_correct',
-  review_hint: 'needed_help',
-  later: 'skipped',
-};
+const DEFAULT_OUTCOME_BY_CHILD_CHOICE: Record<ChildSelfChoice, ReviewOutcome> =
+  {
+    mastered: 'independent_correct',
+    review_hint: 'needed_help',
+    later: 'skipped',
+  };
 
 const CHILD_CHOICE_FEEDBACK: Record<ChildSelfChoice, string> = {
   mastered: '已记下「我会了」，本轮结束后请家长一起核验',
@@ -97,7 +102,9 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
   const refreshStarsFn = options.refreshStars ?? refreshUnifiedStars;
   const auth = useAuth();
 
-  const isChildMode = computed(() => Boolean(toValue(options.childMode ?? false)));
+  const isChildMode = computed(() =>
+    Boolean(toValue(options.childMode ?? false)),
+  );
 
   const items = ref<ReviewTodayItem[]>([]);
   const recentActivityDates = ref<string[]>([]);
@@ -118,6 +125,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
   const liveAnnouncement = ref('');
   const notes = ref<Record<string, string>>({});
   const shown = ref<string[]>([]);
+  const printSpacing = ref<PrintSpacing>(readStoredPrintSpacing());
   const generatedPrintJob = ref<GeneratedPrintJob | null>(null);
 
   // 孩子专注模式状态：无打断连续作答队列 + 家长一次性批量核验
@@ -143,9 +151,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     childVerifyPhase.value = false;
   }
 
-  const currentItem = computed(
-    () => items.value[activeIndex.value] ?? null,
-  );
+  const currentItem = computed(() => items.value[activeIndex.value] ?? null);
 
   const childQueuedIds = computed(
     () => new Set(childBatchQueue.value.map((entry) => entry.item.id)),
@@ -155,15 +161,10 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     items.value.filter((item) => !childQueuedIds.value.has(item.id)),
   );
 
-  const childCurrentItem = computed(
-    () => childRemainingItems.value[0] ?? null,
-  );
+  const childCurrentItem = computed(() => childRemainingItems.value[0] ?? null);
 
   const childRoundTotal = computed(() =>
-    Math.max(
-      sessionTotal.value,
-      sessionCompleted.value + items.value.length,
-    ),
+    Math.max(sessionTotal.value, sessionCompleted.value + items.value.length),
   );
 
   const childAnsweredCount = computed(
@@ -201,10 +202,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
   });
 
   const progressTotal = computed(() =>
-    Math.max(
-      sessionTotal.value,
-      sessionCompleted.value + items.value.length,
-    ),
+    Math.max(sessionTotal.value, sessionCompleted.value + items.value.length),
   );
 
   const progressCurrent = computed(() => {
@@ -477,8 +475,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
         });
       }
 
-      const clearedAll =
-        items.value.length === 0 && sessionCompleted.value > 0;
+      const clearedAll = items.value.length === 0 && sessionCompleted.value > 0;
       const summaryText =
         verifiedMasteredCount > 0
           ? `家长核验完成：独立掌握 ${verifiedMasteredCount} 题，收获 +${earnedStars} ★`
@@ -640,6 +637,13 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     }
   }
 
+  function setPrintSpacing(next: PrintSpacing): void {
+    if (printSpacing.value === next) return;
+    printSpacing.value = next;
+    writeStoredPrintSpacing(next);
+    printKey = crypto.randomUUID();
+  }
+
   async function generateTodayPrintJob(): Promise<GeneratedPrintJob | null> {
     const childId = ensureActiveChild();
     if (!childId || printBusy.value) return null;
@@ -656,7 +660,9 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
       }
     }
 
-    const skippedUnclean = items.value.filter((item) => !item.cleanReady).length;
+    const skippedUnclean = items.value.filter(
+      (item) => !item.cleanReady,
+    ).length;
 
     if (!uniqueCleanIds.length) {
       const tip = items.value.length
@@ -677,6 +683,8 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
       ? `今日错题重练卷（${todayDate}）`
       : '今日错题重练卷';
 
+    const spacing = printSpacing.value;
+
     printBusy.value = true;
     try {
       const job = await request<{
@@ -691,6 +699,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
           requestKey: printKey,
           title,
           questionIds: selectedQuestionIds,
+          spacing,
         }),
       });
       if (job.status === 'failed') {
@@ -703,6 +712,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
         id: job.id,
         title,
         status: job.status,
+        spacing,
         worksheetUrl:
           job.worksheetUrl ?? `/math/print-jobs/${job.id}/worksheet`,
         answersUrl: job.answersUrl ?? `/math/print-jobs/${job.id}/answers`,
@@ -725,7 +735,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
         printNotice.value = noticeParts.join('；') + '。';
       }
 
-      const toastMsg = `已生成「${title}」（共 ${selectedQuestionIds.length} 题）`;
+      const toastMsg = `已生成「${title}」（${printSpacingLabel(spacing)}，共 ${selectedQuestionIds.length} 题）`;
       message.value = toastMsg;
       liveAnnouncement.value = toastMsg;
       notifyFn(toastMsg, 'success');
@@ -761,6 +771,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     liveAnnouncement,
     notes,
     shown,
+    printSpacing,
     generatedPrintJob,
     childBatchQueue,
     childHintOpenIds,
@@ -793,6 +804,7 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
     submitChildBatchVerification,
     recordOutcome,
     restToday,
+    setPrintSpacing,
     generateTodayPrintJob,
   };
 }

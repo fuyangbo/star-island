@@ -10,8 +10,8 @@ const emit = defineEmits<{ open: [game: GameId, book: string, level: GameLevel];
 const catalog = ref<GameCatalog>(); const loadError = ref(''); const feedback = ref(''); const hint = ref(false);
 const selectedBook = ref(props.bookId); const selectedLevel = ref<GameLevel>(props.level);
 const book = computed(() => catalog.value?.books.find(book => book.id === props.bookId) ?? catalog.value?.books[0]);
-const readerBooks = computed(() => (catalog.value?.books ?? []).filter(story => !story.unit && !story.id.startsWith('4a-')));
-const textbookBooks = computed(() => (catalog.value?.books ?? []).filter(story => !!story.unit || story.id.startsWith('4a-')));
+const readerBooks = computed(() => (catalog.value?.books ?? []).filter(story => !story.unit && !story.id.startsWith('4a-') && !story.id.startsWith('4b-')));
+const textbookBooks = computed(() => (catalog.value?.books ?? []).filter(story => !!story.unit || story.id.startsWith('4a-') || story.id.startsWith('4b-')));
 const info = computed(() => catalog.value?.games.find(game => game.id === props.gameId));
 const round = ref(0); const selected = ref<number[]>([]); const options = ref<string[]>([]); const success = ref(false);
 const answers = ref<string[]>([]); const left = ref<string[]>([]); const right = ref<string[]>([]); const activeWord = ref(''); const matched = ref<string[]>([]);
@@ -31,15 +31,45 @@ function resetRound() {
   else if (props.gameId === 'story-order') options.value = shuffled(steps.value);
   else { left.value = shuffled(words.value.map(word => word.en)); right.value = shuffled(words.value.map(word => word.zh)); }
 }
-function replay() { audio?.pause(); round.value = 0; answers.value = []; matched.value = []; saved.value = false; saveError.value = ''; resetRound(); }
-function playClip(name: string) {
-  audio?.pause(); audio = new Audio(assetUrl('/audio/games/' + name + '.m4a')); audio.playbackRate = 0.85; playing.value = true;
+function stopSpeech() {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+  }
+}
+function speakFallback(text: string) {
+  audio?.pause();
+  stopSpeech();
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+    playing.value = false;
+    feedback.value = '当前浏览器不支持语音朗读，可看提示练习。';
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'en-US';
+  utterance.rate = 0.85;
+  playing.value = true;
+  utterance.onend = () => { playing.value = false; };
+  utterance.onerror = () => { playing.value = false; feedback.value = '朗读暂未播完，可再点一次试试。'; };
+  window.speechSynthesis.speak(utterance);
+}
+function replay() { audio?.pause(); stopSpeech(); playing.value = false; round.value = 0; answers.value = []; matched.value = []; saved.value = false; saveError.value = ''; resetRound(); }
+function playClip(name: string, fallbackText?: string) {
+  audio?.pause(); stopSpeech();
+  if (book.value?.id.startsWith('4b-') && fallbackText) {
+    speakFallback(fallbackText);
+    return;
+  }
+  audio = new Audio(assetUrl('/audio/games/' + name + '.m4a')); audio.playbackRate = 0.85; playing.value = true;
   audio.onended = () => { playing.value = false; };
-  audio.onerror = () => { playing.value = false; feedback.value = '音频暂时无法播放，可看提示练习，或稍后重试。'; };
+  audio.onerror = () => {
+    playing.value = false;
+    if (fallbackText) { speakFallback(fallbackText); return; }
+    feedback.value = '音频暂时无法播放，可看提示练习，或稍后重试。';
+  };
   void audio.play().catch(() => { playing.value = false; feedback.value = '音频暂未播放，请再次点击播放按钮。'; });
 }
-function playWord() { playClip(book.value!.id + '-word-' + round.value); }
-function playSentence() { playClip(book.value!.id + '-' + props.level + '-sentence-' + round.value); }
+function playWord() { playClip(book.value!.id + '-word-' + round.value, book.value!.words[round.value]?.en); }
+function playSentence() { playClip(book.value!.id + '-' + props.level + '-sentence-' + round.value, sentences.value[round.value]); }
 function pickWord(word: string) {
   if (success.value) return;
   if (word === book.value!.words[round.value]!.en) { success.value = true; answers.value.push(word); feedback.value = '找到了！' + book.value!.words[round.value]!.zh; triggerStarMoment({ tier: 'tap', message: feedback.value }); }
@@ -52,7 +82,7 @@ function checkOrder() {
   if (value === expected) { success.value = true; answers.value = props.gameId === 'sentence' ? [...answers.value, sentences.value[round.value]!] : [...steps.value]; feedback.value = props.gameId === 'sentence' ? '拼对了！听一听，再读一遍。' : '故事排好了！试着用自己的话说一遍。'; triggerStarMoment({ tier: 'tap', message: feedback.value }); }
   else feedback.value = '顺序还差一点，可以点词块撤回，再试一次。';
 }
-function nextRound() { audio?.pause(); playing.value = false; round.value++; if (round.value < 3) resetRound(); }
+function nextRound() { audio?.pause(); stopSpeech(); playing.value = false; round.value++; if (round.value < 3) resetRound(); }
 function match(zh: string) {
   if (!activeWord.value) { feedback.value = '先选左边的英文，再选右边的中文。'; return; }
   const word = words.value.find(word => word.en === activeWord.value)!;
@@ -73,7 +103,7 @@ async function load() {
   finally { loading.value = false; }
 }
 onMounted(() => { void load(); window.scrollTo(0, 0); });
-onBeforeUnmount(() => { closed = true; audio?.pause(); });
+onBeforeUnmount(() => { closed = true; audio?.pause(); stopSpeech(); });
 </script>
 <template>
   <section :class="gameId ? 'learning-page game-page' : 'games-lobby'">

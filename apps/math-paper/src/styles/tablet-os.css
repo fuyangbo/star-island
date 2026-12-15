@@ -1,14 +1,63 @@
-/* ==================== 学习机平板 OS 统一视觉皮肤（绑定 --star-* Token，保留纯净打印） ==================== */
+/* ==================== 学习机平板 OS 统一视觉皮肤（柔和粉彩 + 绑定 --star-* Token，保留纯净打印） ==================== */
 @media screen {
   :root {
     --os-bg:
-      radial-gradient(circle at 10% 10%, rgba(164, 198, 255, 0.42), transparent 36%),
-      radial-gradient(circle at 90% 16%, rgba(186, 194, 255, 0.34), transparent 38%),
-      linear-gradient(145deg, #e7efff 0%, #eef2ff 50%, #e4ecff 100%);
+      radial-gradient(
+        circle at 12% 10%,
+        rgba(166, 224, 255, 0.48),
+        transparent 38%
+      ),
+      radial-gradient(
+        circle at 86% 14%,
+        rgba(176, 240, 214, 0.4),
+        transparent 40%
+      ),
+      radial-gradient(
+        circle at 74% 88%,
+        rgba(255, 224, 188, 0.34),
+        transparent 42%
+      ),
+      linear-gradient(155deg, #eef8ff 0%, #f3fbf8 52%, #fff8f0 100%);
     --accent: var(--star-brand-600, #4a5fe0);
-    --muted: var(--star-ink-muted, #5a6d8a);
+    --muted: var(--star-ink-muted, #4b5f82);
+
+    /* 柔和粉彩语义色板（对标主学习机清透玻璃卡风格，全色对符合 WCAG AA） */
+    --mp-hero-bg: linear-gradient(
+      135deg,
+      #e5f6ff 0%,
+      #e7fbf2 55%,
+      #fff4e6 100%
+    );
+    --mp-hero-border: rgba(116, 174, 222, 0.28);
+    --mp-card-glass: rgba(255, 255, 255, 0.94);
+    --mp-card-mint: linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%);
+    --mp-card-sky: linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%);
+    --mp-card-apricot: linear-gradient(135deg, #fff1e2 0%, #fffaf4 100%);
+    --mp-card-lavender: linear-gradient(135deg, #f0ecff 0%, #faf8ff 100%);
+    --mp-pill-bg: rgba(255, 255, 255, 0.9);
+    --mp-pill-ink: #1e3a5f;
+    --mp-pill-mint-bg: #dff7ec;
+    --mp-pill-mint-border: rgba(4, 120, 87, 0.22);
+    --mp-pill-mint-ink: #065f46;
+    --mp-pill-sky-bg: #e4f4ff;
+    --mp-pill-sky-border: rgba(2, 132, 199, 0.22);
+    --mp-pill-sky-ink: #075985;
+    --mp-pill-apricot-bg: #ffefdc;
+    --mp-pill-apricot-border: rgba(180, 83, 9, 0.24);
+    --mp-pill-apricot-ink: #92400e;
+    --mp-pill-lavender-bg: #efeaff;
+    --mp-pill-lavender-border: rgba(112, 68, 214, 0.22);
+    --mp-pill-lavender-ink: #5230a8;
+    --mp-option-bg: rgba(255, 255, 255, 0.94);
+    --mp-option-active-bg: linear-gradient(135deg, #e4f5ff 0%, #e6faf1 100%);
+    --mp-option-active-border: #3f51cc;
+    --mp-option-active-ink: #2b42a0;
+    --mp-option-badge-bg: #dff7ec;
+    --mp-option-badge-ink: #065f46;
+    --mp-shadow-soft: 0 12px 26px rgba(74, 118, 176, 0.1);
+
     color: var(--star-ink, #1e2d48);
-    background: var(--star-surface-soft, #f5f9ff);
+    background: #eef8ff;
     font-family:
       'PingFang SC',
       'Hiragino Sans GB',
@@ -21,17 +70,70 @@
   body {
     background: var(--os-bg);
     color: var(--star-ink, #1e2d48);
+    overflow-x: clip;
     transition: background 220ms ease-out;
   }
 
+  /* 真护眼暖纸色阶：全量粉彩卡片、Hero、打印模式选项平滑过渡到低蓝光暖纸面 */
   body.eye-care,
   html.eye-care {
     --os-bg:
-      radial-gradient(circle at 12% 14%, rgba(232, 204, 150, 0.34), transparent 40%),
-      linear-gradient(145deg, #f5ecd8 0%, #f6efde 52%, #efe4cc 100%);
+      radial-gradient(
+        circle at 12% 14%,
+        rgba(232, 204, 150, 0.34),
+        transparent 40%
+      ),
+      radial-gradient(
+        circle at 86% 20%,
+        rgba(214, 212, 174, 0.28),
+        transparent 42%
+      ),
+      linear-gradient(150deg, #f5ecd8 0%, #f6efde 52%, #efe4cc 100%);
     --accent: var(--star-brand-600, #50639e);
-    --muted: var(--star-ink-muted, #645440);
+    --muted: var(--star-ink-muted, #5e4d37);
+
+    --mp-hero-bg: linear-gradient(
+      135deg,
+      #f3e7ce 0%,
+      #ece9d4 55%,
+      #f6ebd4 100%
+    );
+    --mp-hero-border: rgba(122, 92, 50, 0.24);
+    --mp-card-glass: rgba(252, 247, 235, 0.96);
+    --mp-card-mint: linear-gradient(135deg, #e6eedf 0%, #f7f3e6 100%);
+    --mp-card-sky: linear-gradient(135deg, #e7ece9 0%, #f8f4e8 100%);
+    --mp-card-apricot: linear-gradient(135deg, #f5e6cc 0%, #fbf5e8 100%);
+    --mp-card-lavender: linear-gradient(135deg, #eee7e8 0%, #f9f4e9 100%);
+    --mp-pill-bg: rgba(252, 247, 235, 0.94);
+    --mp-pill-ink: #34291d;
+    --mp-pill-mint-bg: #dbe6d0;
+    --mp-pill-mint-border: rgba(30, 77, 43, 0.24);
+    --mp-pill-mint-ink: #1e4d2b;
+    --mp-pill-sky-bg: #dce3e8;
+    --mp-pill-sky-border: rgba(45, 86, 118, 0.24);
+    --mp-pill-sky-ink: #234966;
+    --mp-pill-apricot-bg: #f3e2be;
+    --mp-pill-apricot-border: rgba(122, 83, 30, 0.28);
+    --mp-pill-apricot-ink: #5c3f14;
+    --mp-pill-lavender-bg: #e7dfec;
+    --mp-pill-lavender-border: rgba(99, 73, 158, 0.24);
+    --mp-pill-lavender-ink: #473275;
+    --mp-option-bg: #faf3e3;
+    --mp-option-active-bg: linear-gradient(135deg, #efe2c4 0%, #e7e5cc 100%);
+    --mp-option-active-border: #7a531e;
+    --mp-option-active-ink: #4a3518;
+    --mp-option-badge-bg: #d8e4cb;
+    --mp-option-badge-ink: #1e4d2b;
+    --mp-shadow-soft: 0 10px 22px rgba(108, 82, 46, 0.1);
+
     color: var(--star-ink, #34291d);
+  }
+
+  body.eye-care .brand-alpaca-avatar,
+  body.eye-care .mobile-brand-avatar,
+  body.eye-care .pad-brand-avatar {
+    border-color: rgba(253, 249, 239, 0.96);
+    box-shadow: 0 4px 10px rgba(108, 82, 46, 0.14);
   }
 
   .app {
@@ -48,48 +150,40 @@
   }
 
   .app.is-child-focus main {
-    background: var(--star-surface, #ffffff);
+    background: var(--mp-card-glass, var(--star-surface, #ffffff));
     border-radius: var(--star-radius-lg, 24px);
-    box-shadow: var(--star-shadow-md, 0 12px 28px rgba(45, 92, 185, 0.11));
+    box-shadow: var(--mp-shadow-soft, var(--star-shadow-md));
   }
 
   body.eye-care .app.is-child-focus main {
     background: var(--star-surface, #fcf7eb);
   }
 
-  /* 左侧学习机栏：仅 >=1024px 显示，绑定共享玻璃表面与边框 Token */
+  /* 左侧学习机栏：仅 >=1024px 显示，轻透柔和玻璃卡 */
   .sidebar {
-    width: 196px;
+    width: 214px;
     height: calc(100dvh - 32px);
     top: 16px;
     border-radius: var(--star-radius-lg, 24px);
-    background: var(--star-surface-glass, rgba(255, 255, 255, 0.9));
-    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
-    box-shadow: var(--star-shadow-md, 0 12px 28px rgba(45, 92, 185, 0.11));
-    backdrop-filter: blur(10px);
-    padding: 24px 14px;
+    background: var(--mp-card-glass, rgba(255, 255, 255, 0.92));
+    border: 1.5px solid rgba(255, 255, 255, 0.95);
+    box-shadow: var(--mp-shadow-soft, 0 12px 26px rgba(74, 118, 176, 0.1));
+    backdrop-filter: blur(12px);
+    padding: 22px 14px;
   }
 
   body.eye-care .sidebar {
-    background: var(--star-surface-glass, rgba(252, 247, 235, 0.94));
-    border-color: var(--star-border, rgba(122, 92, 50, 0.18));
+    background: var(--star-surface-glass, rgba(252, 247, 235, 0.95));
+    border-color: var(--star-border, rgba(122, 92, 50, 0.2));
   }
 
   .brand {
-    font-size: 20px;
-    font-weight: 900;
-    color: var(--star-ink, #1e2d48);
-    padding: 0 8px;
-  }
-
-  .brand span {
-    font-size: var(--star-text-2xs, 0.8rem);
-    color: var(--star-ink-muted, #5a6d8a);
-    margin-top: 6px;
+    padding: 4px 6px;
+    border-radius: var(--star-radius-md, 16px);
   }
 
   .sidebar nav {
-    margin-top: 26px;
+    margin-top: 22px;
     gap: 8px;
   }
 
@@ -104,18 +198,26 @@
   }
 
   .sidebar nav a:hover:not(.router-link-exact-active) {
-    background: var(--star-surface-soft, #f5f9ff);
-    color: var(--star-brand-600, #4a5fe0);
+    background: var(--mp-card-sky, var(--star-surface-soft, #f5f9ff));
+    color: var(--star-brand-700, #3f51cc);
+  }
+
+  body.eye-care .sidebar nav a:hover:not(.router-link-exact-active) {
+    color: #5c3f14;
   }
 
   .sidebar nav a.router-link-exact-active {
-    background: linear-gradient(
-      180deg,
-      var(--star-brand-500, #5b6ff0) 0%,
-      var(--star-brand-600, #4a5fe0) 100%
-    );
-    color: #ffffff;
-    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
+    background: linear-gradient(135deg, #e4f3ff 0%, #ddf6ec 100%);
+    border: 1.5px solid rgba(74, 108, 212, 0.26);
+    color: #2b42a0;
+    box-shadow: 0 6px 14px rgba(74, 118, 176, 0.1);
+  }
+
+  body.eye-care .sidebar nav a.router-link-exact-active {
+    background: linear-gradient(135deg, #f0e3c6 0%, #e5e4c8 100%);
+    border-color: rgba(122, 92, 50, 0.28);
+    color: #4a3518;
+    box-shadow: 0 6px 14px rgba(108, 82, 46, 0.1);
   }
 
   /* 右侧画布区域 */
@@ -129,11 +231,16 @@
     min-height: var(--star-topbar-h, 56px);
     padding: 6px 18px;
     border-radius: var(--star-radius-lg, 24px);
-    background: var(--star-surface-glass, rgba(255, 255, 255, 0.9));
-    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
-    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
-    backdrop-filter: blur(10px);
+    background: var(--mp-card-glass, rgba(255, 255, 255, 0.92));
+    border: 1.5px solid rgba(255, 255, 255, 0.96);
+    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(74, 118, 176, 0.08));
+    backdrop-filter: blur(12px);
     gap: 10px;
+  }
+
+  body.eye-care .topbar {
+    background: var(--star-surface-glass, rgba(252, 247, 235, 0.95));
+    border-color: var(--star-border, rgba(122, 92, 50, 0.2));
   }
 
   .os-top-pill {
@@ -159,10 +266,22 @@
     color: var(--star-warn-ink, #92400e);
   }
 
+  body.eye-care .os-top-pill.active {
+    background: #efe0be;
+    border-color: #b89352;
+    color: #5c3f14;
+  }
+
   .os-top-pill.star-ledger-badge {
-    background: var(--star-gold-bg, #fff7e6);
-    border-color: rgba(180, 83, 9, 0.28);
+    background: var(--star-gold-badge-bg, #fde68a);
+    border-color: rgba(180, 83, 9, 0.24);
     color: var(--star-gold-badge-ink, #78350f);
+  }
+
+  body.eye-care .os-top-pill.star-ledger-badge {
+    background: #f2e2bc;
+    border-color: rgba(138, 100, 40, 0.34);
+    color: #5c3f14;
   }
 
   .pad-title {
@@ -177,24 +296,97 @@
     margin: 0;
     padding: 20px 18px;
     border-radius: var(--star-radius-lg, 24px);
-    background: var(--star-surface, #ffffff);
-    border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
-    box-shadow: var(--star-shadow-md, 0 12px 28px rgba(45, 92, 185, 0.11));
+    background: var(--mp-card-glass, rgba(255, 255, 255, 0.94));
+    border: 1.5px solid rgba(255, 255, 255, 0.96);
+    box-shadow: var(--mp-shadow-soft, 0 12px 26px rgba(74, 118, 176, 0.1));
     flex: 1;
+  }
+
+  body.eye-care main {
+    background: var(--star-surface, #fcf7eb);
+    border-color: var(--star-border, rgba(122, 92, 50, 0.2));
+  }
+
+  /* 页面标题横幅柔和粉彩化 */
+  .page-heading {
+    padding: 20px 22px;
+    border-radius: var(--star-radius-lg, 24px);
+    background: var(--mp-hero-bg);
+    border: 1.5px solid var(--mp-hero-border);
+    box-shadow: var(--mp-shadow-soft);
+  }
+
+  .mp-hero-banner.is-mint {
+    background: linear-gradient(135deg, #e2fbf1 0%, #e8f6ff 56%, #fff5e8 100%);
+  }
+
+  body.eye-care .mp-hero-banner.is-mint {
+    background: linear-gradient(135deg, #e7eedd 0%, #ede9d4 56%, #f6ebd4 100%);
   }
 
   .child-strip,
   .today,
+  .review-note,
   .settings-form,
   .editor-panel,
   .login-form {
-    border-radius: var(--star-radius-md, 16px);
+    border-radius: var(--star-radius-lg, 24px);
     border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.14));
-    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
+    box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(74, 118, 176, 0.08));
   }
 
   .child-strip {
-    background: var(--star-surface-soft, #f5f9ff);
+    background: var(--mp-card-sky);
+  }
+
+  .today.mp-today-card {
+    background: var(--mp-card-glass);
+  }
+
+  .review-note {
+    padding: 22px 24px;
+    background: var(--mp-card-mint);
+  }
+
+  .review-note li:before {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--mp-pill-bg);
+    border: 1px solid var(--star-border);
+    color: var(--mp-pill-ink);
+  }
+
+  .review-note li {
+    padding-left: 36px;
+  }
+
+  .editor-panel {
+    background: var(--mp-card-glass);
+  }
+
+  .mp-print-config-card {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(244, 251, 255, 0.94) 100%
+    );
+  }
+
+  .mp-print-history-card {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(244, 253, 249, 0.94) 100%
+    );
+  }
+
+  body.eye-care .mp-print-config-card,
+  body.eye-care .mp-print-history-card {
+    background: var(--star-surface, #fcf7eb);
   }
 
   .primary-link,
@@ -205,23 +397,29 @@
       var(--star-brand-600, #4a5fe0) 100%
     );
     border: 1.5px solid var(--star-brand-700, #3f51cc);
-    border-radius: var(--star-radius-md, 16px);
+    border-radius: var(--star-radius-pill, 999px);
     box-shadow: var(--star-shadow-sm, 0 4px 12px rgba(30, 45, 72, 0.08));
     color: #ffffff;
     font-weight: 800;
   }
 
   .secondary-link {
-    border-radius: var(--star-radius-md, 16px);
+    border-radius: var(--star-radius-pill, 999px);
     border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.2));
-    background: var(--star-surface-soft, #f5f9ff);
-    color: var(--star-brand-600, #4a5fe0);
+    background: var(--mp-pill-bg, rgba(255, 255, 255, 0.9));
+    color: var(--star-brand-700, #3f51cc);
     font-weight: 800;
   }
 
+  body.eye-care .secondary-link {
+    background: var(--star-surface-soft, #f6f0df);
+    color: #4a3518;
+    border-color: rgba(122, 92, 50, 0.26);
+  }
+
   .paper-symbol {
-    background: var(--star-surface-muted, #edf3fc);
-    color: var(--star-brand-600, #4a5fe0);
+    background: var(--mp-card-sky);
+    color: var(--star-brand-700, #3f51cc);
     border-radius: var(--star-radius-md, 16px);
   }
 
@@ -235,6 +433,14 @@
     background: transparent;
     color: var(--star-brand-700, #3f51cc);
     font-weight: 800;
+  }
+
+  body.eye-care .bottom-nav a.router-link-exact-active {
+    color: #5c3f14;
+  }
+
+  body.eye-care .bottom-nav a.router-link-exact-active::before {
+    background: #7a531e;
   }
 
   /* expanded（>=1024px）：iPad 横屏 / 桌面宽裕留白，侧栏可见无底部导航 */
@@ -281,18 +487,58 @@
     }
 
     .topbar {
-      padding: 6px 10px;
+      padding: 6px 8px;
+      gap: 4px;
       border-radius: var(--star-radius-md, 16px);
+      flex-wrap: nowrap;
+    }
+
+    .topbar-left {
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .topbar-right {
+      gap: 4px;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+
+    .mobile-brand {
+      gap: 5px;
+      font-size: 0.9rem;
+      white-space: nowrap;
+    }
+
+    .mobile-brand-avatar {
+      width: 26px;
+      height: 26px;
     }
 
     .os-top-pill {
-      padding: 4px 10px;
-      font-size: var(--star-text-2xs, 0.8rem);
+      padding: 4px 8px;
+      font-size: 0.78rem;
+      white-space: nowrap;
+    }
+
+    .topbar-right .ghost {
+      padding: 4px 6px;
+      font-size: 0.78rem;
+      white-space: nowrap;
     }
 
     main {
       padding: 16px 12px;
       border-radius: var(--star-radius-md, 16px);
+    }
+
+    .page-heading {
+      padding: 16px 14px;
+      border-radius: var(--star-radius-md, 16px);
+    }
+
+    .review-note {
+      padding: 18px 16px;
     }
   }
 }

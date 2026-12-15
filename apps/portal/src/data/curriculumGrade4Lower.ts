@@ -15,7 +15,7 @@ export const CURRICULUM_GRADE4_LOWER_LEVELS: CurriculumLevel[] = [
     unitTitle: '四则运算',
     tier: 'base',
     title: '带中括号的四则混合运算',
-    story: '星星岛能量站正在校准输出功率，屏幕上弹出了一道带中括号的四则混合算式：720 ÷ [ ( 12 + 18 ) × 2 ]。',
+    story: '羊驼谷能量站正在校准输出功率，屏幕上弹出了一道带中括号的四则混合算式：720 ÷ [ ( 12 + 18 ) × 2 ]。',
     question: '请严格按照四则混合运算顺序，算出这道算式的最终得数。',
     mode: 'number-input',
     field: {
@@ -656,7 +656,7 @@ export const CURRICULUM_GRADE4_LOWER_LEVELS: CurriculumLevel[] = [
     unitTitle: '小数的意义和性质',
     tier: 'base',
     title: '小数点连续移动算新数',
-    story: '星星岛的科学仪器屏幕上显示着小数 0.48。小智先把它扩大到原来的 100 倍，再把得到的新数缩小到它的 1/10。',
+    story: '羊驼谷的科学仪器屏幕上显示着小数 0.48。小智先把它扩大到原来的 100 倍，再把得到的新数缩小到它的 1/10。',
     question: '经过这两步连续变化后，屏幕上最终显示的数是多少？',
     mode: 'number-input',
     field: {
@@ -703,7 +703,7 @@ export const CURRICULUM_GRADE4_LOWER_LEVELS: CurriculumLevel[] = [
     unitTitle: '小数的意义和性质',
     tier: 'variant',
     title: '千克、千米与复名数换算',
-    story: '星星岛驿站要把两笔复名数记录统一改写成高级单位的单名数小数：① 一箱蓝莓重 3 千克 60 克；② 一条环湖绿道长 2 千米 50 米。',
+    story: '羊驼谷驿站要把两笔复名数记录统一改写成高级单位的单名数小数：① 一箱蓝莓重 3 千克 60 克；② 一条环湖绿道长 2 千米 50 米。',
     question: '请分别把它们换算成以“千克”和“千米”为单位的小数。',
     mode: 'multi-step',
     fields: [
@@ -1705,7 +1705,7 @@ export const CURRICULUM_GRADE4_LOWER_LEVELS: CurriculumLevel[] = [
     unitTitle: '数学广角·鸡兔同笼',
     tier: 'challenge',
     title: '知识竞赛答对加 5 错扣 2 倒推',
-    story: '星星岛科学知识竞赛共 20 道必答题，评分规则为：答对 1 题得 5 分，答错 1 题倒扣 2 分。小亮全部作答后最终得了 79 分。',
+    story: '羊驼谷科学知识竞赛共 20 道必答题，评分规则为：答对 1 题得 5 分，答错 1 题倒扣 2 分。小亮全部作答后最终得了 79 分。',
     question: '请用假设法分步推算：假设全答对能得多少分？小亮答错了多少题？答对了多少题？',
     mode: 'multi-step',
     fields: [

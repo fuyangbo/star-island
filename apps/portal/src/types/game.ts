@@ -274,6 +274,14 @@ export interface ChineseReadingState {
   sentenceImitations?: Record<string, string>;
   /** 古诗/小古文背诵挖空自评进度（可选，兼容旧存档缺省） */
   reciteProgress?: Record<string, ChineseReciteProgress>;
+  /** 本课词语语音听写易错词列表：键为课文 id，值为去重词语数组（可选，兼容旧存档缺省） */
+  dictationWrongWords?: Record<string, string[]>;
+}
+
+export interface CurriculumMistakeEntry {
+  count: number;
+  lastWrongAt: number;
+  mastered?: boolean;
 }
 
 export interface LevelCompletionRecord {
@@ -288,6 +296,8 @@ export interface StarIslandState {
   currentGrade: GradeLevel;
   totalStars: number;
   completedLevels: Record<string, LevelCompletionRecord>;
+  /** 人教版教材同步数学首答错题本：键为合法同步关卡 levelId（可选，兼容旧存档缺省） */
+  curriculumMistakes?: Record<string, CurriculumMistakeEntry>;
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;

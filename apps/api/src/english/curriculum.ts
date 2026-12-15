@@ -71,11 +71,11 @@ export const chapters = inputs.map((input) => {
     steps: input.lines,
     paragraphs: input.lines,
     translations: input.translations,
-    audioSrc: is4A ? `/audio/${id}-follow.m4a` : undefined,
-    timingsSrc: is4A ? `/audio/${id}-follow.json` : undefined,
+    audioSrc: `/audio/${id}-follow.m4a`,
+    timingsSrc: `/audio/${id}-follow.json`,
     source: is4A
       ? '按本课词汇与句型自编的同步练习，不是教材原文或配套录音'
-      : '按 4B 下学期单元主题与句型自编的同步练习，支持浏览器英语朗读',
+      : '按 4B 下学期单元主题与句型自编的同步练习，配套同步跟读音频',
   };
 });
 export function isChapter(id: unknown): id is string { return typeof id === 'string' && chapters.some((chapter) => chapter.id === id); }

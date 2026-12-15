@@ -423,11 +423,11 @@ export interface TodayFirstStepInput {
   readingDates: readonly string[];
   /** 数学错题本今日到期题数（未联网/未登录传 0） */
   dueMathReviews: number;
-  /** 英语成长岛待巩固题数（未联网/未登录可省略，默认 0） */
+  /** 羊驼英语待巩固题数（未联网/未登录可省略，默认 0） */
   dueEnglishReviews?: number;
   /** 英语待巩固进入「今日第一步」的阈值，默认 5 */
   englishDueThreshold?: number;
-  /** 英语成长岛入口（默认 '/english/'） */
+  /** 羊驼英语入口（默认 '/english/'） */
   englishHref?: string;
   topErrorReasons?: readonly MathErrorReasonCount[];
   /** 数学错题本入口（通常来自 state.subjectLinks.mathMistakes） */
@@ -533,13 +533,13 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
       dedupeKey: 'english-review',
       emoji: '🎧',
       estimateLabel: '8 分钟',
-      title: `先巩固英语成长岛的 ${dueEnglishCount} 道待复习词句`,
+      title: `先巩固羊驼英语的 ${dueEnglishCount} 道待复习词句`,
       detail: '趁记忆还在热乎的时候听读巩固，词句会记得更牢',
-      actionLabel: '去英语成长岛',
+      actionLabel: '去羊驼英语',
       target: {
         type: 'submodule',
         href: englishHref,
-        label: '英语成长岛'
+        label: '羊驼英语'
       },
       errorReason: null
     };
@@ -681,7 +681,7 @@ export function buildTodayOptionalTasks(
       target: {
         type: 'submodule',
         href: input.englishHref || '/english/',
-        label: '英语成长岛'
+        label: '羊驼英语'
       }
     }
   ];

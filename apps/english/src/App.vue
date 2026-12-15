@@ -792,9 +792,9 @@ onBeforeUnmount(() => {
         </a>
       </div>
       <div class="os-header-center">
-        <button type="button" class="brand" aria-label="返回英语成长岛首页" @click="navigate('today')">
+        <button type="button" class="brand" aria-label="返回羊驼英语首页" @click="navigate('today')">
           <span class="brand-mark"><Leaf :size="18" aria-hidden="true" /></span>
-          <span>英语成长岛</span>
+          <span>羊驼英语</span>
         </button>
       </div>
       <div class="os-header-right">

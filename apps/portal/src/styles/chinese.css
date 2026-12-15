@@ -1,4 +1,4 @@
-/* ==================== 原生内嵌：语文成长岛（ChineseStudio） ==================== */
+/* ==================== 原生内嵌：羊驼语文（ChineseStudio） ==================== */
 .cn-studio {
   gap: 16px;
 }
@@ -2475,5 +2475,399 @@ body.eye-care .cn-record-notice.warn {
 
   .cn-record-privacy {
     white-space: normal;
+  }
+}
+
+/* ==========================================================================
+   背诵录音本地留存元信息 & 温和二次确认删除
+   ========================================================================== */
+.cn-reader-toc-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cn-chip-rec {
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
+.cn-record-playback {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cn-record-saved-meta {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #065f46;
+  font-variant-numeric: tabular-nums;
+}
+
+.cn-record-playback-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.cn-record-delete-btn {
+  min-height: 44px;
+  min-block-size: 44px;
+}
+
+.cn-record-delete-btn.is-confirming {
+  background: #ffe4e6;
+  border-color: #e11d48;
+  color: #9f1239;
+}
+
+/* ==========================================================================
+   本课重点词语语音听写面板（兼容桌面书页、手机抽屉与护眼暖纸模式）
+   ========================================================================== */
+.cn-dictation-toggle-btn {
+  position: relative;
+}
+
+.cn-dictation-wrong-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ffe4ec;
+  color: #9f1239;
+  font-size: 0.75rem;
+  font-weight: 900;
+}
+
+.cn-dictation-toggle-btn.active .cn-dictation-wrong-dot {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.cn-dictation-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: linear-gradient(160deg, #f8fbff 0%, #f5f3ff 100%);
+  border: 1.5px solid rgba(99, 102, 241, 0.26);
+  box-shadow: 0 8px 22px rgba(79, 70, 229, 0.08);
+}
+
+.cn-dictation-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.cn-dictation-title {
+  margin: 6px 0 0;
+  font-size: 1.16rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.cn-dictation-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cn-dictation-progress {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 0.86rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.cn-dictation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cn-dictation-wrong-btn {
+  background: #fff1f5;
+  border-color: rgba(225, 29, 72, 0.36);
+  color: #9f1239;
+}
+
+.cn-dictation-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1.5px solid rgba(125, 165, 232, 0.24);
+}
+
+.cn-dictation-guide {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  line-height: 1.55;
+}
+
+.cn-dictation-speak-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cn-dictation-speak-btn {
+  min-height: 52px;
+  padding: 10px 26px;
+  font-size: 1.06rem;
+}
+
+.cn-dictation-hint-audio-btn {
+  min-height: 46px;
+}
+
+.cn-dictation-hint-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fffbeb;
+  border: 1.5px dashed rgba(245, 158, 11, 0.42);
+}
+
+.cn-dictation-hint-tag {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #b45309;
+}
+
+.cn-dictation-hint-box p {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+.cn-dictation-reveal-wrap {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.cn-dictation-reveal-btn {
+  min-height: 48px;
+  padding: 10px 24px;
+}
+
+.cn-dictation-answer-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 16px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #f8fcff 0%, #eef6ff 100%);
+  border: 1.5px solid rgba(59, 130, 246, 0.28);
+  text-align: center;
+}
+
+.cn-dictation-pinyin {
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: #3657c9;
+  letter-spacing: 0.06em;
+}
+
+.cn-dictation-word {
+  font-size: clamp(2rem, 5vw, 2.6rem);
+  font-weight: 900;
+  color: var(--ink);
+  letter-spacing: 0.14em;
+  line-height: 1.25;
+}
+
+.cn-dictation-check-tip {
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.cn-dictation-grade-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.cn-dictation-grade-btn {
+  min-height: 48px;
+  min-width: 152px;
+}
+
+.cn-dictation-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1.5px solid rgba(16, 185, 129, 0.34);
+}
+
+.cn-dictation-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.cn-dictation-summary-head strong {
+  font-size: 1.12rem;
+  font-weight: 900;
+  color: #065f46;
+}
+
+.cn-dictation-summary-head span {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.cn-dictation-wrong-list p,
+.cn-dictation-all-ok {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.cn-dictation-all-ok {
+  margin: 0;
+  color: #047857;
+}
+
+.cn-dictation-wrong-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cn-dictation-wrong-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff1f5;
+  border: 1px solid rgba(225, 29, 72, 0.3);
+  color: #9f1239;
+}
+
+.cn-dictation-wrong-chip strong {
+  font-size: 0.96rem;
+  font-weight: 900;
+}
+
+.cn-dictation-wrong-chip small {
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0.86;
+}
+
+.cn-dictation-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* 护眼暖纸色板适配 */
+body.eye-care .cn-record-saved-meta {
+  color: #27482c;
+}
+
+body.eye-care .cn-record-delete-btn.is-confirming {
+  background: #f5ddd8;
+  border-color: #9e4738;
+  color: #7c2d23;
+}
+
+body.eye-care .cn-dictation-panel {
+  background: linear-gradient(160deg, #faf2df 0%, #f5ebd4 100%);
+  border-color: rgba(138, 100, 40, 0.3);
+  box-shadow: 0 6px 16px rgba(138, 100, 40, 0.08);
+}
+
+body.eye-care .cn-dictation-stage,
+body.eye-care .cn-dictation-summary {
+  background: #fcf7eb;
+  border-color: rgba(138, 100, 40, 0.26);
+}
+
+body.eye-care .cn-dictation-progress {
+  background: #efe3c6;
+  color: #5c3f14;
+}
+
+body.eye-care .cn-dictation-hint-box {
+  background: #f7ebd2;
+  border-color: rgba(168, 132, 68, 0.42);
+}
+
+body.eye-care .cn-dictation-answer-card {
+  background: linear-gradient(180deg, #fbf4e2 0%, #f4e8cd 100%);
+  border-color: rgba(138, 100, 40, 0.32);
+}
+
+body.eye-care .cn-dictation-pinyin {
+  color: #3a5d7c;
+}
+
+body.eye-care .cn-dictation-wrong-dot,
+body.eye-care .cn-dictation-wrong-btn,
+body.eye-care .cn-dictation-wrong-chip {
+  background: #f3dfd6;
+  border-color: rgba(158, 71, 56, 0.36);
+  color: #7c2d23;
+}
+
+@media (max-width: 599px) {
+  .cn-dictation-panel {
+    padding: 14px;
+  }
+
+  .cn-dictation-stage,
+  .cn-dictation-summary {
+    padding: 14px;
+  }
+
+  .cn-dictation-speak-btn,
+  .cn-dictation-hint-audio-btn,
+  .cn-dictation-reveal-btn,
+  .cn-dictation-grade-btn {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .cn-record-delete-btn {
+    flex: 1 1 auto;
   }
 }

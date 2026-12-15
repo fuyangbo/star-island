@@ -17,6 +17,16 @@ import { AppError } from './errors.js';
 import { makePdfs } from '../storage/pdf.js';
 import { ImageStorage } from '../storage/images.js';
 
+export const createPrintJobSchema = z
+  .object({
+    childId: z.uuid(),
+    requestKey: z.uuid(),
+    title: z.string().trim().min(1).max(60),
+    questionIds: z.array(z.uuid()).min(1).max(10),
+    spacing: z.enum(['standard', 'spacious']).optional().default('standard'),
+  })
+  .strict();
+
 function printJobUrls(jobId: string, status: string) {
   return {
     worksheetUrl:
@@ -82,17 +92,7 @@ export async function registerPrinting(
 
   app.post('/api/math/print-jobs', async (req) => {
     const ctx = await requireAuth(req, auth);
-    const input = parse(
-      z
-        .object({
-          childId: z.uuid(),
-          requestKey: z.uuid(),
-          title: z.string().trim().min(1).max(60),
-          questionIds: z.array(z.uuid()).min(1).max(10),
-        })
-        .strict(),
-      req.body,
-    );
+    const input = parse(createPrintJobSchema, req.body);
     if (new Set(input.questionIds).size !== input.questionIds.length)
       throw new AppError(400, '题目不可重复');
     const { familyId } = await requireChildAccess(
@@ -149,7 +149,13 @@ export async function registerPrinting(
     job = created.j;
     try {
       const files = await storage.exclusive(() =>
-        makePdfs(resolve(root, 'prints'), job.id, input.title, created.qs),
+        makePdfs(
+          resolve(root, 'prints'),
+          job.id,
+          input.title,
+          created.qs,
+          input.spacing,
+        ),
       );
       await db.printJob.update({
         where: { id: job.id },

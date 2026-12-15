@@ -34,6 +34,7 @@ import {
   loadStateFromBrowser,
   recordChineseReciteBlank,
   recordChineseStoryNote,
+  recordCurriculumMistake,
   recordLevelCompletion,
   recordTeacherRound,
   removeSentenceImitation,
@@ -41,6 +42,7 @@ import {
   saveSentenceImitation,
   saveStateToBrowser,
   STORAGE_KEY,
+  toggleChineseDictationWrongWord,
   toggleEyeCareMode,
   toggleFavoriteSentence,
   toggleSoundEnabled,
@@ -1396,6 +1398,23 @@ function handleRemoveSentenceImitation(title: string) {
   state.value = removeSentenceImitation(state.value, title);
 }
 
+function handleToggleChineseDictationWrongWord(payload: {
+  storyId: string;
+  word: string;
+  isWrong: boolean;
+}) {
+  state.value = toggleChineseDictationWrongWord(
+    state.value,
+    payload.storyId,
+    payload.word,
+    payload.isWrong
+  );
+}
+
+function handleRecordCurriculumMistake(levelId: string) {
+  state.value = recordCurriculumMistake(state.value, levelId);
+}
+
 function handleUpdateProfile(patch: { childName: string; currentGrade: GradeLevel }) {
   state.value = updateChildProfile(state.value, patch);
   activeGrade.value = patch.currentGrade;
@@ -1538,6 +1557,7 @@ async function handleResyncFromCloud() {
       v-if="route.name === 'portal'"
       :rail-tab="desktopTab"
       :state="state"
+      :active-child-id="activeChildId"
       :active-grade="activeGrade"
       :english-summary="englishSummary"
       :math-summary="mathSummary"
@@ -1563,6 +1583,7 @@ async function handleResyncFromCloud() {
       @save-sentence-imitation="handleSaveSentenceImitation"
       @remove-sentence-imitation="handleRemoveSentenceImitation"
       @record-chinese-recite-blank="handleRecordChineseReciteBlank"
+      @toggle-dictation-wrong-word="handleToggleChineseDictationWrongWord"
       @retry-online="runBootCheck"
       @retry-sync="handleRetrySync"
       @open-submodule="handleOpenSubmodule"
@@ -1611,10 +1632,13 @@ async function handleResyncFromCloud() {
       :level-index="Math.max(0, currentCurriculumIndex)"
       :total-in-grade="activeCurriculumLevels.length"
       :is-completed="Boolean(state.completedLevels[currentCurriculumLevel.id])"
+      :curriculum-mistakes="state.curriculumMistakes"
       :total-stars="resolvedStars.total"
       @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
       @complete="handleCompleteLevel"
       @next-level="handleNextCurriculum"
+      @record-mistake="handleRecordCurriculumMistake"
+      @open-mistake-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
     />
 
     <div

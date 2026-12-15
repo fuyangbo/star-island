@@ -1263,3 +1263,281 @@ body.eye-care .balance-cap-notice {
     width: 144px;
   }
 }
+
+/* ==================== 同步数学：首答错题自动收录与薄弱单元回炉 ==================== */
+.cur-mistake-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-radius: 20px;
+  border: 1.5px solid rgba(244, 143, 177, 0.34);
+  background: linear-gradient(135deg, #fff7f8 0%, #fff8ec 100%);
+  box-shadow: 0 6px 18px rgba(219, 112, 147, 0.08);
+  margin-bottom: 14px;
+}
+
+.cur-mistake-card.is-clear {
+  border-color: rgba(16, 185, 129, 0.28);
+  background: linear-gradient(135deg, #f3fcf8 0%, #f5faff 100%);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.06);
+}
+
+.cur-mistake-card-main {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cur-mistake-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cur-mistake-card-title {
+  font-size: 1.06rem;
+  font-weight: 900;
+  color: var(--star-ink, #1e293b);
+}
+
+.cur-mistake-count-pill {
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: #ffe4ec;
+  color: #9f1239;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.cur-mistake-clear-pill {
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #047857;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.cur-mistake-card-desc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--star-ink-muted, #475569);
+  font-weight: 700;
+}
+
+.cur-weak-unit-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.cur-weak-unit-tag {
+  min-height: 44px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(225, 112, 148, 0.36);
+  background: rgba(255, 255, 255, 0.92);
+  color: #881337;
+  font-size: 0.84rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.cur-weak-unit-tag:hover {
+  transform: translateY(-1px);
+  border-color: #e11d48;
+  background: #fff1f5;
+}
+
+.cur-weak-unit-tag strong {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ffe4ec;
+  color: #9f1239;
+  font-size: 0.78rem;
+}
+
+.cur-mistake-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cur-mistake-start-btn {
+  min-height: 46px;
+}
+
+.cur-mistake-filter-tab.active,
+.cur-mistake-filter-chip.active {
+  background: #fff1f5;
+  border-color: #e11d48;
+  color: #9f1239;
+}
+
+.cur-unit-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cur-unit-mistake-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffe4ec;
+  color: #9f1239;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.cur-unit-card.has-mistake {
+  border-color: rgba(244, 143, 177, 0.45);
+}
+
+.cur-tier-btn.is-mistake {
+  background: #fff7f9;
+  border-color: rgba(225, 112, 148, 0.52);
+}
+
+.cur-tier-btn.is-mistake:hover {
+  border-color: #e11d48;
+  background: #fff1f5;
+}
+
+.cur-mistake-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ffe4ec;
+  color: #9f1239;
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cur-mistake-empty {
+  margin-top: 16px;
+  padding: 24px 18px;
+  border-radius: 18px;
+  border: 1.5px dashed var(--star-border, #cbd5e1);
+  background: var(--star-surface-soft, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.cur-mistake-empty p {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--star-ink-muted, #475569);
+}
+
+.cur-solved-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cur-mastered-mistake-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+  border: 1.5px solid rgba(16, 185, 129, 0.45);
+  color: #065f46;
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.cur-mistake-clear-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid rgba(16, 185, 129, 0.34);
+  color: #065f46;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.cur-next-mistake-btn {
+  min-height: 46px;
+}
+
+/* 护眼暖纸色板适配 */
+body.eye-care .cur-mistake-card {
+  background: linear-gradient(135deg, #faf0e4 0%, #f7ebd6 100%);
+  border-color: rgba(166, 98, 76, 0.34);
+  box-shadow: 0 4px 14px rgba(138, 100, 40, 0.08);
+}
+
+body.eye-care .cur-mistake-card.is-clear {
+  background: linear-gradient(135deg, #edf1e2 0%, #f5eedb 100%);
+  border-color: rgba(74, 120, 82, 0.34);
+}
+
+body.eye-care .cur-mistake-count-pill,
+body.eye-care .cur-unit-mistake-badge,
+body.eye-care .cur-mistake-pill,
+body.eye-care .cur-weak-unit-tag strong {
+  background: #f3dfd6;
+  color: #7c2d23;
+}
+
+body.eye-care .cur-weak-unit-tag {
+  background: #fcf6e8;
+  border-color: rgba(166, 98, 76, 0.36);
+  color: #6b2b20;
+}
+
+body.eye-care .cur-tier-btn.is-mistake {
+  background: #faf0e3;
+  border-color: rgba(166, 98, 76, 0.45);
+}
+
+body.eye-care .cur-mistake-filter-tab.active,
+body.eye-care .cur-mistake-filter-chip.active {
+  background: #f3dfd6;
+  border-color: #9e4738;
+  color: #7c2d23;
+}
+
+body.eye-care .cur-mastered-mistake-badge,
+body.eye-care .cur-mistake-clear-note {
+  background: #e8efdc;
+  border-color: rgba(74, 120, 82, 0.38);
+  color: #27482c;
+}
+
+@media (max-width: 599px) {
+  .cur-mistake-card {
+    padding: 14px;
+  }
+
+  .cur-mistake-card-actions {
+    width: 100%;
+  }
+
+  .cur-mistake-start-btn {
+    flex: 1 1 auto;
+  }
+}

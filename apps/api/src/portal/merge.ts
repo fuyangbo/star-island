@@ -15,6 +15,12 @@ export interface PortalReciteProgress {
   rewarded?: boolean;
 }
 
+export interface PortalCurriculumMistakeEntry {
+  count: number;
+  lastWrongAt: number;
+  mastered?: boolean;
+}
+
 export interface PortalChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -22,6 +28,7 @@ export interface PortalChineseState {
   readingDates: string[];
   sentenceImitations?: Record<string, string>;
   reciteProgress?: Record<string, PortalReciteProgress>;
+  dictationWrongWords?: Record<string, string[]>;
 }
 
 export interface PortalPreferences {
@@ -34,6 +41,7 @@ export interface PortalCloudState {
   totalStars: number;
   teacherRoundsCompleted: number;
   completedLevels: Record<string, PortalLevelCompletion>;
+  curriculumMistakes?: Record<string, PortalCurriculumMistakeEntry>;
   chinese: PortalChineseState;
   dailyPlayDates: string[];
   preferences: PortalPreferences;
@@ -91,6 +99,14 @@ const reciteProgressEntrySchema = z
   })
   .strict();
 
+const curriculumMistakeEntrySchema = z
+  .object({
+    count: z.number().int().min(1).max(10_000),
+    lastWrongAt: z.number().int().min(0).max(10_000_000_000_000),
+    mastered: z.boolean().optional(),
+  })
+  .strict();
+
 const chineseStateSchema = z
   .object({
     completedStoryIds: z.array(safeKeySchema).max(200),
@@ -128,6 +144,13 @@ const chineseStateSchema = z
         '背诵进度记录超出上限',
       )
       .optional(),
+    dictationWrongWords: z
+      .record(safeKeySchema, z.array(z.string().trim().min(1).max(24)).max(20))
+      .refine(
+        (items) => Object.keys(items).length <= 40,
+        '听写易错词记录超出上限',
+      )
+      .optional(),
   })
   .strict();
 
@@ -149,6 +172,13 @@ export const portalCloudStateSchema = z
         (levels) => Object.keys(levels).length <= 300,
         '通关记录超出上限',
       ),
+    curriculumMistakes: z
+      .record(safeKeySchema, curriculumMistakeEntrySchema)
+      .refine(
+        (items) => Object.keys(items).length <= 120,
+        '同步错题记录超出上限',
+      )
+      .optional(),
     chinese: chineseStateSchema,
     dailyPlayDates: z.array(dateStringSchema).max(2000),
     preferences: preferencesSchema,
@@ -245,6 +275,40 @@ function normalizeReciteEntry(
   };
 }
 
+function normalizeCurriculumMistakeEntry(
+  entry: PortalCurriculumMistakeEntry,
+): PortalCurriculumMistakeEntry | null {
+  if (
+    !Number.isFinite(entry.count) ||
+    entry.count < 1 ||
+    !Number.isFinite(entry.lastWrongAt) ||
+    entry.lastWrongAt < 0
+  ) {
+    return null;
+  }
+  return {
+    count: Math.min(10_000, Math.max(1, Math.trunc(entry.count))),
+    lastWrongAt: Math.min(
+      10_000_000_000_000,
+      Math.max(0, Math.trunc(entry.lastWrongAt)),
+    ),
+    mastered: entry.mastered === true,
+  };
+}
+
+function normalizeDictationWordList(words: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of words) {
+    if (out.length >= 20) break;
+    const cleaned = raw.trim().slice(0, 24);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
 /**
  * Normalize a validated portal cloud state for consistent storage and comparison.
  */
@@ -282,11 +346,46 @@ export function normalizePortalCloudState(
     }
   }
 
+  const dictationWrongWords: Record<string, string[]> = {};
+  if (state.chinese.dictationWrongWords) {
+    let storyCount = 0;
+    for (const [storyId, words] of Object.entries(
+      state.chinese.dictationWrongWords,
+    )) {
+      if (storyCount >= 40) break;
+      const cleanId = storyId.trim().slice(0, 64);
+      if (!cleanId || !isSafeKey(cleanId) || !Array.isArray(words)) continue;
+      const cleanWords = normalizeDictationWordList(words);
+      if (cleanWords.length > 0) {
+        setSafeOwnProperty(dictationWrongWords, cleanId, cleanWords);
+        storyCount += 1;
+      }
+    }
+  }
+
+  const curriculumMistakes: Record<string, PortalCurriculumMistakeEntry> = {};
+  if (state.curriculumMistakes) {
+    let mistakeCount = 0;
+    for (const [levelId, entry] of Object.entries(state.curriculumMistakes)) {
+      if (mistakeCount >= 120) break;
+      const cleanId = levelId.trim().slice(0, 64);
+      if (!cleanId || !isSafeKey(cleanId) || !entry) continue;
+      const clean = normalizeCurriculumMistakeEntry(entry);
+      if (clean) {
+        setSafeOwnProperty(curriculumMistakes, cleanId, clean);
+        mistakeCount += 1;
+      }
+    }
+  }
+
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
     totalStars: state.totalStars,
     teacherRoundsCompleted: state.teacherRoundsCompleted,
     completedLevels: cloneCompletedLevels(state.completedLevels),
+    ...(Object.keys(curriculumMistakes).length > 0
+      ? { curriculumMistakes }
+      : {}),
     chinese: {
       completedStoryIds: dedupeStrings(state.chinese.completedStoryIds),
       storyNotes,
@@ -296,6 +395,9 @@ export function normalizePortalCloudState(
         ? { sentenceImitations }
         : {}),
       ...(Object.keys(reciteProgress).length > 0 ? { reciteProgress } : {}),
+      ...(Object.keys(dictationWrongWords).length > 0
+        ? { dictationWrongWords }
+        : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -437,11 +539,71 @@ export function mergePortalStates(
     }
   }
 
+  const curriculumMistakes: Record<string, PortalCurriculumMistakeEntry> = {};
+  const mistakeKeys = new Set([
+    ...Object.keys(cloud.curriculumMistakes ?? {}),
+    ...Object.keys(incoming.curriculumMistakes ?? {}),
+  ]);
+  let mergedMistakeCount = 0;
+  for (const levelId of mistakeKeys) {
+    if (mergedMistakeCount >= 120) break;
+    if (!isSafeKey(levelId)) continue;
+    const c = getOwnRecordValue(cloud.curriculumMistakes ?? {}, levelId);
+    const i = getOwnRecordValue(incoming.curriculumMistakes ?? {}, levelId);
+    if (!c && !i) continue;
+    let mergedEntry: PortalCurriculumMistakeEntry | null = null;
+    if (c && i) {
+      const mastered =
+        i.lastWrongAt > c.lastWrongAt
+          ? i.mastered === true
+          : c.lastWrongAt > i.lastWrongAt
+            ? c.mastered === true
+            : c.mastered === true || i.mastered === true;
+      mergedEntry = normalizeCurriculumMistakeEntry({
+        count: Math.max(c.count, i.count),
+        lastWrongAt: Math.max(c.lastWrongAt, i.lastWrongAt),
+        mastered,
+      });
+    } else if (c) {
+      mergedEntry = normalizeCurriculumMistakeEntry(c);
+    } else if (i) {
+      mergedEntry = normalizeCurriculumMistakeEntry(i);
+    }
+    if (mergedEntry) {
+      setSafeOwnProperty(curriculumMistakes, levelId, mergedEntry);
+      mergedMistakeCount += 1;
+    }
+  }
+
+  const dictationWrongWords: Record<string, string[]> = {};
+  const dictationKeys = new Set([
+    ...Object.keys(cloud.chinese.dictationWrongWords ?? {}),
+    ...Object.keys(incoming.chinese.dictationWrongWords ?? {}),
+  ]);
+  let mergedDictationCount = 0;
+  for (const storyId of dictationKeys) {
+    if (mergedDictationCount >= 40) break;
+    if (!isSafeKey(storyId)) continue;
+    const cWords =
+      getOwnRecordValue(cloud.chinese.dictationWrongWords ?? {}, storyId) ?? [];
+    const iWords =
+      getOwnRecordValue(incoming.chinese.dictationWrongWords ?? {}, storyId) ??
+      [];
+    const combined = normalizeDictationWordList([...cWords, ...iWords]);
+    if (combined.length > 0) {
+      setSafeOwnProperty(dictationWrongWords, storyId, combined);
+      mergedDictationCount += 1;
+    }
+  }
+
   return {
     currentGrade: incoming.currentGrade,
     totalStars,
     teacherRoundsCompleted,
     completedLevels: mergedLevels,
+    ...(Object.keys(curriculumMistakes).length > 0
+      ? { curriculumMistakes }
+      : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -451,6 +613,9 @@ export function mergePortalStates(
         ? { sentenceImitations }
         : {}),
       ...(Object.keys(reciteProgress).length > 0 ? { reciteProgress } : {}),
+      ...(Object.keys(dictationWrongWords).length > 0
+        ? { dictationWrongWords }
+        : {}),
     },
     dailyPlayDates,
     preferences: {

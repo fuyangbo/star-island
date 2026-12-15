@@ -8,6 +8,10 @@ import {
   type ChildSelfChoice,
   type ReviewTodayItem,
 } from '../composables/useReviewsToday';
+import {
+  PRINT_SPACING_OPTIONS,
+  printSpacingLabel,
+} from '../utils/printSpacing';
 
 const route = useRoute();
 const childMode = computed(() => route.query.mode === 'child');
@@ -33,6 +37,7 @@ const {
   liveAnnouncement,
   notes,
   shown,
+  printSpacing,
   generatedPrintJob,
   childBatchQueue,
   childVerifyPhase,
@@ -63,6 +68,7 @@ const {
   submitChildBatchVerification,
   recordOutcome,
   restToday,
+  setPrintSpacing,
   generateTodayPrintJob,
 } = useReviewsToday({ childMode });
 
@@ -119,15 +125,30 @@ watch(
       </p>
     </div>
     <div class="page-heading-actions">
+      <div
+        class="review-spacing-switch"
+        role="group"
+        aria-label="A4 重练卷排版留白模式"
+      >
+        <button
+          v-for="option in PRINT_SPACING_OPTIONS"
+          :key="option.value"
+          type="button"
+          class="review-spacing-btn"
+          :aria-pressed="printSpacing === option.value"
+          :disabled="busy || printBusy"
+          @click="setPrintSpacing(option.value)"
+        >
+          {{ option.shortLabel }}
+        </button>
+      </div>
       <button
         type="button"
         class="primary-link"
         :disabled="busy || printBusy || !items.length"
         @click="generateTodayPrintJob"
       >
-        {{
-          printBusy ? '正在生成重练卷…' : '一键生成今日到期 A4 重练卷'
-        }}
+        {{ printBusy ? '正在生成重练卷…' : '一键生成今日到期 A4 重练卷' }}
       </button>
       <button
         type="button"
@@ -183,13 +204,16 @@ watch(
     {{ printNotice }}
   </p>
 
-  <section
-    v-if="!isChildMode && generatedPrintJob"
-    class="print-ready-card"
-  >
-    <h2>{{ generatedPrintJob.title }} 已就绪</h2>
+  <section v-if="!isChildMode && generatedPrintJob" class="print-ready-card">
+    <div class="print-ready-head">
+      <h2>{{ generatedPrintJob.title }} 已就绪</h2>
+      <span class="mp-status-pill is-mint">
+        {{ printSpacingLabel(generatedPrintJob.spacing) }}
+      </span>
+    </div>
     <p class="small">
-      已选入 {{ generatedPrintJob.includedCount }} 道清洁题面，孩子练习卷不含旧答案。
+      已选入
+      {{ generatedPrintJob.includedCount }} 道清洁题面，孩子练习卷不含旧答案。
     </p>
     <div v-if="generatedPrintJob.status === 'ready'" class="actions">
       <a
@@ -292,7 +316,9 @@ watch(
         回到羊驼桌面
       </a>
       <template v-else>
-        <RouterLink to="/mistakes" class="secondary-link">查看错题库</RouterLink>
+        <RouterLink to="/mistakes" class="secondary-link"
+          >查看错题库</RouterLink
+        >
         <RouterLink to="/print" class="secondary-link">前往 A4 打印</RouterLink>
       </template>
     </div>
@@ -334,7 +360,9 @@ watch(
       stroke-linejoin="round"
       aria-hidden="true"
     >
-      <path d="M32 10l6.2 12.6 13.8 2-10 9.8 2.4 13.6L32 41.5 19.6 48l2.4-13.6-10-9.8 13.8-2L32 10z" />
+      <path
+        d="M32 10l6.2 12.6 13.8 2-10 9.8 2.4 13.6L32 41.5 19.6 48l2.4-13.6-10-9.8 13.8-2L32 10z"
+      />
     </svg>
     <h2>今天的错题挑战已经清空啦</h2>
     <p>
@@ -366,13 +394,16 @@ watch(
           <h2 id="child-verify-heading">请爸爸 / 家长核验</h2>
           <p>
             本轮已完成 {{ childBatchSummary.totalCount }} 题，当前勾选独立做对
-            {{ childBatchSummary.masteredCount }} 题（预计
-            +{{ childBatchSummary.estimatedStars }}
+            {{ childBatchSummary.masteredCount }} 题（预计 +{{
+              childBatchSummary.estimatedStars
+            }}
             <span aria-hidden="true">★</span>）。确认无误后一次提交计星。
           </p>
         </div>
         <div class="child-verify-star-pill" aria-live="polite">
-          <span aria-hidden="true">★</span> +{{ childBatchSummary.estimatedStars }}
+          <span aria-hidden="true">★</span> +{{
+            childBatchSummary.estimatedStars
+          }}
         </div>
       </div>
 
@@ -390,7 +421,10 @@ watch(
                 CHILD_CHOICE_LABELS[entry.childChoice]
               }}</span>
             </div>
-            <p v-if="entry.item.cleanReady && entry.item.stemText" class="child-verify-stem">
+            <p
+              v-if="entry.item.cleanReady && entry.item.stemText"
+              class="child-verify-stem"
+            >
               {{ entry.item.stemText }}
             </p>
             <p v-else class="small">
@@ -408,7 +442,9 @@ watch(
               class="child-verify-toggle is-mastered"
               :aria-pressed="entry.parentOutcome === 'independent_correct'"
               :disabled="busy"
-              @click="setBatchParentOutcome(entry.item.id, 'independent_correct')"
+              @click="
+                setBatchParentOutcome(entry.item.id, 'independent_correct')
+              "
             >
               独立做对（+5<span aria-hidden="true">★</span>）
             </button>
@@ -466,7 +502,8 @@ watch(
       <div class="focus-progress">
         <div class="focus-progress-head">
           <span>
-            挑战进度：已作答 {{ childAnsweredCount }} / 共 {{ childRoundTotal }} 题
+            挑战进度：已作答 {{ childAnsweredCount }} / 共
+            {{ childRoundTotal }} 题
           </span>
           <span>还剩 {{ childRemainingItems.length }} 题</span>
         </div>
@@ -508,7 +545,10 @@ watch(
           >
         </div>
 
-        <div v-if="childCurrentItem.cleanReady" class="focus-stem-box child-stem-box">
+        <div
+          v-if="childCurrentItem.cleanReady"
+          class="focus-stem-box child-stem-box"
+        >
           <p class="clean-text">{{ childCurrentItem.stemText }}</p>
         </div>
         <div v-else class="quality-note">
@@ -624,10 +664,7 @@ watch(
           这题尚未确认清洁题面，请使用遮住旧答案的原试卷。也可以先到错题详情重建题面。
         </p>
         <div class="actions">
-          <button
-            type="button"
-            @click="toggleOriginalImage(currentItem.id)"
-          >
+          <button type="button" @click="toggleOriginalImage(currentItem.id)">
             {{
               shown.includes(currentItem.id)
                 ? '隐藏原题图'
@@ -725,9 +762,7 @@ watch(
         </p>
         <button type="button" @click="toggleOriginalImage(item.id)">
           {{
-            shown.includes(item.id)
-              ? '隐藏原题图'
-              : '查看原题（可能含旧答案）'
+            shown.includes(item.id) ? '隐藏原题图' : '查看原题（可能含旧答案）'
           }}
         </button>
         <img

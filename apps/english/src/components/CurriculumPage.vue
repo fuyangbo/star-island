@@ -98,7 +98,7 @@ async function choose(id: string) {
       <p>{{ current.focus }}</p>
       <div class="account-actions">
         <button class="button" @click="emit('study', 'listen', current.id)">{{ current.audioSrc ? '听本课音频' : '英语朗读听读' }}</button>
-        <button class="button secondary" @click="emit('study', 'read', current.id)">{{ current.audioSrc ? '阅读课本原页' : '阅读同步短文' }}</button>
+        <button class="button secondary" @click="emit('study', 'read', current.id)">{{ current.term === '4A' ? '阅读课本原页' : '阅读同步短文' }}</button>
         <button class="button secondary" @click="emit('study', 'speak', current.id)">口语复述</button>
         <button class="button secondary" @click="emit('games', current.id)">本课小游戏</button>
         <button v-if="current.term === '4A'" class="button" @click="emit('quiz', current.id)">听写选择与评分</button>
@@ -114,7 +114,7 @@ async function choose(id: string) {
             class="book-quick-btn chapter-vocab-btn"
             :class="{ done: hasVocabItem(vocabItems ?? [], word.en) }"
             :aria-pressed="hasVocabItem(vocabItems ?? [], word.en)"
-            @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: current.audioSrc ? resolveWordAudioPath(current.id, idx) : undefined, source: `${current.term} U${current.unit}L${current.lesson} · ${current.title}` })"
+            @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: current.term === '4A' && current.audioSrc ? resolveWordAudioPath(current.id, idx) : undefined, source: `${current.term} U${current.unit}L${current.lesson} · ${current.title}` })"
           >
             <span>{{ word.en }} · {{ word.zh }}</span>
             <span><span v-if="hasVocabItem(vocabItems ?? [], word.en)" aria-hidden="true">✓ </span>{{ hasVocabItem(vocabItems ?? [], word.en) ? '已收' : '+ 宝盒' }}</span>
@@ -123,7 +123,7 @@ async function choose(id: string) {
       </div>
     </section>
     <LearningOverview mode="route" :lesson-id="selected" @study="(kind,id)=>emit('study',kind,id)" @quiz="id=>emit('quiz',id)" @review="emit('review')" />
-    <details class="curriculum-help"><summary>教材与录音说明</summary><p class="footnote curriculum-note">4A 课本原音频已按 CD 编号关联到各课并内嵌原页；4B 下学期 4 个单元 16 课支持浏览器原生英语朗读（慢速/正常语速与单句跟读）及配套词句游戏。牛津阅读树在阅读书架单独安排。</p></details>
+    <details class="curriculum-help"><summary>教材与录音说明</summary><p class="footnote curriculum-note">4A 课本原音频已按 CD 编号关联到各课并内嵌原页；4B 下学期 4 个单元 16 课均配套同步跟读音频（支持变速与逐词高亮）及配套词句游戏。牛津阅读树在阅读书架单独安排。</p></details>
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
     <div class="unit-tabs" role="tablist" aria-label="选择课程单元"><button v-for="unit in visibleUnits" :id="'unit-tab-'+unit.id" :key="unit.id" :aria-label="'Unit '+unit.id+' '+unit.zh" :tabindex="activeUnit===unit.id?0:-1" role="tab" :aria-selected="activeUnit===unit.id" :aria-controls="'unit-panel-'+unit.id" @keydown="moveUnit($event,unit.id)" @click="activeUnit=unit.id"><strong>Unit {{ unit.id }}</strong><span>{{ unit.zh }}</span></button></div>
     <section v-for="unit in visibleUnits" :id="'unit-panel-'+unit.id" :key="unit.id" class="panel curriculum-unit" :class="{ 'visible-unit': activeUnit===unit.id }"><div class="unit-heading"><span class="unit-number">{{ String(unit.id).padStart(2, '0') }}</span><div><h2>Unit {{ unit.id }} · {{ unit.title }}</h2><p>{{ unit.term }} · {{ unit.zh }}</p></div></div><div class="chapter-list"><article v-for="chapter in chapters.filter(chapter => chapter.unit === unit.id)" :key="chapter.id" class="chapter-row" :class="{ active: selected === chapter.id }"><div class="chapter-copy"><span class="game-eyebrow">{{ chapter.term }} · LESSON {{ chapter.lesson }} <span v-if="selected === chapter.id"> · 当前选择</span></span><h3>{{ chapter.title }} <small>{{ chapter.subtitle }}</small></h3><p>{{ chapter.focus }}</p><p v-if="progress(chapter.id)" class="success-message">本课已学习 {{ progress(chapter.id) }}/4 项</p></div><button type="button" class="button" :disabled="saving || !!choosing" @click="choose(chapter.id)"><Check v-if="selected === chapter.id" :size="16" aria-hidden="true" /><BookOpen v-else :size="16" aria-hidden="true" />{{ choosing === chapter.id ? '正在准备…' : selected === chapter.id ? '继续学习' : '开始学习' }}</button><button v-if="chapter.term === '4A'" class="button secondary" :disabled="saving || !!choosing" @click="emit('quiz', chapter.id)">本课测验</button><button v-else class="button secondary" :disabled="saving || !!choosing" @click="emit('games', chapter.id)">本课游戏</button></article></div></section>

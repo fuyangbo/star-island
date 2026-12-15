@@ -51,7 +51,7 @@ function createPanelLoading(label: string) {
 
 const ChineseStudio = defineAsyncComponent({
   loader: () => import('./ChineseStudio.vue'),
-  loadingComponent: createPanelLoading('正在翻开语文成长岛…'),
+  loadingComponent: createPanelLoading('正在翻开羊驼语文…'),
   delay: 300
 });
 const GrowthReportView = defineAsyncComponent({
@@ -64,6 +64,7 @@ export type DesktopRailTab = 'ai' | 'chinese' | 'math' | 'english' | 'report';
 
 const props = defineProps<{
   state: StarIslandState;
+  activeChildId?: string;
   activeGrade: GradeLevel;
   railTab: DesktopRailTab;
   englishSummary: EnglishLiveSummary;
@@ -93,6 +94,7 @@ const emit = defineEmits<{
   saveSentenceImitation: [payload: { title: string; text: string }];
   removeSentenceImitation: [title: string];
   recordChineseReciteBlank: [payload: { storyId: string; blankIndex: number; totalBlanks: number; mastered: boolean }];
+  toggleDictationWrongWord: [payload: { storyId: string; word: string; isWrong: boolean }];
   retryOnline: [];
   retrySync: [];
   openSubmodule: [href: string, label: string];
@@ -731,9 +733,10 @@ function getStarsLit(done: number, total: number): number {
         </section>
       </template>
 
-      <!-- TAB 2：语文（原生完整内嵌语文成长岛） -->
+      <!-- TAB 2：语文（原生完整内嵌羊驼语文） -->
       <ChineseStudio
         v-else-if="railTab === 'chinese'"
+        :active-child-id="activeChildId"
         :child-name="state.childName"
         :grade="activeGrade"
         :chinese-state="state.chinese"
@@ -744,6 +747,7 @@ function getStarsLit(done: number, total: number): number {
         @save-sentence-imitation="(payload) => emit('saveSentenceImitation', payload)"
         @remove-sentence-imitation="(title) => emit('removeSentenceImitation', title)"
         @record-recite-blank="(payload) => emit('recordChineseReciteBlank', payload)"
+        @toggle-dictation-wrong-word="(payload) => emit('toggleDictationWrongWord', payload)"
         @consumed-auto-open="autoOpenChineseStory = null"
       />
 
@@ -889,19 +893,19 @@ function getStarsLit(done: number, total: number): number {
       </section>
 
       <!-- TAB 4：英语（页内切换 + 同源实时进度 + 直达 /english/ 完整工作台） -->
-      <section v-else-if="railTab === 'english'" class="os1-white-stage" aria-label="英语成长岛桌面面板">
+      <section v-else-if="railTab === 'english'" class="os1-white-stage" aria-label="羊驼英语桌面面板">
         <div class="os1-white-head">
           <div>
-            <h2><span aria-hidden="true">🎧</span> 英语成长岛 · 课本听读与词句乐园</h2>
-            <p>同步 4A 课本原版音频与原页、逐词高亮阅读、4 款词句游戏与艾宾浩斯复习</p>
+            <h2><span aria-hidden="true">🎧</span> 羊驼英语 · 课本听读与词句乐园</h2>
+            <p>同步 4A / 4B 课本跟读音频、逐词高亮阅读、4 款词句游戏与艾宾浩斯复习</p>
           </div>
           <a
             class="os2-chamfer-btn cyan"
             style="min-width: auto; padding: 9px 22px;"
             :href="state.subjectLinks.english"
-            @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
+            @click.prevent="emit('openSubmodule', state.subjectLinks.english, '羊驼英语')"
           >
-            进入完整英语岛 <span aria-hidden="true">→</span>
+            进入完整羊驼英语 <span aria-hidden="true">→</span>
           </a>
         </div>
 
@@ -918,7 +922,7 @@ function getStarsLit(done: number, total: number): number {
               <span class="star-sr-only">英语进度同步中</span>
             </span>
             <span v-else class="os1-live-pill">
-              当前离线 · 英语成长岛恢复联网后可用
+              当前离线 · 羊驼英语恢复联网后可用
             </span>
           </div>
           <a
@@ -934,13 +938,13 @@ function getStarsLit(done: number, total: number): number {
           <a
             class="os2-pillar cyan compact"
             :href="joinSubjectHash(state.subjectLinks.english, '#/curriculum')"
-            @click.prevent="emit('openSubmodule', joinSubjectHash(state.subjectLinks.english, '#/curriculum'), '4A 校内同步课本')"
+            @click.prevent="emit('openSubmodule', joinSubjectHash(state.subjectLinks.english, '#/curriculum'), '4A / 4B 校内同步课本')"
           >
             <div class="os2-pillar-art"><TabletIcons name="english" :size="96" /></div>
-            <h3 class="os2-pillar-title">4A 校内同步课本</h3>
+            <h3 class="os2-pillar-title">4A / 4B 校内同步课本</h3>
             <div class="os2-pillar-stats">
-              <p>听原版音轨 → 读课本原页 → 测验</p>
-              <p>四单元十六课随心切换</p>
+              <p>听同步跟读音轨 → 读课本短文 → 测验</p>
+              <p>八单元三十二课随心切换</p>
             </div>
             <span class="os2-chamfer-btn cyan">去听课本 →</span>
           </a>
@@ -1018,7 +1022,7 @@ function getStarsLit(done: number, total: number): number {
       <a
         class="os1-dock-item"
         :href="state.subjectLinks.english"
-        @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
+        @click.prevent="emit('openSubmodule', state.subjectLinks.english, '羊驼英语')"
       >
         <span class="os1-dock-tile coral">
           <TabletIcons name="dock-english" :size="46" />

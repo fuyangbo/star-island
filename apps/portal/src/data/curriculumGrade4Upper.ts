@@ -16,7 +16,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'base',
     title: '大数读写与数位排雷',
     story:
-      '星岛天文台公布了 5 颗新发现小行星的编号。按照大数读法规则，分级之后再读最不容易出错，其中只有一部分编号在读出来时恰好只读一个「零」。',
+      '羊驼谷天文台公布了 5 颗新发现小行星的编号。按照大数读法规则，分级之后再读最不容易出错，其中只有一部分编号在读出来时恰好只读一个「零」。',
     question: '下面哪几个大数在规范读出时「只读一个零」？请全部勾选出来。',
     mode: 'multi-select',
     options: [
@@ -65,7 +65,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'variant',
     title: '四舍五入求「万」位近似数',
     story:
-      '星岛图书馆统计了全年借阅量：绘本馆共借出 384920 册，科普馆共借出 596400 册。馆长准备在年度海报上把它们都省略「万」位后面的尾数，改写成用「万」作单位的近似数。',
+      '羊驼谷图书馆统计了全年借阅量：绘本馆共借出 384920 册，科普馆共借出 596400 册。馆长准备在年度海报上把它们都省略「万」位后面的尾数，改写成用「万」作单位的近似数。',
     question: '请分别算出两个馆省略「万」位后面的尾数后，大约各是多少万？（只填「万」前面的数字）',
     mode: 'multi-step',
     fields: [
@@ -200,7 +200,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'base',
     title: '公顷与平方米快速换算',
     story:
-      '星岛生态园正在制作面积导览牌：湖心湿地占地 6 公顷，旁边的白鹭保护区占地 4500000 平方米。为了方便游客对比，需要把它们分别换算成对应的面积单位。',
+      '羊驼谷生态园正在制作面积导览牌：湖心湿地占地 6 公顷，旁边的白鹭保护区占地 4500000 平方米。为了方便游客对比，需要把它们分别换算成对应的面积单位。',
     question: '请完成下面两项土地面积的单位换算。',
     mode: 'multi-step',
     fields: [
@@ -274,7 +274,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'variant',
     title: '长方形果园占地多少公顷',
     story:
-      '星岛阳光农场新开辟了一块长方形苹果园，测得它的长是 500 米，宽是 240 米。农场登记册要求土地面积统一以「公顷」为单位填报。',
+      '羊驼谷阳光农场新开辟了一块长方形苹果园，测得它的长是 500 米，宽是 240 米。农场登记册要求土地面积统一以「公顷」为单位填报。',
     question: '这块长方形苹果园占地多少公顷？',
     mode: 'number-input',
     field: {
@@ -328,7 +328,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'challenge',
     title: '正方形牧场边长扩建增产',
     story:
-      '星岛原有一块边长是 200 米的正方形青草牧场。为了扩大放牧规模，农场主决定把它的边长各增加 100 米，扩建成一块更大的正方形牧场。',
+      '羊驼谷原有一块边长是 200 米的正方形青草牧场。为了扩大放牧规模，农场主决定把它的边长各增加 100 米，扩建成一块更大的正方形牧场。',
     question: '请先分别算出扩建前和扩建后的牧场面积（公顷），再算出牧场面积一共增加了多少公顷？',
     mode: 'multi-step',
     fields: [
@@ -483,7 +483,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'variant',
     title: '钟面 4 时与 3 时半的夹角',
     story:
-      '星岛钟楼的大钟把一整圈周角均匀分成了 12 个大格。观察钟面指针在「4 时整」和「3 时 30 分」两个时刻的位置，注意指针走动时的联动规律。',
+      '羊驼谷钟楼的大钟把一整圈周角均匀分成了 12 个大格。观察钟面指针在「4 时整」和「3 时 30 分」两个时刻的位置，注意指针走动时的联动规律。',
     question: '分别算出 4 时整和 3 时 30 分时，时针与分针形成的较小夹角各是多少度？',
     mode: 'multi-step',
     visual: {
@@ -627,7 +627,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'base',
     title: '积的变化规律妙算面积',
     story:
-      '星岛中央广场有一块面积为 360 平方米的长方形草坪，原来的宽是 9 米。现在要保持草坪的长不变，把宽增加到 27 米（注意是「增加到」，不是「增加了」）。',
+      '羊驼谷中央广场有一块面积为 360 平方米的长方形草坪，原来的宽是 9 米。现在要保持草坪的长不变，把宽增加到 27 米（注意是「增加到」，不是「增加了」）。',
     question: '不用先求长方形的长，请直接利用「积的变化规律」把下面的推理算式填完整。',
     mode: 'formula-fill',
     visual: {
@@ -703,7 +703,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'variant',
     title: '买三送一的实际单价与省钱',
     story:
-      '开学季书店推出促销，《星岛百科画册》原价每本 16 元。小宇准备一次带走 12 本送给科学社同学，下面有 4 种不同的单次优惠方案可供任选其一。',
+      '开学季书店推出促销，《羊驼谷百科画册》原价每本 16 元。小宇准备一次带走 12 本送给科学社同学，下面有 4 种不同的单次优惠方案可供任选其一。',
     question: '请选出买满 12 本最省钱的方案，并算出该方案下平均每本画册实际花多少元？',
     mode: 'strategy-pick',
     options: [
@@ -774,7 +774,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'challenge',
     title: '往返山路的速度与时间推理',
     story:
-      '周末爸爸开车带小宇去星岛天文台观星。上山时弯道多，汽车平均速度是 45 千米/时，一共开了 4 小时到达山顶；返程沿原路下山，只用了 3 小时就回到山脚。',
+      '周末爸爸开车带小宇去羊驼谷天文台观星。上山时弯道多，汽车平均速度是 45 千米/时，一共开了 4 小时到达山顶；返程沿原路下山，只用了 3 小时就回到山脚。',
     question: '汽车下山时的平均速度是多少千米/时？',
     mode: 'number-input',
     field: {
@@ -989,7 +989,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'base',
     title: '余数小于除数求最大被除数',
     story:
-      '星岛密码箱上刻着一道不完整的有余数除法算式，除数是 28，商是 15。开锁提示写着：只有当被除数取到「可能的最大值」时，密码锁才会打开。',
+      '羊驼谷密码箱上刻着一道不完整的有余数除法算式，除数是 28，商是 15。开锁提示写着：只有当被除数取到「可能的最大值」时，密码锁才会打开。',
     question: '请先确定最大的余数，再算出对应的最大被除数，把下面的除法算式补充完整。',
     mode: 'formula-fill',
     visual: {
@@ -1278,7 +1278,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'variant',
     title: '总量已知反推缺失项格数',
     story:
-      '星岛环保周结束了，四个环保小队一共回收了 240 个塑料瓶，但统计表里「珊瑚队」的数据被污渍遮住了。准备把这份数据画成条形统计图，规定每 1 格代表 10 个塑料瓶。',
+      '羊驼谷环保周结束了，四个环保小队一共回收了 240 个塑料瓶，但统计表里「珊瑚队」的数据被污渍遮住了。准备把这份数据画成条形统计图，规定每 1 格代表 10 个塑料瓶。',
     question: '请先推算出珊瑚队回收了多少个塑料瓶，再算出画条形统计图时珊瑚队应画几格？',
     mode: 'multi-step',
     visual: {
@@ -1507,7 +1507,7 @@ export const CURRICULUM_GRADE4_UPPER_LEVELS: CurriculumLevel[] = [
     tier: 'variant',
     title: '平底锅烙 5 张饼最短几分钟',
     story:
-      '星岛早餐摊的平底锅每次最多只能同时烙 2 张饼，每张饼的正、反两面都要烙，每烙一面需要 3 分钟。现在有客人一次点了 5 张饼。',
+      '羊驼谷早餐摊的平底锅每次最多只能同时烙 2 张饼，每张饼的正、反两面都要烙，每烙一面需要 3 分钟。现在有客人一次点了 5 张饼。',
     question: '请选出最省时的烙饼策略，并算出烙熟这 5 张饼最短需要多少分钟？',
     mode: 'strategy-pick',
     options: [

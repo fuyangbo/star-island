@@ -12,12 +12,10 @@ import {
 import { redirectToPortalLogin } from './api/client';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import { useUnifiedStars } from './composables/useUnifiedStars';
-import {
-  ACTIVE_CHILD_KEY,
-  CACHED_SESSION_KEY,
-  useAuth,
-} from './stores/auth';
+import { ACTIVE_CHILD_KEY, CACHED_SESSION_KEY, useAuth } from './stores/auth';
 import { showToast, toastState } from './utils/toast';
+
+const ALPACA_ICON_URL = '/icon.svg';
 
 const EYE_CARE_FALLBACK_KEYS = [
   'math-eyecare',
@@ -318,7 +316,17 @@ async function logout() {
   >
     <aside v-if="!loginPage && !isChildFocusMode" class="sidebar">
       <RouterLink to="/" class="brand">
-        数学成长岛<span>陪孩子，把每一步弄懂。</span>
+        <img
+          :src="ALPACA_ICON_URL"
+          alt=""
+          class="brand-alpaca-avatar"
+          width="44"
+          height="44"
+        />
+        <span class="brand-copy">
+          <strong>羊驼错题本</strong>
+          <span>陪孩子，把每一步弄懂。</span>
+        </span>
       </RouterLink>
       <nav aria-label="主要导航">
         <RouterLink v-for="link in links" :key="link.path" :to="link.path">
@@ -355,8 +363,26 @@ async function logout() {
             <span class="child-focus-title">今天的错题挑战</span>
           </template>
           <template v-else>
-            <RouterLink to="/" class="mobile-brand">数学成长岛</RouterLink>
-            <span class="pad-title">家长错题工作台</span>
+            <RouterLink to="/" class="mobile-brand">
+              <img
+                :src="ALPACA_ICON_URL"
+                alt=""
+                class="mobile-brand-avatar"
+                width="36"
+                height="36"
+              />
+              <span>羊驼错题本</span>
+            </RouterLink>
+            <span class="pad-title">
+              <img
+                :src="ALPACA_ICON_URL"
+                alt=""
+                class="pad-brand-avatar"
+                width="32"
+                height="32"
+              />
+              <span>羊驼错题本</span>
+            </span>
           </template>
         </div>
         <div class="topbar-right">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import type { PaperSummary } from '@math/shared';
 import { request } from '../api/client';
 import { listPapers } from '../api/papers';
@@ -11,6 +11,9 @@ const due = ref(0);
 const error = ref('');
 const loading = ref(true);
 const papers = ref<PaperSummary[]>([]);
+const pendingPapersCount = computed(
+  () => papers.value.filter((p) => p.pendingCount > 0).length,
+);
 
 async function loadPapers() {
   try {
@@ -41,8 +44,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="page-heading">
-    <div>
+  <section class="page-heading mp-hero-banner is-sky">
+    <div class="mp-hero-copy">
+      <span class="mp-hero-eyebrow">羊驼错题本 · 数学整卷精炼</span>
       <h1>每一题，都值得弄懂。</h1>
       <p>从一张试卷开始，陪孩子看见自己的进步。</p>
     </div>
@@ -52,7 +56,9 @@ onMounted(async () => {
     <strong>网络打了个盹</strong>
     <p>{{ error }}</p>
     <div class="actions">
-      <button type="button" class="primary-link" @click="loadPapers">重试</button>
+      <button type="button" class="primary-link" @click="loadPapers">
+        重试
+      </button>
       <a href="/?tab=math" class="star-home-btn">
         <span class="star-home-label">羊驼桌面</span>
       </a>
@@ -83,11 +89,25 @@ onMounted(async () => {
 
   <template v-else>
     <div class="home-columns">
-      <section class="today">
-        <h2>今日待办</h2>
-        <p>
-          待核对试卷 {{ papers.filter((p) => p.pendingCount > 0).length }} 份 ·
-          今日到期 {{ due }} 题
+      <section class="today mp-today-card">
+        <div class="mp-card-head">
+          <h2>今日待办</h2>
+          <span class="mp-status-pill is-mint">稳步巩固</span>
+        </div>
+        <div class="mp-stat-grid">
+          <div class="mp-stat-tile is-sky">
+            <span class="mp-stat-label">待核对试卷</span>
+            <strong class="mp-stat-value"
+              >{{ pendingPapersCount }}<small>份</small></strong
+            >
+          </div>
+          <div class="mp-stat-tile is-apricot">
+            <span class="mp-stat-label">今日到期错题</span>
+            <strong class="mp-stat-value">{{ due }}<small>题</small></strong>
+          </div>
+        </div>
+        <p class="mp-today-summary">
+          待核对试卷 {{ pendingPapersCount }} 份 · 今日到期 {{ due }} 题
         </p>
         <div class="actions">
           <RouterLink to="/reviews/today" class="secondary-link"
@@ -127,20 +147,34 @@ onMounted(async () => {
       </aside>
     </div>
     <section class="recent">
-      <h2>最近上传</h2>
+      <div class="mp-card-head">
+        <h2>最近上传</h2>
+        <span v-if="papers.length" class="mp-status-pill is-sky">
+          共 {{ papers.length }} 份试卷
+        </span>
+      </div>
       <p v-if="!papers.length" class="muted">
         还没有试卷，可以拍照或从相册选择图片。
       </p>
-      <ul class="paper-list">
-        <li v-for="p in papers" :key="p.id">
-          <RouterLink :to="`/papers/${p.id}/review`">
+      <ul class="paper-list mp-paper-cards">
+        <li v-for="p in papers" :key="p.id" class="mp-paper-card">
+          <RouterLink :to="`/papers/${p.id}/review`" class="mp-paper-main">
             <strong>{{ p.title }}</strong>
-            <span
-              >{{ p.pageCount }}页 · {{ p.pendingCount }}题待核对 ·
-              {{ p.confirmedWrongCount }}题确认错</span
-            >
+            <div class="mp-paper-pills">
+              <span class="mp-status-pill is-sky">{{ p.pageCount }}页</span>
+              <span
+                class="mp-status-pill"
+                :class="p.pendingCount > 0 ? 'is-apricot' : 'is-mint'"
+                >{{ p.pendingCount }}题待核对</span
+              >
+              <span class="mp-status-pill is-lavender"
+                >{{ p.confirmedWrongCount }}题确认错</span
+              >
+            </div>
           </RouterLink>
-          <RouterLink :to="`/papers/new?draft=${p.id}`"
+          <RouterLink
+            :to="`/papers/new?draft=${p.id}`"
+            class="secondary-link mp-paper-edit"
             >继续上传 / 编辑</RouterLink
           >
         </li>

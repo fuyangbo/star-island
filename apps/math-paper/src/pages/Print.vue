@@ -1,87 +1,38 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
-import { apiUrl, request } from '../api/client';
+import { onMounted, watch } from 'vue';
+import { apiUrl } from '../api/client';
 import SkeletonBlock from '../components/SkeletonBlock.vue';
-import { useAuth } from '../stores/auth';
+import { usePrintWorksheet } from '../composables/usePrintWorksheet';
 import { formatShanghaiDateTime } from '../utils/date';
-import { showToast } from '../utils/toast';
+import { PRINT_SPACING_OPTIONS } from '../utils/printSpacing';
 
-type Item = {
-  id: string;
-  questionId: string;
-  paperId: string;
-  questionNo: string;
-  stemText: string | null;
-  printableStatus: string;
-};
-type Job = { id: string; title: string; status: string; createdAt: string };
-
-const auth = useAuth();
-const items = ref<Item[]>([]);
-const jobs = ref<Job[]>([]);
-const selected = ref<string[]>([]);
-const title = ref('数学复习练习');
-const busy = ref(false);
-const loading = ref(true);
-const error = ref('');
-const message = ref('');
-const page = ref(1);
-const total = ref(0);
 let initialized = false;
-let key = crypto.randomUUID();
-
-const ready = computed(() =>
-  items.value.filter((i) => i.printableStatus === 'ready'),
-);
-
-function ensureSelectedChild(): string {
-  const valid = auth.children.some((c) => c.id === auth.selectedId);
-  if (!valid && auth.children.length > 0) {
-    auth.selectedId = auth.children[0]!.id;
-  }
-  return auth.selectedId;
-}
-
-function changed() {
-  key = crypto.randomUUID();
-}
-
-async function load() {
-  const childId = ensureSelectedChild();
-  if (!childId) {
-    items.value = [];
-    jobs.value = [];
-    total.value = 0;
-    return;
-  }
-  error.value = '';
-  try {
-    const encodedChild = encodeURIComponent(childId);
-    const [mistakeRes, jobsRes] = await Promise.all([
-      request<{ items: Item[]; total: number }>(
-        `/math/mistakes?childId=${encodedChild}&page=${page.value}`,
-      ),
-      request<{ items: Job[] }>(`/math/print-jobs?childId=${encodedChild}`),
-    ]);
-    items.value = mistakeRes.items;
-    total.value = mistakeRes.total;
-    jobs.value = jobsRes.items;
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '加载打印记录失败';
-  }
-}
+const {
+  auth,
+  items,
+  jobs,
+  selected,
+  title,
+  spacing,
+  busy,
+  loading,
+  error,
+  message,
+  page,
+  total,
+  ready,
+  changed,
+  selectSpacing,
+  load,
+  init,
+  generate,
+} = usePrintWorksheet();
 
 onMounted(async () => {
-  loading.value = true;
   try {
-    await auth.loadChildren();
-    ensureSelectedChild();
-    await load();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '加载孩子档案失败';
+    await init();
   } finally {
     initialized = true;
-    loading.value = false;
   }
 });
 
@@ -95,48 +46,24 @@ watch(
     void load();
   },
 );
-
-async function generate() {
-  const childId = ensureSelectedChild();
-  if (!childId || busy.value) return;
-  busy.value = true;
-  error.value = '';
-  message.value = '';
-  try {
-    const job = await request<{ id: string; status: string }>(
-      '/math/print-jobs',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          childId,
-          requestKey: key,
-          title: title.value,
-          questionIds: selected.value,
-        }),
-      },
-    );
-    if (job.status === 'failed') {
-      key = crypto.randomUUID();
-      throw new Error('上次生成失败，请再次点击生成重试');
-    }
-    message.value = '练习卷和家长答案已分别生成';
-    showToast(message.value, 'success');
-    key = crypto.randomUUID();
-    await load();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '打印生成失败';
-    showToast(error.value, 'error');
-  } finally {
-    busy.value = false;
-  }
-}
 </script>
 
 <template>
-  <section class="page-heading">
-    <div>
+  <section class="page-heading mp-hero-banner is-mint">
+    <div class="mp-hero-copy">
+      <span class="mp-hero-eyebrow">羊驼错题本 · A4 重练工坊</span>
       <h1>A4 打印</h1>
-      <p>清洁题面经家长确认后，生成独立的孩子练习卷和家长答案页。</p>
+      <p>
+        清洁题面经家长确认后，生成独立的孩子练习卷和家长答案页，支持大留白打草稿。
+      </p>
+    </div>
+    <div class="mp-hero-meta" aria-live="polite">
+      <span class="mp-status-pill is-sky"
+        >本页可打印 {{ ready.length }} 题</span
+      >
+      <span class="mp-status-pill is-mint"
+        >已选 {{ selected.length }} / 10 题</span
+      >
     </div>
   </section>
 
@@ -160,7 +87,10 @@ async function generate() {
     label="正在加载可打印错题与打印记录…"
   />
 
-  <section v-else-if="!auth.children.length" class="star-empty-state review-state-box">
+  <section
+    v-else-if="!auth.children.length"
+    class="star-empty-state review-state-box"
+  >
     <svg
       class="state-illustration"
       viewBox="0 0 64 64"
@@ -176,11 +106,13 @@ async function generate() {
     </svg>
     <h2>还没有孩子档案</h2>
     <p>先在设置中创建一个孩子档案，确认错题和清洁题面后即可生成 A4 练习卷。</p>
-    <RouterLink to="/settings" class="primary-link">前往建立孩子档案</RouterLink>
+    <RouterLink to="/settings" class="primary-link"
+      >前往建立孩子档案</RouterLink
+    >
   </section>
 
   <div v-else class="work-columns">
-    <section class="editor-panel">
+    <section class="editor-panel mp-print-config-card">
       <label for="print-child">孩子</label>
       <select
         id="print-child"
@@ -198,13 +130,45 @@ async function generate() {
       </select>
 
       <label for="print-title">练习卷标题</label>
-      <input
-        id="print-title"
-        v-model="title"
-        maxlength="60"
-        @input="changed"
-      />
-      <p>
+      <input id="print-title" v-model="title" maxlength="60" @input="changed" />
+
+      <fieldset class="print-spacing-section">
+        <legend class="print-spacing-legend">排版留白模式</legend>
+        <div
+          class="print-spacing-grid"
+          role="radiogroup"
+          aria-label="排版留白模式"
+        >
+          <button
+            v-for="option in PRINT_SPACING_OPTIONS"
+            :key="option.value"
+            type="button"
+            role="radio"
+            class="print-spacing-card"
+            :class="{ 'is-selected': spacing === option.value }"
+            :aria-checked="spacing === option.value"
+            @click="selectSpacing(option.value)"
+          >
+            <span class="print-spacing-card-head">
+              <strong>
+                {{ option.label
+                }}<template v-if="option.badge"
+                  >（{{ option.badge }}）</template
+                >
+              </strong>
+              <span
+                v-if="option.badge"
+                class="print-spacing-badge"
+                aria-hidden="true"
+                >{{ option.badge }}</span
+              >
+            </span>
+            <span class="print-spacing-desc">{{ option.description }}</span>
+          </button>
+        </div>
+      </fieldset>
+
+      <p class="mp-selection-summary">
         本页 {{ ready.length }} 道题可打印，已选
         {{ selected.length }} 道（最多10道，建议3–8道）。
       </p>
@@ -268,24 +232,42 @@ async function generate() {
       </p>
     </section>
 
-    <section class="editor-panel">
+    <section class="editor-panel mp-print-history-card">
       <h2>打印记录与预览</h2>
       <p>请分别打开两个文件，先确认孩子卷中没有旧答案，再打印。</p>
-      <p v-if="!jobs.length" class="muted">
-        当前孩子还没有生成过 A4 练习卷。
-      </p>
-      <ul class="question-list">
-        <li v-for="job in jobs" :key="job.id">
-          <h3>{{ job.title }}</h3>
+      <p v-if="!jobs.length" class="muted">当前孩子还没有生成过 A4 练习卷。</p>
+      <ul class="question-list mp-job-list">
+        <li v-for="job in jobs" :key="job.id" class="mp-job-card">
+          <div class="mp-job-card-head">
+            <h3>{{ job.title }}</h3>
+            <span
+              class="mp-status-pill"
+              :class="{
+                'is-mint': job.status === 'ready',
+                'is-warn': job.status === 'failed',
+                'is-sky': job.status !== 'ready' && job.status !== 'failed',
+              }"
+            >
+              {{
+                job.status === 'ready'
+                  ? '可下载'
+                  : job.status === 'failed'
+                    ? '生成失败'
+                    : '生成中'
+              }}
+            </span>
+          </div>
           <p class="small">{{ formatShanghaiDateTime(job.createdAt) }}</p>
           <div v-if="job.status === 'ready'" class="actions">
             <a
+              class="mp-pdf-link is-worksheet"
               :href="apiUrl(`/math/print-jobs/${job.id}/worksheet`)"
               target="_blank"
               rel="noopener"
               >孩子练习卷 PDF</a
             >
             <a
+              class="mp-pdf-link is-answers"
               :href="apiUrl(`/math/print-jobs/${job.id}/answers`)"
               target="_blank"
               rel="noopener"

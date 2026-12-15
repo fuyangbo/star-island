@@ -8,22 +8,29 @@ export interface MathErrorReasonCount {
   count: number;
 }
 
+export interface EnglishConnectedSummary {
+  status: 'connected';
+  role: 'parent';
+  childName: string;
+  weekTasks: number;
+  weekQuizzes: number;
+  dueReviews: number;
+  masteredLessons: number;
+  totalLessons: number;
+  mastered4A: number;
+  total4A: number;
+  mastered4B: number;
+  total4B: number;
+  readerCompletedCount: number;
+  readerTotalCount: number;
+  activityDates: string[];
+}
+
 export type EnglishLiveSummary =
   | { status: 'loading' }
   | { status: 'guest' }
   | { status: 'offline' }
-  | {
-      status: 'connected';
-      role: 'parent';
-      childName: string;
-      weekTasks: number;
-      weekQuizzes: number;
-      dueReviews: number;
-      masteredLessons: number;
-      readerCompletedCount: number;
-      readerTotalCount: number;
-      activityDates: string[];
-    };
+  | EnglishConnectedSummary;
 
 export type MathLiveSummary =
   | { status: 'loading' }
@@ -163,6 +170,25 @@ async function fetchJsonWithTimeout(
   }
 }
 
+interface OverviewLessonRow {
+  id?: string;
+  unit?: number;
+  term?: string;
+  status?: string;
+}
+
+function resolveOverviewLessonTerm(lesson: OverviewLessonRow): '4A' | '4B' {
+  if (lesson.term === '4B') return '4B';
+  if (lesson.term === '4A') return '4A';
+  if (typeof lesson.id === 'string') {
+    const lower = lesson.id.toLowerCase();
+    if (lower.startsWith('4b-')) return '4B';
+    if (lower.startsWith('4a-')) return '4A';
+  }
+  if (typeof lesson.unit === 'number' && lesson.unit >= 5) return '4B';
+  return '4A';
+}
+
 export async function fetchEnglishSummary(
   childId: string | null,
   childName: string,
@@ -180,6 +206,11 @@ export async function fetchEnglishSummary(
       weekQuizzes: 0,
       dueReviews: 0,
       masteredLessons: 0,
+      totalLessons: 32,
+      mastered4A: 0,
+      total4A: 16,
+      mastered4B: 0,
+      total4B: 16,
       readerCompletedCount: 0,
       readerTotalCount: 12,
       activityDates: []
@@ -204,11 +235,30 @@ export async function fetchEnglishSummary(
       readerTotalCount?: number;
       activityDates?: unknown;
       week?: { tasks?: number; quizzes?: number };
-      lessons?: { status?: string }[];
+      lessons?: OverviewLessonRow[];
     };
-    const masteredLessons = Array.isArray(ov.lessons)
-      ? ov.lessons.filter((l) => l.status === '测验达标').length
-      : 0;
+    const lessons = Array.isArray(ov.lessons) ? ov.lessons : [];
+    const totalLessons = lessons.length || 32;
+    let mastered4A = 0;
+    let total4A = 0;
+    let mastered4B = 0;
+    let total4B = 0;
+    for (const lesson of lessons) {
+      const term = resolveOverviewLessonTerm(lesson);
+      const mastered = lesson.status === '测验达标';
+      if (term === '4B') {
+        total4B += 1;
+        if (mastered) mastered4B += 1;
+      } else {
+        total4A += 1;
+        if (mastered) mastered4A += 1;
+      }
+    }
+    if (lessons.length === 0) {
+      total4A = 16;
+      total4B = 16;
+    }
+    const masteredLessons = mastered4A + mastered4B;
     const activityDates = Array.isArray(ov.activityDates)
       ? ov.activityDates.filter((d): d is string => typeof d === 'string')
       : [];
@@ -221,6 +271,11 @@ export async function fetchEnglishSummary(
       weekQuizzes: ov.week?.quizzes ?? 0,
       dueReviews: ov.due ?? 0,
       masteredLessons,
+      totalLessons,
+      mastered4A,
+      total4A,
+      mastered4B,
+      total4B,
       readerCompletedCount:
         typeof ov.readerCompletedCount === 'number' ? ov.readerCompletedCount : 0,
       readerTotalCount:

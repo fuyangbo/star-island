@@ -9,6 +9,10 @@ import {
   type ChineseStory,
   type SentenceCategory
 } from '../data/chineseReading';
+import {
+  getDictationWordsForStory,
+  type ChineseDictationWord
+} from '../data/chineseDictationWords';
 import { GRADE_META } from '../data/levelsCatalog';
 import {
   buildRubySegments,
@@ -26,6 +30,12 @@ import {
   type ReciteSegment
 } from '../engine/chineseProgress';
 import type { ChineseReadingState, GradeLevel } from '../types/game';
+import {
+  deleteLessonRecording,
+  listLessonRecordingMeta,
+  loadLessonRecording,
+  saveLessonRecording
+} from '../utils/chineseRecorderDb';
 import { createChineseSpeaker } from '../utils/chineseSpeech';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { MAX_SENTENCE_IMITATION_LENGTH } from '../store/progressStore';
@@ -50,6 +60,7 @@ import {
 import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
+  activeChildId?: string;
   childName: string;
   grade: GradeLevel;
   chineseState: ChineseReadingState;
@@ -63,6 +74,7 @@ const emit = defineEmits<{
   saveSentenceImitation: [payload: { title: string; text: string }];
   removeSentenceImitation: [title: string];
   recordReciteBlank: [payload: { storyId: string; blankIndex: number; totalBlanks: number; mastered: boolean }];
+  toggleDictationWrongWord: [payload: { storyId: string; word: string; isWrong: boolean }];
   consumedAutoOpen: [];
 }>();
 
@@ -116,7 +128,7 @@ const isSpeaking = ref(false);
 const speechSlow = ref(false);
 const speakingParagraphIndex = ref<number | null>(null);
 
-// 纯本机跟读录音与回放状态（绝不上传服务器）
+// 纯本机跟读/背诵录音与 IndexedDB 本地留存状态（绝不上传服务器）
 const MAX_RECORD_SECONDS = 60;
 const canRecordAudio = computed(
   () =>
@@ -125,21 +137,76 @@ const canRecordAudio = computed(
     Boolean(navigator.mediaDevices?.getUserMedia) &&
     typeof MediaRecorder !== 'undefined'
 );
+const childRecorderScope = computed(() => {
+  const activeId = (props.activeChildId ?? '').trim();
+  if (activeId) return activeId;
+  const cleanedName = props.childName.trim();
+  return cleanedName || 'local';
+});
 const isRecording = ref(false);
 const isRequestingMic = ref(false);
 const recordSeconds = ref(0);
 const recordedAudioUrl = ref<string | null>(null);
 const recordedDurationSec = ref(0);
+const recordedUpdatedAt = ref<number | null>(null);
 const isPlayingRecording = ref(false);
 const recordNotice = ref('');
 const recordNoticeTone = ref<'info' | 'warn'>('info');
+const confirmDeleteRecording = ref(false);
+const savedRecordingStoryIds = ref<Set<string>>(new Set());
 const recordedAudioEl = ref<HTMLAudioElement | null>(null);
 
 let mediaRecorder: MediaRecorder | null = null;
 let mediaStream: MediaStream | null = null;
 let recordedChunks: Blob[] = [];
 let recordTimer: number | null = null;
+let deleteConfirmTimer: number | null = null;
 let recordSessionToken = 0;
+let loadRecordingSeq = 0;
+let isUnmounted = false;
+
+// 本课重点词语语音听写状态
+const dictationPanelOpen = ref(false);
+const dictationWrongOnly = ref(false);
+const dictationQueue = ref<ChineseDictationWord[]>([]);
+const dictationIndex = ref(0);
+const dictationRevealed = ref(false);
+const dictationSlow = ref(false);
+const dictationShowHint = ref(true);
+const dictationSpeaking = ref(false);
+const dictationFinished = ref(false);
+const dictationResults = ref<
+  Array<{ word: string; pinyin: string; mastered: boolean }>
+>([]);
+
+const storyAllDictationWords = computed(() =>
+  getDictationWordsForStory(activeStory.value)
+);
+const storyDictationWrongWords = computed(
+  () => props.chineseState.dictationWrongWords?.[activeStory.value.id] ?? []
+);
+const storyDictationWrongEntries = computed<ChineseDictationWord[]>(() => {
+  const wrongList = storyDictationWrongWords.value;
+  if (wrongList.length === 0) return [];
+  const lookup = new Map(storyAllDictationWords.value.map((item) => [item.word, item]));
+  return wrongList.map(
+    (word) =>
+      lookup.get(word) ?? {
+        word,
+        pinyin: '',
+        hint: '本课易错词，请专注回想字形与偏旁部首'
+      }
+  );
+});
+const currentDictationWord = computed<ChineseDictationWord | null>(
+  () => dictationQueue.value[dictationIndex.value] ?? null
+);
+const dictationMasteredCount = computed(
+  () => dictationResults.value.filter((r) => r.mastered).length
+);
+const dictationMarkedWrongList = computed(() =>
+  dictationResults.value.filter((r) => !r.mastered)
+);
 
 const supportsStoryRecite = computed(
   () => activeStory.value.genre === '古诗' || activeStory.value.genre === '小古文'
@@ -395,7 +462,171 @@ function phaseStatusLabel(status: 'complete' | 'active' | 'upcoming'): string {
 function stopStorySpeech() {
   speaker.stop();
   isSpeaking.value = false;
+  dictationSpeaking.value = false;
   speakingParagraphIndex.value = null;
+}
+
+function updateStoryDictationWrongWord(
+  storyId: string,
+  word: string,
+  isWrong: boolean
+) {
+  emit('toggleDictationWrongWord', { storyId, word, isWrong });
+}
+
+function resetDictationState(closePanel = true) {
+  dictationSpeaking.value = false;
+  dictationRevealed.value = false;
+  dictationFinished.value = false;
+  dictationIndex.value = 0;
+  dictationResults.value = [];
+  if (closePanel) {
+    dictationPanelOpen.value = false;
+    dictationWrongOnly.value = false;
+    dictationQueue.value = [];
+  }
+}
+
+function startDictationSession(wrongOnly = false) {
+  stopStorySpeech();
+  const source = wrongOnly
+    ? storyDictationWrongEntries.value
+    : storyAllDictationWords.value;
+  if (source.length === 0) return;
+  dictationWrongOnly.value = wrongOnly;
+  dictationQueue.value = source.map((item) => ({ ...item }));
+  dictationIndex.value = 0;
+  dictationRevealed.value = false;
+  dictationFinished.value = false;
+  dictationResults.value = [];
+  dictationPanelOpen.value = true;
+}
+
+function toggleDictationPanel() {
+  playTapSound();
+  if (dictationPanelOpen.value) {
+    stopStorySpeech();
+    resetDictationState(true);
+    return;
+  }
+  startDictationSession(false);
+}
+
+function speakCurrentDictationWord(includeHint = false) {
+  const item = currentDictationWord.value;
+  if (!item || !speechSupported.value) return;
+  if (isRecording.value) {
+    stopFollowRecording();
+  }
+  if (recordedAudioEl.value && !recordedAudioEl.value.paused) {
+    recordedAudioEl.value.pause();
+  }
+  playTapSound();
+  const segments = includeHint ? [item.word, item.hint] : [item.word];
+  const started = speaker.speakParagraphs(segments, {
+    rate: dictationSlow.value ? 0.8 : 0.96,
+    onEnd: () => {
+      dictationSpeaking.value = false;
+    },
+    onError: () => {
+      dictationSpeaking.value = false;
+    }
+  });
+  dictationSpeaking.value = started;
+  isSpeaking.value = false;
+  speakingParagraphIndex.value = null;
+}
+
+function revealDictationWord() {
+  playTapSound();
+  dictationRevealed.value = true;
+}
+
+function gradeDictationWord(mastered: boolean) {
+  const item = currentDictationWord.value;
+  if (!item) return;
+  stopStorySpeech();
+  const storyId = activeStory.value.id;
+  updateStoryDictationWrongWord(storyId, item.word, !mastered);
+  dictationResults.value = [
+    ...dictationResults.value,
+    { word: item.word, pinyin: item.pinyin, mastered }
+  ];
+
+  const isLast = dictationIndex.value + 1 >= dictationQueue.value.length;
+  if (isLast) {
+    dictationFinished.value = true;
+    dictationRevealed.value = false;
+    playCelebrationSound();
+  } else {
+    dictationIndex.value += 1;
+    dictationRevealed.value = false;
+    if (mastered) {
+      playMagicSound();
+    } else {
+      playSoftNudgeSound();
+    }
+  }
+}
+
+function formatRecordingSavedAt(timestamp: number): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const isToday =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (isToday) {
+    return `今天 ${hh}:${mm}`;
+  }
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${month}/${day} ${hh}:${mm}`;
+}
+
+function clearDeleteConfirmTimer() {
+  if (deleteConfirmTimer !== null) {
+    window.clearTimeout(deleteConfirmTimer);
+    deleteConfirmTimer = null;
+  }
+}
+
+function cancelDeleteRecordingConfirm() {
+  clearDeleteConfirmTimer();
+  confirmDeleteRecording.value = false;
+}
+
+async function refreshSavedRecordingMeta() {
+  const scope = childRecorderScope.value;
+  const list = await listLessonRecordingMeta(scope);
+  if (scope !== childRecorderScope.value) return;
+  savedRecordingStoryIds.value = new Set(list.map((item) => item.storyId));
+}
+
+async function hydrateStoryRecording(storyId: string) {
+  const seq = ++loadRecordingSeq;
+  const scope = childRecorderScope.value;
+  const saved = await loadLessonRecording(scope, storyId);
+  if (
+    isUnmounted ||
+    !lessonDialogRef.value?.open ||
+    seq !== loadRecordingSeq ||
+    scope !== childRecorderScope.value ||
+    storyId !== activeStory.value.id ||
+    isRecording.value ||
+    isRequestingMic.value
+  ) {
+    return;
+  }
+  if (!saved) return;
+  revokeRecordedAudio();
+  recordedAudioUrl.value = URL.createObjectURL(saved.blob);
+  recordedDurationSec.value = saved.durationSec;
+  recordedUpdatedAt.value = saved.updatedAt;
+  cancelDeleteRecordingConfirm();
 }
 
 function toggleStorySpeech() {
@@ -464,6 +695,8 @@ function revokeRecordedAudio() {
     recordedAudioUrl.value = null;
   }
   recordedDurationSec.value = 0;
+  recordedUpdatedAt.value = null;
+  cancelDeleteRecordingConfirm();
 }
 
 function cleanupFollowRecorder(clearPlayback = true) {
@@ -490,6 +723,7 @@ function cleanupFollowRecorder(clearPlayback = true) {
   isRequestingMic.value = false;
   recordSeconds.value = 0;
   if (clearPlayback) {
+    loadRecordingSeq += 1;
     revokeRecordedAudio();
     recordNotice.value = '';
   }
@@ -582,13 +816,35 @@ async function startFollowRecording() {
         return;
       }
 
+      const targetStoryId = activeStory.value.id;
+      const targetScope = childRecorderScope.value;
+      const durationSec = Math.max(1, recordSeconds.value);
       revokeRecordedAudio();
       recordedAudioUrl.value = URL.createObjectURL(blob);
-      recordedDurationSec.value = Math.max(1, recordSeconds.value);
+      recordedDurationSec.value = durationSec;
+      const savedNow = Date.now();
+      recordedUpdatedAt.value = savedNow;
       if (!recordNotice.value) {
         recordNoticeTone.value = 'info';
-        recordNotice.value = '录好啦！点「听我的朗读」听听自己的声音吧（仅本机回放，不上传）';
+        recordNotice.value =
+          '已自动保存在本机（绝不上传），点「听我的朗读」回听，下次打开本课仍在～';
       }
+      void saveLessonRecording(
+        targetScope,
+        targetStoryId,
+        blob,
+        durationSec,
+        blobType,
+        savedNow
+      ).then((saved) => {
+        if (
+          targetScope === childRecorderScope.value &&
+          targetStoryId === activeStory.value.id
+        ) {
+          recordedUpdatedAt.value = saved.updatedAt;
+        }
+        void refreshSavedRecordingMeta();
+      });
     };
 
     recorder.start(250);
@@ -655,10 +911,26 @@ function toggleRecordedPlayback() {
   }
 }
 
-function discardFollowRecording() {
+function requestDeleteFollowRecording() {
   playTapSound();
+  if (!confirmDeleteRecording.value) {
+    confirmDeleteRecording.value = true;
+    clearDeleteConfirmTimer();
+    deleteConfirmTimer = window.setTimeout(() => {
+      confirmDeleteRecording.value = false;
+      deleteConfirmTimer = null;
+    }, 4500);
+    return;
+  }
+  cancelDeleteRecordingConfirm();
+  const targetStoryId = activeStory.value.id;
+  const targetScope = childRecorderScope.value;
   revokeRecordedAudio();
-  recordNotice.value = '';
+  recordNoticeTone.value = 'info';
+  recordNotice.value = '已删除本课背诵录音，随时可以重新录制。';
+  void deleteLessonRecording(targetScope, targetStoryId).then(() => {
+    void refreshSavedRecordingMeta();
+  });
 }
 
 function toggleSpeechSlow() {
@@ -827,6 +1099,7 @@ function hideAllSentenceBlanks() {
 function loadStoryIntoModal(story: ChineseStory) {
   stopStorySpeech();
   cleanupFollowRecorder(true);
+  resetDictationState(true);
   activeStory.value = story;
   noteDraft.value = props.chineseState.storyNotes[story.id] ?? '';
   selectedCheckIndex.value = null;
@@ -835,6 +1108,7 @@ function loadStoryIntoModal(story: ChineseStory) {
   showStamp.value = false;
   showRuby.value = false;
   resetStoryReciteState();
+  void hydrateStoryRecording(story.id);
   if (lessonBodyRef.value) {
     lessonBodyRef.value.scrollTop = 0;
   }
@@ -858,12 +1132,14 @@ function selectStoryInDialog(story: ChineseStory) {
 function onLessonDialogClose() {
   stopStorySpeech();
   cleanupFollowRecorder(true);
+  resetDictationState(true);
   resetStoryReciteState();
 }
 
 function closeStoryLesson() {
   stopStorySpeech();
   cleanupFollowRecorder(true);
+  resetDictationState(true);
   resetStoryReciteState();
   const el = lessonDialogRef.value;
   if (el && el.open) {
@@ -1018,6 +1294,14 @@ watch(
   }
 );
 
+watch(childRecorderScope, () => {
+  cleanupFollowRecorder(true);
+  void refreshSavedRecordingMeta();
+  if (lessonDialogRef.value?.open) {
+    void hydrateStoryRecording(activeStory.value.id);
+  }
+});
+
 function onRecorderPageHide() {
   cleanupFollowRecorder(false);
 }
@@ -1034,11 +1318,14 @@ onMounted(() => {
       dialogCleanups.push(attachDialogLightDismissFallback(dialogEl));
     }
   }
+  void refreshSavedRecordingMeta();
   consumeAutoOpen(props.autoOpenStoryId);
 });
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
   window.removeEventListener('pagehide', onRecorderPageHide);
+  clearDeleteConfirmTimer();
   stopStorySpeech();
   cleanupFollowRecorder(true);
   speaker.dispose();
@@ -1051,11 +1338,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="os1-white-stage" aria-label="语文成长岛桌面面板">
+  <section class="os1-white-stage" aria-label="羊驼语文桌面面板">
     <!-- 顶部栏：与数学、英语保持统一学习机桌面风格 -->
     <div class="os1-white-head">
       <div>
-        <h2>📖 语文成长岛 · 每日精读与作文金句</h2>
+        <h2>📖 羊驼语文 · 每日精读与作文金句</h2>
         <p>
           {{ recommendedStory.weekLabel }} · {{ GRADE_META[grade].label }} · {{ CHINESE_GRADE_META[grade].focus }}
         </p>
@@ -1192,7 +1479,10 @@ onBeforeUnmount(() => {
             >
               <span class="cn-reader-toc-row">
                 <span class="cn-chip-genre">{{ story.genre }}</span>
-                <span v-if="isStoryCompleted(story.id)" class="cn-chip-done" aria-label="已打卡">✓</span>
+                <span class="cn-reader-toc-icons">
+                  <span v-if="savedRecordingStoryIds.has(story.id)" class="cn-chip-rec" title="已保存背诵录音" aria-label="已保存背诵录音">🎙</span>
+                  <span v-if="isStoryCompleted(story.id)" class="cn-chip-done" aria-label="已打卡">✓</span>
+                </span>
               </span>
               <span class="cn-reader-toc-title">{{ story.title }}</span>
               <span v-if="getStoryReciteSummary(story.id)" class="cn-reader-toc-sub">
@@ -1260,6 +1550,21 @@ onBeforeUnmount(() => {
               >
                 <span aria-hidden="true">{{ storyReciteMode ? '👁️' : '🙈' }}</span>
                 <span>背诵</span>
+              </button>
+
+              <button
+                v-if="storyAllDictationWords.length > 0"
+                type="button"
+                class="cn-recite-toggle cn-dictation-toggle-btn"
+                :class="{ active: dictationPanelOpen }"
+                :aria-pressed="dictationPanelOpen"
+                @click="toggleDictationPanel"
+              >
+                <span aria-hidden="true">✍️</span>
+                <span>词语听写</span>
+                <span v-if="storyDictationWrongWords.length > 0" class="cn-dictation-wrong-dot">
+                  {{ storyDictationWrongWords.length }}
+                </span>
               </button>
 
               <button
@@ -1334,36 +1639,60 @@ onBeforeUnmount(() => {
               </div>
 
               <div v-else-if="recordedAudioUrl" class="cn-record-playback">
-                <button
-                  type="button"
-                  class="cn-recite-toggle cn-record-play-btn"
-                  :class="{ active: isPlayingRecording }"
-                  :aria-pressed="isPlayingRecording"
-                  @click="toggleRecordedPlayback"
-                >
-                  <span aria-hidden="true">{{ isPlayingRecording ? '⏸' : '▶' }}</span>
-                  <span>{{ isPlayingRecording ? '暂停回放' : '听我的朗读' }}</span>
-                </button>
-                <audio
-                  ref="recordedAudioEl"
-                  class="cn-record-audio"
-                  controls
-                  :src="recordedAudioUrl"
-                  @play="isPlayingRecording = true"
-                  @pause="isPlayingRecording = false"
-                  @ended="isPlayingRecording = false"
-                ></audio>
-                <button
-                  type="button"
-                  class="cn-recite-action cn-record-reset-btn"
-                  @click="discardFollowRecording"
-                >
-                  <span aria-hidden="true">🗑</span>
-                  <span>重录</span>
-                </button>
-                <span class="cn-record-privacy">
-                  🔒 仅本机回放，不上传<template v-if="recordedDurationSec > 0"> · {{ recordedDurationSec }} 秒</template>
+                <span v-if="recordedUpdatedAt" class="cn-record-saved-meta">
+                  🎙 已保存背诵录音 · {{ formatRecordingSavedAt(recordedUpdatedAt) }}
+                  <template v-if="recordedDurationSec > 0"> · {{ recordedDurationSec }} 秒</template>
                 </span>
+                <div class="cn-record-playback-controls">
+                  <button
+                    type="button"
+                    class="cn-recite-toggle cn-record-play-btn"
+                    :class="{ active: isPlayingRecording }"
+                    :aria-pressed="isPlayingRecording"
+                    @click="toggleRecordedPlayback"
+                  >
+                    <span aria-hidden="true">{{ isPlayingRecording ? '⏸' : '▶' }}</span>
+                    <span>{{ isPlayingRecording ? '暂停回放' : '听我的朗读' }}</span>
+                  </button>
+                  <audio
+                    ref="recordedAudioEl"
+                    class="cn-record-audio"
+                    controls
+                    :src="recordedAudioUrl"
+                    @play="isPlayingRecording = true"
+                    @pause="isPlayingRecording = false"
+                    @ended="isPlayingRecording = false"
+                  ></audio>
+                  <button
+                    type="button"
+                    class="cn-recite-action cn-record-reset-btn"
+                    :disabled="isRequestingMic"
+                    @click="startFollowRecording"
+                  >
+                    <span aria-hidden="true">🎙</span>
+                    <span>重录覆盖</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="cn-recite-action cn-record-delete-btn"
+                    :class="{ 'is-confirming': confirmDeleteRecording }"
+                    @click="requestDeleteFollowRecording"
+                  >
+                    <span aria-hidden="true">{{ confirmDeleteRecording ? '⚠️' : '🗑' }}</span>
+                    <span>{{ confirmDeleteRecording ? '确认删除？' : '删除录音' }}</span>
+                  </button>
+                  <button
+                    v-if="confirmDeleteRecording"
+                    type="button"
+                    class="cn-recite-action"
+                    @click="cancelDeleteRecordingConfirm"
+                  >
+                    取消
+                  </button>
+                  <span class="cn-record-privacy">
+                    🔒 仅本机留存，不上传
+                  </span>
+                </div>
               </div>
 
               <p
@@ -1395,6 +1724,200 @@ onBeforeUnmount(() => {
                     <span v-if="isStoryCompleted(story.id)" class="cn-chip-done" aria-label="已打卡">✓</span>
                   </button>
                 </div>
+
+                <!-- 词语语音听写面板（与正文顺滑切换，兼容桌面全屏书页与手机抽屉） -->
+                <section
+                  v-if="dictationPanelOpen"
+                  class="cn-dictation-panel"
+                  aria-label="本课重点词语语音听写"
+                >
+                  <div class="cn-dictation-head">
+                    <div>
+                      <span class="cn-q-badge">
+                        {{ dictationWrongOnly ? '🔁 易错词专项听写' : '✍️ 本课词语语音听写' }}
+                      </span>
+                      <h2 class="cn-dictation-title">
+                        《{{ activeStory.title }}》重点字词听写
+                      </h2>
+                    </div>
+                    <div class="cn-dictation-head-right">
+                      <span v-if="!dictationFinished && dictationQueue.length > 0" class="cn-dictation-progress">
+                        第 {{ dictationIndex + 1 }} / {{ dictationQueue.length }} 词
+                      </span>
+                      <button
+                        type="button"
+                        class="cn-recite-action"
+                        @click="toggleDictationPanel"
+                      >
+                        📖 返回正文
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- 听写模式切换与慢速/提示控制条 -->
+                  <div class="cn-dictation-controls">
+                    <button
+                      type="button"
+                      class="cn-recite-action"
+                      :class="{ active: dictationSlow }"
+                      :aria-pressed="dictationSlow"
+                      @click="playTapSound(); dictationSlow = !dictationSlow"
+                    >
+                      <span aria-hidden="true">🐢</span>
+                      <span>0.8x 慢速</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="cn-recite-action"
+                      :class="{ active: dictationShowHint }"
+                      :aria-pressed="dictationShowHint"
+                      @click="playTapSound(); dictationShowHint = !dictationShowHint"
+                    >
+                      <span aria-hidden="true">💡</span>
+                      <span>{{ dictationShowHint ? '语境提示：开' : '语境提示：关' }}</span>
+                    </button>
+                    <button
+                      v-if="storyDictationWrongWords.length > 0 && !dictationWrongOnly"
+                      type="button"
+                      class="cn-recite-action cn-dictation-wrong-btn"
+                      @click="playTapSound(); startDictationSession(true)"
+                    >
+                      🔁 只听写本课易错词（{{ storyDictationWrongWords.length }} 个）
+                    </button>
+                    <button
+                      v-else-if="dictationWrongOnly"
+                      type="button"
+                      class="cn-recite-action"
+                      @click="playTapSound(); startDictationSession(false)"
+                    >
+                      切换全课（{{ storyAllDictationWords.length }} 词）
+                    </button>
+                  </div>
+
+                  <!-- 听写进行中 -->
+                  <div v-if="!dictationFinished && currentDictationWord" class="cn-dictation-stage">
+                    <p class="cn-dictation-guide">
+                      先点下方大按钮听读音，在纸上工整写下来，再核对字形与拼音吧！
+                    </p>
+
+                    <div class="cn-dictation-speak-row">
+                      <button
+                        type="button"
+                        class="btn btn-primary cn-dictation-speak-btn"
+                        :disabled="!speechSupported"
+                        @click="speakCurrentDictationWord(false)"
+                      >
+                        <span aria-hidden="true">🔊</span>
+                        <span>{{ dictationSpeaking ? '正在播报本词…' : '播报本词' }}</span>
+                      </button>
+                      <button
+                        v-if="speechSupported && dictationShowHint"
+                        type="button"
+                        class="btn btn-soft cn-dictation-hint-audio-btn"
+                        @click="speakCurrentDictationWord(true)"
+                      >
+                        🔊 词 + 语境提示
+                      </button>
+                    </div>
+
+                    <p v-if="!speechSupported" class="cn-record-notice warn" role="status">
+                      当前浏览器暂不支持语音播报，可打开上方「语境提示」看释义默写后再核对字形哦。
+                    </p>
+
+                    <div v-if="dictationShowHint" class="cn-dictation-hint-box" role="note">
+                      <span class="cn-dictation-hint-tag">💡 语境与释义提示</span>
+                      <p>{{ currentDictationWord.hint }}</p>
+                    </div>
+
+                    <div v-if="!dictationRevealed" class="cn-dictation-reveal-wrap">
+                      <button
+                        type="button"
+                        class="btn btn-sky cn-dictation-reveal-btn"
+                        @click="revealDictationWord"
+                      >
+                        👀 核对字形与拼音
+                      </button>
+                    </div>
+
+                    <div v-else class="cn-dictation-answer-card" role="status" aria-live="polite">
+                      <div v-if="currentDictationWord.pinyin" class="cn-dictation-pinyin">
+                        {{ currentDictationWord.pinyin }}
+                      </div>
+                      <div class="cn-dictation-word">{{ currentDictationWord.word }}</div>
+                      <p class="cn-dictation-check-tip">
+                        对照纸上写的字形，选一选本词掌握情况：
+                      </p>
+                      <div class="cn-dictation-grade-row">
+                        <button
+                          type="button"
+                          class="btn btn-sage cn-dictation-grade-btn"
+                          @click="gradeDictationWord(true)"
+                        >
+                          ✅ 会写了
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-berry cn-dictation-grade-btn"
+                          @click="gradeDictationWord(false)"
+                        >
+                          📌 记入易错词
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 听写小结 -->
+                  <div v-else-if="dictationFinished" class="cn-dictation-summary" role="status" aria-live="polite">
+                    <div class="cn-dictation-summary-head">
+                      <strong>🎉 本轮听写完成！</strong>
+                      <span>
+                        共 {{ dictationResults.length }} 词 · 会写 {{ dictationMasteredCount }} 词 · 易错 {{ dictationMarkedWrongList.length }} 词
+                      </span>
+                    </div>
+
+                    <div v-if="dictationMarkedWrongList.length > 0" class="cn-dictation-wrong-list">
+                      <p>本轮记入易错词（已同步保存）：</p>
+                      <div class="cn-dictation-wrong-chips">
+                        <span
+                          v-for="item in dictationMarkedWrongList"
+                          :key="item.word"
+                          class="cn-dictation-wrong-chip"
+                        >
+                          <strong>{{ item.word }}</strong>
+                          <small v-if="item.pinyin">{{ item.pinyin }}</small>
+                        </span>
+                      </div>
+                    </div>
+                    <p v-else class="cn-dictation-all-ok">
+                      🌟 太棒啦！本轮词语全部稳稳写对，零易错词！
+                    </p>
+
+                    <div class="cn-dictation-summary-actions">
+                      <button
+                        v-if="storyDictationWrongWords.length > 0"
+                        type="button"
+                        class="btn btn-berry"
+                        @click="playTapSound(); startDictationSession(true)"
+                      >
+                        🔁 只听写本课易错词（{{ storyDictationWrongWords.length }} 个）
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-primary"
+                        @click="playTapSound(); startDictationSession(false)"
+                      >
+                        ↺ 再听写全课词语
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-soft"
+                        @click="toggleDictationPanel"
+                      >
+                        📖 返回精读课文
+                      </button>
+                    </div>
+                  </div>
+                </section>
 
                 <!-- 短文纸张与条件安全高亮（绝不使用 v-html） -->
                 <div class="cn-story-paper" :class="{ 'is-poem': activeStory.genre === '古诗' }">

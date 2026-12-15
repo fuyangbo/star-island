@@ -18,7 +18,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'base',
     title: '小数乘法分配律巧算',
     story:
-      '星岛补给站进了两批单价同为 3.6 元/千克的太空葡萄，上午运来 7.4 千克，下午运来 2.6 千克。算总价钱可以列式：3.6 × 7.4 + 3.6 × 2.6。',
+      '羊驼谷补给站进了两批单价同为 3.6 元/千克的太空葡萄，上午运来 7.4 千克，下午运来 2.6 千克。算总价钱可以列式：3.6 × 7.4 + 3.6 × 2.6。',
     question: '请把原式改写成乘法分配律的巧算形式，并算出最终总价。',
     mode: 'formula-fill',
     visual: {
@@ -170,7 +170,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     mode: 'multi-step',
     visual: {
       kind: 'table',
-      caption: '星岛出租车分段收费标准',
+      caption: '羊驼谷出租车分段收费标准',
       headers: ['计费区间', '收费标准'],
       rows: [
         ['3 km 以内（含 3 km）', '起步价 10 元'],
@@ -331,7 +331,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'variant',
     title: '和倍问题列方程求两数',
     story:
-      '星岛图书馆的科普书和故事书一共有 156 本，其中科普书的本数是故事书的 3 倍。',
+      '羊驼谷图书馆的科普书和故事书一共有 156 本，其中科普书的本数是故事书的 3 倍。',
     question: '设故事书有 x 本，请算出故事书和科普书各有多少本。',
     mode: 'multi-step',
     fields: [
@@ -622,7 +622,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'base',
     title: '公路两侧两端都栽植树',
     story:
-      '星岛大道长 120 米，要在公路的两侧都栽上行道树，每隔 6 米栽一棵，而且起点和终点两端都要栽。',
+      '羊驼谷大道长 120 米，要在公路的两侧都栽上行道树，每隔 6 米栽一棵，而且起点和终点两端都要栽。',
     question: '请依次算出公路一侧的间隔数、一侧要栽的棵数，以及两侧一共要栽多少棵树。',
     mode: 'multi-step',
     fields: [
@@ -815,7 +815,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'base',
     title: '同时是 2、3、5 倍数排雷',
     story:
-      '星岛密码箱只接受「同时是 2、3、5 的倍数」的数字钥匙。下面有 5 个候选多位数，其中混进了专门迷惑人的假钥匙。',
+      '羊驼谷密码箱只接受「同时是 2、3、5 的倍数」的数字钥匙。下面有 5 个候选多位数，其中混进了专门迷惑人的假钥匙。',
     question: '请勾选出所有同时是 2、3、5 的倍数的数。',
     mode: 'multi-select',
     options: [
@@ -923,7 +923,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'challenge',
     title: '最小公倍数两路公交再次同发',
     story:
-      '清晨 7:00 整，1 路公交车和 2 路公交车同时从星岛总站发车。之后 1 路车每隔 12 分钟发一班，2 路车每隔 18 分钟发一班。',
+      '清晨 7:00 整，1 路公交车和 2 路公交车同时从羊驼谷总站发车。之后 1 路车每隔 12 分钟发一班，2 路车每隔 18 分钟发一班。',
     question: '至少再过多少分钟，这两路公交车会再次同时从总站发车？',
     mode: 'number-input',
     field: {
@@ -1138,7 +1138,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'base',
     title: '求比一个数多几分之几',
     story:
-      '星岛农场去年收获小麦 240 吨，今年改良了种植技术，小麦产量比去年增加了 1/4。',
+      '羊驼谷农场去年收获小麦 240 吨，今年改良了种植技术，小麦产量比去年增加了 1/4。',
     question: '今年收获小麦多少吨？',
     mode: 'number-input',
     field: {
@@ -1234,7 +1234,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'challenge',
     title: '甲乙两队合作修路工程问题',
     story:
-      '维修一段星岛海堤，甲工程队单独修需要 12 天完成，乙工程队单独修需要 24 天完成。现在先由甲队单独修了 3 天，剩下的工程由甲、乙两队一起合修。',
+      '维修一段羊驼谷海堤，甲工程队单独修需要 12 天完成，乙工程队单独修需要 24 天完成。现在先由甲队单独修了 3 天，剩下的工程由甲、乙两队一起合修。',
     question: '剩下的工程由两队合修，还需要多少天才能全部修完？',
     mode: 'number-input',
     field: {
@@ -1423,7 +1423,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'challenge',
     title: '书架互借总量不变求原数',
     story:
-      '星岛书屋有甲、乙两个书架，原来甲、乙两书架的图书本数比是 5 : 3。后来从甲书架搬了 14 本书放到乙书架，此时甲、乙两书架的图书本数比变成了 1 : 2。',
+      '羊驼谷书屋有甲、乙两个书架，原来甲、乙两书架的图书本数比是 5 : 3。后来从甲书架搬了 14 本书放到乙书架，此时甲、乙两书架的图书本数比变成了 1 : 2。',
     question: '请抓住两个书架图书总本数不变的特点，先算出两个书架一共有多少本书，再算出甲书架原来有多少本书。',
     mode: 'multi-step',
     fields: [
@@ -1801,7 +1801,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'challenge',
     title: '成数增产反推去年原产量',
     story:
-      '星岛茶园今年春茶大丰收，共采摘茶叶 480 千克，比去年增产了二成。',
+      '羊驼谷茶园今年春茶大丰收，共采摘茶叶 480 千克，比去年增产了二成。',
     question: '这座茶园去年采摘茶叶多少千克？',
     mode: 'number-input',
     field: {
@@ -2135,7 +2135,7 @@ export const CURRICULUM_GRADE56_LEVELS: CurriculumLevel[] = [
     tier: 'variant',
     title: '1:5000000 比例尺算实际千米数',
     story:
-      '在一幅比例尺为 1 : 5000000 的星岛交通地图上，量得灯塔城到海豚湾的图上距离是 6.4 厘米。',
+      '在一幅比例尺为 1 : 5000000 的羊驼谷交通地图上，量得灯塔城到海豚湾的图上距离是 6.4 厘米。',
     question: '灯塔城到海豚湾的实际距离是多少千米？',
     mode: 'number-input',
     field: {

@@ -1,6 +1,12 @@
+import {
+  CURRICULUM_CATALOG,
+  findCurriculumCatalogEntry
+} from '../data/curriculumCatalog';
 import type {
   ChineseReadingState,
   ChineseReciteProgress,
+  CurriculumCatalogEntry,
+  CurriculumMistakeEntry,
   GradeLevel,
   StarIslandState,
   SubjectLinks
@@ -57,6 +63,106 @@ export function normalizeSentenceImitations(
 
 export const MAX_RECITE_PROGRESS_COUNT = 100;
 export const MAX_RECITE_BLANKS = 200;
+export const MAX_CURRICULUM_MISTAKES = 120;
+export const MAX_DICTATION_STORY_COUNT = 40;
+export const MAX_DICTATION_WORDS_PER_STORY = 20;
+export const MAX_DICTATION_WORD_LENGTH = 24;
+
+const VALID_CURRICULUM_LEVEL_IDS = new Set<string>(
+  CURRICULUM_CATALOG.map((item) => item.id)
+);
+
+export interface ActiveCurriculumMistakeItem {
+  levelId: string;
+  count: number;
+  lastWrongAt: number;
+  entry: CurriculumMistakeEntry;
+  catalog: CurriculumCatalogEntry;
+}
+
+/**
+ * 规整同步数学首答错题映射：过滤危险键与非法 levelId，最多保留 120 条；无有效条目时返回 undefined。
+ */
+export function normalizeCurriculumMistakes(
+  raw: unknown
+): Record<string, CurriculumMistakeEntry> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const entries: Array<[string, CurriculumMistakeEntry]> = [];
+  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    const key = cleanImitationKey(rawKey);
+    if (!key || !VALID_CURRICULUM_LEVEL_IDS.has(key)) continue;
+    if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) continue;
+    const obj = rawVal as Record<string, unknown>;
+    if (
+      typeof obj.count !== 'number' ||
+      !Number.isFinite(obj.count) ||
+      obj.count < 1 ||
+      typeof obj.lastWrongAt !== 'number' ||
+      !Number.isFinite(obj.lastWrongAt) ||
+      obj.lastWrongAt < 0
+    ) {
+      continue;
+    }
+    entries.push([
+      key,
+      {
+        count: Math.min(10_000, Math.max(1, Math.trunc(obj.count))),
+        lastWrongAt: Math.min(
+          10_000_000_000_000,
+          Math.max(0, Math.trunc(obj.lastWrongAt))
+        ),
+        mastered: obj.mastered === true
+      }
+    ]);
+  }
+  if (entries.length === 0) return undefined;
+  const limited =
+    entries.length > MAX_CURRICULUM_MISTAKES
+      ? entries
+          .sort((a, b) => b[1].lastWrongAt - a[1].lastWrongAt)
+          .slice(0, MAX_CURRICULUM_MISTAKES)
+      : entries;
+  const result: Record<string, CurriculumMistakeEntry> = {};
+  for (const [k, v] of limited) {
+    result[k] = v;
+  }
+  return result;
+}
+
+function cleanDictationWordList(words: readonly unknown[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of words) {
+    if (out.length >= MAX_DICTATION_WORDS_PER_STORY) break;
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.trim().slice(0, MAX_DICTATION_WORD_LENGTH);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+/**
+ * 规整语文听写易错词映射：过滤危险键，最多 40 课 × 20 词，单词 trim slice 24；无有效条目时返回 undefined。
+ */
+export function normalizeDictationWrongWords(
+  raw: unknown
+): Record<string, string[]> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, string[]> = {};
+  let count = 0;
+  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= MAX_DICTATION_STORY_COUNT) break;
+    const key = cleanImitationKey(rawKey);
+    if (!key || !Array.isArray(rawVal)) continue;
+    const words = cleanDictationWordList(rawVal);
+    if (words.length === 0) continue;
+    result[key] = words;
+    count += 1;
+  }
+  return count > 0 ? result : undefined;
+}
 
 function normalizeReciteEntry(raw: unknown): ChineseReciteProgress | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -212,7 +318,7 @@ export function recordLevelCompletion(
     ? state.dailyPlayDates
     : [...state.dailyPlayDates, dateKey];
 
-  return {
+  const baseCompleted: StarIslandState = {
     ...state,
     totalStars: state.totalStars + earnedNow,
     dailyPlayDates: nextDates,
@@ -225,6 +331,159 @@ export function recordLevelCompletion(
       }
     }
   };
+  return markCurriculumMistakeMastered(baseCompleted, levelId);
+}
+
+/**
+ * 记录同步数学某关答错一次：递增错题次数、更新最近出错时间戳、标为待回炉（mastered: false）。
+ * 仅接受 CURRICULUM_CATALOG 中合法的 levelId。
+ */
+export function recordCurriculumMistake(
+  state: StarIslandState,
+  levelId: string,
+  now: number = Date.now()
+): StarIslandState {
+  const key = cleanImitationKey(levelId);
+  if (!key || !VALID_CURRICULUM_LEVEL_IDS.has(key)) return state;
+  const safeNow =
+    typeof now === 'number' && Number.isFinite(now) && now >= 0
+      ? Math.min(10_000_000_000_000, Math.trunc(now))
+      : Date.now();
+  const current = state.curriculumMistakes ?? {};
+  const prev = Object.hasOwn(current, key) ? current[key] : undefined;
+  const nextEntry: CurriculumMistakeEntry = {
+    count: Math.min(10_000, (prev?.count ?? 0) + 1),
+    lastWrongAt: Math.max(prev?.lastWrongAt ?? 0, safeNow),
+    mastered: false
+  };
+  const nextMap = normalizeCurriculumMistakes({
+    ...current,
+    [key]: nextEntry
+  });
+  return {
+    ...state,
+    ...(nextMap ? { curriculumMistakes: nextMap } : {})
+  };
+}
+
+/**
+ * 若某同步数学关存在错题记录，将其标记为已攻克（mastered: true），保留历史错题次数供参考。
+ */
+export function markCurriculumMistakeMastered(
+  state: StarIslandState,
+  levelId: string
+): StarIslandState {
+  const key = cleanImitationKey(levelId);
+  const current = state.curriculumMistakes;
+  if (!key || !current || !Object.hasOwn(current, key)) return state;
+  const existing = current[key];
+  if (!existing || existing.mastered === true) return state;
+  return {
+    ...state,
+    curriculumMistakes: {
+      ...current,
+      [key]: {
+        ...existing,
+        mastered: true
+      }
+    }
+  };
+}
+
+/**
+ * 获取当前未掌握（待回炉）的同步数学错题列表，可按年级筛选，按最近出错时间倒序排列。
+ */
+export function getActiveCurriculumMistakes(
+  state: StarIslandState,
+  grade?: GradeLevel
+): ActiveCurriculumMistakeItem[] {
+  const normalized = normalizeCurriculumMistakes(state.curriculumMistakes);
+  if (!normalized) return [];
+  const list: ActiveCurriculumMistakeItem[] = [];
+  for (const [levelId, entry] of Object.entries(normalized)) {
+    if (entry.mastered === true) continue;
+    const catalog = findCurriculumCatalogEntry(levelId);
+    if (!catalog) continue;
+    if (grade !== undefined && catalog.grade !== grade) continue;
+    list.push({
+      levelId,
+      count: entry.count,
+      lastWrongAt: entry.lastWrongAt,
+      entry,
+      catalog
+    });
+  }
+  return list.sort((a, b) => {
+    if (b.lastWrongAt !== a.lastWrongAt) return b.lastWrongAt - a.lastWrongAt;
+    if (b.count !== a.count) return b.count - a.count;
+    return a.levelId < b.levelId ? -1 : a.levelId > b.levelId ? 1 : 0;
+  });
+}
+
+/**
+ * 设置某篇语文课文的听写易错词列表（空数组等同于清除该课易错词）。
+ */
+export function setChineseDictationWrongWords(
+  state: StarIslandState,
+  storyId: string,
+  words: readonly string[]
+): StarIslandState {
+  const key = cleanImitationKey(storyId);
+  if (!key) return state;
+  const cleanedWords = cleanDictationWordList(words);
+  const current = state.chinese.dictationWrongWords ?? {};
+  const nextMap: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(current)) {
+    if (k !== key) nextMap[k] = v;
+  }
+  if (cleanedWords.length > 0) {
+    if (
+      !Object.hasOwn(current, key) &&
+      Object.keys(current).length >= MAX_DICTATION_STORY_COUNT
+    ) {
+      return state;
+    }
+    nextMap[key] = cleanedWords;
+  }
+  const normalized = normalizeDictationWrongWords(nextMap);
+  const nextChinese: ChineseReadingState = { ...state.chinese };
+  if (normalized) {
+    nextChinese.dictationWrongWords = normalized;
+  } else {
+    delete nextChinese.dictationWrongWords;
+  }
+  return {
+    ...state,
+    chinese: nextChinese
+  };
+}
+
+/**
+ * 将某个词语加入或移出某篇课文的听写易错词列表。
+ */
+export function toggleChineseDictationWrongWord(
+  state: StarIslandState,
+  storyId: string,
+  word: string,
+  isWrong: boolean
+): StarIslandState {
+  const key = cleanImitationKey(storyId);
+  const cleanWord = typeof word === 'string' ? word.trim().slice(0, MAX_DICTATION_WORD_LENGTH) : '';
+  if (!key || !cleanWord) return state;
+  const dictationMap = state.chinese.dictationWrongWords;
+  const currentList =
+    dictationMap &&
+    Object.hasOwn(dictationMap, key) &&
+    Array.isArray(dictationMap[key])
+      ? dictationMap[key]!
+      : [];
+  const exists = currentList.includes(cleanWord);
+  if (isWrong && exists) return state;
+  if (!isWrong && !exists) return state;
+  const nextList = isWrong
+    ? [...currentList, cleanWord]
+    : currentList.filter((item) => item !== cleanWord);
+  return setChineseDictationWrongWords(state, key, nextList);
 }
 
 export function recordTeacherRound(
@@ -502,13 +761,15 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   }
   const sentenceImitations = normalizeSentenceImitations(obj.sentenceImitations);
   const reciteProgress = normalizeReciteProgress(obj.reciteProgress);
+  const dictationWrongWords = normalizeDictationWrongWords(obj.dictationWrongWords);
   return {
     completedStoryIds,
     storyNotes,
     favoriteSentences,
     readingDates,
     ...(sentenceImitations ? { sentenceImitations } : {}),
-    ...(reciteProgress ? { reciteProgress } : {})
+    ...(reciteProgress ? { reciteProgress } : {}),
+    ...(dictationWrongWords ? { dictationWrongWords } : {})
   };
 }
 
@@ -554,6 +815,8 @@ export function importStateJson(
       ? obj.dailyPlayDates.filter((d): d is string => typeof d === 'string')
       : [];
 
+    const curriculumMistakes = normalizeCurriculumMistakes(obj.curriculumMistakes);
+
     const restored: StarIslandState = {
       version: 1,
       childName:
@@ -563,6 +826,7 @@ export function importStateJson(
       currentGrade: obj.currentGrade,
       totalStars: Math.floor(obj.totalStars),
       completedLevels: completed,
+      ...(curriculumMistakes ? { curriculumMistakes } : {}),
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -703,6 +967,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
 
   const sentenceImitations = normalizeSentenceImitations(state.chinese.sentenceImitations);
   const reciteProgress = normalizeReciteProgress(state.chinese.reciteProgress);
+  const dictationWrongWords = normalizeDictationWrongWords(state.chinese.dictationWrongWords);
+  const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -712,13 +978,15 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       Math.min(100_000, Math.trunc(state.teacherRoundsCompleted || 0))
     ),
     completedLevels,
+    ...(curriculumMistakes ? { curriculumMistakes } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
       favoriteSentences,
       readingDates: dedupeValidDates(state.chinese.readingDates),
       ...(sentenceImitations ? { sentenceImitations } : {}),
-      ...(reciteProgress ? { reciteProgress } : {})
+      ...(reciteProgress ? { reciteProgress } : {}),
+      ...(dictationWrongWords ? { dictationWrongWords } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -736,7 +1004,9 @@ export function applyPortalCloudState(
   const cleanedName = childNickname ? childNickname.trim().slice(0, 16) : '';
   const cloudImitations = normalizeSentenceImitations(cloud.chinese.sentenceImitations);
   const cloudRecite = normalizeReciteProgress(cloud.chinese.reciteProgress);
-  return {
+  const cloudDictation = normalizeDictationWrongWords(cloud.chinese.dictationWrongWords);
+  const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
+  const nextState: StarIslandState = {
     ...base,
     version: 1,
     childName: cleanedName || base.childName,
@@ -750,10 +1020,17 @@ export function applyPortalCloudState(
       favoriteSentences: [...cloud.chinese.favoriteSentences],
       readingDates: [...cloud.chinese.readingDates],
       ...(cloudImitations ? { sentenceImitations: cloudImitations } : {}),
-      ...(cloudRecite ? { reciteProgress: cloudRecite } : {})
+      ...(cloudRecite ? { reciteProgress: cloudRecite } : {}),
+      ...(cloudDictation ? { dictationWrongWords: cloudDictation } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
     soundEnabled: cloud.preferences.soundEnabled !== false,
     eyeCareMode: cloud.preferences.eyeCareMode === true
   };
+  if (cloudMistakes) {
+    nextState.curriculumMistakes = cloudMistakes;
+  } else {
+    delete nextState.curriculumMistakes;
+  }
+  return nextState;
 }

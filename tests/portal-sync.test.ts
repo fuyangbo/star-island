@@ -1208,4 +1208,201 @@ describe('portal cloud state sync (/api/portal/*)', () => {
     );
     expect(forbiddenAliasStars.status).toBe(403);
   });
+
+  it('test_curriculumMistakes_and_dictationWrongWords_survive_PUT_GET_MERGE_roundtrip_and_reject_unsafe_keys', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-wave1a@test.local',
+      '爸爸',
+      '错题听写之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-wave1a@test.local', ownerPassword);
+
+    const initialState: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      curriculumMistakes: {
+        'pep-g4u-u1-1': {
+          count: 2,
+          lastWrongAt: 1734150000000,
+          mastered: false,
+        },
+        'pep-g4u-u2-1': {
+          count: 1,
+          lastWrongAt: 1734150100000,
+          mastered: false,
+        },
+      },
+      chinese: {
+        completedStoryIds: ['walking-tree'],
+        storyNotes: {},
+        favoriteSentences: [],
+        readingDates: ['2026-12-14'],
+        dictationWrongWords: {
+          'walking-tree': ['绿荫', '嫩叶'],
+        },
+      },
+    };
+
+    // PUT /state 持久化并完整返回两个新字段，且不污染 preferences 输出
+    const putRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: initialState,
+    });
+    expect(putRes.status).toBe(200);
+    expect(putRes.data.revision).toBe(1);
+    expect(putRes.data.state.preferences).toEqual({
+      soundEnabled: true,
+      eyeCareMode: false,
+    });
+    expect(putRes.data.state.curriculumMistakes).toEqual(
+      initialState.curriculumMistakes,
+    );
+    expect(putRes.data.state.chinese.dictationWrongWords).toEqual({
+      'walking-tree': ['绿荫', '嫩叶'],
+    });
+
+    // GET /state 验证从数据库读出完整保真
+    const getRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'GET', `/api/portal/children/${child.id}/state`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.data.state.curriculumMistakes).toEqual(
+      initialState.curriculumMistakes,
+    );
+    expect(getRes.data.state.chinese.dictationWrongWords).toEqual({
+      'walking-tree': ['绿荫', '嫩叶'],
+    });
+
+    // POST /merge 验证确定性无损合并：
+    // - pep-g4u-u1-1 同时间戳下 incoming 已攻克 -> mastered: true，保留 count: 2
+    // - pep-g4u-u2-1 保留云端未攻克记录
+    // - pep-g4u-u3-2 新增错题合并入库
+    // - dictationWrongWords 合并并去重
+    const mergeRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(4),
+        curriculumMistakes: {
+          'pep-g4u-u1-1': {
+            count: 1,
+            lastWrongAt: 1734150000000,
+            mastered: true,
+          },
+          'pep-g4u-u3-2': {
+            count: 1,
+            lastWrongAt: 1734150200000,
+            mastered: false,
+          },
+        },
+        chinese: {
+          completedStoryIds: [],
+          storyNotes: {},
+          favoriteSentences: [],
+          readingDates: [],
+          dictationWrongWords: {
+            'walking-tree': ['嫩叶', '树枝'],
+            'g4-pep-tide': ['人声鼎沸', '笼罩'],
+          },
+        },
+      },
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.data.revision).toBe(2);
+    expect(mergeRes.data.state.curriculumMistakes).toEqual({
+      'pep-g4u-u1-1': {
+        count: 2,
+        lastWrongAt: 1734150000000,
+        mastered: true,
+      },
+      'pep-g4u-u2-1': {
+        count: 1,
+        lastWrongAt: 1734150100000,
+        mastered: false,
+      },
+      'pep-g4u-u3-2': {
+        count: 1,
+        lastWrongAt: 1734150200000,
+        mastered: false,
+      },
+    });
+    expect(mergeRes.data.state.chinese.dictationWrongWords).toEqual({
+      'walking-tree': ['绿荫', '嫩叶', '树枝'],
+      'g4-pep-tide': ['人声鼎沸', '笼罩'],
+    });
+
+    // 再次 GET 确认 merge 结果落库
+    const afterMergeGet = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(afterMergeGet.status).toBe(200);
+    expect(afterMergeGet.data.state.curriculumMistakes).toEqual(
+      mergeRes.data.state.curriculumMistakes,
+    );
+    expect(afterMergeGet.data.state.chinese.dictationWrongWords).toEqual(
+      mergeRes.data.state.chinese.dictationWrongWords,
+    );
+
+    // 拒绝危险键写入
+    const badMistakeKeyRes = await app.inject({
+      method: 'PUT',
+      url: `/api/portal/children/${child.id}/state`,
+      headers: {
+        cookie: session.cookie,
+        origin,
+        'x-csrf-token': session.csrfToken,
+        'content-type': 'application/json',
+      },
+      payload: JSON.stringify({
+        baseRevision: 2,
+        state: {
+          ...createEmptyPortalState(4),
+          curriculumMistakes: JSON.parse(
+            '{"constructor":{"count":1,"lastWrongAt":1000,"mastered":false}}',
+          ),
+        },
+      }),
+    });
+    expect(badMistakeKeyRes.statusCode).toBe(400);
+
+    const badDictationKeyRes = await app.inject({
+      method: 'PUT',
+      url: `/api/portal/children/${child.id}/state`,
+      headers: {
+        cookie: session.cookie,
+        origin,
+        'x-csrf-token': session.csrfToken,
+        'content-type': 'application/json',
+      },
+      payload: JSON.stringify({
+        baseRevision: 2,
+        state: {
+          ...createEmptyPortalState(4),
+          chinese: {
+            completedStoryIds: [],
+            storyNotes: {},
+            favoriteSentences: [],
+            readingDates: [],
+            dictationWrongWords: JSON.parse('{"prototype":["绿荫"]}'),
+          },
+        },
+      }),
+    });
+    expect(badDictationKeyRes.statusCode).toBe(400);
+  });
 });

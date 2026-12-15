@@ -8,7 +8,8 @@ import {
   type CurriculumEvaluation
 } from '../engine/curriculumEngine';
 import { TIER_META } from '../data/curriculumCatalog';
-import type { CurriculumLevel } from '../types/game';
+import { getActiveCurriculumMistakes } from '../store/progressStore';
+import type { CurriculumLevel, CurriculumMistakeEntry } from '../types/game';
 import { playCelebrationSound, playSoftNudgeSound, playTapSound } from '../utils/soundEngine';
 import { triggerStarMoment } from '../../../../packages/shared/src/starMoment';
 import CurriculumFigure from './CurriculumFigure.vue';
@@ -19,6 +20,7 @@ const props = defineProps<{
   levelIndex: number;
   totalInGrade: number;
   isCompleted: boolean;
+  curriculumMistakes?: Record<string, CurriculumMistakeEntry>;
   totalStars?: number;
 }>();
 
@@ -26,7 +28,33 @@ const emit = defineEmits<{
   back: [];
   complete: [levelId: string, stars: number];
   nextLevel: [];
+  recordMistake: [levelId: string];
+  openMistakeLevel: [levelId: string];
 }>();
+
+const MISTAKE_QUEUE_STORAGE_KEY = 'star-island:curriculum-mistake-queue';
+
+function readMistakeQueueFlag(): boolean {
+  if (typeof window === 'undefined' || !window.sessionStorage) return false;
+  try {
+    return window.sessionStorage.getItem(MISTAKE_QUEUE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeMistakeQueueFlag(active: boolean) {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    if (active) {
+      window.sessionStorage.setItem(MISTAKE_QUEUE_STORAGE_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(MISTAKE_QUEUE_STORAGE_KEY);
+    }
+  } catch {
+    // 忽略隐私模式或存储受限异常
+  }
+}
 
 const inputs = ref<Record<string, string>>({});
 const activeFieldId = ref<string>('');
@@ -38,6 +66,14 @@ const attempts = ref<number>(0);
 const solved = ref<boolean>(false);
 const solvedWithoutHint = ref<boolean>(false);
 const lastEval = ref<CurriculumEvaluation | null>(null);
+const mistakeRecordedThisRound = ref<boolean>(false);
+const justMasteredMistake = ref<boolean>(false);
+const enteredFromMistakeQueue = ref<boolean>(false);
+const remainingMistakeLevel = ref<{
+  levelId: string;
+  unitCode: string;
+  title: string;
+} | null>(null);
 
 const inputFields = computed(() => getCurriculumInputFields(props.level));
 const hasNumericInputs = computed(() => inputFields.value.length > 0);
@@ -80,9 +116,20 @@ function resetChallenge() {
   solved.value = false;
   solvedWithoutHint.value = false;
   lastEval.value = null;
+  justMasteredMistake.value = false;
+  remainingMistakeLevel.value = null;
 }
 
-watch(() => props.level.id, resetChallenge, { immediate: true });
+watch(
+  () => props.level.id,
+  () => {
+    // 仅在切换关卡时重置「本轮已记错题」标记，同一关同一轮连点提交只计 1 次
+    mistakeRecordedThisRound.value = false;
+    enteredFromMistakeQueue.value = readMistakeQueueFlag();
+    resetChallenge();
+  },
+  { immediate: true }
+);
 
 function setInputEl(fieldId: string, el: unknown) {
   if (el instanceof HTMLInputElement) {
@@ -270,10 +317,48 @@ function submitAnswer() {
 
   if (!result.ok) {
     playSoftNudgeSound();
+    if (!mistakeRecordedThisRound.value) {
+      mistakeRecordedThisRound.value = true;
+      emit('recordMistake', props.level.id);
+    }
     if (result.wrongFieldIds[0]) {
       focusField(result.wrongFieldIds[0], true);
     }
     return;
+  }
+
+  const mistakesMap = props.curriculumMistakes;
+  const prevMistake =
+    mistakesMap && Object.hasOwn(mistakesMap, props.level.id)
+      ? mistakesMap[props.level.id]
+      : undefined;
+  const wasActiveMistake = Boolean(prevMistake && prevMistake.mastered !== true);
+  if (wasActiveMistake) {
+    justMasteredMistake.value = true;
+  }
+
+  const stateSnapshot = {
+    curriculumMistakes: mistakesMap
+  } as Parameters<typeof getActiveCurriculumMistakes>[0];
+  const gradePending = getActiveCurriculumMistakes(stateSnapshot, props.level.grade).filter(
+    (item) => item.levelId !== props.level.id
+  );
+  const allPending =
+    gradePending.length > 0
+      ? gradePending
+      : getActiveCurriculumMistakes(stateSnapshot).filter(
+          (item) => item.levelId !== props.level.id
+        );
+  const nextMistake = allPending[0] ?? null;
+  remainingMistakeLevel.value = nextMistake
+    ? {
+        levelId: nextMistake.levelId,
+        unitCode: nextMistake.catalog.unitCode,
+        title: nextMistake.catalog.title
+      }
+    : null;
+  if (!nextMistake && enteredFromMistakeQueue.value) {
+    writeMistakeQueueFlag(false);
   }
 
   solved.value = true;
@@ -285,10 +370,33 @@ function submitAnswer() {
     tier: 'task',
     stars: earnedNow,
     totalStars: (props.totalStars ?? 0) + earnedNow,
-    message: solvedWithoutHint.value
-      ? '不看提示一次独立攻克，太稳啦！'
-      : '步步推演搞定这道同步题，思路真清晰！'
+    message: justMasteredMistake.value
+      ? '攻克了这道待回炉错题，太棒啦！'
+      : solvedWithoutHint.value
+        ? '不看提示一次独立攻克，太稳啦！'
+        : '步步推演搞定这道同步题，思路真清晰！'
   });
+}
+
+function goNextMistakeLevel() {
+  const target = remainingMistakeLevel.value;
+  if (!target) return;
+  playTapSound();
+  writeMistakeQueueFlag(true);
+  emit('openMistakeLevel', target.levelId);
+  if (typeof window !== 'undefined') {
+    window.location.hash = `#/math/sync/${encodeURIComponent(target.levelId)}`;
+  }
+}
+
+function handleBackToHub() {
+  writeMistakeQueueFlag(false);
+  emit('back');
+}
+
+function handleNextNormalLevel() {
+  writeMistakeQueueFlag(false);
+  emit('nextLevel');
 }
 
 function isFieldWrong(fieldId: string): boolean {
@@ -552,26 +660,40 @@ function getSlotLabel(slotId: string): string {
     <!-- 通关庆祝与完整解析 -->
     <div v-if="solved" class="cur-solved-panel" role="status" aria-live="polite">
       <div class="cur-solved-head">
-        <div>
+        <div class="cur-solved-badges">
           <strong class="cur-solved-title">🎉 挑战成功！</strong>
+          <span v-if="justMasteredMistake" class="cur-mastered-mistake-badge">
+            🎉 已攻克错题
+          </span>
           <span v-if="solvedWithoutHint" class="cur-independent-badge">🏅 独立攻克</span>
         </div>
         <span class="cur-solved-stars">★ +{{ level.stars }}</span>
       </div>
+      <p v-if="enteredFromMistakeQueue && justMasteredMistake && !remainingMistakeLevel" class="cur-mistake-clear-note">
+        👏 本轮待回炉同步错题已全部攻克，真稳！
+      </p>
       <p class="cur-explanation">{{ level.explanation }}</p>
       <div class="cur-solved-actions">
+        <button
+          v-if="remainingMistakeLevel"
+          type="button"
+          class="btn btn-berry cur-next-mistake-btn"
+          @click="goNextMistakeLevel"
+        >
+          🔁 练下一道错题（{{ remainingMistakeLevel.unitCode }}）
+        </button>
         <button
           v-if="levelIndex + 1 < totalInGrade"
           type="button"
           class="btn btn-primary"
-          @click="emit('nextLevel')"
+          @click="handleNextNormalLevel"
         >
           下一关继续挑战 →
         </button>
-        <button v-else type="button" class="btn btn-sage" @click="emit('back')">
+        <button v-else type="button" class="btn btn-sage" @click="handleBackToHub">
           本年级同步已全部完成！回目录 ✓
         </button>
-        <button type="button" class="btn btn-soft" @click="emit('back')">
+        <button type="button" class="btn btn-soft" @click="handleBackToHub">
           回单元目录
         </button>
       </div>

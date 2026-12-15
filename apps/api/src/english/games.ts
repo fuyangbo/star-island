@@ -51,7 +51,7 @@ export const gameBooks = [
   })),
   ...chapters.map((chapter) => ({
     ...chapter,
-    title: `4A U${chapter.unit} L${chapter.lesson} · ${chapter.title}`,
+    title: `${chapter.term} U${chapter.unit} L${chapter.lesson} · ${chapter.title}`,
   })),
 ];
 

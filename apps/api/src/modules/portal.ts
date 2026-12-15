@@ -10,6 +10,7 @@ import {
   portalCloudStateSchema,
   setSafeOwnProperty,
   type PortalCloudState,
+  type PortalCurriculumMistakeEntry,
   type PortalLevelCompletion,
   type PortalReciteProgress,
 } from '../portal/merge.js';
@@ -135,13 +136,71 @@ function rowToPortalCloudState(
     });
   }
 
+  const rawDictation = isPlainObject(rawChinese.dictationWrongWords)
+    ? rawChinese.dictationWrongWords
+    : {};
+  const dictationWrongWords: Record<string, string[]> = {};
+  let dictationStoryCount = 0;
+  for (const [storyId, val] of Object.entries(rawDictation)) {
+    if (dictationStoryCount >= 40) break;
+    if (!isSafeKey(storyId) || !Array.isArray(val)) continue;
+    const seen = new Set<string>();
+    const words: string[] = [];
+    for (const item of val) {
+      if (words.length >= 20) break;
+      if (typeof item !== 'string') continue;
+      const cleaned = item.trim().slice(0, 24);
+      if (!cleaned || seen.has(cleaned)) continue;
+      seen.add(cleaned);
+      words.push(cleaned);
+    }
+    if (words.length > 0) {
+      setSafeOwnProperty(dictationWrongWords, storyId, words);
+      dictationStoryCount += 1;
+    }
+  }
+
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
+
+  // 零 Prisma 迁移方案：curriculumMistakes 持久化在 preferences JSONB 内部槽位 `_curriculumMistakes`
+  const rawMistakes = isPlainObject(rawPrefs._curriculumMistakes)
+    ? rawPrefs._curriculumMistakes
+    : isPlainObject(rawPrefs.curriculumMistakes)
+      ? rawPrefs.curriculumMistakes
+      : {};
+  const curriculumMistakes: Record<string, PortalCurriculumMistakeEntry> = {};
+  let mistakeCount = 0;
+  for (const [levelId, val] of Object.entries(rawMistakes)) {
+    if (mistakeCount >= 120) break;
+    if (!isSafeKey(levelId) || !isPlainObject(val)) continue;
+    if (
+      typeof val.count === 'number' &&
+      Number.isFinite(val.count) &&
+      val.count >= 1 &&
+      typeof val.lastWrongAt === 'number' &&
+      Number.isFinite(val.lastWrongAt) &&
+      val.lastWrongAt >= 0
+    ) {
+      setSafeOwnProperty(curriculumMistakes, levelId, {
+        count: Math.min(10_000, Math.max(1, Math.trunc(val.count))),
+        lastWrongAt: Math.min(
+          10_000_000_000_000,
+          Math.max(0, Math.trunc(val.lastWrongAt)),
+        ),
+        mastered: val.mastered === true,
+      });
+      mistakeCount += 1;
+    }
+  }
 
   return normalizePortalCloudState({
     currentGrade: clampPortalGrade(row.currentGrade ?? empty.currentGrade),
     totalStars: Math.max(0, Math.trunc(row.totalStars)),
     teacherRoundsCompleted: Math.max(0, Math.trunc(row.teacherRoundsCompleted)),
     completedLevels,
+    ...(Object.keys(curriculumMistakes).length > 0
+      ? { curriculumMistakes }
+      : {}),
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -151,6 +210,9 @@ function rowToPortalCloudState(
         ? { sentenceImitations }
         : {}),
       ...(Object.keys(reciteProgress).length > 0 ? { reciteProgress } : {}),
+      ...(Object.keys(dictationWrongWords).length > 0
+        ? { dictationWrongWords }
+        : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
     preferences: {
@@ -161,6 +223,14 @@ function rowToPortalCloudState(
 }
 
 function toPrismaData(state: PortalCloudState, revision: number, now: Date) {
+  const persistedPreferences = {
+    soundEnabled: state.preferences.soundEnabled,
+    eyeCareMode: state.preferences.eyeCareMode,
+    ...(state.curriculumMistakes &&
+    Object.keys(state.curriculumMistakes).length > 0
+      ? { _curriculumMistakes: state.curriculumMistakes }
+      : {}),
+  };
   return {
     currentGrade: state.currentGrade,
     totalStars: state.totalStars,
@@ -168,7 +238,7 @@ function toPrismaData(state: PortalCloudState, revision: number, now: Date) {
     completedLevels: state.completedLevels as unknown as Prisma.InputJsonValue,
     chineseState: state.chinese as unknown as Prisma.InputJsonValue,
     dailyPlayDates: state.dailyPlayDates,
-    preferences: state.preferences as unknown as Prisma.InputJsonValue,
+    preferences: persistedPreferences as unknown as Prisma.InputJsonValue,
     revision,
     updatedAt: now,
   };

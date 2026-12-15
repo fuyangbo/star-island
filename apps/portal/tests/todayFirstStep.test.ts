@@ -88,7 +88,7 @@ describe('「今日第一步」唯一主行动优先级', () => {
     });
   });
 
-  it('② 无数学到期错题且英语待巩固 >= 5 时，优先推荐英语成长岛（高于错因工坊）', () => {
+  it('② 无数学到期错题且英语待巩固 >= 5 时，优先推荐羊驼英语（高于错因工坊）', () => {
     const step = buildTodayFirstStep({
       ...baseInput,
       dueEnglishReviews: 5,
@@ -101,7 +101,7 @@ describe('「今日第一步」唯一主行动优先级', () => {
     expect(step.target).toEqual({
       type: 'submodule',
       href: '/english/',
-      label: '英语成长岛'
+      label: '羊驼英语'
     });
 
     // 英语待巩固 < 5 时不抢占第一步，回落到高频错因工坊

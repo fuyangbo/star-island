@@ -87,9 +87,86 @@ describe('crossSubjectApi & entry routing', () => {
       weekQuizzes: 2,
       dueReviews: 4,
       masteredLessons: 1,
+      totalLessons: 2,
+      mastered4A: 1,
+      total4A: 2,
+      mastered4B: 0,
+      total4B: 0,
       readerCompletedCount: 0,
       readerTotalCount: 12,
       activityDates: []
+    });
+  });
+
+  it('aggregates 4A + 4B (32 lessons) mastery counts and safely falls back when lessons are empty', async () => {
+    const lessons32 = [
+      ...Array.from({ length: 16 }, (_, idx) => ({
+        id: `4a-u${Math.floor(idx / 4) + 1}-l${(idx % 4) + 1}`,
+        unit: Math.floor(idx / 4) + 1,
+        status: idx < 5 ? '测验达标' : '待测验'
+      })),
+      ...Array.from({ length: 16 }, (_, idx) => ({
+        id: `4b-u${Math.floor(idx / 4) + 5}-l${(idx % 4) + 1}`,
+        unit: Math.floor(idx / 4) + 5,
+        status: idx < 3 ? '测验达标' : '继续巩固'
+      }))
+    ];
+    const fetcher = vi.fn(async () =>
+      jsonResponse({
+        due: 2,
+        readerCompletedCount: 6,
+        readerTotalCount: 12,
+        activityDates: ['2026-12-10'],
+        week: { tasks: 8, quizzes: 3 },
+        lessons: lessons32
+      })
+    );
+
+    const fullResult = await fetchEnglishSummary(
+      'c1',
+      '小米',
+      'authenticated',
+      fetcher as unknown as typeof fetch
+    );
+    expect(fullResult).toEqual({
+      status: 'connected',
+      role: 'parent',
+      childName: '小米',
+      weekTasks: 8,
+      weekQuizzes: 3,
+      dueReviews: 2,
+      masteredLessons: 8,
+      totalLessons: 32,
+      mastered4A: 5,
+      total4A: 16,
+      mastered4B: 3,
+      total4B: 16,
+      readerCompletedCount: 6,
+      readerTotalCount: 12,
+      activityDates: ['2026-12-10']
+    });
+
+    const emptyFetcher = vi.fn(async () =>
+      jsonResponse({
+        due: 0,
+        week: { tasks: 0, quizzes: 0 },
+        lessons: []
+      })
+    );
+    const emptyResult = await fetchEnglishSummary(
+      'c1',
+      '小米',
+      'authenticated',
+      emptyFetcher as unknown as typeof fetch
+    );
+    expect(emptyResult).toMatchObject({
+      status: 'connected',
+      masteredLessons: 0,
+      totalLessons: 32,
+      mastered4A: 0,
+      total4A: 16,
+      mastered4B: 0,
+      total4B: 16
     });
   });
 
@@ -118,6 +195,11 @@ describe('crossSubjectApi & entry routing', () => {
       weekQuizzes: 1,
       dueReviews: 1,
       masteredLessons: 2,
+      totalLessons: 2,
+      mastered4A: 2,
+      total4A: 2,
+      mastered4B: 0,
+      total4B: 0,
       readerCompletedCount: 5,
       readerTotalCount: 12,
       activityDates: ['2026-12-06', '2026-12-08']

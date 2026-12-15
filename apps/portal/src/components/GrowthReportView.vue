@@ -19,7 +19,11 @@ import {
   type RecentActivityDay
 } from '../engine/portalInsights';
 import type { GradeLevel, StarIslandState } from '../types/game';
-import type { EnglishLiveSummary, MathLiveSummary } from '../utils/crossSubjectApi';
+import type {
+  EnglishConnectedSummary,
+  EnglishLiveSummary,
+  MathLiveSummary
+} from '../utils/crossSubjectApi';
 import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
@@ -178,12 +182,19 @@ const keepsakeImitations = computed(() =>
     .map(([title, text]) => ({ title, text: clip(text, 80) }))
 );
 
+function formatEnglishMastery(summary: EnglishConnectedSummary): string {
+  if (summary.total4B > 0) {
+    return `课内达标 ${summary.masteredLessons}/${summary.totalLessons}（4A ${summary.mastered4A}/${summary.total4A} · 4B ${summary.mastered4B}/${summary.total4B}）`;
+  }
+  return `课内达标 ${summary.masteredLessons}/${summary.totalLessons}（4A ${summary.mastered4A}/${summary.total4A}）`;
+}
+
 const keepsakeEnglishLine = computed(() => {
   const summary = props.englishSummary;
   if (summary?.status === 'connected') {
-    return `近 7 天任务 ${summary.weekTasks} 次 · 4A 达标 ${summary.masteredLessons}/16 课 · 绘本 ${summary.readerCompletedCount}/${summary.readerTotalCount} 本`;
+    return `近 7 天任务 ${summary.weekTasks} 次 · ${formatEnglishMastery(summary)} · 绘本 ${summary.readerCompletedCount}/${summary.readerTotalCount} 本`;
   }
-  return '联网后，这里会汇总英语成长岛的听读足迹';
+  return '联网后，这里会汇总羊驼英语的听读足迹';
 });
 
 const keepsakeReviewLine = computed(() => {
@@ -372,9 +383,9 @@ function printKeepsake() {
             <span class="star-sr-only">英语进度同步中</span>
           </span>
           <span v-else class="os1-live-pill">
-            <span aria-hidden="true">🎧</span> 英语成长岛：{{
+            <span aria-hidden="true">🎧</span> 羊驼英语：{{
               englishSummary?.status === 'connected'
-                ? `${englishSummary.childName} · 4A 达标 ${englishSummary.masteredLessons}/16 · 绘本 ${englishSummary.readerCompletedCount}/${englishSummary.readerTotalCount} · 待巩固 ${englishSummary.dueReviews} 题`
+                ? `${englishSummary.childName} · ${formatEnglishMastery(englishSummary)} · 绘本 ${englishSummary.readerCompletedCount}/${englishSummary.readerTotalCount} · 待巩固 ${englishSummary.dueReviews} 题`
                 : offlineMode || englishSummary?.status === 'offline'
                   ? '离线模式 · 恢复联网后可同步查看'
                   : '未同步'
@@ -513,7 +524,7 @@ function printKeepsake() {
         <div>
           <strong>👨‍👩‍👧 家庭与账号中心</strong>
           <span>
-            语文与数学思维支持离线伴学并自动合并上云；英语成长岛、数学整卷错题与成员邀请请从右侧进入。
+            语文与数学思维支持离线伴学并自动合并上云；羊驼英语、数学整卷错题与成员邀请请从右侧进入。
           </span>
         </div>
         <div class="os2-parent-strip-actions">
@@ -527,9 +538,9 @@ function printKeepsake() {
           <a
             class="btn btn-soft"
             :href="state.subjectLinks.english"
-            @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
+            @click.prevent="emit('openSubmodule', state.subjectLinks.english, '羊驼英语')"
           >
-            <span aria-hidden="true">🎧</span> 英语成长岛 →
+            <span aria-hidden="true">🎧</span> 羊驼英语 →
           </a>
           <button type="button" class="btn btn-soft" @click="emit('openParentCorner')">
             <span aria-hidden="true">⚙️</span> 家庭与账号中心
@@ -562,7 +573,7 @@ function printKeepsake() {
               <span>本周阅读 {{ weekly.chineseReadDays }} 天 · 累计精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇</span>
             </li>
             <li>
-              <strong>🎧 英语成长岛</strong>
+              <strong>🎧 羊驼英语</strong>
               <span>{{ keepsakeEnglishLine }}</span>
             </li>
             <li>

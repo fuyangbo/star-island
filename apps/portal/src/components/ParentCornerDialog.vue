@@ -873,9 +873,9 @@ const potionPercent = computed(() =>
             <a
               class="btn btn-soft"
               :href="state.subjectLinks.english"
-              @click.prevent="emit('openSubmodule', state.subjectLinks.english, '英语成长岛')"
+              @click.prevent="emit('openSubmodule', state.subjectLinks.english, '羊驼英语')"
             >
-              进入英语成长岛 →
+              进入羊驼英语 →
             </a>
           </div>
 
@@ -910,7 +910,7 @@ const potionPercent = computed(() =>
             <summary>🔗 站内学科入口路径配置</summary>
             <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
               <div class="field-row">
-                <label for="url-english">英语成长岛入口路径</label>
+                <label for="url-english">羊驼英语入口路径</label>
                 <input id="url-english" v-model="englishUrl" class="text-input" type="text" placeholder="/english/" />
               </div>
               <div class="field-row">

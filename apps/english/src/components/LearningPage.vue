@@ -35,8 +35,8 @@ const emit = defineEmits<{
 }>();
 
 const bookTerm = computed(() => (props.book.id.startsWith('4b-') ? '4B' : '4A'));
-const hasRecordedAudio = computed(() => Boolean(props.book.audioSrc));
-const hasTextbookAssets = computed(() => Boolean(props.book.unit && props.book.audioSrc));
+const hasRecordedGameAudio = computed(() => Boolean(props.book.audioSrc && bookTerm.value !== '4B'));
+const hasTextbookAssets = computed(() => Boolean(props.book.unit && bookTerm.value === '4A'));
 
 const vocabSource = computed(() =>
   props.book.unit
@@ -53,7 +53,7 @@ function firstBoundedSentence(text: string, sepPattern: RegExp): string {
 }
 
 function findSentenceAudio(en: string): string | undefined {
-  if (!hasRecordedAudio.value) return undefined;
+  if (!hasRecordedGameAudio.value) return undefined;
   const easyIndex = props.book.easySentences?.indexOf(en) ?? -1;
   if (easyIndex >= 0) return resolveSentenceAudioPath(props.book.id, 'easy', easyIndex);
   const challengeIndex = props.book.sentences?.indexOf(en) ?? -1;
@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
       <div v-if="kind === 'listen' && hasTextbookAssets" class="audio-source-tabs" role="group" aria-label="音频来源"><button :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode = 'textbook'">课本原音频</button><button :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode = 'practice'">同步练习 · 有逐词高亮</button></div>
       <div v-if="kind === 'read' && hasTextbookAssets" class="audio-source-tabs" role="group" aria-label="阅读内容"><button type="button" :class="{ active: audioMode === 'textbook' }" :aria-pressed="audioMode === 'textbook'" @click="audioMode='textbook'">课本原页</button><button type="button" :class="{ active: audioMode === 'practice' }" :aria-pressed="audioMode === 'practice'" @click="audioMode='practice'">自编同步短文</button></div>
       <template v-if="hasTextbookAssets && audioMode === 'textbook'"><TextbookAudio :key="book.id" :lesson-id="book.id" /><TextbookPages :key="book.id + '-pages'" :lesson-id="book.id" /><button class="button" @click="emit('quiz',book.id)">进入本课听写选择测验</button></template>
-      <SyncedNarration v-else-if="(!book.unit || kind === 'listen') && book.audioSrc" :book="book" />
+      <SyncedNarration v-else-if="(!hasTextbookAssets || kind === 'listen') && book.audioSrc" :key="book.id" :book="book" />
       <template v-else>
         <h3 class="story-title">{{ book.title }}</h3>
         <div v-if="!book.audioSrc && ttsSupported" class="tts-bar" role="region" aria-label="英语语音朗读控制条">
@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
     >
       <div class="section-heading">
         <h3>重点词句 · 收入生词宝盒</h3>
-        <span class="muted">{{ hasRecordedAudio ? '点一下收藏，自动带上原声与课名' : '点一下收藏，闪卡支持英语朗读复习' }}</span>
+        <span class="muted">{{ hasRecordedGameAudio ? '点一下收藏，自动带上原声与课名' : '点一下收藏，闪卡支持英语朗读复习' }}</span>
       </div>
       <div v-if="book.words?.length" class="lesson-vocab-grid">
         <button
@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
           class="lesson-vocab-chip"
           :class="{ collected: isInVocab(word.en) }"
           :aria-pressed="isInVocab(word.en)"
-          @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: hasRecordedAudio ? resolveWordAudioPath(book.id, idx) : undefined, source: vocabSource })"
+          @click="emit('toggle-vocab', { en: word.en, zh: word.zh, audio: hasRecordedGameAudio ? resolveWordAudioPath(book.id, idx) : undefined, source: vocabSource })"
         >
           <span class="lesson-vocab-text">
             <strong>{{ word.en }}</strong>
