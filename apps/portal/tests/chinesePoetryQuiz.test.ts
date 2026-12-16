@@ -51,4 +51,38 @@ describe('chinesePoetryQuiz', () => {
     expect(picked).toHaveLength(5);
     expect(picked.every((q) => unmasteredFive.has(q.id))).toBe(true);
   });
+
+  it('shuffles options per picked question while preserving the exact correct answer and leaving POETRY_QUIZ_BANK untouched', () => {
+    const bankSnapshot = POETRY_QUIZ_BANK.map((q) => ({
+      id: q.id,
+      options: [...q.options],
+      correctIndex: q.correctIndex
+    }));
+
+    const seenCorrectIndices = new Set<number>();
+    let seed = 1;
+    const lcgRng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    for (let roundIdx = 0; roundIdx < 10; roundIdx += 1) {
+      const round = pickPoetryQuizRound(5, [], 5, lcgRng);
+      for (const q of round) {
+        const original = POETRY_QUIZ_BANK.find((item) => item.id === q.id)!;
+        expect(q.options[q.correctIndex]).toBe(original.options[original.correctIndex]);
+        expect(new Set(q.options)).toEqual(new Set(original.options));
+        seenCorrectIndices.add(q.correctIndex);
+      }
+    }
+
+    // 选项洗牌后正确答案应分布在多个位置，而不是全部固定在 0/1
+    expect(seenCorrectIndices.size).toBeGreaterThanOrEqual(3);
+
+    // 原题库数组和每题选项/索引均未被原地修改
+    for (let i = 0; i < POETRY_QUIZ_BANK.length; i += 1) {
+      expect(POETRY_QUIZ_BANK[i]!.options).toEqual(bankSnapshot[i]!.options);
+      expect(POETRY_QUIZ_BANK[i]!.correctIndex).toBe(bankSnapshot[i]!.correctIndex);
+    }
+  });
 });

@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   createDefaultState,
+  markChineseReadingCoachCompleted,
   markPoetryMastered,
+  markScienceCardMastered,
+  recordChineseLanguageDrillSession,
   recordChineseStoryNote,
   recordCurriculumMistake,
   recordFocusDailySnapshot,
   recordLevelCompletion,
+  recordMathMockExam,
   recordMentalMathRound
 } from '../src/store/progressStore';
 import type { EnglishConnectedSummary, MathLiveSummary } from '../src/utils/crossSubjectApi';
 import {
   computeWeeklyGoalsAndBadges,
   getRecentBeijingDateKeys,
-  summarizeMentalMathAndFocus
+  summarizeMentalMathAndFocus,
+  summarizeV10Extensions
 } from '../src/utils/weeklyGoalsAndBadges';
 
 // 北京时间 2026-12-15 12:00:00 (UTC 04:00:00)
@@ -156,5 +161,58 @@ describe('weeklyGoalsAndBadges', () => {
     expect(report.goals.every((g) => g.done)).toBe(true);
     expect(report.badgesUnlockedCount).toBe(6);
     expect(report.badges.every((b) => b.unlocked)).toBe(true);
+  });
+
+  it('summarizes v10 mock exams, tape diagrams, reading coach, language drill and science cards cleanly', () => {
+    const empty = summarizeV10Extensions(createDefaultState());
+    expect(empty).toEqual({
+      mockExamCount: 0,
+      mockExamBestScore: null,
+      tapeDiagramMasteredCount: 0,
+      tapeDiagramTotal: 18,
+      readingCoachMasteredCount: 0,
+      readingCoachTotal: 12,
+      languageDrillSessions: 0,
+      languageDrillAccuracy: null,
+      languageDrillBestStreak: 0,
+      scienceCardsMasteredCount: 0,
+      scienceCardsTotal: 24
+    });
+
+    let state = createDefaultState();
+    state = recordLevelCompletion(state, 'tape-sd-1', 2, '2026-12-15');
+    state = recordMathMockExam(
+      state,
+      {
+        id: 'mock-1',
+        grade: 4,
+        term: 'midterm',
+        score: 90,
+        total: 100,
+        durationSec: 500,
+        completedAt: '2026-12-15T08:00:00Z',
+        weakTags: []
+      },
+      [],
+      '2026-12-15'
+    );
+    state = markChineseReadingCoachCompleted(state, 'rc-sum-1', '2026-12-15');
+    state = recordChineseLanguageDrillSession(state, {
+      total: 6,
+      correct: 5,
+      bestStreak: 3,
+      date: '2026-12-15'
+    });
+    state = markScienceCardMastered(state, 'sci-space-1', '2026-12-15');
+
+    const summary = summarizeV10Extensions(state);
+    expect(summary.mockExamCount).toBe(1);
+    expect(summary.mockExamBestScore).toBe(90);
+    expect(summary.tapeDiagramMasteredCount).toBe(1);
+    expect(summary.readingCoachMasteredCount).toBe(1);
+    expect(summary.languageDrillSessions).toBe(1);
+    expect(summary.languageDrillAccuracy).toBe(83);
+    expect(summary.languageDrillBestStreak).toBe(3);
+    expect(summary.scienceCardsMasteredCount).toBe(1);
   });
 });

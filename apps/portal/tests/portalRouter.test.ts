@@ -20,6 +20,9 @@ describe('portalRouter hash history sync', () => {
       { hash: '#/math', expected: { route: { name: 'math-hub', track: 'sync' }, tab: 'math' } },
       { hash: '#/math/workshops', expected: { route: { name: 'math-hub', track: 'workshops' }, tab: 'math' } },
       { hash: '#/math/mental', expected: { route: { name: 'mental-math' }, tab: 'math' } },
+      { hash: '#/math/tape', expected: { route: { name: 'tape-diagram' }, tab: 'math' } },
+      { hash: '#/math/mock-exam', expected: { route: { name: 'math-mock-exam' }, tab: 'math' } },
+      { hash: '#/science', expected: { route: { name: 'science' }, tab: 'ai' } },
       {
         hash: '#/math/sync/pep-g4d-u3-3',
         expected: { route: { name: 'curriculum', levelId: 'pep-g4d-u3-3' }, tab: 'math' }

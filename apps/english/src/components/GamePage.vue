@@ -10,8 +10,10 @@ const emit = defineEmits<{ open: [game: GameId, book: string, level: GameLevel];
 const catalog = ref<GameCatalog>(); const loadError = ref(''); const feedback = ref(''); const hint = ref(false);
 const selectedBook = ref(props.bookId); const selectedLevel = ref<GameLevel>(props.level);
 const book = computed(() => catalog.value?.books.find(book => book.id === props.bookId) ?? catalog.value?.books[0]);
-const readerBooks = computed(() => (catalog.value?.books ?? []).filter(story => !story.unit && !story.id.startsWith('4a-') && !story.id.startsWith('4b-')));
-const textbookBooks = computed(() => (catalog.value?.books ?? []).filter(story => !!story.unit || story.id.startsWith('4a-') || story.id.startsWith('4b-')));
+const isTextbookStory = (story: { id: string; unit?: number }) =>
+  !!story.unit || story.id.startsWith('4a-') || story.id.startsWith('4b-') || story.id.startsWith('5a-');
+const readerBooks = computed(() => (catalog.value?.books ?? []).filter(story => !isTextbookStory(story)));
+const textbookBooks = computed(() => (catalog.value?.books ?? []).filter(story => isTextbookStory(story)));
 const info = computed(() => catalog.value?.games.find(game => game.id === props.gameId));
 const round = ref(0); const selected = ref<number[]>([]); const options = ref<string[]>([]); const success = ref(false);
 const answers = ref<string[]>([]); const left = ref<string[]>([]); const right = ref<string[]>([]); const activeWord = ref(''); const matched = ref<string[]>([]);
@@ -136,10 +138,10 @@ onBeforeUnmount(() => { closed = true; audio?.pause(); stopSpeech(); });
       </div>
     </div>
     <template v-if="catalog && !gameId">
-      <div class="game-settings panel"><label class="field"><span>故事主题</span><select v-model="selectedBook"><optgroup :label="`课外分级绘本（${readerBooks.length} 本）`"><option v-for="story in readerBooks" :key="story.id" :value="story.id">{{ story.level ? `L${story.level} · ` : '' }}{{ story.title }} · {{ story.subtitle }}</option></optgroup><optgroup :label="`4A / 4B 校内同步课（${textbookBooks.length} 课）`"><option v-for="story in textbookBooks" :key="story.id" :value="story.id">{{ story.title }} · {{ story.subtitle }}</option></optgroup></select></label><label class="field"><span>练习难度</span><select v-model="selectedLevel"><option value="easy">轻松 · 更少词块和选项</option><option value="challenge">挑战 · 更长句子和故事</option></select></label><p class="footnote">{{ grade <= 2 ? '低年级可以先选轻松练习。' : '可先试轻松练习，再根据阅读能力选挑战。' }}阅读级别由家长判断，不按年级自动升级。</p></div>
+      <div class="game-settings panel"><label class="field"><span>故事主题</span><select v-model="selectedBook"><optgroup :label="`课外分级绘本（${readerBooks.length} 本）`"><option v-for="story in readerBooks" :key="story.id" :value="story.id">{{ story.level ? `L${story.level} · ` : '' }}{{ story.title }} · {{ story.subtitle }}</option></optgroup><optgroup :label="`4A / 4B / 5A 校内同步课（${textbookBooks.length} 课）`"><option v-for="story in textbookBooks" :key="story.id" :value="story.id">{{ story.title }} · {{ story.subtitle }}</option></optgroup></select></label><label class="field"><span>练习难度</span><select v-model="selectedLevel"><option value="easy">轻松 · 更少词块和选项</option><option value="challenge">挑战 · 更长句子和故事</option></select></label><p class="footnote">{{ grade <= 2 ? '低年级可以先选轻松练习。' : '可先试轻松练习，再根据阅读能力选挑战。' }}阅读级别由家长判断，不按年级自动升级。</p></div>
       <div class="game-daily-banner"><StarIcon aria-hidden="true" /><p>{{ todayGames.length ? '今天已打卡 · 10 颗星星已记入' : '今天任选一个完成，收获 10 颗星星' }}<small>四个游戏共用每日奖励；继续玩不会重复加星星。</small></p></div>
       <div class="game-card-grid"><article v-for="game in catalog.games" :key="game.id" class="panel game-card"><span class="game-illustration" aria-hidden="true">{{ game.icon }}</span><span v-if="todayGames.includes(game.id)" class="game-badge">今天已完成</span><h2>{{ game.title }}</h2><p>{{ game.description }}</p><button class="button" @click="emit('open', game.id, selectedBook, selectedLevel)">{{ todayGames.includes(game.id) ? '再玩一次' : '开始游戏' }} →</button></article></div>
-      <p class="footnote">已收录 {{ readerBooks.length }} 本课外分级绘本（Level 1–6）及校内 4A / 4B {{ textbookBooks.length }} 课同步练习。同步练习按本课目标自编，牛津阅读树题库尚未接入。</p>
+      <p class="footnote">已收录 {{ readerBooks.length }} 本课外分级绘本（Level 1–6）及校内 4A / 4B / 5A {{ textbookBooks.length }} 课同步练习。同步练习按本课目标自编，牛津阅读树题库尚未接入。</p>
     </template>
     <template v-else-if="catalog && gameId && book">
       <div v-if="completed" class="game-finish panel"><span class="game-illustration" aria-hidden="true">🌟</span><h2>这局小挑战完成啦！</h2><p>{{ saved ? '游戏打卡已保存，今天的努力留下来了。' : todayGames.length ? '今天已获得游戏星星，这局也能留下完成记录。' : '保存这次打卡，收获今天的 10 颗游戏星星。' }}</p><p v-if="saveError" class="error-message" role="alert">{{ saveError }}</p><div class="account-actions"><button v-if="!saved" class="button" :disabled="saving" @click="save">{{ saving ? '正在保存…' : '保存游戏打卡' }}</button><button class="button secondary" :disabled="saving" @click="replay">再玩一次</button><button class="text-button" :disabled="saving" @click="emit('close')">回游戏乐园</button></div><p class="footnote">重复打卡不会重复发星星。</p></div>

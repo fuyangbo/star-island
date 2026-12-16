@@ -1,0 +1,1585 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  BookmarkPlus,
+  Check,
+  RotateCcw,
+  Sparkles,
+  Volume2
+} from 'lucide-vue-next';
+import { triggerStarMoment } from '../../../../packages/shared/src/starMoment.ts';
+import {
+  grammarTopics,
+  phonicsGroups,
+  type GrammarQuestion,
+  type PhonicsExampleWord
+} from '../phonicsGrammarData';
+import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
+
+export type LabMode = 'phonics' | 'grammar';
+
+const props = defineProps<{
+  vocabItems?: EnglishVocabItem[];
+  initialMode?: LabMode;
+}>();
+
+const emit = defineEmits<{
+  back: [];
+  'toggle-vocab': [payload: { en: string; zh: string; source?: string }];
+}>();
+
+const mode = ref<LabMode>(props.initialMode ?? 'phonics');
+
+watch(
+  () => props.initialMode,
+  (next) => {
+    if (next) mode.value = next;
+  }
+);
+
+// ==================== 语音朗读（Web Speech en-US） ====================
+const speechSupported = computed(
+  () =>
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
+);
+const speakingText = ref('');
+const speechNotice = ref('');
+let speechSeq = 0;
+
+function stopSpeech() {
+  speechSeq += 1;
+  speakingText.value = '';
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // 忽略部分浏览器清理异常
+    }
+  }
+}
+
+function speakEnglish(text: string, rate = 0.84) {
+  speechNotice.value = '';
+  const clean = text.trim();
+  if (!clean) return;
+  if (speakingText.value === clean) {
+    stopSpeech();
+    return;
+  }
+  stopSpeech();
+  if (!speechSupported.value) {
+    speechNotice.value = '当前浏览器暂不支持英语语音朗读，可直接对照音标与拆音练习。';
+    return;
+  }
+  const seq = speechSeq;
+  try {
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = 'en-US';
+    utterance.rate = rate;
+    speakingText.value = clean;
+    utterance.onend = () => {
+      if (seq === speechSeq) speakingText.value = '';
+    };
+    utterance.onerror = () => {
+      if (seq === speechSeq) {
+        speakingText.value = '';
+        speechNotice.value = '语音朗读暂未就绪，请稍后再试一次。';
+      }
+    };
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    if (seq === speechSeq) {
+      speakingText.value = '';
+      speechNotice.value = '语音朗读暂未就绪，请稍后再试一次。';
+    }
+  }
+}
+
+function handleVisibilityChange() {
+  if (typeof document !== 'undefined' && document.hidden) {
+    stopSpeech();
+  }
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', stopSpeech);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+});
+
+onBeforeUnmount(() => {
+  stopSpeech();
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('pagehide', stopSpeech);
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }
+});
+
+// ==================== 自然拼读 Phonics 状态 ====================
+const activePhonicsId = ref(phonicsGroups[0]!.id);
+const phonicsAnswers = ref<Record<string, number>>({});
+
+const activePhonicsGroup = computed(
+  () => phonicsGroups.find((g) => g.id === activePhonicsId.value) ?? phonicsGroups[0]!
+);
+
+function selectPhonicsGroup(id: string) {
+  if (activePhonicsId.value === id) return;
+  stopSpeech();
+  speechNotice.value = '';
+  activePhonicsId.value = id;
+}
+
+function isHighlightedPart(
+  item: PhonicsExampleWord,
+  part: string,
+  partIndex: number
+): boolean {
+  const lowerPart = part.toLowerCase();
+  const lowerHighlight = item.highlight.toLowerCase();
+  if (lowerHighlight.includes('-')) {
+    const [vowel, magic] = lowerHighlight.split('-');
+    if (lowerPart === vowel) return true;
+    if (magic && lowerPart === magic && partIndex === item.split.length - 1) return true;
+    return false;
+  }
+  return lowerPart === lowerHighlight;
+}
+
+function isInVocab(word: string): boolean {
+  return hasVocabItem(props.vocabItems ?? [], word);
+}
+
+function answerPhonicsQuiz(quizId: string, optionIndex: number, answerIndex: number) {
+  if (phonicsAnswers.value[quizId] !== undefined) return;
+  phonicsAnswers.value = {
+    ...phonicsAnswers.value,
+    [quizId]: optionIndex
+  };
+  if (optionIndex === answerIndex) {
+    triggerStarMoment({ tier: 'tap', message: '自然拼读答对啦！' });
+  }
+}
+
+function resetPhonicsGroupQuiz(groupId: string) {
+  const group = phonicsGroups.find((g) => g.id === groupId);
+  if (!group) return;
+  const next = { ...phonicsAnswers.value };
+  for (const q of group.miniQuiz) {
+    delete next[q.id];
+  }
+  phonicsAnswers.value = next;
+}
+
+function phonicsGroupScore(groupId: string): { answered: number; correct: number; total: number } {
+  const group = phonicsGroups.find((g) => g.id === groupId);
+  if (!group) return { answered: 0, correct: 0, total: 0 };
+  let answered = 0;
+  let correct = 0;
+  for (const q of group.miniQuiz) {
+    const picked = phonicsAnswers.value[q.id];
+    if (picked !== undefined) {
+      answered += 1;
+      if (picked === q.answerIndex) correct += 1;
+    }
+  }
+  return { answered, correct, total: group.miniQuiz.length };
+}
+
+const totalPhonicsSolved = computed(() =>
+  phonicsGroups.reduce((sum, g) => sum + phonicsGroupScore(g.id).correct, 0)
+);
+const totalPhonicsQuestions = computed(() =>
+  phonicsGroups.reduce((sum, g) => sum + g.miniQuiz.length, 0)
+);
+
+// ==================== 语法情景微练状态 ====================
+const activeTopicId = ref(grammarTopics[0]!.id);
+const grammarAnswers = ref<Record<string, number>>({});
+const activeQuestionIndex = ref(0);
+const retryWrongIds = ref<string[] | null>(null);
+const showTopicSummary = ref(false);
+const streak = ref(0);
+const bestStreak = ref(0);
+
+const activeTopic = computed(
+  () => grammarTopics.find((t) => t.id === activeTopicId.value) ?? grammarTopics[0]!
+);
+
+const activeQuestionList = computed<GrammarQuestion[]>(() => {
+  const all = activeTopic.value.questions;
+  if (!retryWrongIds.value) return all;
+  const retrySet = new Set(retryWrongIds.value);
+  const subset = all.filter((q) => retrySet.has(q.id));
+  return subset.length ? subset : all;
+});
+
+const currentQuestion = computed<GrammarQuestion | undefined>(
+  () => activeQuestionList.value[activeQuestionIndex.value] ?? activeQuestionList.value[0]
+);
+
+const currentPicked = computed<number | undefined>(() =>
+  currentQuestion.value ? grammarAnswers.value[currentQuestion.value.id] : undefined
+);
+
+function topicStats(topicId: string): {
+  answered: number;
+  correct: number;
+  wrongIds: string[];
+  total: number;
+  accuracy: number | null;
+} {
+  const topic = grammarTopics.find((t) => t.id === topicId);
+  if (!topic) {
+    return { answered: 0, correct: 0, wrongIds: [], total: 0, accuracy: null };
+  }
+  let answered = 0;
+  let correct = 0;
+  const wrongIds: string[] = [];
+  for (const q of topic.questions) {
+    const picked = grammarAnswers.value[q.id];
+    if (picked !== undefined) {
+      answered += 1;
+      if (picked === q.answerIndex) correct += 1;
+      else wrongIds.push(q.id);
+    }
+  }
+  return {
+    answered,
+    correct,
+    wrongIds,
+    total: topic.questions.length,
+    accuracy: answered > 0 ? Math.round((correct / answered) * 100) : null
+  };
+}
+
+const activeTopicStats = computed(() => topicStats(activeTopic.value.id));
+
+const allActiveListAnswered = computed(
+  () =>
+    activeQuestionList.value.length > 0 &&
+    activeQuestionList.value.every((q) => grammarAnswers.value[q.id] !== undefined)
+);
+
+function selectGrammarTopic(topicId: string) {
+  if (activeTopicId.value === topicId) return;
+  stopSpeech();
+  speechNotice.value = '';
+  activeTopicId.value = topicId;
+  retryWrongIds.value = null;
+  showTopicSummary.value = false;
+  const topic = grammarTopics.find((t) => t.id === topicId);
+  const firstUnanswered = topic?.questions.findIndex((q) => grammarAnswers.value[q.id] === undefined) ?? 0;
+  activeQuestionIndex.value = firstUnanswered >= 0 ? firstUnanswered : 0;
+}
+
+function pickGrammarOption(question: GrammarQuestion, optionIndex: number) {
+  if (grammarAnswers.value[question.id] !== undefined) return;
+  grammarAnswers.value = {
+    ...grammarAnswers.value,
+    [question.id]: optionIndex
+  };
+  if (optionIndex === question.answerIndex) {
+    streak.value += 1;
+    if (streak.value > bestStreak.value) bestStreak.value = streak.value;
+    triggerStarMoment({
+      tier: 'tap',
+      message: streak.value >= 3 ? `连对 ${streak.value} 题啦！` : '语法答对啦！'
+    });
+  } else {
+    streak.value = 0;
+  }
+}
+
+function goNextGrammarQuestion() {
+  if (activeQuestionIndex.value < activeQuestionList.value.length - 1) {
+    activeQuestionIndex.value += 1;
+  } else {
+    showTopicSummary.value = true;
+  }
+}
+
+function startRetryWrong() {
+  const wrong = activeTopicStats.value.wrongIds;
+  if (!wrong.length) return;
+  const next = { ...grammarAnswers.value };
+  for (const id of wrong) {
+    delete next[id];
+  }
+  grammarAnswers.value = next;
+  retryWrongIds.value = [...wrong];
+  activeQuestionIndex.value = 0;
+  showTopicSummary.value = false;
+}
+
+function resetActiveTopic() {
+  const next = { ...grammarAnswers.value };
+  for (const q of activeTopic.value.questions) {
+    delete next[q.id];
+  }
+  grammarAnswers.value = next;
+  retryWrongIds.value = null;
+  activeQuestionIndex.value = 0;
+  showTopicSummary.value = false;
+}
+
+function switchLabMode(nextMode: LabMode) {
+  if (mode.value === nextMode) return;
+  stopSpeech();
+  speechNotice.value = '';
+  mode.value = nextMode;
+}
+
+const totalGrammarCorrect = computed(() =>
+  grammarTopics.reduce((sum, t) => sum + topicStats(t.id).correct, 0)
+);
+const totalGrammarQuestions = computed(() =>
+  grammarTopics.reduce((sum, t) => sum + t.questions.length, 0)
+);
+</script>
+
+<template>
+  <section class="lab-page" aria-labelledby="lab-title">
+    <button type="button" class="star-back-btn" @click="emit('back')">
+      <span aria-hidden="true">‹</span>
+      <span>返回首页</span>
+    </button>
+
+    <div class="page-heading lab-heading">
+      <span class="game-eyebrow">四五年级专项实验室 · 见词能读 · 句型稳固</span>
+      <h1 id="lab-title">自然拼读 &amp; 语法情景微练</h1>
+      <p>
+        12 组高频字母组合拆音跟读 + 6 大核心语法 30 道情景选择题，边练边收进生词宝盒。
+      </p>
+    </div>
+
+    <div class="lab-mode-bar" role="tablist" aria-label="实验室模式切换">
+      <button
+        type="button"
+        role="tab"
+        class="lab-mode-tab"
+        :class="{ active: mode === 'phonics' }"
+        :aria-selected="mode === 'phonics'"
+        @click="switchLabMode('phonics')"
+      >
+        <span aria-hidden="true">🔤</span>
+        <span>自然拼读 Phonics</span>
+        <small>{{ totalPhonicsSolved }}/{{ totalPhonicsQuestions }}</small>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="lab-mode-tab"
+        :class="{ active: mode === 'grammar' }"
+        :aria-selected="mode === 'grammar'"
+        @click="switchLabMode('grammar')"
+      >
+        <span aria-hidden="true">🧩</span>
+        <span>语法情景微练</span>
+        <small>{{ totalGrammarCorrect }}/{{ totalGrammarQuestions }}</small>
+      </button>
+    </div>
+
+    <p v-if="speechNotice" class="lab-speech-notice" role="status">{{ speechNotice }}</p>
+
+    <!-- ==================== 自然拼读 Phonics 视图 ==================== -->
+    <template v-if="mode === 'phonics'">
+      <section class="phonics-grid" aria-label="12 组自然拼读核心字母组合">
+        <button
+          v-for="group in phonicsGroups"
+          :key="group.id"
+          type="button"
+          class="phonics-card"
+          :class="{
+            active: activePhonicsGroup.id === group.id,
+            completed: phonicsGroupScore(group.id).correct === group.miniQuiz.length
+          }"
+          :aria-pressed="activePhonicsGroup.id === group.id"
+          @click="selectPhonicsGroup(group.id)"
+        >
+          <span class="phonics-card-top">
+            <strong class="phonics-pattern">{{ group.pattern }}</strong>
+            <span
+              v-if="phonicsGroupScore(group.id).correct === group.miniQuiz.length"
+              class="phonics-done-badge"
+            >
+              ✓ 达标
+            </span>
+            <span
+              v-else-if="phonicsGroupScore(group.id).answered > 0"
+              class="phonics-progress-badge"
+            >
+              {{ phonicsGroupScore(group.id).correct }}/{{ group.miniQuiz.length }}
+            </span>
+          </span>
+          <span class="phonics-card-phonetic">{{ group.phonetic }}</span>
+        </button>
+      </section>
+
+      <section class="panel phonics-detail" aria-live="polite">
+        <div class="phonics-detail-head">
+          <div>
+            <span class="lab-pill">当前拼读组合</span>
+            <h2>{{ activePhonicsGroup.pattern }}</h2>
+            <p class="phonics-phonetic-line">{{ activePhonicsGroup.phonetic }}</p>
+          </div>
+          <div class="phonics-rule-box">
+            <strong>拼读小规律</strong>
+            <p>{{ activePhonicsGroup.rule }}</p>
+          </div>
+        </div>
+
+        <h3 class="lab-section-title">例词拆音跟读（点击听读音，一键收入生词宝盒）</h3>
+        <div class="phonics-word-grid">
+          <article
+            v-for="item in activePhonicsGroup.exampleWords"
+            :key="item.word"
+            class="phonics-word-card"
+          >
+            <div class="phonics-split-row" :aria-label="item.word + ' 拼读拆解'">
+              <span
+                v-for="(part, partIdx) in item.split"
+                :key="`${item.word}-${partIdx}`"
+                class="phonics-syllable"
+                :class="{ 'is-highlight': isHighlightedPart(item, part, partIdx) }"
+              >
+                {{ part }}
+              </span>
+            </div>
+            <div class="phonics-word-meta">
+              <strong>{{ item.word }}</strong>
+              <span>{{ item.zh }}</span>
+            </div>
+            <div class="phonics-word-actions">
+              <button
+                type="button"
+                class="button secondary phonics-action-btn"
+                :class="{ 'is-speaking': speakingText === item.word }"
+                :aria-label="'朗读单词 ' + item.word"
+                @click="speakEnglish(item.word, 0.8)"
+              >
+                <Volume2 :size="16" aria-hidden="true" />
+                <span>{{ speakingText === item.word ? '朗读中…' : '听读音' }}</span>
+              </button>
+              <button
+                type="button"
+                class="book-quick-btn phonics-vocab-btn"
+                :class="{ done: isInVocab(item.word) }"
+                :aria-pressed="isInVocab(item.word)"
+                @click="
+                  emit('toggle-vocab', {
+                    en: item.word,
+                    zh: item.zh,
+                    source: `Phonics · ${activePhonicsGroup.pattern}`
+                  })
+                "
+              >
+                <Check v-if="isInVocab(item.word)" :size="15" aria-hidden="true" />
+                <BookmarkPlus v-else :size="15" aria-hidden="true" />
+                <span>{{ isInVocab(item.word) ? '已收宝盒' : '+ 宝盒' }}</span>
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <div class="phonics-quiz-section">
+          <div class="lab-section-head">
+            <h3 class="lab-section-title">
+              即时拼读小测（{{ phonicsGroupScore(activePhonicsGroup.id).correct }}/{{ activePhonicsGroup.miniQuiz.length }} 正确）
+            </h3>
+            <button
+              v-if="phonicsGroupScore(activePhonicsGroup.id).answered > 0"
+              type="button"
+              class="text-button"
+              @click="resetPhonicsGroupQuiz(activePhonicsGroup.id)"
+            >
+              <RotateCcw :size="15" aria-hidden="true" />
+              <span>重做本组小测</span>
+            </button>
+          </div>
+
+          <div class="phonics-quiz-list">
+            <article
+              v-for="(quiz, qIdx) in activePhonicsGroup.miniQuiz"
+              :key="quiz.id"
+              class="phonics-quiz-card"
+            >
+              <p class="quiz-prompt">
+                <strong>Q{{ qIdx + 1 }}.</strong> {{ quiz.prompt }}
+              </p>
+              <div class="lab-options-grid" role="group" :aria-label="'第 ' + (qIdx + 1) + ' 题选项'">
+                <button
+                  v-for="(option, optIdx) in quiz.options"
+                  :key="option"
+                  type="button"
+                  class="lab-option-btn"
+                  :class="{
+                    'is-correct':
+                      phonicsAnswers[quiz.id] !== undefined && optIdx === quiz.answerIndex,
+                    'is-wrong':
+                      phonicsAnswers[quiz.id] === optIdx && optIdx !== quiz.answerIndex
+                  }"
+                  :disabled="phonicsAnswers[quiz.id] !== undefined"
+                  @click="answerPhonicsQuiz(quiz.id, optIdx, quiz.answerIndex)"
+                >
+                  <span class="option-letter">{{ String.fromCharCode(65 + optIdx) }}</span>
+                  <span>{{ option }}</span>
+                </button>
+              </div>
+              <div
+                v-if="phonicsAnswers[quiz.id] !== undefined"
+                class="lab-feedback"
+                :class="phonicsAnswers[quiz.id] === quiz.answerIndex ? 'is-good' : 'is-warn'"
+                role="status"
+              >
+                <strong>
+                  {{
+                    phonicsAnswers[quiz.id] === quiz.answerIndex
+                      ? '✅ 答对啦！拼读规律拿捏得很准'
+                      : `💡 正确答案是 ${String.fromCharCode(65 + quiz.answerIndex)}. ${quiz.options[quiz.answerIndex]}`
+                  }}
+                </strong>
+                <p>{{ quiz.explanation }}</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <!-- ==================== 语法情景微练视图 ==================== -->
+    <template v-else>
+      <section class="grammar-topic-grid" aria-label="小学四五年级六大高频语法专题">
+        <button
+          v-for="topic in grammarTopics"
+          :key="topic.id"
+          type="button"
+          class="grammar-topic-card"
+          :class="{
+            active: activeTopic.id === topic.id,
+            completed: topicStats(topic.id).correct === topic.questions.length
+          }"
+          :aria-pressed="activeTopic.id === topic.id"
+          @click="selectGrammarTopic(topic.id)"
+        >
+          <span class="grammar-topic-top">
+            <span class="grammar-badge">{{ topic.badge }}</span>
+            <span class="grammar-acc-badge">
+              {{
+                topicStats(topic.id).answered > 0
+                  ? `${topicStats(topic.id).correct}/${topic.questions.length} · ${topicStats(topic.id).accuracy}%`
+                  : `${topic.questions.length} 题`
+              }}
+            </span>
+          </span>
+          <strong>{{ topic.title }}</strong>
+          <span class="grammar-topic-mnemonic">{{ topic.mnemonic }}</span>
+        </button>
+      </section>
+
+      <section class="panel grammar-workspace" aria-live="polite">
+        <div class="grammar-head">
+          <div>
+            <span class="lab-pill">{{ activeTopic.badge }}</span>
+            <h2>{{ activeTopic.title }}</h2>
+          </div>
+          <div class="grammar-streak-box">
+            <span v-if="streak >= 2" class="streak-pill">
+              <Sparkles :size="15" aria-hidden="true" />
+              <span>连对 {{ streak }} 题</span>
+            </span>
+            <span class="accuracy-pill">
+              本专题 {{ activeTopicStats.correct }}/{{ activeTopicStats.total }}
+              <template v-if="activeTopicStats.accuracy !== null">
+                （{{ activeTopicStats.accuracy }}%）
+              </template>
+            </span>
+          </div>
+        </div>
+
+        <div class="mnemonic-banner">
+          <strong>💡 顺口溜记忆口诀</strong>
+          <p>{{ activeTopic.mnemonic }}</p>
+        </div>
+
+        <div class="grammar-examples" aria-label="典型例句">
+          <div v-for="ex in activeTopic.examples" :key="ex.en" class="grammar-example-row">
+            <div class="grammar-example-copy">
+              <strong>{{ ex.en }}</strong>
+              <span>{{ ex.zh }}</span>
+            </div>
+            <button
+              type="button"
+              class="text-button grammar-speak-btn"
+              :aria-label="'朗读例句：' + ex.en"
+              @click="speakEnglish(ex.en, 0.88)"
+            >
+              <Volume2 :size="16" aria-hidden="true" />
+              <span>{{ speakingText === ex.en ? '停止' : '听例句' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="showTopicSummary" class="grammar-summary-card">
+          <h3>
+            {{
+              activeTopicStats.wrongIds.length === 0
+                ? '🌟 太棒了！本专题全部答对通关'
+                : `本轮完成：答对 ${activeTopicStats.correct} / ${activeTopicStats.total} 题`
+            }}
+          </h3>
+          <p>
+            {{
+              activeTopicStats.wrongIds.length === 0
+                ? `记忆口诀记得很牢！最高连对 ${Math.max(bestStreak, streak)} 题，可以去挑战下一个语法专题。`
+                : `还有 ${activeTopicStats.wrongIds.length} 道错题可以趁热重练一遍，巩固口诀记得更牢。`
+            }}
+          </p>
+          <div class="grammar-summary-actions">
+            <button
+              v-if="activeTopicStats.wrongIds.length > 0"
+              type="button"
+              class="button"
+              @click="startRetryWrong"
+            >
+              错题重练（{{ activeTopicStats.wrongIds.length }} 题）
+            </button>
+            <button type="button" class="button secondary" @click="resetActiveTopic">
+              <RotateCcw :size="16" aria-hidden="true" />
+              <span>整组重新练一遍</span>
+            </button>
+          </div>
+        </div>
+
+        <article v-else-if="currentQuestion" class="grammar-quiz-box">
+          <div class="grammar-quiz-meta">
+            <strong>
+              {{ retryWrongIds ? '错题重练 · ' : '' }}第 {{ activeQuestionIndex + 1 }} / {{ activeQuestionList.length }} 题
+            </strong>
+            <div class="grammar-q-dots" role="group" aria-label="题目跳转">
+              <button
+                v-for="(q, idx) in activeQuestionList"
+                :key="q.id"
+                type="button"
+                class="grammar-q-dot"
+                :class="{
+                  current: idx === activeQuestionIndex,
+                  correct: grammarAnswers[q.id] === q.answerIndex,
+                  wrong:
+                    grammarAnswers[q.id] !== undefined && grammarAnswers[q.id] !== q.answerIndex
+                }"
+                :aria-label="'跳到第 ' + (idx + 1) + ' 题'"
+                @click="activeQuestionIndex = idx"
+              >
+                {{ idx + 1 }}
+              </button>
+            </div>
+          </div>
+
+          <p class="grammar-question-prompt">{{ currentQuestion.prompt }}</p>
+
+          <div class="lab-options-grid" role="group" aria-label="语法题选项">
+            <button
+              v-for="(option, optIdx) in currentQuestion.options"
+              :key="option"
+              type="button"
+              class="lab-option-btn"
+              :class="{
+                'is-correct':
+                  currentPicked !== undefined && optIdx === currentQuestion.answerIndex,
+                'is-wrong':
+                  currentPicked === optIdx && optIdx !== currentQuestion.answerIndex
+              }"
+              :disabled="currentPicked !== undefined"
+              @click="pickGrammarOption(currentQuestion, optIdx)"
+            >
+              <span class="option-letter">{{ String.fromCharCode(65 + optIdx) }}</span>
+              <span>{{ option }}</span>
+            </button>
+          </div>
+
+          <div
+            v-if="currentPicked !== undefined"
+            class="lab-feedback"
+            :class="currentPicked === currentQuestion.answerIndex ? 'is-good' : 'is-warn'"
+            role="status"
+          >
+            <strong>
+              {{
+                currentPicked === currentQuestion.answerIndex
+                  ? streak >= 2
+                    ? `✅ 答对啦！已经连续答对 ${streak} 题！`
+                    : '✅ 答对啦！规则用得很准'
+                  : `💡 正确答案是 ${String.fromCharCode(65 + currentQuestion.answerIndex)}. ${currentQuestion.options[currentQuestion.answerIndex]}`
+              }}
+            </strong>
+            <p>{{ currentQuestion.explanation }}</p>
+            <p class="feedback-mnemonic">口诀回看：{{ activeTopic.mnemonic }}</p>
+          </div>
+
+          <div class="grammar-quiz-actions">
+            <button
+              v-if="currentPicked !== undefined"
+              type="button"
+              class="button"
+              @click="goNextGrammarQuestion"
+            >
+              {{
+                activeQuestionIndex < activeQuestionList.length - 1
+                  ? '下一题 →'
+                  : '查看本专题小结'
+              }}
+            </button>
+            <button
+              v-if="allActiveListAnswered && activeTopicStats.wrongIds.length > 0"
+              type="button"
+              class="button secondary"
+              @click="startRetryWrong"
+            >
+              错题重练（{{ activeTopicStats.wrongIds.length }} 题）
+            </button>
+            <button
+              v-if="activeTopicStats.answered > 0"
+              type="button"
+              class="text-button"
+              @click="resetActiveTopic"
+            >
+              <RotateCcw :size="15" aria-hidden="true" />
+              <span>重置本专题</span>
+            </button>
+          </div>
+        </article>
+      </section>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.lab-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.lab-mode-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  align-self: flex-start;
+  border-radius: 999px;
+  background: var(--en-card-glass, rgba(255, 255, 255, 0.94));
+  border: 1.5px solid var(--en-card-glass-border, rgba(255, 255, 255, 0.95));
+  box-shadow: var(--en-shadow-pill, 0 4px 12px rgba(74, 118, 176, 0.08));
+}
+
+.lab-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--star-ink-muted, #4b5f82);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lab-mode-tab small {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(228, 244, 255, 0.8);
+  color: #075985;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-mode-tab.active {
+  background: var(--en-nav-active-bg, linear-gradient(135deg, #e4f5ff 0%, #e6faf1 100%));
+  border-color: var(--en-nav-active-border, rgba(116, 174, 222, 0.34));
+  color: var(--en-nav-active-ink, #1e2d48);
+  box-shadow: 0 4px 10px rgba(74, 118, 176, 0.1);
+}
+
+.lab-speech-notice {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fff6e8;
+  border: 1px solid rgba(180, 83, 9, 0.22);
+  color: #7c4a12;
+  font-size: 14px;
+}
+
+/* ==================== Phonics 12 组音素卡片网格 ==================== */
+.phonics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.phonics-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 76px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--en-card-glass, rgba(255, 255, 255, 0.94));
+  border: 1.5px solid rgba(116, 174, 222, 0.24);
+  color: var(--star-ink, #1e2d48);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.phonics-card:hover {
+  border-color: rgba(74, 95, 224, 0.4);
+  transform: translateY(-1px);
+}
+
+.phonics-card.active {
+  background: var(--en-card-mint, linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%));
+  border-color: #0d9488;
+  box-shadow: 0 8px 18px rgba(13, 148, 136, 0.14);
+}
+
+.phonics-card.completed:not(.active) {
+  background: linear-gradient(135deg, #f1fdf8 0%, #ffffff 100%);
+  border-color: rgba(4, 120, 87, 0.32);
+}
+
+.phonics-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.phonics-pattern {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--star-ink, #1e2d48);
+  overflow-wrap: anywhere;
+}
+
+.phonics-done-badge,
+.phonics-progress-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.phonics-done-badge {
+  background: #dcfce7;
+  color: #065f46;
+}
+
+.phonics-progress-badge {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.phonics-card-phonetic {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.phonics-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px;
+}
+
+.phonics-detail-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.lab-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #e4f4ff;
+  color: #075985;
+  font-size: 13px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.phonics-detail-head h2,
+.grammar-head h2 {
+  margin: 0;
+  font-size: 24px;
+  color: var(--star-ink, #1e2d48);
+}
+
+.phonics-phonetic-line {
+  margin: 6px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #047857;
+}
+
+.phonics-rule-box {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--en-card-apricot, linear-gradient(135deg, #fff1e2 0%, #fffaf4 100%));
+  border: 1px solid rgba(180, 83, 9, 0.2);
+}
+
+.phonics-rule-box strong {
+  display: block;
+  font-size: 14px;
+  color: #92400e;
+  margin-bottom: 4px;
+}
+
+.phonics-rule-box p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--star-ink, #1e2d48);
+}
+
+.lab-section-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--star-ink, #1e2d48);
+}
+
+.lab-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.phonics-word-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.phonics-word-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #f6fbff 0%, #f5fdf9 100%);
+  border: 1.5px solid rgba(116, 174, 222, 0.22);
+}
+
+.phonics-split-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.phonics-syllable {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(116, 174, 222, 0.28);
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--star-ink, #1e2d48);
+}
+
+.phonics-syllable.is-highlight {
+  background: linear-gradient(135deg, #d1fae5 0%, #bae6fd 100%);
+  border-color: #0d9488;
+  color: #065f46;
+}
+
+.phonics-word-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.phonics-word-meta strong {
+  font-size: 17px;
+  color: var(--star-ink, #1e2d48);
+}
+
+.phonics-word-meta span {
+  font-size: 14px;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.phonics-word-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.phonics-action-btn,
+.phonics-vocab-btn {
+  flex: 1 1 118px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.phonics-action-btn.is-speaking {
+  border-color: #0d9488;
+  background: #e4fbf2;
+  color: #065f46;
+}
+
+.phonics-quiz-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(116, 174, 222, 0.32);
+}
+
+.phonics-quiz-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.phonics-quiz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid rgba(116, 174, 222, 0.22);
+}
+
+.quiz-prompt,
+.grammar-question-prompt {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--star-ink, #1e2d48);
+}
+
+.grammar-question-prompt {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.lab-options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lab-option-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(116, 174, 222, 0.3);
+  background: #ffffff;
+  color: var(--star-ink, #1e2d48);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.lab-option-btn:hover:not(:disabled) {
+  background: #eff8ff;
+  border-color: #4a5fe0;
+}
+
+.lab-option-btn .option-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: #e7f6ff;
+  color: #075985;
+  font-size: 14px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.lab-option-btn.is-correct {
+  background: #ecfdf5;
+  border-color: #059669;
+  color: #065f46;
+}
+
+.lab-option-btn.is-correct .option-letter {
+  background: #059669;
+  color: #ffffff;
+}
+
+.lab-option-btn.is-wrong {
+  background: #fff4ed;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.lab-option-btn.is-wrong .option-letter {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.lab-feedback {
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.lab-feedback.is-good {
+  background: #ecfdf5;
+  border: 1px solid rgba(5, 150, 105, 0.3);
+  color: #065f46;
+}
+
+.lab-feedback.is-warn {
+  background: #fff7ed;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  color: #7c2d12;
+}
+
+.lab-feedback p {
+  margin: 6px 0 0;
+}
+
+.feedback-mnemonic {
+  font-weight: 700;
+}
+
+/* ==================== 语法 6 大专题 ==================== */
+.grammar-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.grammar-topic-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 16px;
+  min-height: 112px;
+  border-radius: 18px;
+  background: var(--en-card-glass, rgba(255, 255, 255, 0.94));
+  border: 1.5px solid rgba(116, 174, 222, 0.24);
+  color: var(--star-ink, #1e2d48);
+  text-align: left;
+  cursor: pointer;
+}
+
+.grammar-topic-card.active {
+  background: var(--en-card-sky, linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%));
+  border-color: #4a5fe0;
+  box-shadow: 0 8px 18px rgba(74, 95, 224, 0.14);
+}
+
+.grammar-topic-card.completed:not(.active) {
+  background: linear-gradient(135deg, #ecfdf5 0%, #ffffff 100%);
+  border-color: rgba(4, 120, 87, 0.32);
+}
+
+.grammar-topic-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.grammar-badge,
+.grammar-acc-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.grammar-badge {
+  background: #f0ecff;
+  color: #5b21b6;
+}
+
+.grammar-acc-badge {
+  background: #e4fbf2;
+  color: #065f46;
+  font-variant-numeric: tabular-nums;
+}
+
+.grammar-topic-card strong {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.grammar-topic-mnemonic {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--star-ink-muted, #4b5f82);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.grammar-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+}
+
+.grammar-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.grammar-streak-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.streak-pill,
+.accuracy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.streak-pill {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.accuracy-pill {
+  background: #e4fbf2;
+  color: #065f46;
+  font-variant-numeric: tabular-nums;
+}
+
+.mnemonic-banner {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--en-card-apricot, linear-gradient(135deg, #fff1e2 0%, #fffaf4 100%));
+  border-left: 4px solid #d97706;
+}
+
+.mnemonic-banner strong {
+  display: block;
+  font-size: 14px;
+  color: #92400e;
+  margin-bottom: 4px;
+}
+
+.mnemonic-banner p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--star-ink, #1e2d48);
+}
+
+.grammar-examples {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grammar-example-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(244, 250, 255, 0.9);
+  border: 1px solid rgba(116, 174, 222, 0.22);
+}
+
+.grammar-example-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.grammar-example-copy strong {
+  font-size: 15px;
+  color: var(--star-ink, #1e2d48);
+}
+
+.grammar-example-copy span {
+  font-size: 13px;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.grammar-speak-btn {
+  min-height: 44px;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.grammar-quiz-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(116, 174, 222, 0.25);
+}
+
+.grammar-quiz-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.grammar-q-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.grammar-q-dot {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(116, 174, 222, 0.3);
+  background: #ffffff;
+  color: var(--star-ink, #1e2d48);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.grammar-q-dot.current {
+  border-color: #4a5fe0;
+  background: #eef2ff;
+  color: #2f45a8;
+}
+
+.grammar-q-dot.correct {
+  border-color: #059669;
+  background: #dcfce7;
+  color: #065f46;
+}
+
+.grammar-q-dot.wrong {
+  border-color: #d97706;
+  background: #ffedd5;
+  color: #92400e;
+}
+
+.grammar-quiz-actions,
+.grammar-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.grammar-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 18px;
+  background: var(--en-card-mint, linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%));
+  border: 1.5px solid rgba(4, 120, 87, 0.24);
+}
+
+.grammar-summary-card h3,
+.grammar-summary-card p {
+  margin: 0;
+}
+
+/* ==================== 暖纸护眼模式适配 ==================== */
+:global(body.eye-care) .lab-mode-bar {
+  background: rgba(252, 247, 235, 0.96);
+  border-color: rgba(122, 92, 50, 0.22);
+}
+
+:global(body.eye-care) .lab-mode-tab {
+  color: #5e4f3c;
+}
+
+:global(body.eye-care) .lab-mode-tab.active {
+  background: linear-gradient(135deg, #f0e3c6 0%, #e5e4c8 100%);
+  border-color: rgba(122, 92, 50, 0.3);
+  color: #34291d;
+}
+
+:global(body.eye-care) .lab-mode-tab small {
+  background: #efe5cc;
+  color: #4d3e2a;
+}
+
+:global(body.eye-care) .phonics-card,
+:global(body.eye-care) .grammar-topic-card,
+:global(body.eye-care) .phonics-word-card,
+:global(body.eye-care) .phonics-quiz-card,
+:global(body.eye-care) .grammar-quiz-box,
+:global(body.eye-care) .grammar-example-row,
+:global(body.eye-care) .lab-option-btn,
+:global(body.eye-care) .grammar-q-dot {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.24);
+  color: #34291d;
+}
+
+:global(body.eye-care) .phonics-card.active,
+:global(body.eye-care) .grammar-topic-card.active {
+  background: linear-gradient(135deg, #e7efde 0%, #f6f1e2 100%);
+  border-color: #3b5e3f;
+}
+
+:global(body.eye-care) .phonics-syllable {
+  background: #f5eedb;
+  border-color: rgba(122, 92, 50, 0.26);
+  color: #34291d;
+}
+
+:global(body.eye-care) .phonics-syllable.is-highlight {
+  background: #dfead4;
+  border-color: #3b5e3f;
+  color: #254129;
+}
+
+:global(body.eye-care) .phonics-rule-box,
+:global(body.eye-care) .mnemonic-banner {
+  background: #f5e9ce;
+  border-color: rgba(158, 115, 40, 0.35);
+}
+
+:global(body.eye-care) .lab-pill,
+:global(body.eye-care) .grammar-badge {
+  background: #ede3ca;
+  color: #4d3c23;
+}
+
+:global(body.eye-care) .lab-option-btn .option-letter {
+  background: #efe4ca;
+  color: #4d3c23;
+}
+
+:global(body.eye-care) .lab-option-btn.is-correct,
+:global(body.eye-care) .lab-feedback.is-good,
+:global(body.eye-care) .grammar-summary-card {
+  background: #e7efde;
+  border-color: #3b5e3f;
+  color: #263d28;
+}
+
+:global(body.eye-care) .lab-option-btn.is-wrong,
+:global(body.eye-care) .lab-feedback.is-warn {
+  background: #f7e9d2;
+  border-color: #a16207;
+  color: #5c3a10;
+}
+
+/* ==================== 响应式断点：1023px / 599px ==================== */
+@media (max-width: 1023px) {
+  .phonics-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .grammar-topic-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .phonics-detail-head {
+    grid-template-columns: 1fr;
+  }
+  .phonics-quiz-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 599px) {
+  .lab-mode-bar {
+    display: flex;
+    width: 100%;
+  }
+  .lab-mode-tab {
+    flex: 1;
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+  .phonics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .phonics-detail,
+  .grammar-workspace {
+    padding: 16px 14px;
+  }
+  .phonics-word-grid,
+  .grammar-topic-grid,
+  .lab-options-grid {
+    grid-template-columns: 1fr;
+  }
+  .grammar-example-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .grammar-speak-btn {
+    width: 100%;
+  }
+  .grammar-quiz-actions .button,
+  .grammar-summary-actions .button {
+    width: 100%;
+  }
+}
+</style>

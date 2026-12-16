@@ -51,7 +51,23 @@ const emit = defineEmits<{
 const totalLevels = TOTAL_LEVEL_COUNT + CURRICULUM_LEVEL_COUNT;
 const totalChineseStories = CHINESE_STORY_CATALOG.length;
 
-const totalDone = computed(() => Object.keys(props.state.completedLevels).length);
+/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（排除线段图 tape-* 与口算等独立拓展关） */
+const CORE_MATH_LEVEL_ID_SET = new Set<string>(
+  ([4, 5, 6] as const).flatMap((g) => [
+    ...getCurriculumCatalogForGrade(g).map((l) => l.id),
+    ...getCatalogForGrade('balance', g).map((l) => l.id),
+    ...getCatalogForGrade('potion', g).map((l) => l.id),
+    ...getCatalogForGrade('geometry', g).map((l) => l.id),
+    ...getCatalogForGrade('logic', g).map((l) => l.id)
+  ])
+);
+
+const totalDone = computed(
+  () =>
+    Object.keys(props.state.completedLevels).filter(
+      (id) => !id.startsWith('tape-') && CORE_MATH_LEVEL_ID_SET.has(id)
+    ).length
+);
 
 const englishDates = computed(() =>
   props.englishSummary?.status === 'connected' ? props.englishSummary.activityDates : []
@@ -234,6 +250,29 @@ const keepsakeMentalFocusLine = computed(() => {
       ? `护眼专注本周 ${s.focusWeekSessions} 轮 ${s.focusWeekMinutes} 分钟 / 累计 ${s.focusTotalSessions} 轮 ${s.focusTotalMinutes} 分钟`
       : '护眼专注钟暂未完成整轮';
   return `${mmPart}；${focusPart}`;
+});
+
+const v10Summary = computed(() => weeklyReport.value.v10Summary);
+
+const keepsakeV10Line = computed(() => {
+  const v = v10Summary.value;
+  const mockPart =
+    v.mockExamCount > 0 && v.mockExamBestScore !== null
+      ? `数学模拟小测 ${v.mockExamCount} 次（最高 ${v.mockExamBestScore} 分）`
+      : '数学模拟小测待开启首测';
+  const coachPart =
+    v.readingCoachMasteredCount > 0
+      ? `语文阅读支架已掌握 ${v.readingCoachMasteredCount}/${v.readingCoachTotal} 篇`
+      : '语文阅读支架待点亮';
+  const drillPart =
+    v.languageDrillSessions > 0
+      ? `语文基础快练 ${v.languageDrillSessions} 轮（正确率 ${v.languageDrillAccuracy ?? 0}%）`
+      : '语文基础快练待开启';
+  const sciPart =
+    v.scienceCardsMasteredCount > 0
+      ? `小学科学图卡已解锁 ${v.scienceCardsMasteredCount}/${v.scienceCardsTotal} 张`
+      : '小学科学百科馆待探索';
+  return `${mockPart}；${coachPart}；${drillPart}；${sciPart}`;
 });
 
 function printKeepsake() {
@@ -437,6 +476,79 @@ function printKeepsake() {
               <span>累计完成 <b>{{ weeklyReport.activitySummary.focusTotalSessions }}</b> 轮</span>
               <span>累计护眼专注 <b>{{ weeklyReport.activitySummary.focusTotalMinutes }}</b> 分钟</span>
               <span>本周轻目标 <b>{{ weeklyReport.goals[3]?.current ?? 0 }}/{{ weeklyReport.goals[3]?.target ?? 3 }}</b> 轮</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 🌟 v10 拓展成长记录：数学模拟小测 / 语文阅读支架 / 语文基础快练 / 小学科学百科 -->
+      <section class="report-sync-duo" aria-labelledby="report-v10-extensions-heading">
+        <div class="report-sync-duo-head">
+          <h2 id="report-v10-extensions-heading" class="activity-strip-title">
+            🌟 模拟小测 · 语文支架与科学探索
+          </h2>
+          <span class="activity-strip-meta">跨端云同步 · 每日 3 分钟积少成多</span>
+        </div>
+        <div class="report-sync-duo-grid">
+          <article class="report-sync-card is-sky">
+            <div class="report-sync-card-head">
+              <strong>📝 数学 20 分钟模拟小测</strong>
+              <span class="report-sync-badge">
+                {{ v10Summary.mockExamCount > 0 ? `累计 ${v10Summary.mockExamCount} 次` : '待开启首测' }}
+              </span>
+            </div>
+            <div class="report-sync-metrics">
+              <span v-if="v10Summary.mockExamBestScore !== null">
+                最高分 <b>{{ v10Summary.mockExamBestScore }}</b> 分
+              </span>
+              <span v-else>期中/期末限时 10 题实战诊断，薄弱题自动回流错题本</span>
+              <span>线段图工坊 <b>{{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }}</b> 关</span>
+            </div>
+          </article>
+
+          <article class="report-sync-card is-mint">
+            <div class="report-sync-card-head">
+              <strong>🎯 语文阅读理解 6 大支架</strong>
+              <span class="report-sync-badge">
+                已掌握 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇
+              </span>
+            </div>
+            <div class="report-sync-metrics">
+              <span v-if="v10Summary.readingCoachMasteredCount > 0">
+                已点亮 <b>{{ v10Summary.readingCoachMasteredCount }}</b> 篇真题答题模板
+              </span>
+              <span v-else>涵盖概括、赏析、人物、标题、词句与感悟 6 大高频题型</span>
+            </div>
+          </article>
+
+          <article class="report-sync-card is-amber">
+            <div class="report-sync-card-head">
+              <strong>⚡ 语文基础 3 分钟快练</strong>
+              <span class="report-sync-badge">
+                {{ v10Summary.languageDrillSessions > 0 ? `累计 ${v10Summary.languageDrillSessions} 轮` : '成语/病句/关联词/标点' }}
+              </span>
+            </div>
+            <div class="report-sync-metrics">
+              <template v-if="v10Summary.languageDrillSessions > 0">
+                <span>累计正确率 <b>{{ v10Summary.languageDrillAccuracy ?? 0 }}%</b></span>
+                <span>最高连对 <b>{{ v10Summary.languageDrillBestStreak }}</b> 题</span>
+              </template>
+              <span v-else>每轮 6 题配一句话口诀，轻松扫清语文基础易错点</span>
+            </div>
+          </article>
+
+          <article class="report-sync-card is-lavender">
+            <div class="report-sync-card-head">
+              <strong>🔬 小学科学百科馆</strong>
+              <span class="report-sync-badge">
+                已解锁 {{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }} 张
+              </span>
+            </div>
+            <div class="report-sync-metrics">
+              <span v-if="v10Summary.scienceCardsMasteredCount > 0">
+                已收集 <b>{{ v10Summary.scienceCardsMasteredCount }}</b> 枚好奇探索科学徽章
+              </span>
+              <span v-else>24 张趣味图文科普卡 + 居家安全小实验等你点亮</span>
             </div>
           </article>
         </div>
@@ -688,6 +800,11 @@ function printKeepsake() {
         <section class="keepsake-section">
           <h2>⚡ 口算热身与 🌿 护眼专注</h2>
           <p class="keepsake-star-line">{{ keepsakeMentalFocusLine }}</p>
+        </section>
+
+        <section class="keepsake-section">
+          <h2>🌟 模拟小测 · 语文拓展与科学探索</h2>
+          <p class="keepsake-star-line">{{ keepsakeV10Line }}</p>
         </section>
 
         <section class="keepsake-section">

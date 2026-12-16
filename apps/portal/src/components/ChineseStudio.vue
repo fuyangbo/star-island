@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch
+} from 'vue';
 import {
   CHINESE_DAILY_TASKS,
   CHINESE_GRADE_META,
@@ -27,7 +36,12 @@ import {
   splitParagraphByEvidence,
   type ReciteSegment
 } from '../engine/chineseProgress';
-import type { ChineseReadingState, CustomDictationList, GradeLevel } from '../types/game';
+import type {
+  ChineseLanguageDrillStats,
+  ChineseReadingState,
+  CustomDictationList,
+  GradeLevel
+} from '../types/game';
 import {
   deleteLessonRecording,
   listLessonRecordingMeta,
@@ -65,11 +79,21 @@ import {
 } from '../../../../packages/shared/src/starMoment';
 import TabletIcons from './TabletIcons.vue';
 
+// v10 阅读理解 6 大支架与 3 分钟基础快练弹窗按需异步分包加载（绝不打入首屏或语文主包）
+const ChineseReadingCoachModal = defineAsyncComponent(
+  () => import('./ChineseReadingCoachModal.vue')
+);
+const ChineseLanguageDrillModal = defineAsyncComponent(
+  () => import('./ChineseLanguageDrillModal.vue')
+);
+
 const props = defineProps<{
   activeChildId?: string;
   childName: string;
   grade: GradeLevel;
   chineseState: ChineseReadingState;
+  readingCoachIds?: string[];
+  languageDrillStats?: ChineseLanguageDrillStats;
   totalStars?: number;
   autoOpenStoryId?: string | null;
 }>();
@@ -84,8 +108,53 @@ const emit = defineEmits<{
   saveCustomDictationList: [payload: { id?: string; title: string; words: string[] }];
   deleteCustomDictationList: [id: string];
   completePoetryQuiz: [payload: { masteredIds: string[]; score: number; total: number }];
+  completeReadingCoach: [passageId: string];
+  recordLanguageDrillSession: [payload: { total: number; correct: number; bestStreak: number; date: string }];
   consumedAutoOpen: [];
 }>();
+
+const READING_COACH_TOTAL = 12;
+const readingCoachMounted = ref(false);
+const readingCoachOpen = ref(false);
+const languageDrillMounted = ref(false);
+const languageDrillOpen = ref(false);
+const activeChildKey = computed(() => (props.activeChildId ?? '').trim() || 'guest');
+
+watch(
+  activeChildKey,
+  () => {
+    readingCoachOpen.value = false;
+    languageDrillOpen.value = false;
+  }
+);
+
+const resolvedReadingCoachIds = computed(
+  () => props.readingCoachIds ?? props.chineseState.readingCoachIds ?? []
+);
+const resolvedLanguageDrillStats = computed(
+  () => props.languageDrillStats ?? props.chineseState.languageDrillStats
+);
+const languageDrillBadgeText = computed(() => {
+  const stats = resolvedLanguageDrillStats.value;
+  if (!stats || stats.sessions <= 0) return '成语/病句/关联词/标点';
+  const pct =
+    stats.totalQuestions > 0
+      ? Math.round((stats.correctQuestions / stats.totalQuestions) * 100)
+      : 0;
+  return `已练 ${stats.sessions} 轮 · ${pct}%`;
+});
+
+function openReadingCoachModal() {
+  playTapSound();
+  readingCoachMounted.value = true;
+  readingCoachOpen.value = true;
+}
+
+function openLanguageDrillModal() {
+  playTapSound();
+  languageDrillMounted.value = true;
+  languageDrillOpen.value = true;
+}
 
 const sentenceScope = ref<'grade' | 'all'>('grade');
 const activeCategory = ref<SentenceCategory>('全部');
@@ -2264,6 +2333,26 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="cn-portfolio-entry-btn"
+          @click="openReadingCoachModal"
+        >
+          <span aria-hidden="true">🎯</span>
+          <span>阅读理解 6 大支架</span>
+          <span class="cn-portfolio-entry-badge">
+            {{ resolvedReadingCoachIds.length }}/{{ READING_COACH_TOTAL }}
+          </span>
+        </button>
+        <button
+          type="button"
+          class="cn-portfolio-entry-btn"
+          @click="openLanguageDrillModal"
+        >
+          <span aria-hidden="true">⚡</span>
+          <span>3 分钟基础快练</span>
+          <span class="cn-portfolio-entry-badge">{{ languageDrillBadgeText }}</span>
+        </button>
+        <button
+          type="button"
+          class="cn-portfolio-entry-btn"
           @click="openPoetryQuizDialog"
         >
           <span aria-hidden="true">🏮</span>
@@ -4432,5 +4521,26 @@ onBeforeUnmount(() => {
         </section>
       </article>
     </Teleport>
+
+    <!-- 弹窗 6：阅读理解 6 大支架互动精练（按需异步分包） -->
+    <ChineseReadingCoachModal
+      v-if="readingCoachMounted"
+      :key="activeChildKey"
+      :open="readingCoachOpen"
+      :completed-ids="resolvedReadingCoachIds"
+      :default-grade="grade"
+      @close="readingCoachOpen = false"
+      @complete="(passageId) => emit('completeReadingCoach', passageId)"
+    />
+
+    <!-- 弹窗 7：语文基础 3 分钟快练（成语/病句/关联词/标点，按需异步分包） -->
+    <ChineseLanguageDrillModal
+      v-if="languageDrillMounted"
+      :key="activeChildKey"
+      :open="languageDrillOpen"
+      :stats="resolvedLanguageDrillStats"
+      @close="languageDrillOpen = false"
+      @record-session="(payload) => emit('recordLanguageDrillSession', payload)"
+    />
   </section>
 </template>

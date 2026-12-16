@@ -1558,3 +1558,140 @@ body.eye-care .mm-topic-pill {
     transition: none;
   }
 }
+
+/* ==================== v10 数学工坊双特色工具卡（线段图工坊 + 20 分钟模拟小测） ==================== */
+.m10-hub-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.m10-hub-tool-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--pt-radius-card, 22px);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-soft);
+}
+
+.m10-hub-tool-card.is-mint {
+  background: linear-gradient(135deg, rgba(235, 250, 244, 0.95) 0%, rgba(246, 253, 250, 0.96) 100%);
+  border-color: var(--pt-pill-mint-border);
+}
+
+.m10-hub-tool-card.is-sky {
+  background: linear-gradient(135deg, rgba(235, 246, 255, 0.95) 0%, rgba(246, 250, 255, 0.96) 100%);
+  border-color: var(--pt-pill-sky-border, rgba(122, 184, 240, 0.48));
+}
+
+.m10-hub-tool-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.m10-hub-tool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.m10-hub-tool-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: var(--star-text-xs);
+  font-weight: 800;
+}
+
+.m10-hub-tool-badge.is-mint {
+  background: var(--pt-pill-mint-bg);
+  border: 1px solid var(--pt-pill-mint-border);
+  color: var(--pt-pill-mint-ink);
+}
+
+.m10-hub-tool-badge.is-sky {
+  background: rgba(226, 242, 255, 0.92);
+  border: 1px solid rgba(114, 178, 236, 0.5);
+  color: #1f5f99;
+}
+
+.m10-hub-tool-title {
+  margin: 0;
+  font-size: 1.04rem;
+  font-weight: 900;
+  color: var(--star-ink);
+  line-height: 1.35;
+}
+
+.m10-hub-tool-desc {
+  margin: 0;
+  font-size: var(--star-text-xs);
+  color: var(--star-ink-muted);
+  line-height: 1.5;
+}
+
+.m10-hub-tool-cta {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: var(--star-text-sm);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.m10-hub-tool-cta.is-mint {
+  background: linear-gradient(135deg, #2fb98c 0%, #3aa6d6 100%);
+  box-shadow: 0 6px 14px rgba(47, 185, 140, 0.22);
+}
+
+.m10-hub-tool-cta.is-sky {
+  background: linear-gradient(135deg, var(--star-brand-600) 0%, var(--star-sky-700) 100%);
+  box-shadow: 0 6px 14px rgba(74, 95, 224, 0.2);
+}
+
+.m10-hub-tool-cta:hover {
+  filter: brightness(1.04);
+}
+
+body.eye-care .m10-hub-tool-card.is-mint,
+body.eye-care .m10-hub-tool-card.is-sky {
+  background: rgba(250, 244, 229, 0.94);
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+body.eye-care .m10-hub-tool-badge.is-sky {
+  background: rgba(238, 230, 208, 0.9);
+  border-color: rgba(122, 92, 50, 0.28);
+  color: var(--star-ink);
+}
+
+body.eye-care .m10-hub-tool-cta.is-mint {
+  background: linear-gradient(135deg, #4b8a6b 0%, #4e7e98 100%);
+}
+
+body.eye-care .m10-hub-tool-cta.is-sky {
+  background: linear-gradient(135deg, #5d739e 0%, #4f7b96 100%);
+}
+
+@media (max-width: 767px) {
+  .m10-hub-tools-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .m10-hub-tool-cta {
+    width: 100%;
+    text-align: center;
+  }
+}

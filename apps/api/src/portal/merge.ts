@@ -55,6 +55,25 @@ export interface PortalFocusStats {
   daily: Record<string, PortalFocusDayStat>;
 }
 
+export interface PortalMathMockExam {
+  id: string;
+  grade: string;
+  term: string;
+  score: number;
+  total: number;
+  durationSec: number;
+  completedAt: string;
+  weakTags?: string[];
+}
+
+export interface PortalLanguageDrillStats {
+  sessions: number;
+  totalQuestions: number;
+  correctQuestions: number;
+  bestStreak: number;
+  lastDate: string;
+}
+
 export interface PortalChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -65,6 +84,8 @@ export interface PortalChineseState {
   dictationWrongWords?: Record<string, string[]>;
   customDictationLists?: PortalCustomDictationList[];
   poetryMasteredIds?: string[];
+  readingCoachIds?: string[];
+  languageDrillStats?: PortalLanguageDrillStats;
 }
 
 export interface PortalPreferences {
@@ -80,6 +101,8 @@ export interface PortalCloudState {
   curriculumMistakes?: Record<string, PortalCurriculumMistakeEntry>;
   mentalMath?: PortalMentalMathStats;
   focusStats?: PortalFocusStats;
+  mathMockExams?: PortalMathMockExam[];
+  scienceCardIds?: string[];
   chinese: PortalChineseState;
   dailyPlayDates: string[];
   preferences: PortalPreferences;
@@ -176,6 +199,32 @@ const focusStatsSchema = z
   })
   .strict();
 
+const mathMockExamSchema = z
+  .object({
+    id: safeKeySchema,
+    grade: z.string().trim().min(1).max(16),
+    term: z.string().trim().min(1).max(16),
+    score: z.number().int().min(0).max(1000),
+    total: z.number().int().min(1).max(1000),
+    durationSec: z.number().int().min(0).max(86_400),
+    completedAt: z.string().trim().min(1).max(40),
+    weakTags: z
+      .array(z.string().trim().min(1).max(40).refine(isSafeKey, '无效键名'))
+      .max(20)
+      .optional(),
+  })
+  .strict();
+
+const languageDrillStatsSchema = z
+  .object({
+    sessions: z.number().int().min(0).max(100_000),
+    totalQuestions: z.number().int().min(0).max(1_000_000),
+    correctQuestions: z.number().int().min(0).max(1_000_000),
+    bestStreak: z.number().int().min(0).max(10_000),
+    lastDate: z.string().trim().max(40),
+  })
+  .strict();
+
 const levelCompletionSchema = z
   .object({
     completedAt: z.string().trim().min(1).max(40),
@@ -249,6 +298,8 @@ const chineseStateSchema = z
       .optional(),
     customDictationLists: z.array(customDictationListSchema).max(20).optional(),
     poetryMasteredIds: z.array(safeKeySchema).max(100).optional(),
+    readingCoachIds: z.array(safeKeySchema).max(120).optional(),
+    languageDrillStats: languageDrillStatsSchema.optional(),
   })
   .strict();
 
@@ -279,6 +330,8 @@ export const portalCloudStateSchema = z
       .optional(),
     mentalMath: mentalMathStatsSchema.optional(),
     focusStats: focusStatsSchema.optional(),
+    mathMockExams: z.array(mathMockExamSchema).max(40).optional(),
+    scienceCardIds: z.array(safeKeySchema).max(120).optional(),
     chinese: chineseStateSchema,
     dailyPlayDates: z.array(dateStringSchema).max(2000),
     preferences: preferencesSchema,
@@ -460,20 +513,162 @@ function normalizeCustomDictationLists(
   return out;
 }
 
-function normalizePoetryMasteredIds(
+function normalizeSafeIdList(
   ids: readonly string[] | undefined,
+  maxCount: number,
 ): string[] {
   if (!ids || ids.length === 0) return [];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of ids) {
-    if (out.length >= 100) break;
+    if (out.length >= maxCount) break;
     const cleaned = raw.trim().slice(0, 64);
     if (!cleaned || !isSafeKey(cleaned) || seen.has(cleaned)) continue;
     seen.add(cleaned);
     out.push(cleaned);
   }
   return out;
+}
+
+function normalizePoetryMasteredIds(
+  ids: readonly string[] | undefined,
+): string[] {
+  return normalizeSafeIdList(ids, 100);
+}
+
+function normalizeMathMockExam(
+  item: PortalMathMockExam,
+): PortalMathMockExam | null {
+  const cleanId = item.id.trim().slice(0, 64);
+  if (!cleanId || !isSafeKey(cleanId)) return null;
+  const grade = item.grade.trim().slice(0, 16);
+  const term = item.term.trim().slice(0, 16);
+  const completedAt = item.completedAt.trim().slice(0, 40);
+  if (!grade || !term || !completedAt) return null;
+  if (
+    !Number.isFinite(item.score) ||
+    !Number.isFinite(item.total) ||
+    !Number.isFinite(item.durationSec)
+  ) {
+    return null;
+  }
+
+  const weakTags: string[] = [];
+  if (Array.isArray(item.weakTags)) {
+    const seenTags = new Set<string>();
+    for (const rawTag of item.weakTags) {
+      if (weakTags.length >= 20) break;
+      if (typeof rawTag !== 'string') continue;
+      const cleaned = rawTag.trim().slice(0, 40);
+      if (!cleaned || !isSafeKey(cleaned) || seenTags.has(cleaned)) continue;
+      seenTags.add(cleaned);
+      weakTags.push(cleaned);
+    }
+  }
+
+  return {
+    id: cleanId,
+    grade,
+    term,
+    score: clampInt(item.score, 0, 1000),
+    total: clampInt(item.total, 1, 1000),
+    durationSec: clampInt(item.durationSec, 0, 86_400),
+    completedAt,
+    ...(weakTags.length > 0 ? { weakTags } : {}),
+  };
+}
+
+function normalizeMathMockExams(
+  exams: readonly PortalMathMockExam[] | undefined,
+): PortalMathMockExam[] {
+  if (!exams || exams.length === 0) return [];
+  const byId = new Map<string, PortalMathMockExam>();
+  for (const item of exams) {
+    if (!item) continue;
+    const clean = normalizeMathMockExam(item);
+    if (!clean) continue;
+    const existing = byId.get(clean.id);
+    if (!existing || clean.completedAt > existing.completedAt) {
+      byId.set(clean.id, clean);
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) =>
+      a.completedAt < b.completedAt
+        ? 1
+        : a.completedAt > b.completedAt
+          ? -1
+          : 0,
+    )
+    .slice(0, 40);
+}
+
+function normalizeLanguageDrillStats(
+  stats: PortalLanguageDrillStats | undefined,
+): PortalLanguageDrillStats | undefined {
+  if (!stats) return undefined;
+  const sessions = clampInt(stats.sessions, 0, 100_000);
+  const totalQuestions = clampInt(stats.totalQuestions, 0, 1_000_000);
+  const correctQuestions = Math.min(
+    totalQuestions,
+    clampInt(stats.correctQuestions, 0, 1_000_000),
+  );
+  const bestStreak = clampInt(stats.bestStreak, 0, 10_000);
+  const lastDate =
+    typeof stats.lastDate === 'string'
+      ? stats.lastDate.trim().slice(0, 40)
+      : '';
+
+  if (
+    sessions === 0 &&
+    totalQuestions === 0 &&
+    correctQuestions === 0 &&
+    bestStreak === 0 &&
+    !lastDate
+  ) {
+    return undefined;
+  }
+
+  return {
+    sessions,
+    totalQuestions,
+    correctQuestions,
+    bestStreak,
+    lastDate,
+  };
+}
+
+function mergeLanguageDrillStats(
+  cloud: PortalLanguageDrillStats | undefined,
+  incoming: PortalLanguageDrillStats | undefined,
+): PortalLanguageDrillStats | undefined {
+  const c = normalizeLanguageDrillStats(cloud);
+  const i = normalizeLanguageDrillStats(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const lastDate = !c.lastDate
+    ? i.lastDate
+    : !i.lastDate
+      ? c.lastDate
+      : c.lastDate >= i.lastDate
+        ? c.lastDate
+        : i.lastDate;
+
+  const totalQuestions = Math.max(c.totalQuestions, i.totalQuestions);
+  const correctQuestions = Math.min(
+    totalQuestions,
+    Math.max(c.correctQuestions, i.correctQuestions),
+  );
+
+  return {
+    sessions: Math.max(c.sessions, i.sessions),
+    totalQuestions,
+    correctQuestions,
+    bestStreak: Math.max(c.bestStreak, i.bestStreak),
+    lastDate,
+  };
 }
 
 function normalizeMentalMathDayStat(
@@ -813,8 +1008,17 @@ export function normalizePortalCloudState(
   const poetryMasteredIds = normalizePoetryMasteredIds(
     state.chinese.poetryMasteredIds,
   );
+  const readingCoachIds = normalizeSafeIdList(
+    state.chinese.readingCoachIds,
+    120,
+  );
+  const languageDrillStats = normalizeLanguageDrillStats(
+    state.chinese.languageDrillStats,
+  );
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
+  const mathMockExams = normalizeMathMockExams(state.mathMockExams);
+  const scienceCardIds = normalizeSafeIdList(state.scienceCardIds, 120);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -826,6 +1030,8 @@ export function normalizePortalCloudState(
       : {}),
     ...(mentalMath ? { mentalMath } : {}),
     ...(focusStats ? { focusStats } : {}),
+    ...(mathMockExams.length > 0 ? { mathMockExams } : {}),
+    ...(scienceCardIds.length > 0 ? { scienceCardIds } : {}),
     chinese: {
       completedStoryIds: dedupeStrings(state.chinese.completedStoryIds),
       storyNotes,
@@ -840,6 +1046,8 @@ export function normalizePortalCloudState(
         : {}),
       ...(customDictationLists.length > 0 ? { customDictationLists } : {}),
       ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
+      ...(readingCoachIds.length > 0 ? { readingCoachIds } : {}),
+      ...(languageDrillStats ? { languageDrillStats } : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -1050,11 +1258,38 @@ export function mergePortalStates(
     ...(incoming.chinese.poetryMasteredIds ?? []),
   ]);
 
+  // 阅读理解精讲卡片 ID：集合去重并集，最多 120 个
+  const readingCoachIds = normalizeSafeIdList(
+    [
+      ...(cloud.chinese.readingCoachIds ?? []),
+      ...(incoming.chinese.readingCoachIds ?? []),
+    ],
+    120,
+  );
+
+  // 语文语言文字训练统计：累计/最佳值取 max，lastDate 取较晚值
+  const languageDrillStats = mergeLanguageDrillStats(
+    cloud.chinese.languageDrillStats,
+    incoming.chinese.languageDrillStats,
+  );
+
   const mentalMath = mergeMentalMathStats(
     cloud.mentalMath,
     incoming.mentalMath,
   );
   const focusStats = mergeFocusStats(cloud.focusStats, incoming.focusStats);
+
+  // 数学模拟考记录：按 id 去重、按 completedAt 倒序合并，最多保留最近 40 条
+  const mathMockExams = normalizeMathMockExams([
+    ...(incoming.mathMockExams ?? []),
+    ...(cloud.mathMockExams ?? []),
+  ]);
+
+  // 科学卡片 ID：集合去重并集，最多 120 个
+  const scienceCardIds = normalizeSafeIdList(
+    [...(cloud.scienceCardIds ?? []), ...(incoming.scienceCardIds ?? [])],
+    120,
+  );
 
   return {
     currentGrade: incoming.currentGrade,
@@ -1066,6 +1301,8 @@ export function mergePortalStates(
       : {}),
     ...(mentalMath ? { mentalMath } : {}),
     ...(focusStats ? { focusStats } : {}),
+    ...(mathMockExams.length > 0 ? { mathMockExams } : {}),
+    ...(scienceCardIds.length > 0 ? { scienceCardIds } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -1080,6 +1317,8 @@ export function mergePortalStates(
         : {}),
       ...(customDictationLists.length > 0 ? { customDictationLists } : {}),
       ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
+      ...(readingCoachIds.length > 0 ? { readingCoachIds } : {}),
+      ...(languageDrillStats ? { languageDrillStats } : {}),
     },
     dailyPlayDates,
     preferences: {

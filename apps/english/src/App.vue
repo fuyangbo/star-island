@@ -14,6 +14,7 @@ import {
   BookOpen,
   ChartNoAxesColumnIncreasing,
   Gamepad2,
+  GraduationCap,
   Home,
   Leaf,
   Sparkles,
@@ -112,12 +113,18 @@ const VocabFlashcards = defineAsyncComponent({
   loader: () => import('./components/VocabFlashcards.vue'),
   ...asyncViewOpts
 });
+const PhonicsGrammarLab = defineAsyncComponent({
+  loader: () => import('./components/PhonicsGrammarLab.vue'),
+  ...asyncViewOpts
+});
 
-type Page = 'today' | 'reading' | 'vocab' | 'growth' | 'parent' | 'games' | 'curriculum' | 'review';
+type Page = 'today' | 'reading' | 'vocab' | 'growth' | 'parent' | 'games' | 'curriculum' | 'review' | 'lab';
 const page = ref<Page>('today');
+const labInitialMode = ref<'phonics' | 'grammar'>('phonics');
 const nav = [
   { id: 'today' as const, label: '今日任务', short: '今日', icon: Home },
   { id: 'curriculum' as const, label: '校内课程', short: '课程', icon: BookOpen },
+  { id: 'lab' as const, label: '拼读语法', short: '拼读', icon: GraduationCap },
   { id: 'reading' as const, label: '阅读书架', short: '阅读', icon: BookOpen },
   { id: 'vocab' as const, label: '生词宝盒', short: '宝盒', icon: BookmarkCheck },
   { id: 'growth' as const, label: '成长记录', short: '成长', icon: ChartNoAxesColumnIncreasing },
@@ -200,6 +207,16 @@ const shelfFilters = computed(() => {
 const featuredBook = computed(
   () => books.find((book) => book.id === profile.value.schoolLesson) ?? books[0]!
 );
+function bookTermLabel(book: { id: string; term?: string }): string {
+  if (book.term) return book.term;
+  if (book.id.startsWith('5a-')) return '5A';
+  if (book.id.startsWith('4b-')) return '4B';
+  return '4A';
+}
+function isQuizSupported(book: { id: string; term?: string } | undefined): boolean {
+  if (!book) return false;
+  return book.term === '4A' || book.id.startsWith('4a-');
+}
 const dailyLabel = computed(() =>
   lessonDone(featuredBook.value.id).length ? '继续今天的学习' : '开始今天的学习'
 );
@@ -373,7 +390,10 @@ async function completeTask(kind: TaskKind, expressions: string) {
     await refreshUnifiedStars();
     if (journey.value && selectedBook.value.unit) {
       if (kind === 'listen') dailyTask('read', selectedBook.value.id);
-      else if (kind === 'read') openQuiz(selectedBook.value.id, '', true);
+      else if (kind === 'read') {
+        if (isQuizSupported(selectedBook.value)) openQuiz(selectedBook.value.id, '', true);
+        else openChapterGames(selectedBook.value.id);
+      }
       else navigate('today');
     } else navigate(page.value === 'curriculum' ? 'curriculum' : page.value === 'reading' ? 'reading' : 'today');
     triggerStarMoment({
@@ -567,6 +587,11 @@ watch(
 );
 
 function openQuiz(lessonId: string, attemptId = '', flow = journey.value) {
+  const matchedBook = books.find((book) => book.unit && book.id === lessonId);
+  if (matchedBook && !isQuizSupported(matchedBook)) {
+    openChapterGames(matchedBook.id);
+    return;
+  }
   window.location.hash =
     '/quiz/' +
     lessonId +
@@ -610,18 +635,24 @@ async function startDaily(id = profile.value.schoolLesson ?? '') {
   storageError.value = '';
   const childId = account.child.value.id;
   const sourceHash = window.location.hash;
+  const matchedBook = books.find((book) => book.unit && book.id === id);
+  const quizSupported = isQuizSupported(matchedBook);
   try {
     const summary = await api<{ lessons: { id: string; testedAt: number | null }[] }>(
       '/english/children/' + childId + '/overview'
     );
-    const history = await api<QuizHistory[]>(
-      '/english/children/' + childId + '/quizzes?lessonId=' + encodeURIComponent(id)
-    );
+    const history = quizSupported
+      ? await api<QuizHistory[]>(
+          '/english/children/' + childId + '/quizzes?lessonId=' + encodeURIComponent(id)
+        )
+      : [];
     if (account.child.value?.id !== childId || window.location.hash !== sourceHash) return;
     const done = lessonDone(id);
     if (!done.includes('listen')) dailyTask('listen', id);
     else if (!done.includes('read')) dailyTask('read', id);
-    else {
+    else if (!quizSupported) {
+      openChapterGames(id);
+    } else {
       const testedAt = summary.lessons.find((lesson) => lesson.id === id)?.testedAt;
       const draft = history.find(
         (attempt) =>
@@ -659,12 +690,20 @@ function applyRoute() {
   activeGame.value = null;
   activeQuiz.value = null;
   quizAttempt.value = '';
-  if (path?.startsWith('/quiz/') && books.some((book) => book.unit && book.id === path.slice(6))) {
-    page.value = 'curriculum';
-    activeTask.value = null;
-    activeQuiz.value = path.slice(6);
-    quizAttempt.value = params.get('attempt') ?? '';
-    return;
+  if (path?.startsWith('/quiz/')) {
+    const matchedBook = books.find((book) => book.unit && book.id === path.slice(6));
+    if (matchedBook) {
+      if (!isQuizSupported(matchedBook)) {
+        // 4B / 5A 课次暂不开放听音测验，自动跳转到本课同步游戏
+        openChapterGames(matchedBook.id);
+        return;
+      }
+      page.value = 'curriculum';
+      activeTask.value = null;
+      activeQuiz.value = matchedBook.id;
+      quizAttempt.value = params.get('attempt') ?? '';
+      return;
+    }
   }
   gameBook.value = books.find((book) => book.id === params.get('book'))?.id ?? profile.value.schoolLesson ?? 'garden';
   if (!gameBook.value) gameBook.value = 'garden';
@@ -675,6 +714,15 @@ function applyRoute() {
     page.value = 'games';
     return;
   }
+  if (path?.startsWith('/games/')) {
+    const matchedGameBook = books.find((book) => book.id === path.slice(7));
+    if (matchedGameBook) {
+      activeTask.value = null;
+      gameBook.value = matchedGameBook.id;
+      page.value = 'games';
+      return;
+    }
+  }
   const kind = path?.startsWith('/tasks/') ? path.slice(7) : '';
   if (['listen', 'read', 'speak', 'words'].includes(kind)) {
     page.value = params.get('from') === 'reading' ? 'reading' : params.get('from') === 'curriculum' ? 'curriculum' : 'today';
@@ -682,7 +730,10 @@ function applyRoute() {
     activeTask.value = kind as TaskKind;
   } else {
     activeTask.value = null;
-    page.value = ['today', 'reading', 'vocab', 'growth', 'parent', 'games', 'curriculum', 'review'].includes(path?.slice(1) ?? '')
+    if (path === '/lab') {
+      labInitialMode.value = params.get('tab') === 'grammar' ? 'grammar' : 'phonics';
+    }
+    page.value = ['today', 'reading', 'vocab', 'growth', 'parent', 'games', 'curriculum', 'review', 'lab'].includes(path?.slice(1) ?? '')
       ? (path!.slice(1) as Page)
       : 'today';
   }
@@ -999,6 +1050,7 @@ onBeforeUnmount(() => {
           :save-plan="savePlan"
           @review="navigate('review')"
           @quiz="openQuiz"
+          @study="startChapterTask"
         />
       </template>
 
@@ -1061,7 +1113,7 @@ onBeforeUnmount(() => {
       <LearningPage
         v-else-if="activeTask"
         :key="activeTask + selectedBook.id + account.child.value.id"
-        :next-label="journey ? (activeTask === 'listen' ? '保存，继续阅读' : '保存，进入测验') : undefined"
+        :next-label="journey ? (activeTask === 'listen' ? '保存，继续阅读' : isQuizSupported(selectedBook) ? '保存，进入测验' : '保存，去玩本课游戏') : undefined"
         :kind="activeTask"
         :grade="profile.grade"
         :book="selectedBook"
@@ -1096,6 +1148,14 @@ onBeforeUnmount(() => {
         @back="navigate('today')"
       />
 
+      <PhonicsGrammarLab
+        v-else-if="page === 'lab'"
+        :vocab-items="vocabBox"
+        :initial-mode="labInitialMode"
+        @toggle-vocab="handleToggleVocab"
+        @back="navigate('today')"
+      />
+
       <template v-else-if="page === 'today'">
         <section class="hero home-hero-compact">
           <div class="hero-copy">
@@ -1107,7 +1167,7 @@ onBeforeUnmount(() => {
             <h1>
               {{
                 featuredBook.unit
-                  ? `U${featuredBook.unit} · L${featuredBook.lesson} ${featuredBook.title}`
+                  ? `${bookTermLabel(featuredBook)} U${featuredBook.unit} · L${featuredBook.lesson} ${featuredBook.title}`
                   : '每天一小步，英语更进一步'
               }}
             </h1>
@@ -1189,9 +1249,9 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="button secondary"
-              @click="homeOverview.due > 0 ? navigate('review') : featuredBook.unit ? openQuiz(featuredBook.id) : navigate('curriculum')"
+              @click="homeOverview.due > 0 ? navigate('review') : featuredBook.unit ? (isQuizSupported(featuredBook) ? openQuiz(featuredBook.id) : openChapterGames(featuredBook.id)) : navigate('curriculum')"
             >
-              {{ homeOverview.due > 0 ? '立即去复习 →' : featuredBook.unit ? '进入本课测验 →' : '选课去做测验 →' }}
+              {{ homeOverview.due > 0 ? '立即去复习 →' : featuredBook.unit ? (isQuizSupported(featuredBook) ? '进入本课测验 →' : '玩本课小游戏 →') : '选课去练习 →' }}
             </button>
           </article>
 
@@ -1251,6 +1311,17 @@ onBeforeUnmount(() => {
             </div>
             <button type="button" class="button secondary" @click="navigate('reading')">
               去逛书架 →
+            </button>
+          </section>
+
+          <section class="panel home-extend-card is-lab">
+            <span class="home-game-icon" aria-hidden="true">🔤</span>
+            <div>
+              <h2>拼读 &amp; 语法实验室</h2>
+              <p>12 组自然拼读拆音跟读 + 6 大高频语法 30 题情景微练，轻松衔接五年级。</p>
+            </div>
+            <button type="button" class="button secondary" @click="navigate('lab')">
+              去实验室 →
             </button>
           </section>
         </div>
@@ -1316,6 +1387,7 @@ onBeforeUnmount(() => {
           mode="report"
           :vocab-due-count="vocabSummary.dueToday"
           @quiz="openQuiz"
+          @study="startChapterTask"
           @review="navigate('review')"
           @open-vocab="openVocabReview('due')"
         />

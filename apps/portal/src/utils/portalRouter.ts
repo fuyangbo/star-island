@@ -16,6 +16,9 @@ export type PortalViewRoute =
   | { name: 'portal' }
   | { name: 'math-hub'; track?: 'sync' | 'workshops' }
   | { name: 'mental-math' }
+  | { name: 'tape-diagram' }
+  | { name: 'math-mock-exam' }
+  | { name: 'science' }
   | { name: 'curriculum'; levelId: string }
   | { name: 'report' }
   | { name: 'balance'; levelId: string }
@@ -102,6 +105,13 @@ export function parsePortalLocationFromHash(
     };
   }
 
+  if (segments[0] === 'science') {
+    return {
+      route: { name: 'science' },
+      tab: 'ai'
+    };
+  }
+
   if (segments[0] === 'math') {
     if (segments.length === 1) {
       return {
@@ -118,6 +128,18 @@ export function parsePortalLocationFromHash(
     if (segments[1] === 'mental') {
       return {
         route: { name: 'mental-math' },
+        tab: 'math'
+      };
+    }
+    if (segments[1] === 'tape') {
+      return {
+        route: { name: 'tape-diagram' },
+        tab: 'math'
+      };
+    }
+    if (segments[1] === 'mock-exam') {
+      return {
+        route: { name: 'math-mock-exam' },
         tab: 'math'
       };
     }
@@ -164,6 +186,12 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return route.track === 'workshops' ? '#/math/workshops' : '#/math';
     case 'mental-math':
       return '#/math/mental';
+    case 'tape-diagram':
+      return '#/math/tape';
+    case 'math-mock-exam':
+      return '#/math/mock-exam';
+    case 'science':
+      return '#/science';
     case 'curriculum':
       return `#/math/sync/${encodeURIComponent(route.levelId)}`;
     case 'report':

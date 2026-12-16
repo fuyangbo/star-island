@@ -1094,6 +1094,22 @@ body.eye-care .weekly-print-btn {
   border-color: var(--pt-pill-mint-border);
 }
 
+.report-sync-card.is-sky {
+  background: linear-gradient(135deg, rgba(235, 246, 255, 0.94) 0%, rgba(246, 250, 255, 0.96) 100%);
+  border-color: var(--pt-pill-sky-border, rgba(122, 184, 240, 0.48));
+}
+
+.report-sync-card.is-lavender {
+  background: linear-gradient(135deg, rgba(244, 240, 255, 0.94) 0%, rgba(249, 247, 255, 0.96) 100%);
+  border-color: rgba(167, 146, 232, 0.42);
+}
+
+body.eye-care .report-sync-card.is-sky,
+body.eye-care .report-sync-card.is-lavender {
+  background: rgba(250, 244, 229, 0.92);
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
 .report-sync-card-head {
   display: flex;
   align-items: center;

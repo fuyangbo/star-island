@@ -81,3 +81,21 @@ export function gameAnswers(
   }
   return null;
 }
+
+/**
+ * Return the 12 canonical game audio paths (6 words + 3 easy sentences + 3 challenge sentences)
+ * for any reader or school curriculum chapter (4A / 4B / 5A).
+ */
+export function gameAudioPaths(bookId: string): string[] | null {
+  const book = gameBooks.find((entry) => entry.id === bookId);
+  if (!book) return null;
+  return [
+    ...book.words.map((_, i) => `/audio/games/${book.id}-word-${i}.m4a`),
+    ...book.easySentences.map(
+      (_, i) => `/audio/games/${book.id}-easy-sentence-${i}.m4a`,
+    ),
+    ...book.sentences.map(
+      (_, i) => `/audio/games/${book.id}-challenge-sentence-${i}.m4a`,
+    ),
+  ];
+}

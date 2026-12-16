@@ -670,21 +670,22 @@ main > .star-back-btn {
 
 .home-extend-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
   margin-top: 20px;
 }
 
 .home-extend-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   margin: 0;
   padding: 20px;
 }
 
 .home-extend-card > div {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
 }
 
@@ -701,6 +702,8 @@ main > .star-back-btn {
 .home-extend-card .button {
   flex-shrink: 0;
   white-space: nowrap;
+  width: 100%;
+  margin-top: auto;
 }
 
 .home-games.panel {
@@ -711,6 +714,11 @@ main > .star-back-btn {
 .home-extend-card.is-shelf {
   background: var(--en-card-sky, linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%));
   border-color: rgba(2, 132, 199, 0.2);
+}
+
+.home-extend-card.is-lab {
+  background: var(--en-card-mint, linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%));
+  border-color: rgba(4, 120, 87, 0.22);
 }
 
 .home-extend-card .home-game-icon {
@@ -1335,7 +1343,8 @@ body.eye-care .shelf-filter-btn.active {
 
 body.eye-care .daily-start.panel,
 body.eye-care .home-games.panel,
-body.eye-care .home-extend-card.is-shelf {
+body.eye-care .home-extend-card.is-shelf,
+body.eye-care .home-extend-card.is-lab {
   background: #f4ecda;
   border-color: rgba(122, 92, 50, 0.22);
 }
@@ -2147,6 +2156,12 @@ body.eye-care .vocab-due-banner-cta {
   color: #fcf7eb;
 }
 
+@media (max-width: 1023px) {
+  .home-extend-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 599px) {
   .vocab-due-banner {
     padding: 14px;
@@ -2159,9 +2174,13 @@ body.eye-care .vocab-due-banner-cta {
     width: 100%;
   }
   .term-pill {
-    flex: 1;
+    flex: 1 1 0;
+    flex-direction: column;
     justify-content: center;
-    padding: 6px 10px;
+    gap: 2px;
+    padding: 8px 6px;
+    font-size: 13px;
+    text-align: center;
   }
   .vocab-shortcut-hint {
     display: none;

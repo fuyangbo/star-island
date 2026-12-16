@@ -5,12 +5,20 @@ import {
   deleteCustomDictationList,
   exportStateJson,
   importStateJson,
+  markChineseReadingCoachCompleted,
   markPoetryMastered,
+  markScienceCardMastered,
+  normalizeLanguageDrillStats,
+  normalizeMathMockExams,
+  normalizeReadingCoachIds,
+  normalizeScienceCardIds,
   parseCustomDictationWords,
+  recordChineseLanguageDrillSession,
   recordChineseReciteBlank,
   recordChineseStoryNote,
   recordFocusDailySnapshot,
   recordLevelCompletion,
+  recordMathMockExam,
   recordMentalMathRound,
   recordTeacherRound,
   sanitizeSubjectUrl,
@@ -468,5 +476,200 @@ describe('progressStore', () => {
     // 删除最后一组自定义词表后不留空数组
     const deleted = deleteCustomDictationList(p2, 'unit-1');
     expect(deleted.chinese.customDictationLists).toBeUndefined();
+  });
+
+  it('records v10 mathMockExams, scienceCardIds, readingCoachIds & languageDrillStats with strict cloud roundtrip', () => {
+    const s0 = createDefaultState();
+
+    // 1. 数学模拟小测：80 分及格奖 2 星，错题回流同步错题本；95 分奖 3 星；50 分奖 1 鼓励星；重复 ID 不重发星
+    const m1 = recordMathMockExam(
+      s0,
+      {
+        id: 'mock-g4-mid-1',
+        grade: 4,
+        term: 'midterm',
+        score: 80,
+        total: 100,
+        durationSec: 620,
+        completedAt: '2026-12-16T08:00:00.000Z',
+        weakTags: ['运算律', '__proto__', '小数加减']
+      },
+      ['pep-g4u-u1-1', 'non-existent-level'],
+      '2026-12-16',
+      1_700_000_000_000
+    );
+    expect(m1.totalStars).toBe(2);
+    expect(m1.dailyPlayDates).toContain('2026-12-16');
+    expect(m1.mathMockExams).toHaveLength(1);
+    expect(m1.mathMockExams?.[0]?.weakTags).toEqual(['运算律', '小数加减']);
+    expect(m1.curriculumMistakes?.['pep-g4u-u1-1']?.count).toBe(1);
+    expect(m1.curriculumMistakes?.['non-existent-level']).toBeUndefined();
+
+    const m1Dup = recordMathMockExam(
+      m1,
+      {
+        id: 'mock-g4-mid-1',
+        grade: 4,
+        term: 'midterm',
+        score: 80,
+        total: 100,
+        durationSec: 620,
+        completedAt: '2026-12-16T08:00:00.000Z',
+        weakTags: ['运算律']
+      },
+      [],
+      '2026-12-16'
+    );
+    expect(m1Dup.totalStars).toBe(2);
+
+    const m2 = recordMathMockExam(
+      m1,
+      {
+        id: 'mock-g5-fin-2',
+        grade: 5,
+        term: 'final',
+        score: 100,
+        total: 100,
+        durationSec: 540,
+        completedAt: '2026-12-16T09:00:00.000Z',
+        weakTags: []
+      },
+      [],
+      '2026-12-16'
+    );
+    expect(m2.totalStars).toBe(5); // +3 星
+
+    const m3 = recordMathMockExam(
+      m2,
+      {
+        id: 'mock-g6-mid-3',
+        grade: 6,
+        term: 'midterm',
+        score: 50,
+        total: 100,
+        durationSec: 900,
+        completedAt: '2026-12-16T10:00:00.000Z',
+        weakTags: ['分数应用题']
+      },
+      [],
+      '2026-12-16'
+    );
+    expect(m3.totalStars).toBe(6); // +1 鼓励星
+
+    // 2. 小学科学百科图卡：首通 +1 星，去重幂等，拒收危险键
+    const sc1 = markScienceCardMastered(m3, 'sci-space-1', '2026-12-16');
+    expect(sc1.scienceCardIds).toEqual(['sci-space-1']);
+    expect(sc1.totalStars).toBe(7);
+    const scDup = markScienceCardMastered(sc1, 'sci-space-1', '2026-12-16');
+    expect(scDup.totalStars).toBe(7);
+    expect(markScienceCardMastered(sc1, '__proto__', '2026-12-16')).toBe(sc1);
+
+    // 3. 语文阅读理解 6 大支架：首通 +2 星，记入 readingDates 与 dailyPlayDates
+    const rc1 = markChineseReadingCoachCompleted(sc1, 'rc-sum-1', '2026-12-16');
+    expect(rc1.chinese.readingCoachIds).toEqual(['rc-sum-1']);
+    expect(rc1.chinese.readingDates).toContain('2026-12-16');
+    expect(rc1.totalStars).toBe(9);
+    const rcDup = markChineseReadingCoachCompleted(rc1, 'rc-sum-1', '2026-12-16');
+    expect(rcDup.totalStars).toBe(9);
+
+    // 4. 语文基础 3 分钟快练：>=80% +2 星，<80% +1 星，累加统计
+    const ld1 = recordChineseLanguageDrillSession(rc1, {
+      total: 6,
+      correct: 5,
+      bestStreak: 4,
+      date: '2026-12-16'
+    });
+    expect(ld1.totalStars).toBe(11); // 5/6 >= 80% -> +2 星
+    expect(ld1.chinese.languageDrillStats).toEqual({
+      sessions: 1,
+      totalQuestions: 6,
+      correctQuestions: 5,
+      bestStreak: 4,
+      lastDate: '2026-12-16'
+    });
+
+    const ld2 = recordChineseLanguageDrillSession(ld1, {
+      total: 6,
+      correct: 4,
+      bestStreak: 2,
+      date: '2026-12-17'
+    });
+    expect(ld2.totalStars).toBe(12); // 4/6 < 80% -> +1 星
+    expect(ld2.chinese.languageDrillStats).toEqual({
+      sessions: 2,
+      totalQuestions: 12,
+      correctQuestions: 9,
+      bestStreak: 4,
+      lastDate: '2026-12-17'
+    });
+
+    // 5. 云端转换：grade 必须转为字符串 ('4'/'5'/'6')，空 weakTags 省略以符合后端 Zod .strict()
+    const cloud = toPortalCloudState(ld2);
+    expect(cloud.mathMockExams).toHaveLength(3);
+    expect(cloud.mathMockExams?.[0]?.grade).toBe('6');
+    expect(cloud.mathMockExams?.[1]?.grade).toBe('5');
+    expect('weakTags' in (cloud.mathMockExams?.[1] ?? {})).toBe(false);
+    expect(cloud.mathMockExams?.[2]?.grade).toBe('4');
+    expect(cloud.scienceCardIds).toEqual(['sci-space-1']);
+    expect(cloud.chinese.readingCoachIds).toEqual(['rc-sum-1']);
+    expect(cloud.chinese.languageDrillStats).toEqual(ld2.chinese.languageDrillStats);
+
+    // 6. 云端反向还原与 JSON 导入导出完整保真
+    const restoredCloud = applyPortalCloudState(createDefaultState(), cloud, '小星');
+    expect(restoredCloud.mathMockExams).toEqual(ld2.mathMockExams);
+    expect(restoredCloud.scienceCardIds).toEqual(['sci-space-1']);
+    expect(restoredCloud.chinese.readingCoachIds).toEqual(['rc-sum-1']);
+    expect(restoredCloud.chinese.languageDrillStats).toEqual(ld2.chinese.languageDrillStats);
+
+    const jsonRes = importStateJson(exportStateJson(ld2));
+    expect(jsonRes.ok).toBe(true);
+    if (jsonRes.ok) {
+      expect(jsonRes.state.mathMockExams).toEqual(ld2.mathMockExams);
+      expect(jsonRes.state.scienceCardIds).toEqual(['sci-space-1']);
+      expect(jsonRes.state.chinese.readingCoachIds).toEqual(['rc-sum-1']);
+      expect(jsonRes.state.chinese.languageDrillStats).toEqual(ld2.chinese.languageDrillStats);
+    }
+
+    // 7. 归一化防御：危险键过滤、上限截断（40 / 120）与空统计省略
+    const tooManyExams = Array.from({ length: 45 }, (_, i) => ({
+      id: `exam-${i}`,
+      grade: '4',
+      term: 'midterm',
+      score: 90,
+      total: 100,
+      durationSec: 600,
+      completedAt: `2026-12-${String((i % 28) + 1).padStart(2, '0')}T00:${String(i).padStart(2, '0')}:00Z`
+    }));
+    expect(normalizeMathMockExams(tooManyExams)).toHaveLength(40);
+    expect(
+      normalizeScienceCardIds(['__proto__', 'constructor', ...Array.from({ length: 130 }, (_, i) => `s-${i}`)])
+    ).toHaveLength(120);
+    expect(
+      normalizeReadingCoachIds(['prototype', ...Array.from({ length: 130 }, (_, i) => `r-${i}`)])
+    ).toHaveLength(120);
+    expect(
+      normalizeLanguageDrillStats({
+        sessions: 0,
+        totalQuestions: 0,
+        correctQuestions: 0,
+        bestStreak: 0,
+        lastDate: ''
+      })
+    ).toBeUndefined();
+    expect(
+      normalizeLanguageDrillStats({
+        sessions: 3,
+        totalQuestions: 18,
+        correctQuestions: 25,
+        bestStreak: 6,
+        lastDate: '2026-12-16'
+      })
+    ).toEqual({
+      sessions: 3,
+      totalQuestions: 18,
+      correctQuestions: 18,
+      bestStreak: 6,
+      lastDate: '2026-12-16'
+    });
   });
 });

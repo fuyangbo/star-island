@@ -1,4 +1,4 @@
-import { chapters } from '../../api/src/english/curriculum.ts';
+import { chapters, type CurriculumTerm } from '../../api/src/english/curriculum.ts';
 import { originalReaders } from '../../api/src/english/readers.ts';
 import { assetUrl } from './paths';
 import type { EnglishVocabItem } from './vocabBox';
@@ -33,6 +33,7 @@ export interface Book {
   words?: { en: string; zh: string }[];
   easySentences?: string[];
   sentences?: string[];
+  term?: CurriculumTerm;
   unit?: number;
   lesson?: number;
   level?: number;

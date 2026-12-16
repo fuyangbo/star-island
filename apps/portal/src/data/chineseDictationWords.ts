@@ -208,6 +208,68 @@ export const CHINESE_DICTATION_WORDS: Record<string, readonly ChineseDictationWo
     { word: '沧沧凉凉', pinyin: 'cāng cāng liáng liáng', hint: '清清凉凉、带着寒意的触感' },
     { word: '探汤', pinyin: 'tàn tāng', hint: '把手伸进热水里（古文中“汤”指热水）' },
     { word: '多知', pinyin: 'duō zhì', hint: '知识渊博、很有智慧（第二字通“智”，读 zhì）' }
+  ],
+  'g5-pep-peanuts': [
+    { word: '半亩', pinyin: 'bàn mǔ', hint: '面积不算大的一小块田地，一家人在这里种花生' },
+    { word: '开辟', pinyin: 'kāi pì', hint: '把荒地翻垦清理出来，建成可以耕种的土地' },
+    { word: '播种', pinyin: 'bō zhǒng', hint: '把作物的种子撒进翻好的泥土里' },
+    { word: '爱慕', pinyin: 'ài mù', hint: '由于喜爱或敬重而愿意接近，看见枝头鲜果便生此心' },
+    { word: '分辨', pinyin: 'fēn biàn', hint: '仔细辨别区分清楚事物的真假或有无' },
+    { word: '体面', pinyin: 'tǐ miàn', hint: '外表光彩好看，但人不能只讲外表而对别人没用处' }
+  ],
+  'g5-pep-general-minister': [
+    { word: '完璧归赵', pinyin: 'wán bì guī zhào', hint: '成语，比喻把原物完好无损地归还本人' },
+    { word: '上卿', pinyin: 'shàng qīng', hint: '战国时期赵国朝廷中级别非常高的官职' },
+    { word: '攻无不克', pinyin: 'gōng wú bù kè', hint: '成语，形容军队勇猛，攻打哪里都能拿下胜利' },
+    { word: '避让', pinyin: 'bì ràng', hint: '主动让开道路，避免正面冲突（蔺相如对廉颇之举）' },
+    { word: '削弱', pinyin: 'xuē ruò', hint: '力量或势力变弱减少（注意首字读 xuē）' },
+    { word: '负荆请罪', pinyin: 'fù jīng qǐng zuì', hint: '成语，形容主动背着荆条上门诚恳认错赔礼' }
+  ],
+  'g5-pep-fengqiao': [
+    { word: '夜泊', pinyin: 'yè bó', hint: '夜晚把客船停靠在江边岸口' },
+    { word: '乌啼', pinyin: 'wū tí', hint: '秋夜里乌鸦发出的清冷鸣叫声' },
+    { word: '江枫', pinyin: 'jiāng fēng', hint: '生长在江水岸边的枫树' },
+    { word: '渔火', pinyin: 'yú huǒ', hint: '夜晚江面渔船上点亮的点点灯火' },
+    { word: '姑苏', pinyin: 'gū sū', hint: '江苏苏州这座历史名城的古称' },
+    { word: '客船', pinyin: 'kè chuán', hint: '漂泊在外的旅人夜晚住宿停靠的小船' }
+  ],
+  'g5-pep-reading-talk': [
+    { word: '三到', pinyin: 'sān dào', hint: '朱熹总结的读书要领：心、眼、口都要到位' },
+    { word: '专一', pinyin: 'zhuān yī', hint: '心思和精力高度集中，不分散走神' },
+    { word: '漫浪', pinyin: 'màn làng', hint: '文言词语，指随意、漫不经心（不是现代“浪漫”）' },
+    { word: '诵读', pinyin: 'sòng dú', hint: '出声朗读、反复念诵书本内容' },
+    { word: '最急', pinyin: 'zuì jí', hint: '文言中意为“最要紧、最重要”' }
+  ],
+  'g6-pep-grassland': [
+    { word: '清澈', pinyin: 'qīng chè', hint: '形容天空或水流干净明亮、透明无杂质' },
+    { word: '丘陵', pinyin: 'qiū líng', hint: '连绵起伏、坡度比较平缓的小山包群' },
+    { word: '绒毯', pinyin: 'róng tǎn', hint: '柔软细密的毛毯，文中用来比喻一望无际的翠绿草地' },
+    { word: '静谧', pinyin: 'jìng mì', hint: '安静宁静、没有喧嚣的优雅书面词' },
+    { word: '热忱', pinyin: 'rè chén', hint: '热情诚挚、真心实意地欢迎远道而来的客人' },
+    { word: '暮色', pinyin: 'mù sè', hint: '傍晚太阳快落山时渐渐暗下来的天色' }
+  ],
+  'g6-pep-bamboo-fighter': [
+    { word: '威风凛凛', pinyin: 'wēi fēng lǐn lǐn', hint: 'ABCC 式成语，形容气势威严、令人敬畏的样子' },
+    { word: '裂缝', pinyin: 'liè fèng', hint: '课桌木板裂开的细长缝隙，成了小武士的比武轨道' },
+    { word: '长矛', pinyin: 'cháng máo', hint: '古代用来刺击的长柄兵器，文中用细竹签做成' },
+    { word: '水泄不通', pinyin: 'shuǐ xiè bù tōng', hint: '成语，形容围观人群挤得密密实实，连水都流不过去' },
+    { word: '跺脚', pinyin: 'duò jiǎo', hint: '急切或兴奋时用力反复用脚踏地面' },
+    { word: '宝贝', pinyin: 'bǎo bèi', hint: '极为珍爱、视若珍宝的心爱之物' }
+  ],
+  'g6-pep-boya': [
+    { word: '鼓琴', pinyin: 'gǔ qín', hint: '文言词语，指弹奏古琴（伯牙的拿手绝艺）' },
+    { word: '巍巍', pinyin: 'wēi wēi', hint: '叠词，形容高山高大雄伟、巍峨耸立的样子' },
+    { word: '少选', pinyin: 'shǎo xuǎn', hint: '文言时间词，意为“一会儿、不久”' },
+    { word: '汤汤', pinyin: 'shāng shāng', hint: '叠词，形容水流大而急、浩浩荡荡的样子（读 shāng）' },
+    { word: '绝弦', pinyin: 'jué xián', hint: '扯断琴弦，表达伯牙失去知音后的深切悲痛' }
+  ],
+  'g6-pep-daisong-ox': [
+    { word: '处士', pinyin: 'chǔ shì', hint: '古代称有才德而隐居不做官的读书人（首字读 chǔ）' },
+    { word: '锦囊', pinyin: 'jǐn náng', hint: '用华丽丝绸织锦缝制的珍贵画套口袋' },
+    { word: '曝书画', pinyin: 'pù shū huà', hint: '把珍藏的字画搬到阳光下晾晒防潮（首字读 pù）' },
+    { word: '拊掌', pinyin: 'fǔ zhǎng', hint: '文言动词，指开心或惊讶时用力拍手' },
+    { word: '尾搐', pinyin: 'wěi chù', hint: '公牛争斗时尾巴抽缩夹紧（第二字读 chù）' },
+    { word: '谬矣', pinyin: 'miù yǐ', hint: '文言感叹，意思是“大错特错啦”（首字读 miù）' }
   ]
 };
 

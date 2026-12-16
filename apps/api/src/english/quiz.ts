@@ -38,13 +38,15 @@ export const REVIEW_INTERVAL_DAYS = [1, 1, 3, 7, 7] as const;
 
 export const chapterPages: Record<string, [number, number]> =
   Object.fromEntries(
-    chapters.map((chapter, i) => [
-      chapter.id,
-      [
-        i < 8 ? 4 + i * 2 : 22 + (i - 8) * 2,
-        i < 8 ? 5 + i * 2 : 23 + (i - 8) * 2,
-      ],
-    ]),
+    chapters
+      .filter((chapter) => chapter.term === '4A')
+      .map((chapter, i) => [
+        chapter.id,
+        [
+          i < 8 ? 4 + i * 2 : 22 + (i - 8) * 2,
+          i < 8 ? 5 + i * 2 : 23 + (i - 8) * 2,
+        ],
+      ]),
   );
 
 const comprehension: Record<
@@ -213,12 +215,32 @@ export function questionKey(lessonId: string, q: QuizQuestion): string {
 }
 
 /**
+ * Check whether a textbook chapter supports the listening/comprehension quiz bank (4A only).
+ */
+export function hasQuizForChapter(lessonId: string): boolean {
+  return (
+    Object.hasOwn(chapterPages, lessonId) &&
+    (chapterPages[lessonId]?.length ?? 0) > 0 &&
+    Object.hasOwn(comprehension, lessonId)
+  );
+}
+
+/**
  * Generate the full 19-question bank for a 4A textbook lesson.
  */
 export function buildQuestionBank(lessonId: string): QuizQuestion[] {
   const chapter = chapters.find((entry) => entry.id === lessonId);
   if (!chapter) throw new Error('Unknown lesson');
-  const page = chapterPages[lessonId]![0]!;
+  const pages = Object.hasOwn(chapterPages, lessonId)
+    ? chapterPages[lessonId]
+    : undefined;
+  const c = Object.hasOwn(comprehension, lessonId)
+    ? comprehension[lessonId]
+    : undefined;
+  if (!pages?.length || !c) {
+    throw new Error(`Quiz is not supported for lesson: ${lessonId}`);
+  }
+  const page = pages[0]!;
   const questions: QuizQuestion[] = [];
 
   for (const [index, target] of chapter.words.entries()) {
@@ -281,7 +303,6 @@ export function buildQuestionBank(lessonId: string): QuizQuestion[] {
     });
   }
 
-  const c = comprehension[lessonId]!;
   const options = shuffle(c.options).map((text) => ({
     id: randomUUID(),
     text,

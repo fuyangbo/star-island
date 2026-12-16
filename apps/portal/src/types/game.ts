@@ -299,6 +299,27 @@ export interface FocusStats {
   daily: Record<string, FocusDayStat>;
 }
 
+export type MathMockExamTerm = 'midterm' | 'final';
+
+export interface MathMockExamEntry {
+  id: string;
+  grade: GradeLevel;
+  term: MathMockExamTerm;
+  score: number;
+  total: number;
+  durationSec: number;
+  completedAt: string;
+  weakTags: string[];
+}
+
+export interface ChineseLanguageDrillStats {
+  sessions: number;
+  totalQuestions: number;
+  correctQuestions: number;
+  bestStreak: number;
+  lastDate: string;
+}
+
 export interface ChineseReadingState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -314,6 +335,10 @@ export interface ChineseReadingState {
   customDictationLists?: CustomDictationList[];
   /** 古诗/小古文名句接龙与字词释义已掌握题目 ID（最多 100 个） */
   poetryMasteredIds?: string[];
+  /** 语文阅读理解 6 大答题支架已掌握短文 ID（最多 120 个） */
+  readingCoachIds?: string[];
+  /** 语文基础（成语/病句/关联词/标点）3 分钟快练累计统计 */
+  languageDrillStats?: ChineseLanguageDrillStats;
 }
 
 export interface CurriculumMistakeEntry {
@@ -340,6 +365,10 @@ export interface StarIslandState {
   mentalMath?: MentalMathStats;
   /** 护眼专注钟云端同步统计（最近 60 天，可选兼容旧存档） */
   focusStats?: FocusStats;
+  /** 20 分钟数学期中/期末模拟小测历史成绩（最多 40 条） */
+  mathMockExams?: MathMockExamEntry[];
+  /** 小学科学百科馆已探索解锁图卡 ID（最多 120 个） */
+  scienceCardIds?: string[];
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;

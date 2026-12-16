@@ -28,6 +28,21 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/curriculumGrade56.ts')) {
             return 'curriculum-g56';
           }
+          if (normalized.endsWith('/src/data/tapeDiagramLevels.ts')) {
+            return 'tape-diagram-data';
+          }
+          if (normalized.endsWith('/src/engine/mathMockExamEngine.ts')) {
+            return 'math-mock-exam-engine';
+          }
+          if (normalized.endsWith('/src/data/chineseReadingCoach.ts')) {
+            return 'chinese-reading-coach-data';
+          }
+          if (normalized.endsWith('/src/data/chineseLanguageDrill.ts')) {
+            return 'chinese-language-drill-data';
+          }
+          if (normalized.endsWith('/src/data/scienceCards.ts')) {
+            return 'science-cards-data';
+          }
           return undefined;
         }
       }

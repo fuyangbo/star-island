@@ -25,11 +25,11 @@ import {
   saveLessonRecording
 } from '../src/utils/chineseRecorderDb';
 
-describe('chineseDictationWords 24-story coverage & spoiler-free hints', () => {
-  it('covers 100% of all 24 stories with 5-6 curated words and non-spoiler hints', () => {
-    expect(CHINESE_STORIES).toHaveLength(24);
-    expect(CHINESE_STORY_CATALOG).toHaveLength(24);
-    expect(Object.keys(CHINESE_DICTATION_WORDS)).toHaveLength(24);
+describe('chineseDictationWords 32-story coverage & spoiler-free hints', () => {
+  it('covers 100% of all 32 stories with 5-6 curated words and non-spoiler hints', () => {
+    expect(CHINESE_STORIES).toHaveLength(32);
+    expect(CHINESE_STORY_CATALOG).toHaveLength(32);
+    expect(Object.keys(CHINESE_DICTATION_WORDS)).toHaveLength(32);
 
     for (const story of CHINESE_STORIES) {
       const list = getDictationWordsForStory(story);

@@ -3,8 +3,14 @@ import argon2 from 'argon2';
 import { buildApp } from '../apps/api/src/app';
 import { prismaStore } from '../apps/api/src/auth/store';
 import {
+  rowToPortalCloudState,
+  toPrismaData,
+} from '../apps/api/src/modules/portal';
+import {
   createEmptyPortalState,
   mergePortalStates,
+  normalizePortalCloudState,
+  portalCloudStateSchema,
   type PortalCloudState,
 } from '../apps/api/src/portal/merge';
 import {
@@ -1796,5 +1802,445 @@ describe('portal cloud state sync (/api/portal/*)', () => {
         'prototype',
       ),
     ).toBe(false);
+  });
+
+  it('test_v10_mathMockExams_scienceCardIds_readingCoachIds_languageDrillStats_roundtrip_merge_compat_and_safety', async () => {
+    // 1. 纯单元测试：老客户端 payload（不含 v10 字段）完全向后兼容
+    const legacyPayload = createEmptyPortalState(5);
+    const parsedLegacy = portalCloudStateSchema.parse(legacyPayload);
+    const normalizedLegacy = normalizePortalCloudState(parsedLegacy);
+    expect(normalizedLegacy.mathMockExams).toBeUndefined();
+    expect(normalizedLegacy.scienceCardIds).toBeUndefined();
+    expect(normalizedLegacy.chinese.readingCoachIds).toBeUndefined();
+    expect(normalizedLegacy.chinese.languageDrillStats).toBeUndefined();
+
+    // 2. 纯单元测试：toPrismaData 与 rowToPortalCloudState 往返一致，且对外 preferences 不泄露内部槽位
+    const fullV10State: PortalCloudState = normalizePortalCloudState({
+      ...createEmptyPortalState(5),
+      mathMockExams: [
+        {
+          id: 'mock-older',
+          grade: '5',
+          term: '5A',
+          score: 88,
+          total: 100,
+          durationSec: 1200,
+          completedAt: '2026-12-10T09:00:00Z',
+          weakTags: ['小数乘法', '小数乘法', '简易方程'],
+        },
+        {
+          id: 'mock-newer',
+          grade: '5',
+          term: '5A',
+          score: 96,
+          total: 100,
+          durationSec: 1050,
+          completedAt: '2026-12-14T15:30:00Z',
+          weakTags: ['多边形面积'],
+        },
+      ],
+      scienceCardIds: ['sci-photosynthesis', 'sci-circuits', 'sci-circuits'],
+      chinese: {
+        ...createEmptyPortalState(5).chinese,
+        readingCoachIds: ['rc-main-idea', 'rc-rhetoric', 'rc-main-idea'],
+        languageDrillStats: {
+          sessions: 4,
+          totalQuestions: 40,
+          correctQuestions: 34,
+          bestStreak: 9,
+          lastDate: '2026-12-14',
+        },
+      },
+    });
+    // normalize 按 completedAt 倒序排列并去重
+    expect(fullV10State.mathMockExams?.map((e) => e.id)).toEqual([
+      'mock-newer',
+      'mock-older',
+    ]);
+    expect(fullV10State.mathMockExams?.[1]?.weakTags).toEqual([
+      '小数乘法',
+      '简易方程',
+    ]);
+    expect(fullV10State.scienceCardIds).toEqual([
+      'sci-photosynthesis',
+      'sci-circuits',
+    ]);
+    expect(fullV10State.chinese.readingCoachIds).toEqual([
+      'rc-main-idea',
+      'rc-rhetoric',
+    ]);
+
+    const now = new Date('2026-12-16T00:00:00Z');
+    const prismaData = toPrismaData(fullV10State, 1, now);
+    const persistedPrefs = prismaData.preferences as Record<string, unknown>;
+    expect(persistedPrefs._mathMockExams).toEqual(fullV10State.mathMockExams);
+    expect(persistedPrefs._scienceCardIds).toEqual(fullV10State.scienceCardIds);
+    const roundTripped = rowToPortalCloudState(
+      {
+        currentGrade: prismaData.currentGrade,
+        totalStars: prismaData.totalStars,
+        teacherRoundsCompleted: prismaData.teacherRoundsCompleted,
+        completedLevels: JSON.parse(
+          JSON.stringify(prismaData.completedLevels),
+        ) as never,
+        chineseState: JSON.parse(
+          JSON.stringify(prismaData.chineseState),
+        ) as never,
+        dailyPlayDates: prismaData.dailyPlayDates,
+        preferences: JSON.parse(
+          JSON.stringify(prismaData.preferences),
+        ) as never,
+        revision: prismaData.revision,
+        updatedAt: prismaData.updatedAt,
+      },
+      5,
+    );
+    expect(roundTripped).toEqual(fullV10State);
+    expect(roundTripped.preferences).toEqual({
+      soundEnabled: true,
+      eyeCareMode: false,
+    });
+    expect(Object.keys(roundTripped.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 3. HTTP 全链路测试：PUT / GET / POST merge + 40条/120条上限 + 危险键拦截
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v10-sync@test.local',
+      '爸爸',
+      'v10云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼五年级',
+        grade: 5,
+      },
+    });
+    const session = await loginAs('dad-v10-sync@test.local', ownerPassword);
+
+    // 3a. 老客户端无新字段 PUT 正常通过
+    const legacyPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: legacyPayload,
+    });
+    expect(legacyPut.status).toBe(200);
+    expect(legacyPut.data.revision).toBe(1);
+
+    // 3b. 写入完整 v10 状态并校验 preferences 不泄露内部槽位
+    const putV10 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: fullV10State,
+    });
+    expect(putV10.status).toBe(200);
+    expect(putV10.data.revision).toBe(2);
+    expect(putV10.data.state.mathMockExams).toEqual(fullV10State.mathMockExams);
+    expect(putV10.data.state.scienceCardIds).toEqual(
+      fullV10State.scienceCardIds,
+    );
+    expect(putV10.data.state.chinese.readingCoachIds).toEqual(
+      fullV10State.chinese.readingCoachIds,
+    );
+    expect(putV10.data.state.chinese.languageDrillStats).toEqual(
+      fullV10State.chinese.languageDrillStats,
+    );
+    expect(putV10.data.state.preferences).toEqual({
+      soundEnabled: true,
+      eyeCareMode: false,
+    });
+    expect(
+      Object.hasOwn(
+        putV10.data.state.preferences as unknown as Record<string, unknown>,
+        '_mathMockExams',
+      ),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(
+        putV10.data.state.preferences as unknown as Record<string, unknown>,
+        '_scienceCardIds',
+      ),
+    ).toBe(false);
+
+    // 3c. 跨设备 merge：mathMockExams 按 id 去重 + completedAt 倒序，scienceCardIds / readingCoachIds 取并集，languageDrillStats 取最大与较晚日期
+    const mergeRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(5),
+        mathMockExams: [
+          {
+            id: 'mock-older',
+            grade: '5',
+            term: '5A',
+            score: 92,
+            total: 100,
+            durationSec: 1100,
+            completedAt: '2026-12-15T10:00:00Z',
+            weakTags: ['植树问题'],
+          },
+          {
+            id: 'mock-device-b',
+            grade: '5',
+            term: '5A',
+            score: 94,
+            total: 100,
+            durationSec: 980,
+            completedAt: '2026-12-12T08:00:00Z',
+          },
+        ],
+        scienceCardIds: ['sci-circuits', 'sci-water-cycle'],
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          readingCoachIds: ['rc-rhetoric', 'rc-character-trait'],
+          languageDrillStats: {
+            sessions: 6,
+            totalQuestions: 35,
+            correctQuestions: 36,
+            bestStreak: 12,
+            lastDate: '2026-12-16',
+          },
+        },
+      },
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.data.revision).toBe(3);
+    expect(mergeRes.data.state.mathMockExams?.map((e) => e.id)).toEqual([
+      'mock-older',
+      'mock-newer',
+      'mock-device-b',
+    ]);
+    expect(mergeRes.data.state.mathMockExams?.[0]?.score).toBe(92);
+    expect(mergeRes.data.state.scienceCardIds).toEqual([
+      'sci-photosynthesis',
+      'sci-circuits',
+      'sci-water-cycle',
+    ]);
+    expect(mergeRes.data.state.chinese.readingCoachIds).toEqual([
+      'rc-main-idea',
+      'rc-rhetoric',
+      'rc-character-trait',
+    ]);
+    expect(mergeRes.data.state.chinese.languageDrillStats).toEqual({
+      sessions: 6,
+      totalQuestions: 40,
+      correctQuestions: 35,
+      bestStreak: 12,
+      lastDate: '2026-12-16',
+    });
+
+    // 3d. GET 确认落库完全一致且 preferences 干净
+    const getAfterMerge = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getAfterMerge.status).toBe(200);
+    expect(getAfterMerge.data.state).toEqual(mergeRes.data.state);
+    expect(Object.keys(getAfterMerge.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 3e. 拒绝危险键写入（400）
+    const badV10States = [
+      {
+        ...createEmptyPortalState(5),
+        mathMockExams: [
+          {
+            id: '__proto__',
+            grade: '5',
+            term: '5A',
+            score: 80,
+            total: 100,
+            durationSec: 600,
+            completedAt: '2026-12-16',
+          },
+        ],
+      },
+      {
+        ...createEmptyPortalState(5),
+        mathMockExams: [
+          {
+            id: 'mock-ok',
+            grade: '5',
+            term: '5A',
+            score: 80,
+            total: 100,
+            durationSec: 600,
+            completedAt: '2026-12-16',
+            weakTags: ['constructor'],
+          },
+        ],
+      },
+      {
+        ...createEmptyPortalState(5),
+        scienceCardIds: ['prototype'],
+      },
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          readingCoachIds: ['constructor'],
+        },
+      },
+    ];
+    for (const badState of badV10States) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({ baseRevision: 3, state: badState }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+
+    // 3f. 合并超过 40 条模拟考与 120 条卡片 ID 时自动按规则截断
+    const cloudManyExams = Array.from({ length: 30 }, (_, idx) => ({
+      id: `exam-c-${idx}`,
+      grade: '5',
+      term: '5A',
+      score: 85,
+      total: 100,
+      durationSec: 900,
+      completedAt: `2026-11-${String(idx + 1).padStart(2, '0')}T10:00:00Z`,
+    }));
+    const incomingManyExams = Array.from({ length: 25 }, (_, idx) => ({
+      id: `exam-i-${idx}`,
+      grade: '5',
+      term: '5A',
+      score: 95,
+      total: 100,
+      durationSec: 800,
+      completedAt: `2026-12-${String(idx + 1).padStart(2, '0')}T10:00:00Z`,
+    }));
+    const cappedMerged = mergePortalStates(
+      {
+        ...createEmptyPortalState(5),
+        mathMockExams: cloudManyExams,
+        scienceCardIds: Array.from({ length: 80 }, (_, i) => `sci-${i}`),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          readingCoachIds: Array.from({ length: 80 }, (_, i) => `rc-${i}`),
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        mathMockExams: incomingManyExams,
+        scienceCardIds: Array.from({ length: 80 }, (_, i) => `sci-${i + 50}`),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          readingCoachIds: Array.from({ length: 80 }, (_, i) => `rc-${i + 50}`),
+        },
+      },
+    );
+    expect(cappedMerged.mathMockExams).toHaveLength(40);
+    expect(cappedMerged.mathMockExams?.[0]?.id).toBe('exam-i-24');
+    expect(cappedMerged.mathMockExams?.[39]?.id).toBe('exam-c-15');
+    expect(cappedMerged.scienceCardIds).toHaveLength(120);
+    expect(cappedMerged.chinese.readingCoachIds).toHaveLength(120);
+
+    // 3g. L-3 回归：normalizePortalCloudState 钳制 languageDrillStats.correctQuestions <= totalQuestions
+    const clampedState = normalizePortalCloudState({
+      ...createEmptyPortalState(5),
+      chinese: {
+        ...createEmptyPortalState(5).chinese,
+        languageDrillStats: {
+          sessions: 2,
+          totalQuestions: 12,
+          correctQuestions: 19,
+          bestStreak: 6,
+          lastDate: '2026-12-16',
+        },
+      },
+    });
+    expect(clampedState.chinese.languageDrillStats?.correctQuestions).toBe(12);
+
+    // 3h. L-2 回归：统一星数账本将 mathMockExams 奖励星（90%+ 3★、60%+ 2★、<60% 1★）归入 bySubject.math
+    const starsChild = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼模考星',
+        grade: 5,
+      },
+    });
+    const mockStarsPut = await authedJson<{ revision: number }>(
+      session,
+      'PUT',
+      `/api/portal/children/${starsChild.id}/state`,
+      {
+        baseRevision: 0,
+        state: {
+          ...createEmptyPortalState(5),
+          totalStars: 16, // 4 (level) + 3 (teacher) + 3 (95%) + 2 (70%) + 1 (50%) = 13 math + 3 chinese
+          teacherRoundsCompleted: 1,
+          completedLevels: {
+            'bal-g5-1': {
+              completedAt: '2026-12-16',
+              attempts: 1,
+              starsEarned: 4,
+            },
+          },
+          mathMockExams: [
+            {
+              id: 'm-95',
+              grade: '5',
+              term: 'final',
+              score: 95,
+              total: 100,
+              durationSec: 600,
+              completedAt: '2026-12-16T08:00:00Z',
+            },
+            {
+              id: 'm-70',
+              grade: '5',
+              term: 'midterm',
+              score: 70,
+              total: 100,
+              durationSec: 700,
+              completedAt: '2026-12-15T08:00:00Z',
+            },
+            {
+              id: 'm-50',
+              grade: '5',
+              term: 'midterm',
+              score: 50,
+              total: 100,
+              durationSec: 800,
+              completedAt: '2026-12-14T08:00:00Z',
+            },
+          ],
+        },
+      },
+    );
+    expect(mockStarsPut.status).toBe(200);
+
+    const unifiedStarsRes = await authedJson<{
+      total: number;
+      bySubject: { math: number; chinese: number; english: number; mathReview: number };
+    }>(session, 'GET', `/api/portal/children/${starsChild.id}/stars`);
+    expect(unifiedStarsRes.status).toBe(200);
+    expect(unifiedStarsRes.data.total).toBe(16);
+    expect(unifiedStarsRes.data.bySubject).toEqual({
+      math: 13,
+      chinese: 3,
+      english: 0,
+      mathReview: 0,
+    });
   });
 });

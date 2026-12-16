@@ -12,6 +12,7 @@ const props = defineProps<{
   stageTitle: string;
   totalStars?: number;
   childId?: string;
+  hideBackMath?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,6 +46,7 @@ const displayStars = computed(() => props.totalStars ?? props.state.totalStars);
       </button>
 
       <button
+        v-if="!hideBackMath"
         type="button"
         class="star-back-btn"
         @click="emit('backMath')"

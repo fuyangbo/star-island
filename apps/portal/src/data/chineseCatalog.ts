@@ -38,12 +38,20 @@ export const CHINESE_STORY_CATALOG: readonly ChineseStoryCatalogEntry[] = [
   { id: 'g5-bamboo-shadow', grade: 5, phase: 2, genre: '写景', title: '石阶上的竹影', durationLabel: '9 分钟精读' },
   { id: 'g5-poem-guazhou', grade: 5, phase: 3, genre: '古诗', title: '泊船瓜洲', durationLabel: '9 分钟精读' },
   { id: 'g5-classical-yangshi', grade: 5, phase: 3, genre: '小古文', title: '杨氏之子', durationLabel: '10 分钟精读' },
+  { id: 'g5-pep-peanuts', grade: 5, phase: 1, genre: '故事', title: '落花生', durationLabel: '9 分钟精读' },
+  { id: 'g5-pep-general-minister', grade: 5, phase: 2, genre: '故事', title: '将相和·负荆请罪', durationLabel: '10 分钟精读' },
+  { id: 'g5-pep-fengqiao', grade: 5, phase: 3, genre: '古诗', title: '枫桥夜泊', durationLabel: '9 分钟精读' },
+  { id: 'g5-pep-reading-talk', grade: 5, phase: 3, genre: '小古文', title: '古人谈读书（节选）', durationLabel: '10 分钟精读' },
   { id: 'g6-old-ferry', grade: 6, phase: 1, genre: '写景', title: '雾中老渡口', durationLabel: '10 分钟精读' },
   { id: 'g6-repair-shop', grade: 6, phase: 1, genre: '故事', title: '巷口修表人', durationLabel: '10 分钟精读' },
   { id: 'g6-migratory-birds', grade: 6, phase: 2, genre: '科普', title: '候鸟如何读懂地球磁场', durationLabel: '10 分钟精读' },
   { id: 'g6-debate-screen', grade: 6, phase: 2, genre: '科普', title: '周末关掉屏幕一小时，会怎样？', durationLabel: '10 分钟精读' },
   { id: 'g6-poem-bamboo-rock', grade: 6, phase: 3, genre: '古诗', title: '竹石', durationLabel: '9 分钟精读' },
-  { id: 'g6-classical-two-kids', grade: 6, phase: 3, genre: '小古文', title: '两小儿辩日', durationLabel: '11 分钟精读' }
+  { id: 'g6-classical-two-kids', grade: 6, phase: 3, genre: '小古文', title: '两小儿辩日', durationLabel: '11 分钟精读' },
+  { id: 'g6-pep-grassland', grade: 6, phase: 1, genre: '写景', title: '草原风物', durationLabel: '10 分钟精读' },
+  { id: 'g6-pep-bamboo-fighter', grade: 6, phase: 2, genre: '故事', title: '课桌上的竹节人', durationLabel: '10 分钟精读' },
+  { id: 'g6-pep-boya', grade: 6, phase: 3, genre: '小古文', title: '伯牙鼓琴', durationLabel: '10 分钟精读' },
+  { id: 'g6-pep-daisong-ox', grade: 6, phase: 3, genre: '小古文', title: '书戴嵩画牛', durationLabel: '10 分钟精读' }
 ] as const;
 
 export const CHINESE_SENTENCE_CATALOG: readonly ChineseSentenceCatalogEntry[] = [

@@ -15,6 +15,7 @@ import {
 import {
   REVIEW_INTERVAL_DAYS,
   buildQuiz,
+  hasQuizForChapter,
   publicQuestionView,
   questionKey,
   quizView,
@@ -935,6 +936,12 @@ export async function registerEnglishRoutes(
     if (!isChapter(lessonId)) {
       throw new AppError(400, '请选择有效章节。');
     }
+    if (!hasQuizForChapter(lessonId)) {
+      throw new AppError(
+        400,
+        '当前仅 4A 课次支持听音选择测验，4B 与 5A 请使用本课同步游戏练习。',
+      );
+    }
     const rows = await db.englishQuizAttempt.findMany({
       where: { familyId: access.familyId, childId, lessonId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -963,6 +970,12 @@ export async function registerEnglishRoutes(
       throw new AppError(400, '请选择有效章节。');
     }
     const lessonId = input.lessonId;
+    if (!hasQuizForChapter(lessonId)) {
+      throw new AppError(
+        400,
+        '当前仅 4A 课次支持听音选择测验，4B 与 5A 请使用本课同步游戏练习。',
+      );
+    }
     const requestKey = requireText(input.requestKey, '请求标识', 16, 80);
 
     const existing = await db.englishQuizAttempt.findUnique({

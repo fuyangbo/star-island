@@ -19,10 +19,13 @@ const CurriculumChallenge = defineAsyncComponent(() => import('./components/Curr
 const GeometryWorkshop = defineAsyncComponent(() => import('./components/GeometryWorkshop.vue'));
 const GrowthReportView = defineAsyncComponent(() => import('./components/GrowthReportView.vue'));
 const LogicWorkshop = defineAsyncComponent(() => import('./components/LogicWorkshop.vue'));
+const MathMockExam = defineAsyncComponent(() => import('./components/MathMockExam.vue'));
 const MathWorkshopHub = defineAsyncComponent(() => import('./components/MathWorkshopHub.vue'));
 const MentalMathCamp = defineAsyncComponent(() => import('./components/MentalMathCamp.vue'));
 const ParentCornerDialog = defineAsyncComponent(() => import('./components/ParentCornerDialog.vue'));
 const PotionWorkshop = defineAsyncComponent(() => import('./components/PotionWorkshop.vue'));
+const ScienceDiscovery = defineAsyncComponent(() => import('./components/ScienceDiscovery.vue'));
+const TapeDiagramWorkshop = defineAsyncComponent(() => import('./components/TapeDiagramWorkshop.vue'));
 const TeacherMode = defineAsyncComponent(() => import('./components/TeacherMode.vue'));
 import { getCatalogForGrade } from './data/levelsCatalog';
 import { getCurriculumCatalogForGrade } from './data/curriculumCatalog';
@@ -38,12 +41,16 @@ import {
   getLocalDateKey,
   importStateJson,
   loadStateFromBrowser,
+  markChineseReadingCoachCompleted,
   markPoetryMastered,
+  markScienceCardMastered,
+  recordChineseLanguageDrillSession,
   recordChineseReciteBlank,
   recordChineseStoryNote,
   recordCurriculumMistake,
   recordFocusDailySnapshot,
   recordLevelCompletion,
+  recordMathMockExam,
   recordMentalMathRound,
   recordTeacherRound,
   removeSentenceImitation,
@@ -67,6 +74,7 @@ import { playCelebrationSound } from './utils/soundEngine';
 import type {
   CurriculumLevel,
   GradeLevel,
+  MathMockExamEntry,
   StarIslandState,
   SubjectLinks,
   WorkshopId
@@ -1090,6 +1098,9 @@ watch(
 const isGameStage = computed(
   () =>
     route.value.name === 'mental-math' ||
+    route.value.name === 'tape-diagram' ||
+    route.value.name === 'math-mock-exam' ||
+    route.value.name === 'science' ||
     route.value.name === 'curriculum' ||
     route.value.name === 'balance' ||
     route.value.name === 'potion' ||
@@ -1100,6 +1111,9 @@ const isGameStage = computed(
 
 const stageTitle = computed(() => {
   if (route.value.name === 'mental-math') return '每日口算热身营';
+  if (route.value.name === 'tape-diagram') return '线段图应用题工坊';
+  if (route.value.name === 'math-mock-exam') return '20 分钟模拟小测';
+  if (route.value.name === 'science') return '小学科学百科馆';
   if (route.value.name === 'curriculum') return '人教同步';
   if (route.value.name === 'balance') return '魔法天平屋';
   if (route.value.name === 'potion') return '魔药拆拼台';
@@ -1107,6 +1121,10 @@ const stageTitle = computed(() => {
   if (route.value.name === 'logic') return '逻辑侦探社';
   return '女儿当小老师';
 });
+
+const tapeCompletedIds = computed(() =>
+  Object.keys(state.value.completedLevels).filter((id) => id.startsWith('tape-'))
+);
 
 // 首屏只依赖轻量目录（id/年级/标题）；完整题库在进入具体工坊时才异步加载
 type FullLevelsModule = typeof import('./data/levels');
@@ -1425,6 +1443,109 @@ function handleCompleteMentalMathRound(payload: {
   if (payload.stars > 0) {
     maybeCelebrateDayComplete(prev, next, earned);
   }
+}
+
+function handleCompleteTapeLevel(payload: {
+  levelId: string;
+  title: string;
+  stars: number;
+  grade: GradeLevel;
+}) {
+  const prev = state.value;
+  const next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: `线段图「${payload.title}」攻克成功！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleCompleteMathMockExam(payload: {
+  record: MathMockExamEntry;
+  wrongLevelIds: string[];
+}) {
+  const prev = state.value;
+  const next = recordMathMockExam(prev, payload.record, payload.wrongLevelIds);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    const score = payload.record.score;
+    const total = payload.record.total;
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message:
+        score >= Math.round(total * 0.9)
+          ? `模拟小测 ${score}/${total} 分，稳拿高分！`
+          : `完成模拟小测（${score}/${total} 分），薄弱题已回流错题本！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleMarkScienceCardMastered(cardId: string) {
+  const prev = state.value;
+  const next = markScienceCardMastered(prev, cardId);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: '解锁 1 张小学科学探索徽章！'
+    });
+  }
+}
+
+function handleCompleteReadingCoach(passageId: string) {
+  const prev = state.value;
+  const next = markChineseReadingCoachCompleted(prev, passageId);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: '掌握 1 篇阅读理解答题支架！'
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleRecordLanguageDrillSession(payload: {
+  total: number;
+  correct: number;
+  bestStreak: number;
+  date: string;
+}) {
+  const prev = state.value;
+  const next = recordChineseLanguageDrillSession(prev, payload);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    const pct = payload.total > 0 ? Math.round((payload.correct / payload.total) * 100) : 0;
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: pct >= 80 ? `语文基础快练 ${pct}% 高分通关！` : '完成一轮语文基础 3 分钟快练！'
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
 }
 
 function handleRecordFocusSnapshot(snap: FocusDailySnapshot & { childId?: string }) {
@@ -1746,7 +1867,8 @@ async function handleResyncFromCloud() {
       :stage-title="stageTitle"
       :total-stars="resolvedStars.total"
       :child-id="activeChildId"
-      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' ? 'sync' : 'workshops' })"
+      :hide-back-math="route.name === 'science'"
+      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
       @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -1775,6 +1897,9 @@ async function handleResyncFromCloud() {
       @open-potion-quick="openQuickPotion"
       @open-geometry-quick="openQuickGeometry"
       @open-logic-quick="openQuickLogic"
+      @open-tape-diagram="navigatePortal({ name: 'tape-diagram' }, { tab: 'math' })"
+      @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
+      @open-science="navigatePortal({ name: 'science' }, { tab: 'ai' })"
       @open-teacher-mode="navigatePortal({ name: 'teacher' })"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
@@ -1788,6 +1913,8 @@ async function handleResyncFromCloud() {
       @save-custom-dictation-list="handleSaveCustomDictationList"
       @delete-custom-dictation-list="handleDeleteCustomDictationList"
       @complete-poetry-quiz="handleCompletePoetryQuiz"
+      @complete-reading-coach="handleCompleteReadingCoach"
+      @record-language-drill-session="handleRecordLanguageDrillSession"
       @record-focus-snapshot="handleRecordFocusSnapshot"
       @retry-online="runBootCheck"
       @retry-sync="handleRetrySync"
@@ -1805,6 +1932,8 @@ async function handleResyncFromCloud() {
       @select-grade="handleSelectGrade"
       @change-track="(track) => navigatePortal({ name: 'math-hub', track }, { replace: true })"
       @open-mental-math="navigatePortal({ name: 'mental-math' })"
+      @open-tape-diagram="navigatePortal({ name: 'tape-diagram' }, { tab: 'math' })"
+      @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
       @open-potion-level="(id) => navigatePortal({ name: 'potion', levelId: id })"
@@ -1843,6 +1972,35 @@ async function handleResyncFromCloud() {
       :cloud-stats="state.mentalMath"
       @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
       @complete-round="handleCompleteMentalMathRound"
+    />
+
+    <TapeDiagramWorkshop
+      v-else-if="route.name === 'tape-diagram'"
+      :key="activeChildId || 'guest'"
+      :initial-grade="activeGrade"
+      :completed-ids="tapeCompletedIds"
+      :child-name="state.childName"
+      @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
+      @complete-level="handleCompleteTapeLevel"
+    />
+
+    <MathMockExam
+      v-else-if="route.name === 'math-mock-exam'"
+      :key="activeChildId || 'guest'"
+      :initial-grade="activeGrade"
+      :recent-records="state.mathMockExams ?? []"
+      :child-name="state.childName"
+      @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
+      @complete-exam="handleCompleteMathMockExam"
+    />
+
+    <ScienceDiscovery
+      v-else-if="route.name === 'science'"
+      :key="activeChildId || 'guest'"
+      :mastered-ids="state.scienceCardIds ?? []"
+      :child-name="state.childName"
+      @back="navigatePortal({ name: 'portal' }, { tab: 'ai' })"
+      @mark-mastered="handleMarkScienceCardMastered"
     />
 
     <CurriculumChallenge

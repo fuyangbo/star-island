@@ -3,6 +3,7 @@ import {
   findCurriculumCatalogEntry
 } from '../data/curriculumCatalog';
 import type {
+  ChineseLanguageDrillStats,
   ChineseReadingState,
   ChineseReciteProgress,
   CurriculumCatalogEntry,
@@ -11,12 +12,14 @@ import type {
   FocusDayStat,
   FocusStats,
   GradeLevel,
+  MathMockExamEntry,
+  MathMockExamTerm,
   MentalMathDayStat,
   MentalMathStats,
   StarIslandState,
   SubjectLinks
 } from '../types/game';
-import type { PortalCloudState } from '../utils/authClient';
+import type { PortalCloudMathMockExam, PortalCloudState } from '../utils/authClient';
 import { readSharedEyeCare, writeSharedEyeCare } from '../utils/eyeCareSync';
 
 export const STORAGE_KEY = 'star-island:v1';
@@ -76,6 +79,9 @@ export const MAX_CUSTOM_DICTATION_LISTS = 20;
 export const MAX_CUSTOM_DICTATION_WORDS = 40;
 export const MAX_CUSTOM_DICTATION_TITLE_LENGTH = 40;
 export const MAX_POETRY_MASTERED_IDS = 100;
+export const MAX_READING_COACH_IDS = 120;
+export const MAX_SCIENCE_CARD_IDS = 120;
+export const MAX_MATH_MOCK_EXAMS = 40;
 export const MAX_DAILY_STATS_DAYS = 60;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -156,6 +162,155 @@ export function normalizePoetryMasteredIds(raw: unknown): string[] | undefined {
     out.push(key);
   }
   return out.length > 0 ? out : undefined;
+}
+
+function normalizeSafeIdArray(raw: unknown, maxCount: number): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (out.length >= maxCount) break;
+    const key = cleanImitationKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function normalizeScienceCardIds(raw: unknown): string[] | undefined {
+  return normalizeSafeIdArray(raw, MAX_SCIENCE_CARD_IDS);
+}
+
+export function normalizeReadingCoachIds(raw: unknown): string[] | undefined {
+  return normalizeSafeIdArray(raw, MAX_READING_COACH_IDS);
+}
+
+function parseMockExamGrade(raw: unknown): GradeLevel | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return clampPortalGrade(raw);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const parsedNum = Number(trimmed);
+    if (Number.isFinite(parsedNum) && parsedNum > 0) {
+      return clampPortalGrade(parsedNum);
+    }
+    if (trimmed.includes('6') || trimmed.includes('六')) return 6;
+    if (trimmed.includes('5') || trimmed.includes('五')) return 5;
+    if (trimmed.includes('4') || trimmed.includes('四')) return 4;
+  }
+  return null;
+}
+
+function parseMockExamTerm(raw: unknown): MathMockExamTerm | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed === 'final' || trimmed.includes('期末')) return 'final';
+  if (trimmed === 'midterm' || trimmed.includes('期中')) return 'midterm';
+  return 'midterm';
+}
+
+export function normalizeMathMockExams(raw: unknown): MathMockExamEntry[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const byId = new Map<string, MathMockExamEntry>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const id = cleanImitationKey(obj.id);
+    if (!id) continue;
+    const grade = parseMockExamGrade(obj.grade);
+    const term = parseMockExamTerm(obj.term);
+    const completedAt =
+      typeof obj.completedAt === 'string' && obj.completedAt.trim()
+        ? obj.completedAt.trim().slice(0, 40)
+        : '';
+    if (
+      grade === null ||
+      term === null ||
+      !completedAt ||
+      typeof obj.score !== 'number' ||
+      !Number.isFinite(obj.score) ||
+      typeof obj.total !== 'number' ||
+      !Number.isFinite(obj.total) ||
+      typeof obj.durationSec !== 'number' ||
+      !Number.isFinite(obj.durationSec)
+    ) {
+      continue;
+    }
+
+    const weakTags: string[] = [];
+    if (Array.isArray(obj.weakTags)) {
+      const seenTags = new Set<string>();
+      for (const rawTag of obj.weakTags) {
+        if (weakTags.length >= 20) break;
+        if (typeof rawTag !== 'string') continue;
+        const cleaned = rawTag.trim().slice(0, 40);
+        if (!cleaned || UNSAFE_IMITATION_KEYS.has(cleaned) || seenTags.has(cleaned)) continue;
+        seenTags.add(cleaned);
+        weakTags.push(cleaned);
+      }
+    }
+
+    const clean: MathMockExamEntry = {
+      id,
+      grade,
+      term,
+      score: clampInt(obj.score, 0, 1000),
+      total: clampInt(obj.total, 1, 1000),
+      durationSec: clampInt(obj.durationSec, 0, 86_400),
+      completedAt,
+      weakTags
+    };
+
+    const existing = byId.get(id);
+    if (!existing || clean.completedAt > existing.completedAt) {
+      byId.set(id, clean);
+    }
+  }
+
+  if (byId.size === 0) return undefined;
+  return [...byId.values()]
+    .sort((a, b) =>
+      a.completedAt < b.completedAt ? 1 : a.completedAt > b.completedAt ? -1 : 0
+    )
+    .slice(0, MAX_MATH_MOCK_EXAMS);
+}
+
+export function normalizeLanguageDrillStats(
+  raw: unknown
+): ChineseLanguageDrillStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const sessions = clampInt(obj.sessions, 0, 100_000);
+  const totalQuestions = clampInt(obj.totalQuestions, 0, 1_000_000);
+  const correctQuestions = Math.min(
+    totalQuestions,
+    clampInt(obj.correctQuestions, 0, 1_000_000)
+  );
+  const bestStreak = clampInt(obj.bestStreak, 0, 10_000);
+  const lastDate =
+    typeof obj.lastDate === 'string' ? obj.lastDate.trim().slice(0, 40) : '';
+
+  if (
+    sessions === 0 &&
+    totalQuestions === 0 &&
+    correctQuestions === 0 &&
+    bestStreak === 0 &&
+    !lastDate
+  ) {
+    return undefined;
+  }
+
+  return {
+    sessions,
+    totalQuestions,
+    correctQuestions,
+    bestStreak,
+    lastDate
+  };
 }
 
 export function normalizeMentalMathStats(raw: unknown): MentalMathStats | undefined {
@@ -1180,6 +1335,190 @@ export function markPoetryMastered(
   };
 }
 
+/**
+ * 记录一次 20 分钟数学期中/期末模拟小测：
+ * - 写入 mathMockExams（按 id 去重，保留最近 40 条）；
+ * - 将 wrongLevelIds 逐条回流至 curriculumMistakes 同步数学错题本；
+ * - 计入 dailyPlayDates；
+ * - 首次提交该场次按成绩奖励星星（90%+ 奖 3 星，60%+ 奖 2 星，未及格也奖 1 鼓励星）。
+ */
+export function recordMathMockExam(
+  state: StarIslandState,
+  record: MathMockExamEntry,
+  wrongLevelIds: readonly string[] = [],
+  dateKey: string = getLocalDateKey(),
+  now: number = Date.now()
+): StarIslandState {
+  const normalizedList = normalizeMathMockExams([record]);
+  const cleanRecord = normalizedList?.[0];
+  if (!cleanRecord) return state;
+
+  const existingExams = normalizeMathMockExams(state.mathMockExams) ?? [];
+  const alreadyRecorded = existingExams.some((item) => item.id === cleanRecord.id);
+  const mergedExams = normalizeMathMockExams([cleanRecord, ...existingExams]);
+
+  const ratioPct =
+    cleanRecord.total > 0 ? (cleanRecord.score / cleanRecord.total) * 100 : 0;
+  const starsEarned = alreadyRecorded
+    ? 0
+    : ratioPct >= 90
+      ? 3
+      : ratioPct >= 60
+        ? 2
+        : 1;
+
+  const safeDate = DATE_RE.test(dateKey.trim()) ? dateKey.trim() : getLocalDateKey();
+  const nextDailyDates = state.dailyPlayDates.includes(safeDate)
+    ? state.dailyPlayDates
+    : [...state.dailyPlayDates, safeDate];
+
+  let nextState: StarIslandState = {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: nextDailyDates,
+    ...(mergedExams ? { mathMockExams: mergedExams } : {})
+  };
+
+  for (const rawId of wrongLevelIds) {
+    if (typeof rawId === 'string' && rawId.trim()) {
+      nextState = recordCurriculumMistake(nextState, rawId, now);
+    }
+  }
+
+  return nextState;
+}
+
+/**
+ * 将小学科学百科图卡标记为已探索掌握（去重最多 120 张，记录 dailyPlayDates，首通 +1 星）。
+ */
+export function markScienceCardMastered(
+  state: StarIslandState,
+  cardId: string,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const key = cleanImitationKey(cardId);
+  if (!key) return state;
+  const existing = normalizeScienceCardIds(state.scienceCardIds) ?? [];
+  const safeDate = DATE_RE.test(dateKey.trim()) ? dateKey.trim() : getLocalDateKey();
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  if (existing.includes(key)) {
+    if (hasDailyDate) return state;
+    return {
+      ...state,
+      dailyPlayDates: [...state.dailyPlayDates, safeDate]
+    };
+  }
+
+  if (existing.length >= MAX_SCIENCE_CARD_IDS) return state;
+
+  return {
+    ...state,
+    totalStars: state.totalStars + 1,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    scienceCardIds: [...existing, key]
+  };
+}
+
+/**
+ * 将语文阅读理解 6 大答题支架短文标记为已掌握（去重最多 120 篇，记录 readingDates 与 dailyPlayDates，首通 +2 星）。
+ */
+export function markChineseReadingCoachCompleted(
+  state: StarIslandState,
+  passageId: string,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const key = cleanImitationKey(passageId);
+  if (!key) return state;
+  const existing = normalizeReadingCoachIds(state.chinese.readingCoachIds) ?? [];
+  const safeDate = DATE_RE.test(dateKey.trim()) ? dateKey.trim() : getLocalDateKey();
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  if (existing.includes(key)) {
+    if (hasReadDate && hasDailyDate) return state;
+    return {
+      ...state,
+      dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+      chinese: {
+        ...state.chinese,
+        readingDates: hasReadDate
+          ? state.chinese.readingDates
+          : [...state.chinese.readingDates, safeDate]
+      }
+    };
+  }
+
+  if (existing.length >= MAX_READING_COACH_IDS) return state;
+
+  return {
+    ...state,
+    totalStars: state.totalStars + 2,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      readingCoachIds: [...existing, key]
+    }
+  };
+}
+
+/**
+ * 累加一次语文基础 3 分钟快练（成语/病句/关联词/标点）战绩：
+ * - 更新 chinese.languageDrillStats；
+ * - 计入 chinese.readingDates 与 dailyPlayDates；
+ * - 奖励星星：每轮 +1 星，正确率 >= 80% 奖励 +2 星。
+ */
+export function recordChineseLanguageDrillSession(
+  state: StarIslandState,
+  payload: {
+    total: number;
+    correct: number;
+    bestStreak: number;
+    date?: string;
+  }
+): StarIslandState {
+  const safeTotal = clampInt(payload.total, 0, 1000);
+  if (safeTotal <= 0) return state;
+  const safeCorrect = clampInt(payload.correct, 0, safeTotal);
+  const safeBestStreak = clampInt(payload.bestStreak, 0, 10_000);
+  const safeDate =
+    typeof payload.date === 'string' && DATE_RE.test(payload.date.trim())
+      ? payload.date.trim()
+      : getLocalDateKey();
+
+  const prev = normalizeLanguageDrillStats(state.chinese.languageDrillStats);
+  const nextLastDate =
+    prev?.lastDate && prev.lastDate > safeDate ? prev.lastDate : safeDate;
+
+  const nextStats: ChineseLanguageDrillStats = {
+    sessions: clampInt((prev?.sessions ?? 0) + 1, 0, 100_000),
+    totalQuestions: clampInt((prev?.totalQuestions ?? 0) + safeTotal, 0, 1_000_000),
+    correctQuestions: clampInt((prev?.correctQuestions ?? 0) + safeCorrect, 0, 1_000_000),
+    bestStreak: clampInt(Math.max(prev?.bestStreak ?? 0, safeBestStreak), 0, 10_000),
+    lastDate: nextLastDate
+  };
+
+  const starsEarned = safeCorrect / safeTotal >= 0.8 ? 2 : 1;
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  return {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      languageDrillStats: nextStats
+    }
+  };
+}
+
 export function updateSubjectLinks(
   state: StarIslandState,
   links: Partial<SubjectLinks>
@@ -1249,6 +1588,8 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const dictationWrongWords = normalizeDictationWrongWords(obj.dictationWrongWords);
   const customDictationLists = normalizeCustomDictationLists(obj.customDictationLists);
   const poetryMasteredIds = normalizePoetryMasteredIds(obj.poetryMasteredIds);
+  const readingCoachIds = normalizeReadingCoachIds(obj.readingCoachIds);
+  const languageDrillStats = normalizeLanguageDrillStats(obj.languageDrillStats);
   return {
     completedStoryIds,
     storyNotes,
@@ -1258,7 +1599,9 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     ...(reciteProgress ? { reciteProgress } : {}),
     ...(dictationWrongWords ? { dictationWrongWords } : {}),
     ...(customDictationLists ? { customDictationLists } : {}),
-    ...(poetryMasteredIds ? { poetryMasteredIds } : {})
+    ...(poetryMasteredIds ? { poetryMasteredIds } : {}),
+    ...(readingCoachIds ? { readingCoachIds } : {}),
+    ...(languageDrillStats ? { languageDrillStats } : {})
   };
 }
 
@@ -1307,6 +1650,8 @@ export function importStateJson(
     const curriculumMistakes = normalizeCurriculumMistakes(obj.curriculumMistakes);
     const mentalMath = normalizeMentalMathStats(obj.mentalMath);
     const focusStats = normalizeFocusStats(obj.focusStats);
+    const mathMockExams = normalizeMathMockExams(obj.mathMockExams);
+    const scienceCardIds = normalizeScienceCardIds(obj.scienceCardIds);
 
     const restored: StarIslandState = {
       version: 1,
@@ -1320,6 +1665,8 @@ export function importStateJson(
       ...(curriculumMistakes ? { curriculumMistakes } : {}),
       ...(mentalMath ? { mentalMath } : {}),
       ...(focusStats ? { focusStats } : {}),
+      ...(mathMockExams ? { mathMockExams } : {}),
+      ...(scienceCardIds ? { scienceCardIds } : {}),
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -1462,9 +1809,25 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const dictationWrongWords = normalizeDictationWrongWords(state.chinese.dictationWrongWords);
   const customDictationLists = normalizeCustomDictationLists(state.chinese.customDictationLists);
   const poetryMasteredIds = normalizePoetryMasteredIds(state.chinese.poetryMasteredIds);
+  const readingCoachIds = normalizeReadingCoachIds(state.chinese.readingCoachIds);
+  const languageDrillStats = normalizeLanguageDrillStats(state.chinese.languageDrillStats);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
+  const normalizedMockExams = normalizeMathMockExams(state.mathMockExams);
+  const mathMockExams: PortalCloudMathMockExam[] | undefined = normalizedMockExams
+    ? normalizedMockExams.map((item) => ({
+        id: item.id,
+        grade: String(item.grade),
+        term: item.term,
+        score: item.score,
+        total: item.total,
+        durationSec: item.durationSec,
+        completedAt: item.completedAt,
+        ...(item.weakTags.length > 0 ? { weakTags: item.weakTags } : {})
+      }))
+    : undefined;
+  const scienceCardIds = normalizeScienceCardIds(state.scienceCardIds);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -1477,6 +1840,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     ...(curriculumMistakes ? { curriculumMistakes } : {}),
     ...(mentalMath ? { mentalMath } : {}),
     ...(focusStats ? { focusStats } : {}),
+    ...(mathMockExams ? { mathMockExams } : {}),
+    ...(scienceCardIds ? { scienceCardIds } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -1486,7 +1851,9 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       ...(reciteProgress ? { reciteProgress } : {}),
       ...(dictationWrongWords ? { dictationWrongWords } : {}),
       ...(customDictationLists ? { customDictationLists } : {}),
-      ...(poetryMasteredIds ? { poetryMasteredIds } : {})
+      ...(poetryMasteredIds ? { poetryMasteredIds } : {}),
+      ...(readingCoachIds ? { readingCoachIds } : {}),
+      ...(languageDrillStats ? { languageDrillStats } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -1507,9 +1874,13 @@ export function applyPortalCloudState(
   const cloudDictation = normalizeDictationWrongWords(cloud.chinese.dictationWrongWords);
   const cloudCustomDictation = normalizeCustomDictationLists(cloud.chinese.customDictationLists);
   const cloudPoetryMastered = normalizePoetryMasteredIds(cloud.chinese.poetryMasteredIds);
+  const cloudReadingCoach = normalizeReadingCoachIds(cloud.chinese.readingCoachIds);
+  const cloudLanguageDrill = normalizeLanguageDrillStats(cloud.chinese.languageDrillStats);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
   const cloudMentalMath = normalizeMentalMathStats(cloud.mentalMath);
   const cloudFocusStats = normalizeFocusStats(cloud.focusStats);
+  const cloudMockExams = normalizeMathMockExams(cloud.mathMockExams);
+  const cloudScienceCards = normalizeScienceCardIds(cloud.scienceCardIds);
   const nextState: StarIslandState = {
     ...base,
     version: 1,
@@ -1527,7 +1898,9 @@ export function applyPortalCloudState(
       ...(cloudRecite ? { reciteProgress: cloudRecite } : {}),
       ...(cloudDictation ? { dictationWrongWords: cloudDictation } : {}),
       ...(cloudCustomDictation ? { customDictationLists: cloudCustomDictation } : {}),
-      ...(cloudPoetryMastered ? { poetryMasteredIds: cloudPoetryMastered } : {})
+      ...(cloudPoetryMastered ? { poetryMasteredIds: cloudPoetryMastered } : {}),
+      ...(cloudReadingCoach ? { readingCoachIds: cloudReadingCoach } : {}),
+      ...(cloudLanguageDrill ? { languageDrillStats: cloudLanguageDrill } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
     soundEnabled: cloud.preferences.soundEnabled !== false,
@@ -1547,6 +1920,16 @@ export function applyPortalCloudState(
     nextState.focusStats = cloudFocusStats;
   } else {
     delete nextState.focusStats;
+  }
+  if (cloudMockExams) {
+    nextState.mathMockExams = cloudMockExams;
+  } else {
+    delete nextState.mathMockExams;
+  }
+  if (cloudScienceCards) {
+    nextState.scienceCardIds = cloudScienceCards;
+  } else {
+    delete nextState.scienceCardIds;
   }
   return nextState;
 }

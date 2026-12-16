@@ -43,6 +43,8 @@ const emit = defineEmits<{
   selectGrade: [grade: GradeLevel];
   changeTrack: [track: MathHubTrack];
   openMentalMath: [];
+  openTapeDiagram: [];
+  openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
   openPotionLevel: [levelId: string];
@@ -338,6 +340,21 @@ const mentalMathHighlight = computed(() => {
   return '百分数与分数互化 · 比与比例 · 分数约分化简';
 });
 
+const TAPE_DIAGRAM_TOTAL = 18;
+const tapeDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
+);
+const mockExamCount = computed(() => props.state.mathMockExams?.length ?? 0);
+const mockExamBestScore = computed<number | null>(() => {
+  const exams = props.state.mathMockExams;
+  if (!exams || exams.length === 0) return null;
+  let best = 0;
+  for (const item of exams) {
+    if (item.score > best) best = item.score;
+  }
+  return best;
+});
+
 const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: string }> = [
   { grade: 4, short: '四年级', sub: '起步筑基', icon: '🌱' },
   { grade: 5, short: '五年级', sub: '方程跃迁', icon: '🚀' },
@@ -490,6 +507,57 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           >
             开始 3 分钟热身 →
           </button>
+        </section>
+
+        <!-- v10 数学双特色工具卡：线段图应用题工坊 + 20 分钟期中/期末模拟小测 -->
+        <section class="m10-hub-tools-grid" aria-label="线段图应用题工坊与 20 分钟模拟小测">
+          <article class="m10-hub-tool-card is-mint">
+            <div class="m10-hub-tool-main">
+              <div class="m10-hub-tool-head">
+                <span class="m10-hub-tool-badge is-mint">📐 线段图应用题工坊</span>
+                <span class="mm-hub-stat">已过 {{ tapeDoneCount }}/{{ TAPE_DIAGRAM_TOTAL }} 关</span>
+              </div>
+              <h3 class="m10-hub-tool-title">动手画线段图 · 一眼看透和差倍与行程</h3>
+              <p class="m10-hub-tool-desc">
+                覆盖和差、和倍、差倍、归一、相遇与衔接 6 大应用题模型，先搭图再列式。
+              </p>
+            </div>
+            <button
+              type="button"
+              class="m10-hub-tool-cta is-mint"
+              @click="emit('openTapeDiagram')"
+            >
+              进入线段图工坊 →
+            </button>
+          </article>
+
+          <article class="m10-hub-tool-card is-sky">
+            <div class="m10-hub-tool-main">
+              <div class="m10-hub-tool-head">
+                <span class="m10-hub-tool-badge is-sky">📝 20 分钟期中/期末模拟小测</span>
+                <span class="mm-hub-stat">
+                  {{
+                    mockExamBestScore !== null
+                      ? `最近最高 ${mockExamBestScore} 分 · 共 ${mockExamCount} 次`
+                      : '满分 100 分 · 支持 A4 打印'
+                  }}
+                </span>
+              </div>
+              <h3 class="m10-hub-tool-title">
+                {{ GRADE_META[activeGrade].label }}限时 10 题实战诊断
+              </h3>
+              <p class="m10-hub-tool-desc">
+                口算 + 概念填空 + 应用题 3 大题型自动批改，薄弱题自动回流同步错题本。
+              </p>
+            </div>
+            <button
+              type="button"
+              class="m10-hub-tool-cta is-sky"
+              @click="emit('openMathMockExam')"
+            >
+              开始模拟小测 →
+            </button>
+          </article>
         </section>
 
         <!-- 顶部双轨切换：人教版教材同步（主线） / 趣味思维工坊 -->

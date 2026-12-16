@@ -34,7 +34,12 @@ const emit = defineEmits<{
   'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }];
 }>();
 
-const bookTerm = computed(() => (props.book.id.startsWith('4b-') ? '4B' : '4A'));
+const bookTerm = computed(() => {
+  if (props.book.term) return props.book.term;
+  if (props.book.id.startsWith('5a-')) return '5A';
+  if (props.book.id.startsWith('4b-')) return '4B';
+  return '4A';
+});
 const hasRecordedGameAudio = computed(() => Boolean(props.book.audioSrc));
 const hasTextbookAssets = computed(() => Boolean(props.book.unit && bookTerm.value === '4A'));
 

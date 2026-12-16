@@ -368,13 +368,19 @@ function toNonNegInt(value: unknown): number {
  * 与后端 computeUnifiedChildStars 口径一致：拆分本机数学思维与语文精读星数（未联网/游客降级使用）。
  */
 export function computeLocalStarsBreakdown(
-  state: Pick<StarIslandState, 'totalStars' | 'completedLevels' | 'teacherRoundsCompleted'>
+  state: Pick<StarIslandState, 'totalStars' | 'completedLevels' | 'teacherRoundsCompleted'> & {
+    mathMockExams?: StarIslandState['mathMockExams'];
+  }
 ): UnifiedStarsBySubject {
   const levelStars = Object.values(state.completedLevels).reduce(
     (sum, rec) => sum + toNonNegInt(rec?.starsEarned),
     0
   );
-  const rawMath = levelStars + toNonNegInt(state.teacherRoundsCompleted) * 3;
+  const mockExamStars = (state.mathMockExams ?? []).reduce((sum, exam) => {
+    const ratioPct = exam && exam.total > 0 ? (exam.score / exam.total) * 100 : 0;
+    return sum + (ratioPct >= 90 ? 3 : ratioPct >= 60 ? 2 : 1);
+  }, 0);
+  const rawMath = levelStars + toNonNegInt(state.teacherRoundsCompleted) * 3 + mockExamStars;
   const portalTotal = toNonNegInt(state.totalStars);
   const math = Math.min(portalTotal, rawMath);
   const chinese = Math.max(0, portalTotal - math);
@@ -391,7 +397,9 @@ export function computeLocalStarsBreakdown(
  */
 export function resolveUnifiedStars(
   summary: UnifiedStarsSummary,
-  localState: Pick<StarIslandState, 'totalStars' | 'completedLevels' | 'teacherRoundsCompleted'>
+  localState: Pick<StarIslandState, 'totalStars' | 'completedLevels' | 'teacherRoundsCompleted'> & {
+    mathMockExams?: StarIslandState['mathMockExams'];
+  }
 ): ResolvedUnifiedStars {
   const local = computeLocalStarsBreakdown(localState);
   const localPortalTotal = local.math + local.chinese;

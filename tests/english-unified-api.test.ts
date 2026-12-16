@@ -19,8 +19,19 @@ import { join } from 'node:path';
 import argon2 from 'argon2';
 import { buildApp } from '../apps/api/src/app';
 import { prismaStore } from '../apps/api/src/auth/store';
-import { gameAnswers, gameIds } from '../apps/api/src/english/games';
-import { questionKey, type QuizQuestion } from '../apps/api/src/english/quiz';
+import { chapters, isChapter, units } from '../apps/api/src/english/curriculum';
+import {
+  gameAnswers,
+  gameAudioPaths,
+  gameBooks,
+  gameIds,
+} from '../apps/api/src/english/games';
+import {
+  buildQuestionBank,
+  hasQuizForChapter,
+  questionKey,
+  type QuizQuestion,
+} from '../apps/api/src/english/quiz';
 import {
   isOriginalReader,
   originalReaders,
@@ -240,7 +251,7 @@ describe('unified english api routes under /api/english/*', () => {
     );
     expect(curriculum.status).toBe(200);
     expect(curriculum.headers['cache-control']).toBe('no-store');
-    expect(curriculum.data.chapters).toHaveLength(32);
+    expect(curriculum.data.chapters).toHaveLength(48);
 
     const gamesCatalog = await authedJson<{
       games: unknown[];
@@ -1346,7 +1357,7 @@ describe('unified english api routes under /api/english/*', () => {
       }[];
     }>(dad, 'GET', '/api/english/games');
     expect(gamesCatalog.status).toBe(200);
-    expect(gamesCatalog.data.books).toHaveLength(44);
+    expect(gamesCatalog.data.books).toHaveLength(60);
     expect(
       gamesCatalog.data.books.find((b) => b.id === 'greenhouse')?.level,
     ).toBe(5);
@@ -1429,7 +1440,7 @@ describe('unified english api routes under /api/english/*', () => {
       activityDates: string[];
     }>(dad, 'GET', `${base}/overview`);
     expect(overview.status).toBe(200);
-    expect(overview.data.lessons).toHaveLength(32);
+    expect(overview.data.lessons).toHaveLength(48);
     expect(overview.data.lessons.some((l) => l.id === 'library')).toBe(false);
     expect(overview.data.lessons.some((l) => l.id === 'greenhouse')).toBe(
       false,
@@ -1437,7 +1448,10 @@ describe('unified english api routes under /api/english/*', () => {
     expect(overview.data.lessons.some((l) => l.id === 'orchestra')).toBe(false);
     expect(
       overview.data.lessons.every(
-        (l) => l.id.startsWith('4a-') || l.id.startsWith('4b-'),
+        (l) =>
+          l.id.startsWith('4a-') ||
+          l.id.startsWith('4b-') ||
+          l.id.startsWith('5a-'),
       ),
     ).toBe(true);
     expect(overview.data.readerCompletedCount).toBe(3);
@@ -1765,5 +1779,152 @@ describe('unified english api routes under /api/english/*', () => {
     }>(dad, 'GET', `${base}/state`);
     expect(stateRes.status).toBe(200);
     expect(stateRes.data.profile.vocabBox).toEqual(vocabSave.data.vocabBox);
+  });
+
+  it('test_5a_curriculum_chapters_games_and_audio_paths', async () => {
+    // 1. 静态课程目录与 isChapter 校验
+    const units5A = units.filter((u) => u.term === '5A');
+    expect(units5A).toHaveLength(4);
+    expect(units5A.map((u) => u.id)).toEqual([1, 2, 3, 4]);
+
+    const chapters5A = chapters.filter((c) => c.term === '5A');
+    expect(chapters5A).toHaveLength(16);
+    expect(isChapter('5a-u1-l1')).toBe(true);
+    expect(isChapter('5a-u4-l4')).toBe(true);
+    expect(isChapter('5a-u5-l1')).toBe(false);
+
+    for (const ch of chapters5A) {
+      expect(ch.id).toBe(`5a-u${ch.unit}-l${ch.lesson}`);
+      expect(ch.audioSrc).toBe(`/audio/${ch.id}-follow.m4a`);
+      expect(ch.timingsSrc).toBe(`/audio/${ch.id}-follow.json`);
+      expect(ch.words).toHaveLength(6);
+      expect(new Set(ch.words.map((w) => w.en)).size).toBe(6);
+      expect(new Set(ch.words.map((w) => w.zh)).size).toBe(6);
+      expect(ch.paragraphs).toHaveLength(4);
+      expect(ch.translations).toHaveLength(4);
+      expect(ch.easySentences).toHaveLength(3);
+      expect(ch.sentences).toHaveLength(3);
+      expect(ch.steps).toHaveLength(4);
+
+      const gameBook = gameBooks.find((b) => b.id === ch.id);
+      expect(gameBook).toBeDefined();
+      expect(gameBook?.title).toBe(
+        `5A U${ch.unit} L${ch.lesson} · ${ch.title}`,
+      );
+
+      for (const gid of gameIds) {
+        expect(gameAnswers(gid, ch.id, 'easy')?.length).toBeGreaterThan(0);
+        expect(gameAnswers(gid, ch.id, 'challenge')?.length).toBeGreaterThan(0);
+      }
+      const audioPaths = gameAudioPaths(ch.id);
+      expect(audioPaths).toHaveLength(12);
+      expect(audioPaths?.[0]).toBe(`/audio/games/${ch.id}-word-0.m4a`);
+      expect(audioPaths?.[6]).toBe(`/audio/games/${ch.id}-easy-sentence-0.m4a`);
+      expect(audioPaths?.[9]).toBe(
+        `/audio/games/${ch.id}-challenge-sentence-0.m4a`,
+      );
+    }
+
+    // 2. HTTP API 校验：/api/english/curriculum、/api/english/games、切换 5A 章节与通关 5A 游戏
+    await seedUserWithFamily(
+      'dad-5a@example.test',
+      '爸爸',
+      '五上英语之家',
+      ownerPassword,
+    );
+    const dad = await loginAs('dad-5a@example.test', ownerPassword);
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小羊驼五上', grade: 5 },
+    );
+    expect(childRes.status).toBe(201);
+    const childId = childRes.data.child.id;
+    const base = `/api/english/children/${childId}`;
+
+    const curriculumRes = await authedJson<{
+      units: { id: number; term: string; title: string }[];
+      chapters: {
+        id: string;
+        term: string;
+        audioSrc: string;
+        timingsSrc: string;
+      }[];
+    }>(dad, 'GET', '/api/english/curriculum');
+    expect(curriculumRes.status).toBe(200);
+    const api5AChapters = curriculumRes.data.chapters.filter(
+      (c) => c.term === '5A',
+    );
+    expect(api5AChapters).toHaveLength(16);
+    expect(api5AChapters[0]).toMatchObject({
+      id: '5a-u1-l1',
+      term: '5A',
+      audioSrc: '/audio/5a-u1-l1-follow.m4a',
+      timingsSrc: '/audio/5a-u1-l1-follow.json',
+    });
+
+    const gamesRes = await authedJson<{
+      books: { id: string; title: string }[];
+    }>(dad, 'GET', '/api/english/games');
+    expect(gamesRes.status).toBe(200);
+    const api5AGameBooks = gamesRes.data.books.filter((b) =>
+      b.id.startsWith('5a-'),
+    );
+    expect(api5AGameBooks).toHaveLength(16);
+
+    const switchRes = await authedJson<{
+      profile: { schoolLesson: string };
+    }>(dad, 'POST', `${base}/chapter`, { lessonId: '5a-u1-l1' });
+    expect(switchRes.status).toBe(200);
+    expect(switchRes.data.profile.schoolLesson).toBe('5a-u1-l1');
+
+    for (const gid of gameIds) {
+      const playRes = await authedJson<{ totalStars: number }>(
+        dad,
+        'POST',
+        `${base}/games/${gid}`,
+        {
+          bookId: '5a-u1-l1',
+          level: 'challenge',
+          answers: gameAnswers(gid, '5a-u1-l1', 'challenge')!,
+        },
+      );
+      expect(playRes.status).toBe(200);
+      expect(playRes.data.totalStars).toBe(10);
+    }
+
+    // 3. H-1 回归：4B / 5A 课次暂不支持听音选择测验，POST 与 GET quizzes 必须返回 400（绝不 500）
+    expect(hasQuizForChapter('4a-u1-l1')).toBe(true);
+    expect(hasQuizForChapter('4b-u5-l1')).toBe(false);
+    expect(hasQuizForChapter('5a-u1-l1')).toBe(false);
+    expect(() => buildQuestionBank('5a-u1-l1')).toThrow(/not supported/i);
+    expect(() => buildQuestionBank('4b-u5-l1')).toThrow(/not supported/i);
+
+    for (const unsupportedLessonId of ['5a-u1-l1', '4b-u5-l1']) {
+      const postUnsupported = await authedJson<{ error?: string; message?: string }>(
+        dad,
+        'POST',
+        `${base}/quizzes`,
+        {
+          lessonId: unsupportedLessonId,
+          requestKey: `req-unsupported-${unsupportedLessonId}-0001`,
+        },
+      );
+      expect(postUnsupported.status).toBe(400);
+      expect(postUnsupported.data.message ?? postUnsupported.data.error).toContain(
+        '当前仅 4A 课次支持听音选择测验',
+      );
+
+      const getUnsupported = await authedJson<{ error?: string; message?: string }>(
+        dad,
+        'GET',
+        `${base}/quizzes?lessonId=${encodeURIComponent(unsupportedLessonId)}`,
+      );
+      expect(getUnsupported.status).toBe(400);
+      expect(getUnsupported.data.message ?? getUnsupported.data.error).toContain(
+        '当前仅 4A 课次支持听音选择测验',
+      );
+    }
   });
 });

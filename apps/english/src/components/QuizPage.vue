@@ -48,7 +48,7 @@ onMounted(()=>{void load();window.scrollTo(0,0);});onBeforeUnmount(()=>{closed=t
 <template>
  <section class="learning-page quiz-page">
   <button type="button" class="star-back-btn" :disabled="busy" @click="emit('close')"><span aria-hidden="true">‹</span><span>返回校内课程</span></button>
-  <div class="page-heading"><span class="game-eyebrow">4A Unit {{ chapter?.unit }} · Lesson {{ chapter?.lesson }}</span><h1>听音选择测验</h1><p>{{ chapter?.title }} · {{ chapter?.subtitle }}</p></div>
+  <div class="page-heading"><span class="game-eyebrow">{{ chapter?.term ?? '4A' }} Unit {{ chapter?.unit }} · Lesson {{ chapter?.lesson }}</span><h1>听音选择测验</h1><p>{{ chapter?.title }} · {{ chapter?.subtitle }}</p></div>
   <p v-if="!account.child.value" class="account-notice">请先在学习机家庭中心选择孩子档案，即可保存测验成绩与错题。<a href="/">前往家庭中心</a></p>
   <div v-if="busy&&!attempt" class="panel async-view-skeleton" role="status" aria-live="polite">
    <span class="star-sr-only">正在准备测验…</span>

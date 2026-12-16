@@ -5,6 +5,18 @@ import tailwind from '@tailwindcss/vite';
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [vue(), tailwind()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('phonicsGrammarData')) {
+            return 'phonics-grammar-data';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3016',

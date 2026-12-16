@@ -14,7 +14,9 @@ import {
   type PortalCustomDictationList,
   type PortalFocusDayStat,
   type PortalFocusStats,
+  type PortalLanguageDrillStats,
   type PortalLevelCompletion,
+  type PortalMathMockExam,
   type PortalMentalMathDayStat,
   type PortalMentalMathStats,
   type PortalReciteProgress,
@@ -41,7 +43,7 @@ const mergePortalStateBodySchema = z
   })
   .strict();
 
-type PortalStateRow = {
+export type PortalStateRow = {
   currentGrade: number;
   totalStars: number;
   teacherRoundsCompleted: number;
@@ -130,7 +132,87 @@ function parseRawFocusStats(raw: unknown): PortalFocusStats | undefined {
   };
 }
 
-function rowToPortalCloudState(
+function parseRawSafeIdList(raw: unknown, maxCount: number): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const rawId of toStringArray(raw)) {
+    if (out.length >= maxCount) break;
+    const cleanId = rawId.trim().slice(0, 64);
+    if (!cleanId || !isSafeKey(cleanId) || seen.has(cleanId)) continue;
+    seen.add(cleanId);
+    out.push(cleanId);
+  }
+  return out;
+}
+
+function parseRawMathMockExams(raw: unknown): PortalMathMockExam[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PortalMathMockExam[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    if (
+      typeof item.id !== 'string' ||
+      typeof item.grade !== 'string' ||
+      typeof item.term !== 'string' ||
+      typeof item.completedAt !== 'string' ||
+      typeof item.score !== 'number' ||
+      !Number.isFinite(item.score) ||
+      typeof item.total !== 'number' ||
+      !Number.isFinite(item.total) ||
+      typeof item.durationSec !== 'number' ||
+      !Number.isFinite(item.durationSec)
+    ) {
+      continue;
+    }
+    const cleanId = item.id.trim().slice(0, 64);
+    const grade = item.grade.trim().slice(0, 16);
+    const term = item.term.trim().slice(0, 16);
+    const completedAt = item.completedAt.trim().slice(0, 40);
+    if (!cleanId || !isSafeKey(cleanId) || !grade || !term || !completedAt) {
+      continue;
+    }
+    const weakTags: string[] = [];
+    if (Array.isArray(item.weakTags)) {
+      const seenTags = new Set<string>();
+      for (const rawTag of item.weakTags) {
+        if (weakTags.length >= 20) break;
+        if (typeof rawTag !== 'string') continue;
+        const cleaned = rawTag.trim().slice(0, 40);
+        if (!cleaned || !isSafeKey(cleaned) || seenTags.has(cleaned)) continue;
+        seenTags.add(cleaned);
+        weakTags.push(cleaned);
+      }
+    }
+    out.push({
+      id: cleanId,
+      grade,
+      term,
+      score: Math.min(1000, Math.max(0, Math.trunc(item.score))),
+      total: Math.min(1000, Math.max(1, Math.trunc(item.total))),
+      durationSec: Math.min(86_400, Math.max(0, Math.trunc(item.durationSec))),
+      completedAt,
+      ...(weakTags.length > 0 ? { weakTags } : {}),
+    });
+  }
+  return out;
+}
+
+function parseRawLanguageDrillStats(
+  raw: unknown,
+): PortalLanguageDrillStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const lastDate =
+    typeof raw.lastDate === 'string' ? raw.lastDate.trim().slice(0, 40) : '';
+  return {
+    sessions: toFiniteNonNegativeInt(raw.sessions),
+    totalQuestions: toFiniteNonNegativeInt(raw.totalQuestions),
+    correctQuestions: toFiniteNonNegativeInt(raw.correctQuestions),
+    bestStreak: toFiniteNonNegativeInt(raw.bestStreak),
+    lastDate,
+  };
+}
+
+export function rowToPortalCloudState(
   row: PortalStateRow,
   fallbackGrade: number,
 ): PortalCloudState {
@@ -271,15 +353,14 @@ function rowToPortalCloudState(
     }
   }
 
-  const poetryMasteredIds: string[] = [];
-  const seenPoetryIds = new Set<string>();
-  for (const rawId of toStringArray(rawChinese.poetryMasteredIds)) {
-    if (poetryMasteredIds.length >= 100) break;
-    const cleanId = rawId.trim().slice(0, 64);
-    if (!cleanId || !isSafeKey(cleanId) || seenPoetryIds.has(cleanId)) continue;
-    seenPoetryIds.add(cleanId);
-    poetryMasteredIds.push(cleanId);
-  }
+  const poetryMasteredIds = parseRawSafeIdList(
+    rawChinese.poetryMasteredIds,
+    100,
+  );
+  const readingCoachIds = parseRawSafeIdList(rawChinese.readingCoachIds, 120);
+  const languageDrillStats = parseRawLanguageDrillStats(
+    rawChinese.languageDrillStats,
+  );
 
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
 
@@ -314,12 +395,19 @@ function rowToPortalCloudState(
     }
   }
 
-  // 零 Prisma 迁移方案：mentalMath 与 focusStats 持久化在 preferences JSONB 内部槽位 `_mentalMath` / `_focusStats`
+  // 零 Prisma 迁移方案：mentalMath / focusStats / mathMockExams / scienceCardIds 持久化在 preferences JSONB 内部槽位
   const mentalMath = parseRawMentalMathStats(
     rawPrefs._mentalMath ?? rawPrefs.mentalMath,
   );
   const focusStats = parseRawFocusStats(
     rawPrefs._focusStats ?? rawPrefs.focusStats,
+  );
+  const mathMockExams = parseRawMathMockExams(
+    rawPrefs._mathMockExams ?? rawPrefs.mathMockExams,
+  );
+  const scienceCardIds = parseRawSafeIdList(
+    rawPrefs._scienceCardIds ?? rawPrefs.scienceCardIds,
+    120,
   );
 
   return normalizePortalCloudState({
@@ -332,6 +420,8 @@ function rowToPortalCloudState(
       : {}),
     ...(mentalMath ? { mentalMath } : {}),
     ...(focusStats ? { focusStats } : {}),
+    ...(mathMockExams.length > 0 ? { mathMockExams } : {}),
+    ...(scienceCardIds.length > 0 ? { scienceCardIds } : {}),
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -346,6 +436,8 @@ function rowToPortalCloudState(
         : {}),
       ...(customDictationLists.length > 0 ? { customDictationLists } : {}),
       ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
+      ...(readingCoachIds.length > 0 ? { readingCoachIds } : {}),
+      ...(languageDrillStats ? { languageDrillStats } : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
     preferences: {
@@ -355,7 +447,11 @@ function rowToPortalCloudState(
   });
 }
 
-function toPrismaData(state: PortalCloudState, revision: number, now: Date) {
+export function toPrismaData(
+  state: PortalCloudState,
+  revision: number,
+  now: Date,
+) {
   const persistedPreferences = {
     soundEnabled: state.preferences.soundEnabled,
     eyeCareMode: state.preferences.eyeCareMode,
@@ -365,6 +461,12 @@ function toPrismaData(state: PortalCloudState, revision: number, now: Date) {
       : {}),
     ...(state.mentalMath ? { _mentalMath: state.mentalMath } : {}),
     ...(state.focusStats ? { _focusStats: state.focusStats } : {}),
+    ...(state.mathMockExams && state.mathMockExams.length > 0
+      ? { _mathMockExams: state.mathMockExams }
+      : {}),
+    ...(state.scienceCardIds && state.scienceCardIds.length > 0
+      ? { _scienceCardIds: state.scienceCardIds }
+      : {}),
   };
   return {
     currentGrade: state.currentGrade,
@@ -421,7 +523,12 @@ async function computeUnifiedChildStars(
       (sum, rec) => sum + rec.starsEarned,
       0,
     );
-    const rawMath = levelStars + parsed.teacherRoundsCompleted * 3;
+    const mockExamStars = (parsed.mathMockExams ?? []).reduce((sum, exam) => {
+      const ratioPct = exam.total > 0 ? (exam.score / exam.total) * 100 : 0;
+      return sum + (ratioPct >= 90 ? 3 : ratioPct >= 60 ? 2 : 1);
+    }, 0);
+    const rawMath =
+      levelStars + parsed.teacherRoundsCompleted * 3 + mockExamStars;
     const portalTotal = Math.max(0, Math.trunc(parsed.totalStars));
     math = Math.min(portalTotal, rawMath);
     chinese = Math.max(0, portalTotal - math);

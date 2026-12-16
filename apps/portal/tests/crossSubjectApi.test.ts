@@ -386,5 +386,46 @@ describe('crossSubjectApi & entry routing', () => {
       bySubject: { math: 8, chinese: 3, english: 0, mathReview: 0 },
       synced: false
     });
+
+    // mathMockExams 奖励星（90%+ 3★、60%+ 2★、<60% 1★）归入 math 而非 chinese
+    expect(
+      computeLocalStarsBreakdown({
+        totalStars: 16,
+        completedLevels: { 'bal-g5-1': { completedAt: '2026-12-16', attempts: 1, starsEarned: 4 } },
+        teacherRoundsCompleted: 1,
+        mathMockExams: [
+          {
+            id: 'e1',
+            grade: 5,
+            term: 'final',
+            score: 90,
+            total: 100,
+            durationSec: 500,
+            completedAt: '2026-12-16T08:00:00Z',
+            weakTags: []
+          },
+          {
+            id: 'e2',
+            grade: 5,
+            term: 'midterm',
+            score: 60,
+            total: 100,
+            durationSec: 600,
+            completedAt: '2026-12-15T08:00:00Z',
+            weakTags: []
+          },
+          {
+            id: 'e3',
+            grade: 5,
+            term: 'midterm',
+            score: 40,
+            total: 100,
+            durationSec: 600,
+            completedAt: '2026-12-14T08:00:00Z',
+            weakTags: []
+          }
+        ]
+      })
+    ).toEqual({ math: 13, chinese: 3, english: 0, mathReview: 0 });
   });
 });

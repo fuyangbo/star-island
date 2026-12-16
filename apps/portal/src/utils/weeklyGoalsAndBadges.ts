@@ -49,6 +49,20 @@ export interface MentalMathAndFocusSummary {
   focusTotalMinutes: number;
 }
 
+export interface V10ExtensionSummary {
+  mockExamCount: number;
+  mockExamBestScore: number | null;
+  tapeDiagramMasteredCount: number;
+  tapeDiagramTotal: number;
+  readingCoachMasteredCount: number;
+  readingCoachTotal: number;
+  languageDrillSessions: number;
+  languageDrillAccuracy: number | null;
+  languageDrillBestStreak: number;
+  scienceCardsMasteredCount: number;
+  scienceCardsTotal: number;
+}
+
 export interface WeeklyGoalsAndBadgesReport {
   weekDateKeys: string[];
   goals: WeeklyLightGoal[];
@@ -56,6 +70,7 @@ export interface WeeklyGoalsAndBadgesReport {
   badges: AlpacaBadge[];
   badgesUnlockedCount: number;
   activitySummary: MentalMathAndFocusSummary;
+  v10Summary: V10ExtensionSummary;
 }
 
 export interface WeeklyGoalsInput {
@@ -149,6 +164,52 @@ export function summarizeMentalMathAndFocus(
     focusWeekMinutes,
     focusTotalSessions: clampNonNegInt(focus?.totalSessions),
     focusTotalMinutes: clampNonNegInt(focus?.totalMinutes)
+  };
+}
+
+/**
+ * 汇总 v10 数学模拟小测、线段图工坊、语文阅读支架、语文基础快练与小学科学百科图卡数据。
+ */
+export function summarizeV10Extensions(state: StarIslandState): V10ExtensionSummary {
+  const exams = Array.isArray(state.mathMockExams) ? state.mathMockExams : [];
+  let mockExamBestScore: number | null = null;
+  for (const exam of exams) {
+    if (typeof exam?.score === 'number' && Number.isFinite(exam.score)) {
+      const score = Math.max(0, Math.trunc(exam.score));
+      mockExamBestScore =
+        mockExamBestScore === null ? score : Math.max(mockExamBestScore, score);
+    }
+  }
+
+  const tapeDiagramMasteredCount = Object.keys(state.completedLevels ?? {}).filter((id) =>
+    id.startsWith('tape-')
+  ).length;
+  const readingCoachMasteredCount = Array.isArray(state.chinese?.readingCoachIds)
+    ? state.chinese.readingCoachIds.length
+    : 0;
+  const drill = state.chinese?.languageDrillStats;
+  const drillSessions = clampNonNegInt(drill?.sessions);
+  const drillTotal = clampNonNegInt(drill?.totalQuestions);
+  const drillCorrect = clampNonNegInt(drill?.correctQuestions);
+  const languageDrillAccuracy =
+    drillTotal > 0 ? Math.min(100, Math.round((drillCorrect / drillTotal) * 100)) : null;
+  const languageDrillBestStreak = clampNonNegInt(drill?.bestStreak);
+  const scienceCardsMasteredCount = Array.isArray(state.scienceCardIds)
+    ? state.scienceCardIds.length
+    : 0;
+
+  return {
+    mockExamCount: exams.length,
+    mockExamBestScore,
+    tapeDiagramMasteredCount,
+    tapeDiagramTotal: 18,
+    readingCoachMasteredCount,
+    readingCoachTotal: 12,
+    languageDrillSessions: drillSessions,
+    languageDrillAccuracy,
+    languageDrillBestStreak,
+    scienceCardsMasteredCount,
+    scienceCardsTotal: 24
   };
 }
 
@@ -362,12 +423,15 @@ export function computeWeeklyGoalsAndBadges(
     }
   ];
 
+  const v10Summary = summarizeV10Extensions(state);
+
   return {
     weekDateKeys,
     goals,
     goalsCompletedCount,
     badges,
     badgesUnlockedCount: badges.filter((b) => b.unlocked).length,
-    activitySummary
+    activitySummary,
+    v10Summary
   };
 }

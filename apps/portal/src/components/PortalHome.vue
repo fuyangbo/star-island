@@ -88,6 +88,9 @@ const emit = defineEmits<{
   openPotionQuick: [];
   openGeometryQuick: [];
   openLogicQuick: [];
+  openTapeDiagram: [];
+  openMathMockExam: [];
+  openScience: [];
   openTeacherMode: [];
   openParentCorner: [];
   toggleEyeCare: [];
@@ -101,6 +104,8 @@ const emit = defineEmits<{
   saveCustomDictationList: [payload: { id?: string; title: string; words: string[] }];
   deleteCustomDictationList: [id: string];
   completePoetryQuiz: [payload: { masteredIds: string[]; score: number; total: number }];
+  completeReadingCoach: [passageId: string];
+  recordLanguageDrillSession: [payload: { total: number; correct: number; bestStreak: number; date: string }];
   recordFocusSnapshot: [snapshot: FocusDailySnapshot & { childId?: string }];
   retryOnline: [];
   retrySync: [];
@@ -303,6 +308,24 @@ const gradeTotalCount = computed(
 );
 
 const gradeDoneCount = computed(() => balDone.value + potDone.value + geoDone.value + logDone.value);
+
+const TAPE_DIAGRAM_TOTAL = 18;
+const SCIENCE_CARD_TOTAL = 24;
+
+const tapeDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
+);
+const scienceMasteredCount = computed(() => props.state.scienceCardIds?.length ?? 0);
+const mathMockExamCount = computed(() => props.state.mathMockExams?.length ?? 0);
+const mathMockExamBestScore = computed<number | null>(() => {
+  const exams = props.state.mathMockExams;
+  if (!exams || exams.length === 0) return null;
+  let best = 0;
+  for (const item of exams) {
+    if (item.score > best) best = item.score;
+  }
+  return best;
+});
 
 const recentActivity = computed(() =>
   buildRecentActivityDays(
@@ -761,6 +784,8 @@ function getStarsLit(done: number, total: number): number {
         :child-name="state.childName"
         :grade="activeGrade"
         :chinese-state="state.chinese"
+        :reading-coach-ids="state.chinese.readingCoachIds ?? []"
+        :language-drill-stats="state.chinese.languageDrillStats"
         :total-stars="resolvedStars.total"
         :auto-open-story-id="autoOpenChineseStory"
         @save-story-note="(payload) => emit('saveChineseNote', payload)"
@@ -772,6 +797,8 @@ function getStarsLit(done: number, total: number): number {
         @save-custom-dictation-list="(payload) => emit('saveCustomDictationList', payload)"
         @delete-custom-dictation-list="(id) => emit('deleteCustomDictationList', id)"
         @complete-poetry-quiz="(payload) => emit('completePoetryQuiz', payload)"
+        @complete-reading-coach="(id) => emit('completeReadingCoach', id)"
+        @record-language-drill-session="(payload) => emit('recordLanguageDrillSession', payload)"
         @consumed-auto-open="autoOpenChineseStory = null"
       />
 
@@ -829,6 +856,39 @@ function getStarsLit(done: number, total: number): number {
               全部单元目录
             </button>
           </div>
+        </div>
+
+        <!-- 线段图工坊 + 20 分钟模拟小测直达入口 -->
+        <div class="os1-math-v10-grid" aria-label="数学应用题画图与模拟小测">
+          <button
+            type="button"
+            class="os1-math-v10-card is-mint"
+            @click="emit('openTapeDiagram')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">📐</span> 线段图工坊（{{ TAPE_DIAGRAM_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已攻克 {{ tapeDoneCount }}/{{ TAPE_DIAGRAM_TOTAL }}</span>
+            </div>
+            <p>动手等分线段，看透和差倍、归一与行程应用题 →</p>
+          </button>
+
+          <button
+            type="button"
+            class="os1-math-v10-card is-sky"
+            @click="emit('openMathMockExam')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">📝</span> 20 分钟模拟小测</strong>
+              <span class="os1-live-pill">
+                {{
+                  mathMockExamBestScore !== null
+                    ? `最高 ${mathMockExamBestScore} 分 · ${mathMockExamCount} 次`
+                    : '期中/期末诊断 + A4 卷'
+                }}
+              </span>
+            </div>
+            <p>限时 10 题实战诊断，错题自动回流同步错题本 →</p>
+          </button>
         </div>
 
         <div class="os1-live-strip light">
@@ -1026,6 +1086,28 @@ function getStarsLit(done: number, total: number): number {
         @open-submodule="(href, label) => emit('openSubmodule', href, label)"
       />
     </main>
+
+    <!-- 小学科学百科馆轻探索直达条（仅 AI智学首页展示，清透薄荷粉彩不抢主线） -->
+    <section
+      v-if="railTab === 'ai'"
+      class="os1-science-banner"
+      aria-labelledby="os1-science-heading"
+    >
+      <div class="os1-science-copy">
+        <div class="os1-science-head">
+          <span class="os1-science-badge">🔬 小学科学百科馆</span>
+          <span class="os1-science-stat">已探索 {{ scienceMasteredCount }}/{{ SCIENCE_CARD_TOTAL }} 张图卡</span>
+        </div>
+        <h2 id="os1-science-heading">每天 3 分钟「十万个为什么」· 24 张互动科普图卡 + 居家小实验</h2>
+      </div>
+      <button
+        type="button"
+        class="os1-science-cta"
+        @click="emit('openScience')"
+      >
+        去探索科学馆 <span aria-hidden="true">→</span>
+      </button>
+    </section>
 
     <!-- 本周轻目标 & 羊驼勋章轻卡片（仅 AI智学首页展示，清透薄荷粉彩不臃肿） -->
     <section

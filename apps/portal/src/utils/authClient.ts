@@ -120,6 +120,25 @@ export interface PortalCloudFocusStats {
   daily: Record<string, PortalCloudFocusDayStat>;
 }
 
+export interface PortalCloudMathMockExam {
+  id: string;
+  grade: string;
+  term: string;
+  score: number;
+  total: number;
+  durationSec: number;
+  completedAt: string;
+  weakTags?: string[];
+}
+
+export interface PortalCloudLanguageDrillStats {
+  sessions: number;
+  totalQuestions: number;
+  correctQuestions: number;
+  bestStreak: number;
+  lastDate: string;
+}
+
 export interface PortalCloudChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -130,6 +149,8 @@ export interface PortalCloudChineseState {
   dictationWrongWords?: Record<string, string[]>;
   customDictationLists?: PortalCloudCustomDictationList[];
   poetryMasteredIds?: string[];
+  readingCoachIds?: string[];
+  languageDrillStats?: PortalCloudLanguageDrillStats;
 }
 
 export interface PortalCloudState {
@@ -140,6 +161,8 @@ export interface PortalCloudState {
   curriculumMistakes?: Record<string, PortalCloudCurriculumMistakeEntry>;
   mentalMath?: PortalCloudMentalMathStats;
   focusStats?: PortalCloudFocusStats;
+  mathMockExams?: PortalCloudMathMockExam[];
+  scienceCardIds?: string[];
   chinese: PortalCloudChineseState;
   dailyPlayDates: string[];
   preferences: {

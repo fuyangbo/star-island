@@ -22,6 +22,7 @@ const activeUnit = ref(initialChapter?.unit ?? 1);
 const termOptions: { id: CurriculumTerm; label: string; meta: string }[] = [
   { id: '4A', label: '4A 上学期', meta: 'Units 1–4' },
   { id: '4B', label: '4B 下学期', meta: 'Units 5–8' },
+  { id: '5A', label: '5A 五上衔接', meta: 'Units 1–4' },
 ];
 const visibleUnits = computed(() => units.filter(unit => unit.term === activeTerm.value));
 
@@ -56,7 +57,7 @@ function moveUnit(event: KeyboardEvent, unitId: number) {
   const next = list[targetIdx]!.id;
   event.preventDefault();
   activeUnit.value = next;
-  (event.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>('#unit-tab-' + next)?.focus();
+  (event.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>(`#unit-tab-${activeTerm.value}-${next}`)?.focus();
 }
 function progress(id: string) { return new Set(props.lessonRecords.filter(day => day.lessonId === id).flatMap(day => day.completed)).size; }
 function extraToggled(event: Event) { const details = event.currentTarget as HTMLDetailsElement; if (!details.open) details.querySelectorAll('audio').forEach(audio => audio.pause()); }
@@ -75,7 +76,7 @@ async function choose(id: string) {
 </script>
 <template>
   <section class="curriculum-page">
-    <div class="page-heading"><span class="game-eyebrow">校内同步 · 四年级上下册</span><h1>{{ textbook.title }}</h1><p>先选学期、单元和课次，再按本课内容听、读、说、练。</p></div>
+    <div class="page-heading"><span class="game-eyebrow">校内同步 · 四年级上下册 · 五年级上册（4A / 4B / 5A）</span><h1>{{ textbook.title }}</h1><p>先选学期（4A / 4B / 5A）、单元和课次，再按本课内容听、读、说、练。</p></div>
     <div class="term-switch-bar" role="group" aria-label="选择学期">
       <button
         v-for="item in termOptions"
@@ -122,11 +123,11 @@ async function choose(id: string) {
         </div>
       </div>
     </section>
-    <LearningOverview mode="route" :lesson-id="selected" @study="(kind,id)=>emit('study',kind,id)" @quiz="id=>emit('quiz',id)" @review="emit('review')" />
-    <details class="curriculum-help"><summary>教材与录音说明</summary><p class="footnote curriculum-note">4A 课本原音频已按 CD 编号关联到各课并内嵌原页；4B 下学期 4 个单元 16 课均配套同步跟读音频（支持变速与逐词高亮）及配套词句游戏。牛津阅读树在阅读书架单独安排。</p></details>
+    <LearningOverview mode="route" :lesson-id="selected" @study="(kind,id)=>emit('study',kind,id)" @quiz="id=>emit('quiz',id)" @games="id=>emit('games',id)" @review="emit('review')" />
+    <details class="curriculum-help"><summary>教材与录音说明</summary><p class="footnote curriculum-note">4A 课本原音频已按 CD 编号关联到各课并内嵌原页；4B 下学期（Units 5–8）与 5A 五年级上册（Units 1–4）共 32 课均配套同步跟读音频（支持变速与逐词高亮）及配套词句小游戏。牛津阅读树在阅读书架单独安排。</p></details>
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
-    <div class="unit-tabs" role="tablist" aria-label="选择课程单元"><button v-for="unit in visibleUnits" :id="'unit-tab-'+unit.id" :key="unit.id" :aria-label="'Unit '+unit.id+' '+unit.zh" :tabindex="activeUnit===unit.id?0:-1" role="tab" :aria-selected="activeUnit===unit.id" :aria-controls="'unit-panel-'+unit.id" @keydown="moveUnit($event,unit.id)" @click="activeUnit=unit.id"><strong>Unit {{ unit.id }}</strong><span>{{ unit.zh }}</span></button></div>
-    <section v-for="unit in visibleUnits" :id="'unit-panel-'+unit.id" :key="unit.id" class="panel curriculum-unit" :class="{ 'visible-unit': activeUnit===unit.id }"><div class="unit-heading"><span class="unit-number">{{ String(unit.id).padStart(2, '0') }}</span><div><h2>Unit {{ unit.id }} · {{ unit.title }}</h2><p>{{ unit.term }} · {{ unit.zh }}</p></div></div><div class="chapter-list"><article v-for="chapter in chapters.filter(chapter => chapter.unit === unit.id)" :key="chapter.id" class="chapter-row" :class="{ active: selected === chapter.id }"><div class="chapter-copy"><span class="game-eyebrow">{{ chapter.term }} · LESSON {{ chapter.lesson }} <span v-if="selected === chapter.id"> · 当前选择</span></span><h3>{{ chapter.title }} <small>{{ chapter.subtitle }}</small></h3><p>{{ chapter.focus }}</p><p v-if="progress(chapter.id)" class="success-message">本课已学习 {{ progress(chapter.id) }}/4 项</p></div><button type="button" class="button" :disabled="saving || !!choosing" @click="choose(chapter.id)"><Check v-if="selected === chapter.id" :size="16" aria-hidden="true" /><BookOpen v-else :size="16" aria-hidden="true" />{{ choosing === chapter.id ? '正在准备…' : selected === chapter.id ? '继续学习' : '开始学习' }}</button><button v-if="chapter.term === '4A'" class="button secondary" :disabled="saving || !!choosing" @click="emit('quiz', chapter.id)">本课测验</button><button v-else class="button secondary" :disabled="saving || !!choosing" @click="emit('games', chapter.id)">本课游戏</button></article></div></section>
+    <div class="unit-tabs" role="tablist" aria-label="选择课程单元"><button v-for="unit in visibleUnits" :id="`unit-tab-${unit.term}-${unit.id}`" :key="`${unit.term}-${unit.id}`" :aria-label="`${unit.term} Unit ${unit.id} ${unit.zh}`" :tabindex="activeTerm === unit.term && activeUnit === unit.id ? 0 : -1" role="tab" :aria-selected="activeTerm === unit.term && activeUnit === unit.id" :aria-controls="`unit-panel-${unit.term}-${unit.id}`" @keydown="moveUnit($event,unit.id)" @click="activeUnit=unit.id"><strong>Unit {{ unit.id }}</strong><span>{{ unit.zh }}</span></button></div>
+    <section v-for="unit in visibleUnits" :id="`unit-panel-${unit.term}-${unit.id}`" :key="`${unit.term}-${unit.id}`" class="panel curriculum-unit" :class="{ 'visible-unit': activeTerm === unit.term && activeUnit === unit.id }"><div class="unit-heading"><span class="unit-number">{{ String(unit.id).padStart(2, '0') }}</span><div><h2>Unit {{ unit.id }} · {{ unit.title }}</h2><p>{{ unit.term }} · {{ unit.zh }}</p></div></div><div class="chapter-list"><article v-for="chapter in chapters.filter(chapter => chapter.term === unit.term && chapter.unit === unit.id)" :key="chapter.id" class="chapter-row" :class="{ active: selected === chapter.id }"><div class="chapter-copy"><span class="game-eyebrow">{{ chapter.term }} · LESSON {{ chapter.lesson }} <span v-if="selected === chapter.id"> · 当前选择</span></span><h3>{{ chapter.title }} <small>{{ chapter.subtitle }}</small></h3><p>{{ chapter.focus }}</p><p v-if="progress(chapter.id)" class="success-message">本课已学习 {{ progress(chapter.id) }}/4 项</p></div><button type="button" class="button" :disabled="saving || !!choosing" @click="choose(chapter.id)"><Check v-if="selected === chapter.id" :size="16" aria-hidden="true" /><BookOpen v-else :size="16" aria-hidden="true" />{{ choosing === chapter.id ? '正在准备…' : selected === chapter.id ? '继续学习' : '开始学习' }}</button><button v-if="chapter.term === '4A'" class="button secondary" :disabled="saving || !!choosing" @click="emit('quiz', chapter.id)">本课测验</button><button v-else class="button secondary" :disabled="saving || !!choosing" @click="emit('games', chapter.id)">本课游戏</button></article></div></section>
     <section v-if="activeTerm === '4A'" class="panel textbook-extras"><h2>导入与复习音频</h2><details v-for="extra in audioSections.filter(section => !section.id.startsWith('4a-'))" :key="extra.id" @toggle="extraToggled"><summary>{{ extra.title }} · {{ extra.tracks.length }} 段</summary><TextbookAudio :lesson-id="extra.id" /></details></section>
   </section>
 </template>

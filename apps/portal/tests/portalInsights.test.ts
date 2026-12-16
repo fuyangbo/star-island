@@ -270,7 +270,7 @@ describe('portalInsights pure engine', () => {
       expect(g4.favoriteCount).toBe(0);
 
       expect(g5.doneCount).toBe(2);
-      expect(g5.percent).toBe(33);
+      expect(g5.percent).toBe(Math.round((2 / g5Stories.length) * 100));
       expect(g5.favoriteCount).toBe(3);
 
       expect(g6.doneCount).toBe(0);

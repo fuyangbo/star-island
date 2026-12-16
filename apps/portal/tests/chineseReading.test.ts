@@ -25,8 +25,8 @@ import {
 const SAFE_KEY_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 describe('chinese reading library integrity', () => {
-  it('provides 24 graded stories (12 for grade 4 including 6 PEP classics, 6 each for grades 5 & 6) with safe keys and preserves legacy 18 ids', () => {
-    expect(CHINESE_STORIES).toHaveLength(24);
+  it('provides 32 graded stories (12 for grade 4 including 6 PEP classics, 10 each for grades 5 & 6) with safe keys and preserves legacy 24 ids', () => {
+    expect(CHINESE_STORIES).toHaveLength(32);
     const ids = new Set<string>();
     for (const story of CHINESE_STORIES) {
       expect(SAFE_KEY_RE.test(story.id)).toBe(true);
@@ -73,10 +73,10 @@ describe('chinese reading library integrity', () => {
 
     for (const grade of [5, 6] as const) {
       const list = getStoriesForGrade(grade);
-      expect(list).toHaveLength(6);
-      expect(list.filter((s) => s.phase === 1)).toHaveLength(2);
-      expect(list.filter((s) => s.phase === 2)).toHaveLength(2);
-      expect(list.filter((s) => s.phase === 3)).toHaveLength(2);
+      expect(list).toHaveLength(10);
+      expect(list.filter((s) => s.phase === 1)).toHaveLength(3);
+      expect(list.filter((s) => s.phase === 2)).toHaveLength(3);
+      expect(list.filter((s) => s.phase === 3)).toHaveLength(4);
     }
 
     for (const grade of [4, 5, 6] as const) {
@@ -237,7 +237,7 @@ describe('chineseProgress pure engine', () => {
 
   it('builds poem recite cloze segments masking odd lines without losing trailing punctuation', () => {
     const poems = CHINESE_STORIES.filter((s) => s.genre === '古诗');
-    expect(poems).toHaveLength(5);
+    expect(poems).toHaveLength(6);
 
     const punctSet = new Set(['，', '。', '？', '！', '；', '：', '“', '”']);
     for (const poem of poems) {
@@ -268,7 +268,7 @@ describe('chineseProgress pure engine', () => {
 
   it('builds classical Chinese recite cloze segments keeping all punctuation unmasked and keys unique', () => {
     const classicals = CHINESE_STORIES.filter((s) => s.genre === '小古文');
-    expect(classicals).toHaveLength(6);
+    expect(classicals).toHaveLength(9);
 
     const punctRe = /[，。？！；：“”]/;
     for (const story of classicals) {
@@ -349,11 +349,11 @@ describe('chineseProgress pure engine', () => {
     }
   });
 
-  it('builds polyphone-safe ruby segments for all 11 poems and classical texts without losing text', () => {
+  it('builds polyphone-safe ruby segments for all 15 poems and classical texts without losing text', () => {
     const annotatedStories = CHINESE_STORIES.filter(
       (s) => s.genre === '古诗' || s.genre === '小古文'
     );
-    expect(annotatedStories).toHaveLength(11);
+    expect(annotatedStories).toHaveLength(15);
 
     for (const story of annotatedStories) {
       expect(story.rubyGloss && Object.keys(story.rubyGloss).length).toBeGreaterThanOrEqual(3);
