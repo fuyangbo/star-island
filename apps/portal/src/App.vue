@@ -34,16 +34,21 @@ import {
   applyPortalCloudState,
   clampPortalGrade,
   createDefaultState,
+  deleteCustomDictationList,
   getLocalDateKey,
   importStateJson,
   loadStateFromBrowser,
+  markPoetryMastered,
   recordChineseReciteBlank,
   recordChineseStoryNote,
   recordCurriculumMistake,
+  recordFocusDailySnapshot,
   recordLevelCompletion,
+  recordMentalMathRound,
   recordTeacherRound,
   removeSentenceImitation,
   sanitizeSubjectUrl,
+  saveCustomDictationList,
   saveSentenceImitation,
   saveStateToBrowser,
   STORAGE_KEY,
@@ -55,6 +60,7 @@ import {
   updateChildProfile,
   updateSubjectLinks
 } from './store/progressStore';
+import { getBeijingDateKey, type FocusDailySnapshot } from '../../../packages/shared/src/focusTimer';
 import { buildRecentActivityDays } from './engine/portalInsights';
 import { triggerStarMoment } from '../../../packages/shared/src/starMoment';
 import { playCelebrationSound } from './utils/soundEngine';
@@ -178,6 +184,9 @@ const offlineNotice = ref('');
 const eyeCareToast = ref('');
 const syncErrorNotice = ref('');
 const pendingRetryChildId = ref('');
+const swWaitingWorker = shallowRef<ServiceWorker | null>(null);
+const swUpdating = ref(false);
+let swReloadTriggered = false;
 
 const parentDialogOpen = ref(false);
 const englishSummary = ref<EnglishLiveSummary>({ status: 'guest' });
@@ -936,6 +945,40 @@ function handleSharedEyeCareChange(enabled: boolean) {
   applyLocalStateSilently({ ...state.value, eyeCareMode: enabled }, { persistToBrowser: false });
 }
 
+function handleSwUpdateReady(event: Event) {
+  const custom = event as CustomEvent<{ worker?: ServiceWorker | null }>;
+  const worker = custom.detail?.worker ?? null;
+  if (worker) {
+    swWaitingWorker.value = worker;
+  }
+}
+
+function handleSwControllerChange() {
+  if (!swUpdating.value || swReloadTriggered || typeof window === 'undefined') return;
+  swReloadTriggered = true;
+  window.location.reload();
+}
+
+function applySwUpdateNow() {
+  const worker = swWaitingWorker.value;
+  if (!worker || swUpdating.value) return;
+  swUpdating.value = true;
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', handleSwControllerChange, {
+      once: true
+    });
+  }
+  try {
+    worker.postMessage({ type: 'SKIP_WAITING' });
+  } catch {
+    swUpdating.value = false;
+  }
+}
+
+function dismissSwUpdateBanner() {
+  swWaitingWorker.value = null;
+}
+
 onMounted(() => {
   if (typeof window !== 'undefined') {
     if (!inviteToken.value && !pendingNextPath.value && !window.location.hash) {
@@ -948,6 +991,7 @@ onMounted(() => {
     window.addEventListener('popstate', syncLocationFromBrowser);
     window.addEventListener('pageshow', handlePageShow);
     window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('star-sw-update-ready', handleSwUpdateReady);
   }
   unsubscribeEyeCareSync = subscribeEyeCareSync(handleSharedEyeCareChange);
   evaluateAutoEyeCare();
@@ -970,6 +1014,10 @@ onBeforeUnmount(() => {
     window.removeEventListener('popstate', syncLocationFromBrowser);
     window.removeEventListener('pageshow', handlePageShow);
     window.removeEventListener('storage', handleStorageChange);
+    window.removeEventListener('star-sw-update-ready', handleSwUpdateReady);
+  }
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.removeEventListener('controllerchange', handleSwControllerChange);
   }
 });
 
@@ -1346,9 +1394,24 @@ function handleCompleteMentalMathRound(payload: {
   levelId: string;
   stars: number;
   accuracy: number;
+  elapsedMs: number;
+  streak: number;
+  correct: number;
+  total: number;
+  date: string;
 }) {
   const prev = state.value;
-  const next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  let next = recordMentalMathRound(prev, {
+    date: payload.date,
+    accuracy: payload.accuracy,
+    streak: payload.streak,
+    correct: payload.correct,
+    total: payload.total,
+    seconds: Math.max(1, Math.round(payload.elapsedMs / 1000))
+  });
+  if (payload.stars > 0) {
+    next = recordLevelCompletion(next, payload.levelId, payload.stars);
+  }
   state.value = next;
   const earned = next.totalStars - prev.totalStars;
   if (earned > 0) {
@@ -1359,7 +1422,26 @@ function handleCompleteMentalMathRound(payload: {
       message: payload.accuracy === 100 ? '口算热身满分通关！' : '口算热身达标打卡！'
     });
   }
-  maybeCelebrateDayComplete(prev, next, earned);
+  if (payload.stars > 0) {
+    maybeCelebrateDayComplete(prev, next, earned);
+  }
+}
+
+function handleRecordFocusSnapshot(snap: FocusDailySnapshot & { childId?: string }) {
+  if (snap.sessions <= 0 && snap.minutes <= 0) return;
+  const currentChild = activeChildId.value.trim();
+  if (bootState.value === 'authenticated') {
+    if (!currentChild || cloudSyncedChildId.value !== currentChild) return;
+    if (snap.childId && snap.childId !== currentChild) return;
+  } else if (bootState.value === 'offline-cached') {
+    if (currentChild && snap.childId && snap.childId !== currentChild) return;
+  } else {
+    return;
+  }
+  const next = recordFocusDailySnapshot(state.value, snap);
+  if (next !== state.value) {
+    state.value = next;
+  }
 }
 
 function handleNextCurriculum() {
@@ -1469,6 +1551,63 @@ function handleToggleChineseDictationWrongWord(payload: {
     payload.word,
     payload.isWrong
   );
+}
+
+function handleSaveCustomDictationList(payload: {
+  id?: string;
+  title: string;
+  words: string[];
+}) {
+  state.value = saveCustomDictationList(state.value, payload);
+}
+
+function handleDeleteCustomDictationList(id: string) {
+  state.value = deleteCustomDictationList(state.value, id);
+}
+
+function handleCompletePoetryQuiz(payload: {
+  masteredIds: string[];
+  score: number;
+  total: number;
+}) {
+  const prev = state.value;
+  const todayKey = getBeijingDateKey();
+  const prevMastered = new Set(prev.chinese.poetryMasteredIds ?? []);
+  const newlyMasteredIds = payload.masteredIds.filter((id) => !prevMastered.has(id));
+  const roundStars =
+    newlyMasteredIds.length > 0 && payload.score >= 3
+      ? payload.score === payload.total
+        ? 3
+        : 2
+      : 0;
+
+  let next = prev;
+  let starsAwarded = false;
+  for (const id of payload.masteredIds) {
+    const isNew = !prevMastered.has(id);
+    const giveNow = isNew && !starsAwarded ? roundStars : 0;
+    if (giveNow > 0) starsAwarded = true;
+    next = markPoetryMastered(next, id, todayKey, giveNow);
+  }
+  if (payload.masteredIds.length === 0) {
+    // 即使本轮 0 题答对，也记录一次当日语文阅读学习足迹
+    const hasReadDate = next.chinese.readingDates.includes(todayKey);
+    const hasDailyDate = next.dailyPlayDates.includes(todayKey);
+    if (!hasReadDate || !hasDailyDate) {
+      next = {
+        ...next,
+        dailyPlayDates: hasDailyDate ? next.dailyPlayDates : [...next.dailyPlayDates, todayKey],
+        chinese: {
+          ...next.chinese,
+          readingDates: hasReadDate
+            ? next.chinese.readingDates
+            : [...next.chinese.readingDates, todayKey]
+        }
+      };
+    }
+  }
+  state.value = next;
+  maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
 }
 
 function handleRecordCurriculumMistake(levelId: string) {
@@ -1606,11 +1745,13 @@ async function handleResyncFromCloud() {
       :active-grade="activeGrade"
       :stage-title="stageTitle"
       :total-stars="resolvedStars.total"
+      :child-id="activeChildId"
       @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' ? 'sync' : 'workshops' })"
       @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
       @open-parent-corner="parentDialogOpen = true"
+      @record-focus-snapshot="handleRecordFocusSnapshot"
     />
 
     <PortalHome
@@ -1644,6 +1785,10 @@ async function handleResyncFromCloud() {
       @remove-sentence-imitation="handleRemoveSentenceImitation"
       @record-chinese-recite-blank="handleRecordChineseReciteBlank"
       @toggle-dictation-wrong-word="handleToggleChineseDictationWrongWord"
+      @save-custom-dictation-list="handleSaveCustomDictationList"
+      @delete-custom-dictation-list="handleDeleteCustomDictationList"
+      @complete-poetry-quiz="handleCompletePoetryQuiz"
+      @record-focus-snapshot="handleRecordFocusSnapshot"
       @retry-online="runBootCheck"
       @retry-sync="handleRetrySync"
       @open-submodule="handleOpenSubmodule"
@@ -1670,6 +1815,7 @@ async function handleResyncFromCloud() {
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
+      @record-focus-snapshot="handleRecordFocusSnapshot"
     />
 
     <GrowthReportView
@@ -1694,6 +1840,7 @@ async function handleResyncFromCloud() {
       :grade="activeGrade"
       :child-scope="activeChildId || state.childName"
       :child-name="state.childName"
+      :cloud-stats="state.mentalMath"
       @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
       @complete-round="handleCompleteMentalMathRound"
     />
@@ -1864,5 +2011,36 @@ async function handleResyncFromCloud() {
 
   <div v-if="eyeCareToast" class="star-toast" role="status" aria-live="polite">
     {{ eyeCareToast }}
+  </div>
+
+  <!-- 温和底部薄荷粉彩 SW 新版本更新提示条（绝不打断做题） -->
+  <div
+    v-if="swWaitingWorker"
+    class="star-sw-update-bar"
+    role="status"
+    aria-live="polite"
+  >
+    <span class="star-sw-update-text">
+      <span aria-hidden="true">✨</span> 学习机有新版本，点一下立即更新
+    </span>
+    <div class="star-sw-update-actions">
+      <button
+        type="button"
+        class="star-sw-update-btn"
+        :disabled="swUpdating"
+        @click="applySwUpdateNow"
+      >
+        {{ swUpdating ? '正在更新…' : '立即更新' }}
+      </button>
+      <button
+        type="button"
+        class="star-sw-dismiss-btn"
+        :disabled="swUpdating"
+        aria-label="稍后更新"
+        @click="dismissSwUpdateBanner"
+      >
+        稍后
+      </button>
+    </div>
   </div>
 </template>

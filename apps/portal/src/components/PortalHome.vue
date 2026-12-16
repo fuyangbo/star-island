@@ -15,6 +15,7 @@ import {
   buildTodayOptionalTasks,
   type TodayFirstStepTarget
 } from '../engine/portalInsights';
+import type { FocusDailySnapshot } from '../../../../packages/shared/src/focusTimer';
 import { getLocalDateKey } from '../store/progressStore';
 import type { GradeLevel, StarIslandState, WorkshopId } from '../types/game';
 import type { BootMode } from '../utils/authClient';
@@ -25,6 +26,7 @@ import {
   type MathLiveSummary,
   type ResolvedUnifiedStars
 } from '../utils/crossSubjectApi';
+import { computeWeeklyGoalsAndBadges } from '../utils/weeklyGoalsAndBadges';
 import TabletIcons from './TabletIcons.vue';
 import FocusTimerWidget from './FocusTimerWidget.vue';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
@@ -96,6 +98,10 @@ const emit = defineEmits<{
   removeSentenceImitation: [title: string];
   recordChineseReciteBlank: [payload: { storyId: string; blankIndex: number; totalBlanks: number; mastered: boolean }];
   toggleDictationWrongWord: [payload: { storyId: string; word: string; isWrong: boolean }];
+  saveCustomDictationList: [payload: { id?: string; title: string; words: string[] }];
+  deleteCustomDictationList: [id: string];
+  completePoetryQuiz: [payload: { masteredIds: string[]; score: number; total: number }];
+  recordFocusSnapshot: [snapshot: FocusDailySnapshot & { childId?: string }];
   retryOnline: [];
   retrySync: [];
   openSubmodule: [href: string, label: string];
@@ -386,6 +392,14 @@ function runFirstStep() {
   openTaskTarget(firstStep.value.target);
 }
 
+const weeklyReport = computed(() =>
+  computeWeeklyGoalsAndBadges({
+    state: props.state,
+    englishSummary: props.englishSummary,
+    mathSummary: props.mathSummary
+  })
+);
+
 function getStarsLit(done: number, total: number): number {
   if (done <= 0 || total <= 0) return 0;
   const r = done / total;
@@ -469,7 +483,10 @@ function getStarsLit(done: number, total: number): number {
           <span class="os1-eye-label">护眼</span>
         </button>
 
-        <FocusTimerWidget />
+        <FocusTimerWidget
+          :child-id="activeChildId"
+          @focus-snapshot="(snap) => emit('recordFocusSnapshot', snap)"
+        />
 
         <div ref="starPopoverWrapRef" class="os1-star-popover-wrap">
           <button
@@ -752,6 +769,9 @@ function getStarsLit(done: number, total: number): number {
         @remove-sentence-imitation="(title) => emit('removeSentenceImitation', title)"
         @record-recite-blank="(payload) => emit('recordChineseReciteBlank', payload)"
         @toggle-dictation-wrong-word="(payload) => emit('toggleDictationWrongWord', payload)"
+        @save-custom-dictation-list="(payload) => emit('saveCustomDictationList', payload)"
+        @delete-custom-dictation-list="(id) => emit('deleteCustomDictationList', id)"
+        @complete-poetry-quiz="(payload) => emit('completePoetryQuiz', payload)"
         @consumed-auto-open="autoOpenChineseStory = null"
       />
 
@@ -1006,6 +1026,68 @@ function getStarsLit(done: number, total: number): number {
         @open-submodule="(href, label) => emit('openSubmodule', href, label)"
       />
     </main>
+
+    <!-- 本周轻目标 & 羊驼勋章轻卡片（仅 AI智学首页展示，清透薄荷粉彩不臃肿） -->
+    <section
+      v-if="railTab === 'ai'"
+      class="os1-weekly-card"
+      aria-labelledby="os1-weekly-heading"
+    >
+      <div class="os1-weekly-head">
+        <div>
+          <h2 id="os1-weekly-heading">
+            <span aria-hidden="true">🦙</span> 本周轻目标 & 羊驼勋章
+          </h2>
+          <p class="os1-weekly-sub">
+            近 7 天温和节奏：已达标 {{ weeklyReport.goalsCompletedCount }}/4 项 · 已点亮
+            {{ weeklyReport.badgesUnlockedCount }}/{{ weeklyReport.badges.length }} 枚勋章
+          </p>
+        </div>
+        <button type="button" class="os1-progress-pill" @click="setRail('report')">
+          成长档案勋章墙 ›
+        </button>
+      </div>
+
+      <div class="os1-weekly-goals-grid" role="list" aria-label="本周轻目标进度">
+        <div
+          v-for="goal in weeklyReport.goals"
+          :key="goal.id"
+          role="listitem"
+          class="os1-goal-chip"
+          :class="[`tone-${goal.tone}`, { 'is-done': goal.done }]"
+        >
+          <div class="os1-goal-top">
+            <span class="os1-goal-label">
+              <span aria-hidden="true">{{ goal.emoji }}</span> {{ goal.label }}
+            </span>
+            <strong class="os1-goal-value">
+              <template v-if="goal.offline">联网统计</template>
+              <template v-else>{{ goal.current }}/{{ goal.target }}{{ goal.unit }}</template>
+              <span v-if="goal.done" class="os1-goal-check" aria-label="已达标">✓</span>
+            </strong>
+          </div>
+          <div class="os1-goal-track" aria-hidden="true">
+            <div class="os1-goal-fill" :style="{ width: `${goal.percent}%` }"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="os1-badge-preview-row" role="list" aria-label="羊驼主题勋章预览">
+        <button
+          v-for="badge in weeklyReport.badges"
+          :key="badge.id"
+          type="button"
+          role="listitem"
+          class="os1-badge-mini"
+          :class="[`tone-${badge.tone}`, { 'is-unlocked': badge.unlocked }]"
+          :title="`${badge.title}：${badge.progressText}`"
+          @click="setRail('report')"
+        >
+          <span class="os1-badge-mini-emoji" aria-hidden="true">{{ badge.emoji }}</span>
+          <span class="os1-badge-mini-title">{{ badge.title }}</span>
+        </button>
+      </div>
+    </section>
 
     <!-- 底部 Dock：iPad / 桌面 4 个跨端大入口（手机端 <=599px 由底部 Tab Bar 替代） -->
     <footer class="os1-dock" aria-label="四大学习入口">

@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   applyPortalCloudState,
   createDefaultState,
+  deleteCustomDictationList,
   exportStateJson,
   importStateJson,
+  markPoetryMastered,
+  parseCustomDictationWords,
   recordChineseReciteBlank,
   recordChineseStoryNote,
+  recordFocusDailySnapshot,
   recordLevelCompletion,
+  recordMentalMathRound,
   recordTeacherRound,
   sanitizeSubjectUrl,
+  saveCustomDictationList,
   toggleEyeCareMode,
   toggleFavoriteSentence,
   toggleSoundEnabled,
@@ -312,5 +318,155 @@ describe('progressStore', () => {
     // 未领过星的篇目清空所有挖空后不留空条目
     const sUnrewarded = recordChineseReciteBlank(s1, 'g4-poem-spring', 0, 2, false, '2026-12-08');
     expect(sUnrewarded.chinese.reciteProgress).toBeUndefined();
+  });
+
+  it('records mentalMath rounds and focusStats snapshots with idempotency, 60-day cap, and full cloud roundtrip', () => {
+    const s0 = createDefaultState();
+    const s1 = recordMentalMathRound(s0, {
+      date: '2026-12-10',
+      accuracy: 80,
+      streak: 5,
+      correct: 8,
+      total: 10,
+      seconds: 95
+    });
+    expect(s1.mentalMath).toEqual({
+      totalRounds: 1,
+      bestAccuracy: 80,
+      bestStreak: 5,
+      bestSeconds: 95,
+      daily: {
+        '2026-12-10': {
+          rounds: 1,
+          bestAccuracy: 80,
+          bestStreak: 5,
+          totalCorrect: 8,
+          totalQuestions: 10
+        }
+      }
+    });
+    expect(s1.dailyPlayDates).toContain('2026-12-10');
+
+    // 低正确率（< 60%）不刷新 bestSeconds，但仍累计局数和总题数
+    const s2 = recordMentalMathRound(s1, {
+      date: '2026-12-10',
+      accuracy: 40,
+      streak: 2,
+      correct: 4,
+      total: 10,
+      seconds: 30
+    });
+    expect(s2.mentalMath?.totalRounds).toBe(2);
+    expect(s2.mentalMath?.bestSeconds).toBe(95);
+    expect(s2.mentalMath?.daily['2026-12-10']).toEqual({
+      rounds: 2,
+      bestAccuracy: 80,
+      bestStreak: 5,
+      totalCorrect: 12,
+      totalQuestions: 20
+    });
+
+    // 达标更快一轮刷新 bestSeconds
+    const s3 = recordMentalMathRound(s2, {
+      date: '2026-12-11',
+      accuracy: 100,
+      streak: 10,
+      correct: 10,
+      total: 10,
+      seconds: 62
+    });
+    expect(s3.mentalMath?.bestAccuracy).toBe(100);
+    expect(s3.mentalMath?.bestStreak).toBe(10);
+    expect(s3.mentalMath?.bestSeconds).toBe(62);
+
+    // 护眼专注快照：0 轮不写入，有值时递增；重复相同快照幂等返回原引用
+    const f0 = recordFocusDailySnapshot(s3, { date: '2026-12-11', sessions: 0, minutes: 0 });
+    expect(f0).toBe(s3);
+    const f1 = recordFocusDailySnapshot(s3, { date: '2026-12-11', sessions: 1, minutes: 20 });
+    expect(f1.focusStats).toEqual({
+      totalSessions: 1,
+      totalMinutes: 20,
+      daily: { '2026-12-11': { sessions: 1, minutes: 20 } }
+    });
+    const fDup = recordFocusDailySnapshot(f1, { date: '2026-12-11', sessions: 1, minutes: 20 });
+    expect(fDup).toBe(f1);
+    const f2 = recordFocusDailySnapshot(f1, { date: '2026-12-11', sessions: 2, minutes: 45 });
+    expect(f2.focusStats?.totalSessions).toBe(2);
+    expect(f2.focusStats?.totalMinutes).toBe(45);
+
+    // 双向云同步与 JSON 导入导出完整保真
+    const cloud = toPortalCloudState(f2);
+    expect(cloud.mentalMath).toEqual(f2.mentalMath);
+    expect(cloud.focusStats).toEqual(f2.focusStats);
+    const restoredCloud = applyPortalCloudState(createDefaultState(), cloud, '小米');
+    expect(restoredCloud.mentalMath).toEqual(f2.mentalMath);
+    expect(restoredCloud.focusStats).toEqual(f2.focusStats);
+
+    const restoredJson = importStateJson(exportStateJson(f2));
+    expect(restoredJson.ok).toBe(true);
+    if (restoredJson.ok) {
+      expect(restoredJson.state.mentalMath).toEqual(f2.mentalMath);
+      expect(restoredJson.state.focusStats).toEqual(f2.focusStats);
+    }
+  });
+
+  it('parses custom dictation words, manages customDictationLists & poetryMasteredIds, and roundtrips with cloud', () => {
+    const parsed = parseCustomDictationWords(
+      ' 蜻蜓、茅檐，慰藉\n霸气 奇幻, 蜻蜓; ' + '超长词语'.repeat(10)
+    );
+    expect(parsed.slice(0, 5)).toEqual(['蜻蜓', '茅檐', '慰藉', '霸气', '奇幻']);
+    expect(parsed.length).toBe(6);
+    expect(parsed[5]!.length).toBe(24);
+
+    // 超过 40 词时自动截断到 40 词
+    const many = Array.from({ length: 55 }, (_, i) => `词${i + 1}`).join('、');
+    expect(parseCustomDictationWords(many)).toHaveLength(40);
+
+    const s0 = createDefaultState();
+    const s1 = saveCustomDictationList(s0, {
+      id: 'unit-1',
+      title: '四下第一单元听写',
+      words: ['蜻蜓', '茅檐', '慰藉', '蜻蜓'],
+      createdAt: '2026-12-10'
+    });
+    expect(s1.chinese.customDictationLists).toEqual([
+      {
+        id: 'unit-1',
+        title: '四下第一单元听写',
+        words: ['蜻蜓', '茅檐', '慰藉'],
+        createdAt: '2026-12-10'
+      }
+    ]);
+
+    // 编辑已存在 ID 原地更新
+    const s2 = saveCustomDictationList(s1, {
+      id: 'unit-1',
+      title: '四下第一单元听写（修订）',
+      words: ['蜻蜓', '霸气']
+    });
+    expect(s2.chinese.customDictationLists).toHaveLength(1);
+    expect(s2.chinese.customDictationLists?.[0]?.title).toBe('四下第一单元听写（修订）');
+    expect(s2.chinese.customDictationLists?.[0]?.words).toEqual(['蜻蜓', '霸气']);
+
+    // 古诗掌握记录幂等且仅首次发星
+    const p1 = markPoetryMastered(s2, 'pq-g4-1', '2026-12-10', 2);
+    expect(p1.chinese.poetryMasteredIds).toEqual(['pq-g4-1']);
+    expect(p1.totalStars).toBe(2);
+    expect(p1.chinese.readingDates).toContain('2026-12-10');
+    const p2 = markPoetryMastered(p1, 'pq-g4-1', '2026-12-10', 2);
+    expect(p2.totalStars).toBe(2);
+    expect(p2.chinese.poetryMasteredIds).toEqual(['pq-g4-1']);
+
+    // 云端双向保真
+    const cloud = toPortalCloudState(p2);
+    expect(cloud.chinese.customDictationLists).toEqual(p2.chinese.customDictationLists);
+    expect(cloud.chinese.poetryMasteredIds).toEqual(['pq-g4-1']);
+    const restored = applyPortalCloudState(createDefaultState(), cloud, '小米');
+    expect(restored.chinese.customDictationLists).toEqual(p2.chinese.customDictationLists);
+    expect(restored.chinese.poetryMasteredIds).toEqual(['pq-g4-1']);
+
+    // 删除最后一组自定义词表后不留空数组
+    const deleted = deleteCustomDictationList(p2, 'unit-1');
+    expect(deleted.chinese.customDictationLists).toBeUndefined();
   });
 });

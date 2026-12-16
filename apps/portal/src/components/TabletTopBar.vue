@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { GRADE_META } from '../data/levelsCatalog';
+import type { FocusDailySnapshot } from '../../../../packages/shared/src/focusTimer';
 import type { GradeLevel, StarIslandState } from '../types/game';
 import FocusTimerWidget from './FocusTimerWidget.vue';
 import TabletIcons from './TabletIcons.vue';
@@ -10,6 +11,7 @@ const props = defineProps<{
   activeGrade: GradeLevel;
   stageTitle: string;
   totalStars?: number;
+  childId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -18,6 +20,7 @@ const emit = defineEmits<{
   toggleEyeCare: [];
   toggleSound: [];
   openParentCorner: [];
+  recordFocusSnapshot: [snapshot: FocusDailySnapshot & { childId?: string }];
 }>();
 
 const gradeLabel = computed(() => GRADE_META[props.activeGrade].label);
@@ -76,7 +79,10 @@ const displayStars = computed(() => props.totalStars ?? props.state.totalStars);
         <span aria-hidden="true">🌿</span> 护眼
       </button>
 
-      <FocusTimerWidget />
+      <FocusTimerWidget
+        :child-id="childId"
+        @focus-snapshot="(snap) => emit('recordFocusSnapshot', snap)"
+      />
 
       <span class="os2-badge-pill pink static-pill" data-star-badge>
         <span class="os2-badge-icon" aria-hidden="true">

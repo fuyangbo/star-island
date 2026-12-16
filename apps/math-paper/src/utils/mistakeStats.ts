@@ -24,6 +24,35 @@ export interface MistakeDiagnosisInput {
   masteryState?: string | null;
 }
 
+export interface FocusedMistakeCandidate extends MistakeDiagnosisInput {
+  id: string;
+  questionId?: string | null;
+  /** 兼容可选大写或别名字段（如 NOT_UNDERSTOOD / REVIEWING / PAUSED / MASTERED） */
+  mastery?: string | null;
+  printableStatus?: string | null;
+  archived?: boolean | null;
+  isArchived?: boolean | null;
+  archivedAt?: string | Date | null;
+  lastReviewedAt?: string | Date | null;
+  confirmedAt?: string | Date | null;
+  createdAt?: string | Date | null;
+  updatedAt?: string | Date | null;
+}
+
+export interface FocusedMistakePickResult {
+  reason: string;
+  /** 去重后的候选错题 ID 列表（最多 limit 道） */
+  mistakeIds: string[];
+  /** 匹配该错因且未归档的总题数 */
+  matchedTotal: number;
+  /** 匹配题目中尚未掌握（非 mastered）的题数 */
+  unmasteredCount: number;
+  /** 匹配题目中处于可打印就绪状态的题数 */
+  readyCount: number;
+  /** 最终入选的题数 */
+  pickedCount: number;
+}
+
 export interface ErrorReasonStat {
   reason: OfficialErrorReason;
   count: number;
@@ -168,5 +197,169 @@ export function computeMistakeDiagnosis(
     mastery,
     masteredRate,
     companionTip: getCompanionTip(topReason?.reason ?? null),
+  };
+}
+
+function normalizeMasteryRank(raw?: string | null): number {
+  const normalized = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  switch (normalized) {
+    case 'reviewing':
+      return 1;
+    case 'paused':
+      return 2;
+    case 'mastered':
+      return 3;
+    case 'learning':
+    case 'not_understood':
+    default:
+      // 未理解 / 学习中（以及缺失异常值）拥有最高巩固优先级
+      return 0;
+  }
+}
+
+function normalizeReadyRank(printableStatus?: string | null): number {
+  if (typeof printableStatus !== 'string') return 1;
+  const normalized = printableStatus.trim().toLowerCase();
+  if (!normalized) return 1;
+  return normalized === 'ready' ? 0 : 2;
+}
+
+function parseTimestamp(value?: string | Date | null): number | null {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
+function isArchivedMistake(item: FocusedMistakeCandidate): boolean {
+  if (item.archived === true || item.isArchived === true) return true;
+  if (item.archivedAt instanceof Date) {
+    return Number.isFinite(item.archivedAt.getTime());
+  }
+  return typeof item.archivedAt === 'string' && item.archivedAt.trim().length > 0;
+}
+
+function matchesMistakeReason(
+  item: FocusedMistakeCandidate,
+  targetReason: string,
+): boolean {
+  const cleaned: string[] = [];
+  if (Array.isArray(item.errorReasons)) {
+    for (const raw of item.errorReasons) {
+      if (typeof raw !== 'string') continue;
+      const trimmed = raw.trim();
+      if (trimmed) cleaned.push(trimmed);
+    }
+  }
+  if (cleaned.includes(targetReason)) return true;
+
+  // 与 computeMistakeDiagnosis 一致：空错因或全为非官方标签时归入「待明确」
+  if (targetReason === '待明确') {
+    return !cleaned.some((r) => OFFICIAL_REASON_SET.has(r));
+  }
+  return false;
+}
+
+/**
+ * 针对指定高频错因筛选未归档错题，按巩固紧迫度排序并返回去重后的候选 ID 列表：
+ * 1) 未掌握优先于已掌握（NOT_UNDERSTOOD/learning > REVIEWING > PAUSED > MASTERED）；
+ * 2) 可打印就绪状态（printableStatus === 'ready'）优先；
+ * 3) 最久未复习（未复习优先，其次 lastReviewedAt 越早越优先），再按最近错题（confirmedAt/createdAt/updatedAt 倒序）。
+ */
+export function pickFocusedMistakesForReason(
+  items: readonly FocusedMistakeCandidate[],
+  reason: string,
+  limit = 8,
+): FocusedMistakePickResult {
+  const targetReason = typeof reason === 'string' ? reason.trim() : '';
+  const safeLimit =
+    Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 0;
+
+  if (!targetReason || !Array.isArray(items) || safeLimit === 0) {
+    return {
+      reason: targetReason,
+      mistakeIds: [],
+      matchedTotal: 0,
+      unmasteredCount: 0,
+      readyCount: 0,
+      pickedCount: 0,
+    };
+  }
+
+  type RankedEntry = {
+    id: string;
+    masteryRank: number;
+    readyRank: number;
+    reviewedAt: number | null;
+    recencyAt: number;
+    index: number;
+  };
+
+  const seen = new Set<string>();
+  const matched: RankedEntry[] = [];
+
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    if (!item || typeof item.id !== 'string') continue;
+    const id = item.id.trim();
+    if (!id || seen.has(id)) continue;
+    if (isArchivedMistake(item)) continue;
+    if (!matchesMistakeReason(item, targetReason)) continue;
+
+    seen.add(id);
+    const masteryRank = normalizeMasteryRank(item.masteryState ?? item.mastery);
+    const readyRank = normalizeReadyRank(item.printableStatus);
+    const reviewedAt = parseTimestamp(item.lastReviewedAt);
+    const recencyAt =
+      parseTimestamp(item.confirmedAt) ??
+      parseTimestamp(item.createdAt) ??
+      parseTimestamp(item.updatedAt) ??
+      0;
+
+    matched.push({
+      id,
+      masteryRank,
+      readyRank,
+      reviewedAt,
+      recencyAt,
+      index,
+    });
+  }
+
+  matched.sort((a, b) => {
+    if (a.masteryRank !== b.masteryRank) return a.masteryRank - b.masteryRank;
+    if (a.readyRank !== b.readyRank) return a.readyRank - b.readyRank;
+
+    const aUnreviewed = a.reviewedAt === null ? 0 : 1;
+    const bUnreviewed = b.reviewedAt === null ? 0 : 1;
+    if (aUnreviewed !== bUnreviewed) return aUnreviewed - bUnreviewed;
+    if (
+      a.reviewedAt !== null &&
+      b.reviewedAt !== null &&
+      a.reviewedAt !== b.reviewedAt
+    ) {
+      return a.reviewedAt - b.reviewedAt;
+    }
+
+    if (a.recencyAt !== b.recencyAt) return b.recencyAt - a.recencyAt;
+    return a.index - b.index;
+  });
+
+  const picked = matched.slice(0, safeLimit);
+  const unmasteredCount = matched.filter((entry) => entry.masteryRank < 3).length;
+  const readyCount = matched.filter((entry) => entry.readyRank === 0).length;
+
+  return {
+    reason: targetReason,
+    mistakeIds: picked.map((entry) => entry.id),
+    matchedTotal: matched.length,
+    unmasteredCount,
+    readyCount,
+    pickedCount: picked.length,
   };
 }

@@ -5,6 +5,7 @@ import {
   FOCUS_PRESET_MINUTES,
   dismissEyeBreak,
   formatCountdown,
+  getFocusDailySnapshot,
   getRemainingMs,
   pauseFocusTimer,
   readFocusTimerState,
@@ -15,12 +16,24 @@ import {
   startFocusTimer,
   subscribeFocusTimerSync,
   writeFocusTimerState,
+  type FocusDailySnapshot,
   type FocusPresetMinutes,
   type FocusTimerState
 } from '../../../../packages/shared/src/focusTimer';
 import { playCelebrationSound, playMagicSound, playTapSound } from '../utils/soundEngine';
 
-const timerState = ref<FocusTimerState>(readFocusTimerState());
+const props = defineProps<{
+  childId?: string;
+}>();
+
+const emit = defineEmits<{
+  focusSnapshot: [snapshot: FocusDailySnapshot & { childId?: string }];
+}>();
+
+const resolvedChildId = computed(() => props.childId?.trim() || '');
+const timerState = ref<FocusTimerState>(
+  readFocusTimerState(undefined, Date.now(), resolvedChildId.value || undefined)
+);
 const nowMs = ref<number>(Date.now());
 const popoverOpen = ref(false);
 const wrapRef = ref<HTMLElement | null>(null);
@@ -80,7 +93,7 @@ const phaseDescription = computed(() => {
 function commitState(next: FocusTimerState) {
   timerState.value = next;
   nowMs.value = Date.now();
-  writeFocusTimerState(next);
+  writeFocusTimerState(next, undefined, resolvedChildId.value || undefined);
 }
 
 function syncTick() {
@@ -90,7 +103,7 @@ function syncTick() {
   const reconciled = reconcileFocusTimer(timerState.value, now);
   if (reconciled.phase !== prevPhase) {
     timerState.value = reconciled;
-    writeFocusTimerState(reconciled);
+    writeFocusTimerState(reconciled, undefined, resolvedChildId.value || undefined);
     if (reconciled.phase === 'break-ready') {
       popoverOpen.value = false;
       playMagicSound();
@@ -123,6 +136,49 @@ watch(
   () => timerState.value.phase,
   () => {
     ensureTicker();
+  },
+  { immediate: true }
+);
+
+let lastEmittedFocusSig = '';
+function emitFocusDailySnapshotIfNeeded(state: FocusTimerState) {
+  if (state.completedSessionsToday <= 0 && state.completedMinutesToday <= 0) return;
+  const snap = getFocusDailySnapshot(state);
+  if (snap.sessions <= 0 && snap.minutes <= 0) return;
+  const cid = resolvedChildId.value;
+  const sig = `${cid}|${snap.date}:${snap.sessions}:${snap.minutes}`;
+  if (sig === lastEmittedFocusSig) return;
+  lastEmittedFocusSig = sig;
+  emit('focusSnapshot', cid ? { ...snap, childId: cid } : snap);
+}
+
+function bindScopeSync() {
+  unsubscribeSync?.();
+  unsubscribeSync = null;
+  const scope = resolvedChildId.value || undefined;
+  timerState.value = readFocusTimerState(undefined, Date.now(), scope);
+  syncTick();
+  ensureTicker();
+  unsubscribeSync = subscribeFocusTimerSync((nextState) => {
+    timerState.value = reconcileFocusTimer(nextState, Date.now());
+    nowMs.value = Date.now();
+  }, scope);
+}
+
+watch(resolvedChildId, () => {
+  lastEmittedFocusSig = '';
+  popoverOpen.value = false;
+  bindScopeSync();
+});
+
+watch(
+  () => [
+    timerState.value.sessionDate,
+    timerState.value.completedSessionsToday,
+    timerState.value.completedMinutesToday
+  ] as const,
+  () => {
+    emitFocusDailySnapshotIfNeeded(timerState.value);
   },
   { immediate: true }
 );
@@ -204,19 +260,17 @@ function handleDocumentKeydown(event: KeyboardEvent) {
 
 function handleVisibilityChange() {
   if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-    timerState.value = readFocusTimerState();
+    timerState.value = readFocusTimerState(
+      undefined,
+      Date.now(),
+      resolvedChildId.value || undefined
+    );
     syncTick();
   }
 }
 
 onMounted(() => {
-  timerState.value = readFocusTimerState();
-  syncTick();
-  ensureTicker();
-  unsubscribeSync = subscribeFocusTimerSync((nextState) => {
-    timerState.value = reconcileFocusTimer(nextState, Date.now());
-    nowMs.value = Date.now();
-  });
+  bindScopeSync();
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', handleDocumentPointerDown);
     document.addEventListener('keydown', handleDocumentKeydown);

@@ -2031,6 +2031,56 @@ body.eye-care textarea {
   font-weight: 700;
 }
 
+.vocab-due-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 16px 20px;
+  background: linear-gradient(135deg, #e2fbf1 0%, #effdf8 55%, #e8f6ff 100%);
+  border: 1.5px solid rgba(4, 120, 87, 0.26);
+}
+
+.vocab-due-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.vocab-due-banner-eyebrow {
+  font-size: 13px;
+  font-weight: 800;
+  color: #065f46;
+}
+
+.vocab-due-banner-copy h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--star-ink, #1e2d48);
+}
+
+.vocab-due-banner-copy p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.vocab-due-banner-cta {
+  min-height: 44px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #0d9488 0%, #047857 100%);
+  color: #ffffff;
+}
+
+.vocab-due-banner-cta:hover {
+  background: linear-gradient(135deg, #0f766e 0%, #065f46 100%);
+}
+
 body.eye-care .term-switch-bar {
   background: var(--en-card-glass, rgba(252, 247, 235, 0.96));
   border-color: rgba(122, 92, 50, 0.22);
@@ -2075,7 +2125,35 @@ body.eye-care .vocab-shortcut-hint kbd {
   color: #34291d;
 }
 
+body.eye-care .vocab-due-banner {
+  background: linear-gradient(135deg, #e7efde 0%, #f1f0df 100%);
+  border-color: rgba(54, 87, 59, 0.3);
+}
+
+body.eye-care .vocab-due-banner-eyebrow {
+  color: #27442b;
+}
+
+body.eye-care .vocab-due-banner-copy h2 {
+  color: #2d2419;
+}
+
+body.eye-care .vocab-due-banner-copy p {
+  color: #5e4f3c;
+}
+
+body.eye-care .vocab-due-banner-cta {
+  background: linear-gradient(135deg, #3c6642 0%, #2f5234 100%);
+  color: #fcf7eb;
+}
+
 @media (max-width: 599px) {
+  .vocab-due-banner {
+    padding: 14px;
+  }
+  .vocab-due-banner-cta {
+    width: 100%;
+  }
   .term-switch-bar {
     display: flex;
     width: 100%;

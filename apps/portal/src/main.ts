@@ -18,8 +18,33 @@ const isProd = Boolean(
 
 if (isProd && typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
-      // 忽略受限浏览器环境下的 SW 注册失败，不影响正常使用
-    });
+    const notifyUpdateReady = (worker: ServiceWorker | null | undefined) => {
+      if (!worker || !navigator.serviceWorker.controller) return;
+      window.dispatchEvent(
+        new CustomEvent('star-sw-update-ready', {
+          detail: { worker }
+        })
+      );
+    };
+
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/' })
+      .then((reg) => {
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          notifyUpdateReady(reg.waiting);
+        }
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              notifyUpdateReady(reg.waiting ?? installing);
+            }
+          });
+        });
+      })
+      .catch(() => {
+        // 忽略受限浏览器环境下的 SW 注册失败，不影响正常使用
+      });
   });
 }

@@ -6,8 +6,8 @@ import { apiUrl, assetUrl } from '../paths';
 import type { QuizQuestion } from '../quiz';
 interface Pending {key:string;lessonId:string;sourceAttempt:string;stage:number;dueAt:number;version:number;question:QuizQuestion}
 interface Overview {lessons:{id:string;title:string;completed:string[];unit:number;lesson:number;score:number|null;attempts:number;pending:number;status:string}[];skills:{skill:string;total:number;correct:number}[];pending:Pending[];due:number;week:{tasks:number;quizzes:number;reviews:number};trend:{id:string;lessonId:string;score:number;date:number}[];serverTime:number}
-const props=defineProps<{mode?:'report'|'review'|'route';lessonId?:string;dailyFlow?:boolean}>();
-const emit=defineEmits<{done:[];review:[];quiz:[id:string];study:[kind:'listen'|'read',id:string]}>();
+const props=defineProps<{mode?:'report'|'review'|'route';lessonId?:string;dailyFlow?:boolean;vocabDueCount?:number}>();
+const emit=defineEmits<{done:[];review:[];'open-vocab':[];quiz:[id:string];study:[kind:'listen'|'read',id:string]}>();
 const data=ref<Overview|null>(null);const error=ref('');const busy=ref(false);const selected=ref('');const result=ref<{correct:boolean;answer:string;explanation:string;stage:number;dueAt:number}|null>(null);
 const chapterFilter=ref('');const reviewed=ref(0);const audioError=ref(false);const audioDuration=ref(0);const reviewAudio=ref<HTMLAudioElement|null>(null);
 let generation=0;
@@ -33,6 +33,10 @@ async function answer(){const item=current.value;const id=account.child.value?.i
 <template>
 <section class="panel learning-overview" :class="{ 'route-overview': mode==='route' }">
   <h2 v-if="mode!=='route'">{{ mode==='review'?'错题复习':mode==='report'?'学习报告':'本课学习路线' }}</h2>
+  <div v-if="(vocabDueCount ?? 0) > 0" class="vocab-due-strip" role="region" aria-label="今日生词巩固提醒">
+    <span class="vocab-due-strip-copy">🔥 今日待巩固 <strong>{{ vocabDueCount }}</strong> 个生词</span>
+    <button type="button" class="button secondary vocab-due-strip-btn" @click="emit('open-vocab')">去生词宝盒复习 →</button>
+  </div>
   <div v-if="mode==='route'" class="island-trail" aria-label="本课学习路线">
     <button type="button" @click="start('listen')"><span class="trail-art trail-listen" aria-hidden="true"></span><strong>听课本 <small v-if="lesson?.completed.includes('listen')" aria-hidden="true">✓</small></strong></button>
     <button type="button" @click="start('read')"><span class="trail-art trail-read" aria-hidden="true"></span><strong>读原页 <small v-if="lesson?.completed.includes('read')" aria-hidden="true">✓</small></strong></button>
@@ -91,8 +95,9 @@ async function answer(){const item=current.value;const id=account.child.value?.i
 </section>
 </template>
 <style scoped>
-.learning-overview{margin:20px 0}.review-question audio{max-width:100%;width:100%;margin:12px 0}.review-options{display:grid;gap:12px;margin:20px 0}.review-options button{white-space:normal;text-align:left;justify-content:flex-start;min-height:44px}.review-options .chosen{background:linear-gradient(135deg,#e4f5ff 0%,#e6faf1 100%);border-color:#4a5fe0;color:#1e2d48}.learning-overview summary{cursor:pointer;padding:18px 0}.learning-overview h3{margin-top:20px}
+.learning-overview{margin:20px 0}.vocab-due-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:12px 0 16px;padding:12px 16px;border-radius:16px;background:linear-gradient(135deg,#e4fbf2 0%,#f2fdf8 100%);border:1.5px solid rgba(4,120,87,.24);color:#065f46}.vocab-due-strip-copy{font-size:15px;font-weight:800;line-height:1.45}.vocab-due-strip-btn{min-height:44px;flex-shrink:0}.review-question audio{max-width:100%;width:100%;margin:12px 0}.review-options{display:grid;gap:12px;margin:20px 0}.review-options button{white-space:normal;text-align:left;justify-content:flex-start;min-height:44px}.review-options .chosen{background:linear-gradient(135deg,#e4f5ff 0%,#e6faf1 100%);border-color:#4a5fe0;color:#1e2d48}.learning-overview summary{cursor:pointer;padding:18px 0}.learning-overview h3{margin-top:20px}
 .review-toolbar{display:flex;align-items:center;gap:24px;margin:20px 0;padding:18px;background:linear-gradient(135deg,#e4fbf2 0%,#f6fefb 100%);border:1px solid rgba(4,120,87,.2);border-radius:20px}.review-toolbar .field{flex:1;min-width:0;margin:0}.review-toolbar select{max-width:100%;width:100%;min-height:44px;font-size:16px}.review-session{font-weight:700;flex:1;margin:0;color:var(--star-ink,#1e2d48)}.review-session span{display:block;font-size:14px;font-weight:400;margin-top:6px;color:var(--star-ink-muted,#4b5f82)}.report-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}.report-stats>div{display:grid;gap:6px;padding:18px 12px;border-radius:18px;background:linear-gradient(135deg,#e7f6ff 0%,#f6fbff 100%);border:1px solid rgba(2,132,199,.18);text-align:center}.report-stats>div:nth-child(2){background:linear-gradient(135deg,#e4fbf2 0%,#f6fefb 100%);border-color:rgba(4,120,87,.18)}.report-stats>div:nth-child(3){background:linear-gradient(135deg,#fff1e2 0%,#fffaf4 100%);border-color:rgba(180,83,9,.18)}.report-stats>div:nth-child(4){background:linear-gradient(135deg,#f0ecff 0%,#faf8ff 100%);border-color:rgba(112,68,214,.18)}.report-stats strong{font-size:26px;color:var(--star-ink,#1e2d48);font-variant-numeric:tabular-nums}.report-stats span{font-size:14px;color:var(--star-ink-muted,#4b5f82)}.report-advice{padding:16px;border-left:4px solid #d97706;background:linear-gradient(135deg,#fff1e2 0%,#fffaf4 100%);border-radius:14px;line-height:1.7;color:#5c3f14}.skill-mastery{margin:18px 0}.skill-mastery>div{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px}.skill-mastery progress{display:block;width:100%;height:12px;accent-color:#4a5fe0;border:0;border-radius:8px;overflow:hidden;background:#e8f1fb}.skill-mastery progress::-webkit-progress-bar{background:#e8f1fb;border-radius:8px}.skill-mastery progress::-webkit-progress-value{background:linear-gradient(90deg,#5b6ff0 0%,#4a5fe0 100%);border-radius:8px}
+:global(body.eye-care) .vocab-due-strip{background:#e7efde;border-color:rgba(54,87,59,.3);color:#27442b}
 :global(body.eye-care) .review-toolbar{background:#f2ead8;border:1px solid rgba(122,92,50,.2)}
 :global(body.eye-care) .report-stats>div{background:linear-gradient(135deg,#e7ece9 0%,#f8f4e8 100%);border:1px solid rgba(122,92,50,.18)}
 :global(body.eye-care) .report-stats>div:nth-child(2){background:linear-gradient(135deg,#e6eedf 0%,#f7f3e6 100%);border-color:rgba(122,92,50,.18)}
@@ -105,5 +110,5 @@ async function answer(){const item=current.value;const id=account.child.value?.i
 :global(body.eye-care) .skill-mastery progress{background:#e6dcc3;accent-color:#4d6b52}
 :global(body.eye-care) .skill-mastery progress::-webkit-progress-bar{background:#e6dcc3}
 :global(body.eye-care) .skill-mastery progress::-webkit-progress-value{background:#4d6b52}
-@media (max-width: 599px){.review-toolbar{display:block;padding:14px}.review-session{margin-top:14px}.report-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.report-stats>div{padding:14px 8px}.report-stats strong{font-size:24px}.skill-mastery>div{font-size:14px}.review-question .button{min-height:48px}}
+@media (max-width: 599px){.vocab-due-strip{padding:12px}.vocab-due-strip-btn{width:100%}.review-toolbar{display:block;padding:14px}.review-session{margin-top:14px}.report-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.report-stats>div{padding:14px 8px}.report-stats strong{font-size:24px}.skill-mastery>div{font-size:14px}.review-question .button{min-height:48px}}
 </style>

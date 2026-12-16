@@ -6,10 +6,14 @@ import {
   writeStoredPrintSpacing,
   type PrintSpacing,
 } from '../utils/printSpacing';
-import { consumePendingPrintSelection } from '../utils/printSelectionBridge';
+import {
+  consumePendingPrintSelection,
+  type PendingPrintSelection,
+} from '../utils/printSelectionBridge';
 import { showToast } from '../utils/toast';
 
 export const MAX_PRINT_SELECTED = 10;
+export const DEFAULT_PRINT_TITLE = '数学复习练习';
 
 export type PrintableMistakeItem = {
   id: string;
@@ -35,7 +39,7 @@ export function usePrintWorksheet(options?: {
   const items = ref<PrintableMistakeItem[]>([]);
   const jobs = ref<PrintJobItem[]>([]);
   const selected = ref<string[]>([]);
-  const title = ref('数学复习练习');
+  const title = ref(DEFAULT_PRINT_TITLE);
   const spacing = ref<PrintSpacing>(readStoredPrintSpacing());
   const busy = ref(false);
   const loading = ref(true);
@@ -98,8 +102,16 @@ export function usePrintWorksheet(options?: {
     }
   }
 
-  function applyPendingSelection(mistakeIds: readonly string[]) {
+  function applyPendingSelection(pending: PendingPrintSelection) {
+    const { mistakeIds, presetTitle } = pending;
     if (!mistakeIds.length) return;
+
+    let mutated = false;
+    if (presetTitle && title.value.trim() === DEFAULT_PRINT_TITLE) {
+      title.value = presetTitle;
+      mutated = true;
+    }
+
     const pendingSet = new Set(mistakeIds);
     const matchedItems = items.value.filter(
       (item) => pendingSet.has(item.id) || pendingSet.has(item.questionId),
@@ -120,7 +132,7 @@ export function usePrintWorksheet(options?: {
     const preselected = uniqueReadyQuestionIds.slice(0, MAX_PRINT_SELECTED);
 
     selected.value = preselected;
-    if (preselected.length > 0) {
+    if (preselected.length > 0 || mutated) {
       changed();
     }
 
@@ -130,6 +142,13 @@ export function usePrintWorksheet(options?: {
       missingCount === 0 &&
       overflowCount === 0
     ) {
+      if (presetTitle) {
+        notifyFn(
+          `已为你带入「${presetTitle}」共 ${preselected.length} 道题，点击即可出卷`,
+          'success',
+        );
+        return;
+      }
       const modeText =
         spacing.value === 'spacious' ? '当前大留白草稿版' : '当前标准省纸版';
       notifyFn(
@@ -157,7 +176,30 @@ export function usePrintWorksheet(options?: {
           `单卷最多 ${MAX_PRINT_SELECTED} 题，已自动截取前 ${MAX_PRINT_SELECTED} 题`,
         );
       }
+      if (presetTitle) {
+        notifyFn(
+          `已为你带入「${presetTitle}」共 ${preselected.length} 道题；${notes.join('；')}`,
+        );
+        return;
+      }
       notifyFn(`已自动预选 ${preselected.length} 题；${notes.join('；')}`);
+      return;
+    }
+
+    if (presetTitle) {
+      if (notReadyCount > 0 && missingCount > 0) {
+        notifyFn(
+          `「${presetTitle}」中有 ${notReadyCount} 题尚未清洁、${missingCount} 题不在当前页，清洁后即可打印`,
+        );
+      } else if (notReadyCount > 0) {
+        notifyFn(
+          `「${presetTitle}」中的 ${notReadyCount} 题尚未清洁，可在下方列表清洁后再印`,
+        );
+      } else {
+        notifyFn(
+          `「${presetTitle}」中的 ${mistakeIds.length} 题不在当前页，可翻页或切换孩子后勾选`,
+        );
+      }
       return;
     }
 
@@ -173,6 +215,48 @@ export function usePrintWorksheet(options?: {
       notifyFn(
         `带入的 ${mistakeIds.length} 题不在当前页，可翻页或切换孩子后勾选`,
       );
+    }
+  }
+
+  async function hydratePendingPages(
+    childId: string,
+    pending: PendingPrintSelection,
+  ) {
+    const pendingSet = new Set(pending.mistakeIds);
+    const countMatched = () =>
+      items.value.filter(
+        (item) => pendingSet.has(item.id) || pendingSet.has(item.questionId),
+      ).length;
+
+    if (countMatched() >= pendingSet.size || total.value <= items.value.length) {
+      return;
+    }
+
+    const encodedChild = encodeURIComponent(childId);
+    const seenIds = new Set(items.value.map((item) => item.id));
+    const maxPages = Math.min(3, Math.ceil(total.value / 20));
+
+    for (let nextPage = 2; nextPage <= maxPages; nextPage += 1) {
+      if (countMatched() >= pendingSet.size) break;
+      try {
+        const res = await request<{ items: PrintableMistakeItem[]; total: number }>(
+          `/math/mistakes?childId=${encodedChild}&page=${nextPage}`,
+        );
+        const pageItems = Array.isArray(res?.items) ? res.items : [];
+        if (!pageItems.length) break;
+        const additions: PrintableMistakeItem[] = [];
+        for (const row of pageItems) {
+          if (!seenIds.has(row.id)) {
+            seenIds.add(row.id);
+            additions.push(row);
+          }
+        }
+        if (additions.length > 0) {
+          items.value = [...items.value, ...additions];
+        }
+      } catch {
+        break;
+      }
     }
   }
 
@@ -197,7 +281,10 @@ export function usePrintWorksheet(options?: {
         pending.mistakeIds.length > 0 &&
         !error.value
       ) {
-        applyPendingSelection(pending.mistakeIds);
+        if (auth.selectedId) {
+          await hydratePendingPages(auth.selectedId, pending);
+        }
+        applyPendingSelection(pending);
       }
     } catch (e) {
       error.value = e instanceof Error ? e.message : '加载孩子档案失败';

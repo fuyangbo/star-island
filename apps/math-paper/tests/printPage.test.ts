@@ -503,4 +503,239 @@ describe('Print spacing preference, Print page SSR, and brand unification', () =
       '带入的 2 题尚未清洁，可在下方列表清洁后再印',
     );
   });
+
+  it('auto-fills presetTitle for focused reason worksheet while keeping spacious spacing and friendly toast', async () => {
+    const auth = useAuth();
+    const children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.children = children;
+    auth.selectedId = 'child-1';
+
+    savePendingPrintSelection({
+      childId: 'child-1',
+      mistakeIds: ['m1', 'm2'],
+      presetTitle: '计算专项巩固卷',
+      reasonLabel: '计算',
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/math/mistakes?childId=child-1')) {
+        return new Response(
+          JSON.stringify({
+            total: 2,
+            items: [
+              {
+                id: 'm1',
+                questionId: 'q1',
+                paperId: 'p1',
+                questionNo: '1',
+                stemText: '125 × 8 = ?',
+                printableStatus: 'ready',
+              },
+              {
+                id: 'm2',
+                questionId: 'q2',
+                paperId: 'p1',
+                questionNo: '2',
+                stemText: '240 ÷ 6 = ?',
+                printableStatus: 'ready',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/math/print-jobs?childId=child-1')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const notify = vi.fn();
+    const state = usePrintWorksheet({ notify });
+    await state.init();
+
+    expect(state.title.value).toBe('计算专项巩固卷');
+    expect(state.spacing.value).toBe('spacious');
+    expect(state.selected.value).toEqual(['q1', 'q2']);
+    expect(notify).toHaveBeenCalledWith(
+      '已为你带入「计算专项巩固卷」共 2 道题，点击即可出卷',
+      'success',
+    );
+  });
+
+  it('does not apply presetTitle when pending selection belongs to a foreign child', async () => {
+    const auth = useAuth();
+    const children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.children = children;
+    auth.selectedId = 'child-1';
+
+    savePendingPrintSelection({
+      childId: 'other-family-child',
+      mistakeIds: ['m1'],
+      presetTitle: '审题专项巩固卷',
+      reasonLabel: '审题',
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/math/mistakes')) {
+        return new Response(
+          JSON.stringify({
+            total: 1,
+            items: [
+              {
+                id: 'm1',
+                questionId: 'q1',
+                paperId: 'p1',
+                questionNo: '1',
+                stemText: '审题练习题',
+                printableStatus: 'ready',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/math/print-jobs')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const notify = vi.fn();
+    const state = usePrintWorksheet({ notify });
+    await state.init();
+
+    expect(auth.selectedId).toBe('child-1');
+    expect(state.title.value).toBe('数学复习练习');
+    expect(state.selected.value).toEqual([]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('hydrates page 2 automatically when focused preset questions are beyond page 1', async () => {
+    const auth = useAuth();
+    const children = [
+      {
+        id: 'child-1',
+        familyId: 'fam-1',
+        nickname: '小米',
+        grade: 4,
+        textbookVersion: null,
+        englishProfile: {},
+        englishTasks: [],
+      },
+    ];
+    auth.children = children;
+    auth.selectedId = 'child-1';
+
+    savePendingPrintSelection({
+      childId: 'child-1',
+      mistakeIds: ['m-p1', 'm-p2'],
+      presetTitle: '计算专项巩固卷',
+      reasonLabel: '计算',
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/children') {
+        return new Response(JSON.stringify({ children }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/api/math/mistakes?childId=child-1&page=1') {
+        return new Response(
+          JSON.stringify({
+            total: 25,
+            items: [
+              {
+                id: 'm-p1',
+                questionId: 'q-p1',
+                paperId: 'p1',
+                questionNo: '1',
+                stemText: '第1页计算题',
+                printableStatus: 'ready',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/math/mistakes?childId=child-1&page=2') {
+        return new Response(
+          JSON.stringify({
+            total: 25,
+            items: [
+              {
+                id: 'm-p2',
+                questionId: 'q-p2',
+                paperId: 'p2',
+                questionNo: '2',
+                stemText: '第2页计算题',
+                printableStatus: 'ready',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/math/print-jobs')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const notify = vi.fn();
+    const state = usePrintWorksheet({ notify });
+    await state.init();
+
+    expect(state.title.value).toBe('计算专项巩固卷');
+    expect(state.selected.value).toEqual(['q-p1', 'q-p2']);
+    expect(notify).toHaveBeenCalledWith(
+      '已为你带入「计算专项巩固卷」共 2 道题，点击即可出卷',
+      'success',
+    );
+  });
 });

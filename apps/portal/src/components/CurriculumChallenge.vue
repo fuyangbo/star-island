@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   evaluateCurriculumLevel,
   getCurriculumInputFields,
@@ -58,7 +58,7 @@ function writeMistakeQueueFlag(active: boolean) {
 
 const inputs = ref<Record<string, string>>({});
 const activeFieldId = ref<string>('');
-const inputElMap = new Map<string, HTMLInputElement>();
+const slotElMap = new Map<string, HTMLButtonElement>();
 const selectedOptionIds = ref<string[]>([]);
 const selectedStrategyId = ref<string>('');
 const revealedHintCount = ref<number>(0);
@@ -131,18 +131,22 @@ watch(
   { immediate: true }
 );
 
-function setInputEl(fieldId: string, el: unknown) {
-  if (el instanceof HTMLInputElement) {
-    inputElMap.set(fieldId, el);
+function setSlotEl(fieldId: string, el: unknown) {
+  if (el instanceof HTMLButtonElement) {
+    slotElMap.set(fieldId, el);
   } else {
-    inputElMap.delete(fieldId);
+    slotElMap.delete(fieldId);
   }
 }
 
 function focusField(fieldId: string, moveDomFocus = false) {
   activeFieldId.value = fieldId;
   if (moveDomFocus && !solved.value) {
-    inputElMap.get(fieldId)?.focus({ preventScroll: true });
+    const slotEl = slotElMap.get(fieldId);
+    slotEl?.focus({ preventScroll: true });
+    if (slotEl && typeof slotEl.scrollIntoView === 'function') {
+      slotEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
   }
 }
 
@@ -202,6 +206,11 @@ function handleFieldKeydown(event: KeyboardEvent, fieldId: string) {
     return;
   }
 
+  if (event.key === ' ') {
+    event.preventDefault();
+    return;
+  }
+
   if (event.key === 'Enter') {
     event.preventDefault();
     const fields = inputFields.value;
@@ -234,6 +243,65 @@ function handleFieldPaste(event: ClipboardEvent, fieldId: string) {
     lastEval.value = null;
   }
 }
+
+function isOutsideBlockingContext(target: EventTarget | null): boolean {
+  if (
+    typeof document !== 'undefined' &&
+    document.querySelector('dialog[open], [aria-modal="true"], .star-eye-break-backdrop, .star-focus-popover')
+  ) {
+    return true;
+  }
+  if (target instanceof HTMLElement) {
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function handleWindowKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented || solved.value || !hasNumericInputs.value) return;
+  if (isOutsideBlockingContext(event.target)) return;
+  if (event.target instanceof HTMLElement && event.target.classList.contains('cur-number-slot')) {
+    return;
+  }
+  if (
+    event.target instanceof HTMLElement &&
+    (event.target.tagName === 'BUTTON' || event.target.tagName === 'A') &&
+    (event.key === 'Enter' || event.key === ' ')
+  ) {
+    return;
+  }
+  const targetId = activeFieldId.value || inputFields.value[0]?.id;
+  if (!targetId) return;
+  handleFieldKeydown(event, targetId);
+}
+
+function handleWindowPaste(event: ClipboardEvent) {
+  if (event.defaultPrevented || solved.value || !hasNumericInputs.value) return;
+  if (isOutsideBlockingContext(event.target)) return;
+  if (event.target instanceof HTMLElement && event.target.classList.contains('cur-number-slot')) {
+    return;
+  }
+  const targetId = activeFieldId.value || inputFields.value[0]?.id;
+  if (!targetId) return;
+  handleFieldPaste(event, targetId);
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleWindowKeydown);
+    window.addEventListener('paste', handleWindowPaste);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleWindowKeydown);
+    window.removeEventListener('paste', handleWindowPaste);
+  }
+});
 
 function appendKeypadChar(ch: string) {
   if (solved.value || !hasNumericInputs.value) return;
@@ -546,7 +614,7 @@ function getSlotLabel(slotId: string): string {
           }"
           @click="focusField(field.id, true)"
         >
-          <label :for="`cur-input-${field.id}`" class="cur-field-label">
+          <span :id="`cur-label-${field.id}`" class="cur-field-label">
             <span v-if="inputFields.length > 1" class="cur-step-num">{{ idx + 1 }}</span>
             <span>{{ field.prompt }}</span>
             <span
@@ -555,27 +623,39 @@ function getSlotLabel(slotId: string): string {
             >
               输入中
             </span>
-          </label>
+          </span>
           <div class="cur-input-wrap">
-            <input
+            <button
               :id="`cur-input-${field.id}`"
-              :ref="(el) => setInputEl(field.id, el)"
-              :value="inputs[field.id] ?? ''"
-              type="text"
-              inputmode="none"
-              readonly
-              autocomplete="off"
-              autocorrect="off"
-              autocapitalize="none"
-              spellcheck="false"
-              class="cur-number-input"
-              :placeholder="field.placeholder ?? '点击下方数字输入'"
-              :disabled="solved"
+              :ref="(el) => setSlotEl(field.id, el)"
+              type="button"
+              class="cur-number-slot"
+              role="textbox"
+              aria-readonly="true"
+              :aria-labelledby="`cur-label-${field.id}`"
               :aria-invalid="isFieldWrong(field.id) ? 'true' : undefined"
+              :disabled="solved"
+              :class="{
+                'is-active': activeFieldId === field.id && !solved,
+                'is-empty': !(inputs[field.id] ?? ''),
+                'is-wrong': isFieldWrong(field.id),
+                'is-solved': solved
+              }"
               @focus="focusField(field.id)"
+              @click.stop="focusField(field.id, true)"
               @keydown="handleFieldKeydown($event, field.id)"
               @paste="handleFieldPaste($event, field.id)"
-            />
+            >
+              <span v-if="inputs[field.id]" class="cur-slot-value">{{ inputs[field.id] }}</span>
+              <span v-else class="cur-slot-placeholder">
+                {{ field.placeholder ?? '点击下方数字输入' }}
+              </span>
+              <span
+                v-if="activeFieldId === field.id && !solved"
+                class="cur-slot-caret"
+                aria-hidden="true"
+              ></span>
+            </button>
             <span v-if="field.unit" class="cur-field-unit">{{ field.unit }}</span>
           </div>
         </div>

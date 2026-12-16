@@ -227,6 +227,12 @@ function createSwHarness(
     await Promise.all(tasks);
   }
 
+  function dispatchMessage(data: unknown) {
+    const handler = listeners.get('message');
+    if (!handler) throw new Error('Missing message listener');
+    handler({ data });
+  }
+
   async function dispatchFetch(
     request: SwRequest,
   ): Promise<SwResponse | undefined> {
@@ -256,6 +262,7 @@ function createSwHarness(
       fetchImpl = fn;
     },
     dispatchLifecycle,
+    dispatchMessage,
     dispatchFetch,
     get skipWaitingCalled() {
       return skipWaitingCalled;
@@ -387,22 +394,32 @@ describe('Portal Service Worker routing rules', () => {
     );
   });
 
-  it('soft-prewarms root shell on install without failing on network errors and cleans v3 caches on activate', async () => {
+  it('soft-prewarms root shell on install without forcing skipWaiting, cleans old caches on activate, and handles SKIP_WAITING message', async () => {
     const harnessOk = createSwHarness(origin, {
-      'star-island-shell-v3': { '/': 'old-shell' },
+      'star-island-pages-v4': { '/': 'old-shell' },
+      'star-island-assets-v4': { '/assets/old.js': 'old-js' },
       'other-stale-cache': { '/a.js': 'old-js' },
     });
     harnessOk.setFetch(async () => createResponse('<html>portal-shell</html>'));
     await harnessOk.dispatchLifecycle('install');
-    expect(harnessOk.skipWaitingCalled).toBe(true);
-    const pageBucket = harnessOk.buckets.get('star-island-pages-v4');
+    expect(harnessOk.skipWaitingCalled).toBe(false);
+    const pageBucket = harnessOk.buckets.get('star-island-pages-v9');
     expect(await pageBucket?.keys()).toEqual(['/']);
+
+    // 非 SKIP_WAITING 消息不会触发 skipWaiting
+    harnessOk.dispatchMessage({ type: 'PING' });
+    expect(harnessOk.skipWaitingCalled).toBe(false);
+
+    // 收到 SKIP_WAITING 指令后主动调用 self.skipWaiting()
+    harnessOk.dispatchMessage({ type: 'SKIP_WAITING' });
+    expect(harnessOk.skipWaitingCalled).toBe(true);
 
     await harnessOk.dispatchLifecycle('activate');
     expect(harnessOk.claimCalled).toBe(true);
-    expect(harnessOk.buckets.has('star-island-shell-v3')).toBe(false);
+    expect(harnessOk.buckets.has('star-island-pages-v4')).toBe(false);
+    expect(harnessOk.buckets.has('star-island-assets-v4')).toBe(false);
     expect(harnessOk.buckets.has('other-stale-cache')).toBe(false);
-    expect(harnessOk.buckets.has('star-island-pages-v4')).toBe(true);
+    expect(harnessOk.buckets.has('star-island-pages-v9')).toBe(true);
 
     // 预热失败时也不阻塞 SW 安装
     const harnessFail = createSwHarness(origin);
@@ -410,13 +427,13 @@ describe('Portal Service Worker routing rules', () => {
       throw new Error('offline during install');
     });
     await harnessFail.dispatchLifecycle('install');
-    expect(harnessFail.skipWaitingCalled).toBe(true);
+    expect(harnessFail.skipWaitingCalled).toBe(false);
   });
 
   it('keeps HTML shell bucket isolated and never evicted when static assets exceed 160 entries', async () => {
     const harness = createSwHarness(origin);
-    expect(harness.exported.SHELL_HTML_CACHE).toBe('star-island-pages-v4');
-    expect(harness.exported.STATIC_ASSET_CACHE).toBe('star-island-assets-v4');
+    expect(harness.exported.SHELL_HTML_CACHE).toBe('star-island-pages-v9');
+    expect(harness.exported.STATIC_ASSET_CACHE).toBe('star-island-assets-v9');
     expect(harness.exported.MAX_STATIC_ENTRIES).toBe(160);
 
     harness.setFetch(async (input) => {
@@ -448,8 +465,8 @@ describe('Portal Service Worker routing rules', () => {
       });
     }
 
-    const shellBucket = harness.buckets.get('star-island-pages-v4');
-    const assetBucket = harness.buckets.get('star-island-assets-v4');
+    const shellBucket = harness.buckets.get('star-island-pages-v9');
+    const assetBucket = harness.buckets.get('star-island-assets-v9');
     expect(await shellBucket?.keys()).toEqual([
       '/',
       '/english/',
@@ -524,21 +541,21 @@ describe('Portal Service Worker routing rules', () => {
 
     // 验证全部通过 SHELL_HTML_CACHE 匹配且显式传递 { ignoreSearch: true }
     const shellMatches = harness.matchCalls.filter(
-      (call) => call.cacheName === 'star-island-pages-v4',
+      (call) => call.cacheName === 'star-island-pages-v9',
     );
     expect(shellMatches).toEqual([
       {
-        cacheName: 'star-island-pages-v4',
+        cacheName: 'star-island-pages-v9',
         key: '/english/',
         options: { ignoreSearch: true },
       },
       {
-        cacheName: 'star-island-pages-v4',
+        cacheName: 'star-island-pages-v9',
         key: '/math-paper/',
         options: { ignoreSearch: true },
       },
       {
-        cacheName: 'star-island-pages-v4',
+        cacheName: 'star-island-pages-v9',
         key: '/',
         options: { ignoreSearch: true },
       },
@@ -546,7 +563,7 @@ describe('Portal Service Worker routing rules', () => {
 
     // 若英语壳尚未缓存，离线访问 /english/reader/1 时不得错误回退主门户 '/'
     const partialHarness = createSwHarness(origin, {
-      'star-island-pages-v4': { '/': '<html>portal-shell</html>' },
+      'star-island-pages-v9': { '/': '<html>portal-shell</html>' },
     });
     partialHarness.setFetch(async () => {
       throw new Error('Network offline');

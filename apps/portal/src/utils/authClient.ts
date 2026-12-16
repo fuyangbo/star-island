@@ -86,6 +86,40 @@ export interface PortalCloudCurriculumMistakeEntry {
   mastered?: boolean;
 }
 
+export interface PortalCloudCustomDictationList {
+  id: string;
+  title: string;
+  words: string[];
+  createdAt: string;
+}
+
+export interface PortalCloudMentalMathDayStat {
+  rounds: number;
+  bestAccuracy: number;
+  bestStreak: number;
+  totalCorrect: number;
+  totalQuestions: number;
+}
+
+export interface PortalCloudMentalMathStats {
+  totalRounds: number;
+  bestAccuracy: number;
+  bestStreak: number;
+  bestSeconds?: number;
+  daily: Record<string, PortalCloudMentalMathDayStat>;
+}
+
+export interface PortalCloudFocusDayStat {
+  sessions: number;
+  minutes: number;
+}
+
+export interface PortalCloudFocusStats {
+  totalSessions: number;
+  totalMinutes: number;
+  daily: Record<string, PortalCloudFocusDayStat>;
+}
+
 export interface PortalCloudChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -94,6 +128,8 @@ export interface PortalCloudChineseState {
   sentenceImitations?: Record<string, string>;
   reciteProgress?: Record<string, PortalCloudReciteProgress>;
   dictationWrongWords?: Record<string, string[]>;
+  customDictationLists?: PortalCloudCustomDictationList[];
+  poetryMasteredIds?: string[];
 }
 
 export interface PortalCloudState {
@@ -102,6 +138,8 @@ export interface PortalCloudState {
   teacherRoundsCompleted: number;
   completedLevels: Record<string, PortalCloudLevelCompletion>;
   curriculumMistakes?: Record<string, PortalCloudCurriculumMistakeEntry>;
+  mentalMath?: PortalCloudMentalMathStats;
+  focusStats?: PortalCloudFocusStats;
   chinese: PortalCloudChineseState;
   dailyPlayDates: string[];
   preferences: {
@@ -312,7 +350,9 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
       if (
         key.startsWith('star-os:english-vocab:') ||
         key.startsWith('star-os:english-vocab-dirty:') ||
-        key.startsWith('star-os:mental-math:')
+        key.startsWith('star-os:mental-math:') ||
+        key === 'star-os:focus-timer' ||
+        key.startsWith('star-os:focus-timer:')
       ) {
         store.removeItem(key);
       }

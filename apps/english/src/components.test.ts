@@ -4,6 +4,7 @@ import { renderToString } from 'vue/server-renderer';
 import { books } from './domain';
 import BookFeature from './components/BookFeature.vue';
 import CurriculumPage from './components/CurriculumPage.vue';
+import LearningOverview from './components/LearningOverview.vue';
 import LearningPage from './components/LearningPage.vue';
 import VocabFlashcards from './components/VocabFlashcards.vue';
 import FocusTimerWidget from './components/FocusTimerWidget.vue';
@@ -249,9 +250,12 @@ describe('BookFeature and LearningPage reader UI', () => {
     });
     expect(populatedHtml).toMatch(/<span aria-hidden="true"[^>]*>🎧<\/span><span[^>]*>听音猜义<\/span>/);
     expect(populatedHtml).toMatch(/<span aria-hidden="true"[^>]*>👀<\/span><span[^>]*>看中想英<\/span>/);
+    expect(populatedHtml).toContain('🔥 今日待巩固（1）');
     expect(populatedHtml).toContain('全部（2）');
     expect(populatedHtml).toContain('待巩固（1）');
     expect(populatedHtml).toContain('已掌握（1）');
+    expect(populatedHtml).toContain('🖨️ 打印 A4 词单');
+    expect(populatedHtml).toContain('今日待巩固');
     expect(populatedHtml).toContain('播放发音，猜猜意思');
     expect(populatedHtml).toContain('原声词句音频');
     expect(populatedHtml).toContain('标记已掌握');
@@ -452,5 +456,41 @@ describe('BookFeature and LearningPage reader UI', () => {
     expect(html).toContain('star-focus-pill');
     expect(html).toContain('专注');
     expect(html).toContain('20:00');
+  });
+
+  it('renders Ebbinghaus stage badge in VocabFlashcards and due-vocab shortcut strip in LearningOverview', async () => {
+    const vocabHtml = await renderComponent(VocabFlashcards, {
+      todayDate: '2026-12-15',
+      initialFilter: 'all',
+      items: [
+        {
+          id: 'vb-stage',
+          en: 'journey',
+          zh: '旅程',
+          mastered: false,
+          reviewStage: 2,
+          nextReviewDate: '2026-12-19',
+          lastReviewedAt: '2026-12-15',
+          addedAt: '2026-12-10'
+        }
+      ]
+    });
+    expect(vocabHtml).toContain('第 2 轮 · 2026-12-19 复测');
+    expect(vocabHtml).toContain('🔥 今日待巩固（0）');
+    expect(vocabHtml).toContain('🖨️ 打印 A4 词单');
+
+    const overviewWithDue = await renderComponent(LearningOverview, {
+      mode: 'report',
+      vocabDueCount: 3
+    });
+    expect(overviewWithDue).toContain('🔥 今日待巩固');
+    expect(overviewWithDue).toContain('3');
+    expect(overviewWithDue).toContain('去生词宝盒复习 →');
+
+    const overviewNoDue = await renderComponent(LearningOverview, {
+      mode: 'report',
+      vocabDueCount: 0
+    });
+    expect(overviewNoDue).not.toContain('vocab-due-strip');
   });
 });

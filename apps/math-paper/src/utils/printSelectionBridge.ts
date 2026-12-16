@@ -1,5 +1,7 @@
 export const PENDING_PRINT_SELECTION_KEY = 'star-os:mp-pending-print';
 export const MAX_PENDING_PRINT_IDS = 50;
+export const MAX_PRESET_TITLE_LENGTH = 40;
+export const MAX_REASON_LABEL_LENGTH = 20;
 
 export interface MinimalSessionStorage {
   getItem(key: string): string | null;
@@ -11,11 +13,15 @@ export interface PendingPrintSelection {
   childId?: string;
   mistakeIds: string[];
   savedAt: number;
+  presetTitle?: string;
+  reasonLabel?: string;
 }
 
 export interface SavePendingPrintSelectionInput {
   childId?: string | null;
   mistakeIds: readonly string[];
+  presetTitle?: string | null;
+  reasonLabel?: string | null;
 }
 
 function resolveSessionStorage(
@@ -48,6 +54,14 @@ function sanitizeMistakeIds(ids: unknown): string[] {
   return result;
 }
 
+function sanitizeText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const clipped = Array.from(trimmed).slice(0, maxLength).join('').trim();
+  return clipped || undefined;
+}
+
 /**
  * 将错题库中勾选的错题临时写入 sessionStorage，供跳转到 A4 打印页后自动预选。
  * 限制最多 50 题且自动去重；无 sessionStorage 时安全降级返回 false。
@@ -71,10 +85,14 @@ export function savePendingPrintSelection(
 
   const rawChildId =
     typeof input?.childId === 'string' ? input.childId.trim() : '';
+  const presetTitle = sanitizeText(input?.presetTitle, MAX_PRESET_TITLE_LENGTH);
+  const reasonLabel = sanitizeText(input?.reasonLabel, MAX_REASON_LABEL_LENGTH);
   const payload: PendingPrintSelection = {
     ...(rawChildId ? { childId: rawChildId } : {}),
     mistakeIds,
     savedAt: Date.now(),
+    ...(presetTitle ? { presetTitle } : {}),
+    ...(reasonLabel ? { reasonLabel } : {}),
   };
 
   try {
@@ -122,14 +140,25 @@ export function consumePendingPrintSelection(
       typeof parsed.childId === 'string' && parsed.childId.trim()
         ? parsed.childId.trim()
         : undefined;
+    const rawTime = parsed.savedAt ?? parsed.createdAt;
     const savedAt =
-      typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt)
-        ? parsed.savedAt
+      typeof rawTime === 'number' && Number.isFinite(rawTime)
+        ? rawTime
         : Date.now();
+    const presetTitle = sanitizeText(
+      parsed.presetTitle,
+      MAX_PRESET_TITLE_LENGTH,
+    );
+    const reasonLabel = sanitizeText(
+      parsed.reasonLabel,
+      MAX_REASON_LABEL_LENGTH,
+    );
     return {
       ...(childId ? { childId } : {}),
       mistakeIds,
       savedAt,
+      ...(presetTitle ? { presetTitle } : {}),
+      ...(reasonLabel ? { reasonLabel } : {}),
     };
   } catch {
     return null;

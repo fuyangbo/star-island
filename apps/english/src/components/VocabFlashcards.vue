@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   ArrowRight,
   BookmarkCheck,
@@ -9,6 +9,7 @@ import {
   Delete,
   Lightbulb,
   Plus,
+  Printer,
   RotateCcw,
   RotateCw,
   Sparkles,
@@ -19,6 +20,10 @@ import { triggerStarMoment } from '../../../../packages/shared/src/starMoment.ts
 import { assetUrl } from '../paths';
 import {
   filterVocabItems,
+  getBeijingDateString,
+  getVocabStageLabel,
+  isVocabDueToday,
+  recordVocabReviewResult,
   summarizeVocabBox,
   type EnglishVocabItem,
   type FlashcardMode,
@@ -35,10 +40,20 @@ import {
 } from '../vocabSpelling';
 
 export type VocabStudyView = 'flashcard' | 'spelling';
+export type VocabPrintMode = 'bilingual' | 'dictation';
+export type VocabPrintScope = 'due' | 'pending' | 'all';
 
 interface SpellingEntry {
   char: string;
   tileId?: string;
+}
+
+interface ActivePrintJob {
+  mode: VocabPrintMode;
+  scope: VocabPrintScope;
+  scopeLabel: string;
+  items: EnglishVocabItem[];
+  date: string;
 }
 
 const props = defineProps<{
@@ -46,18 +61,33 @@ const props = defineProps<{
   saving?: boolean;
   syncHint?: string;
   initialStudyView?: VocabStudyView;
+  initialFilter?: VocabFilter;
+  todayDate?: string;
+  childName?: string;
 }>();
 
 const emit = defineEmits<{
   add: [payload: { en: string; zh: string; source?: string }];
   'toggle-mastered': [id: string];
+  'review-result': [payload: { id: string; remembered: boolean }];
   remove: [id: string];
   'go-reading': [];
   back: [];
 }>();
 
+const effectiveToday = computed(() =>
+  props.todayDate && /^\d{4}-\d{2}-\d{2}$/.test(props.todayDate)
+    ? props.todayDate
+    : getBeijingDateString()
+);
+
+const summary = computed(() => summarizeVocabBox(props.items, effectiveToday.value));
+
 const studyView = ref<VocabStudyView>(props.initialStudyView ?? 'flashcard');
-const filter = ref<VocabFilter>('all');
+const userChangedFilter = ref(Boolean(props.initialFilter));
+const filter = ref<VocabFilter>(
+  props.initialFilter ?? (summary.value.dueToday > 0 ? 'due' : 'all')
+);
 const mode = ref<FlashcardMode>('listen-guess');
 const cardIndex = ref(0);
 const flipped = ref(false);
@@ -68,6 +98,15 @@ const draftSource = ref('');
 const formError = ref('');
 const isSpeaking = ref(false);
 const audioNotice = ref('');
+const reviewFeedback = ref('');
+
+// A4 词单打印面板与打印任务状态
+const showPrintPanel = ref(false);
+const printMode = ref<VocabPrintMode>('dictation');
+const printScope = ref<VocabPrintScope>(summary.value.dueToday > 0 ? 'due' : 'pending');
+const printNotice = ref('');
+const activePrintJob = ref<ActivePrintJob | null>(null);
+let afterPrintCleanup: (() => void) | null = null;
 
 // 听音拼词状态
 const spellingEntries = ref<SpellingEntry[]>([]);
@@ -80,8 +119,17 @@ const spellingSeedCounter = ref(0);
 let activeAudio: HTMLAudioElement | undefined;
 let playbackSeq = 0;
 
-const summary = computed(() => summarizeVocabBox(props.items));
-const filteredCards = computed(() => filterVocabItems(props.items, filter.value));
+const filteredCards = computed(() =>
+  filterVocabItems(props.items, filter.value, effectiveToday.value)
+);
+const printItems = computed(() =>
+  filterVocabItems(props.items, printScope.value, effectiveToday.value)
+);
+const printScopeLabel = computed(() => {
+  if (printScope.value === 'due') return '今日待巩固';
+  if (printScope.value === 'pending') return '全部未掌握';
+  return '全部收藏词';
+});
 const currentCard = computed<EnglishVocabItem | undefined>(() => {
   const list = filteredCards.value;
   if (!list.length) return undefined;
@@ -378,6 +426,141 @@ function hintNextLetter() {
   spellingFeedback.value = `已提示第 ${nextIdx + 1} 个字母：${expectedChar.toUpperCase()}`;
 }
 
+function stageLabel(item: EnglishVocabItem): string {
+  return getVocabStageLabel(item, effectiveToday.value);
+}
+
+function stageBadgeClass(item: EnglishVocabItem): string {
+  if (item.mastered) return 'completed';
+  if (isVocabDueToday(item, effectiveToday.value)) return 'due';
+  return 'started';
+}
+
+function setFilter(next: VocabFilter) {
+  userChangedFilter.value = true;
+  reviewFeedback.value = '';
+  filter.value = next;
+}
+
+function submitFlashcardReview(card: EnglishVocabItem, remembered: boolean) {
+  const preview =
+    recordVocabReviewResult([card], card.id, remembered, effectiveToday.value)[0] ?? card;
+  stopPlayback();
+  flipped.value = false;
+  audioNotice.value = '';
+
+  if (remembered) {
+    if (preview.mastered) {
+      reviewFeedback.value = `太棒了！「${card.en}」已完成 5 轮巩固并稳固掌握 ✨`;
+      triggerStarMoment({ tier: 'tap', message: `稳固掌握了 ${card.en}` });
+    } else {
+      reviewFeedback.value = `记住了！「${card.en}」进入第 ${preview.reviewStage} 轮，下次复测：${preview.nextReviewDate}`;
+      triggerStarMoment({ tier: 'tap', message: `巩固了 ${card.en}` });
+    }
+  } else {
+    reviewFeedback.value = `没关系，「${card.en}」已安排明天（${preview.nextReviewDate}）再来巩固一次`;
+  }
+
+  emit('review-result', { id: card.id, remembered });
+
+  if (filter.value !== 'due' && filteredCards.value.length > 1) {
+    cardIndex.value = (cardIndex.value + 1) % filteredCards.value.length;
+  }
+}
+
+function togglePrintPanel() {
+  printNotice.value = '';
+  if (!showPrintPanel.value) {
+    if (filterVocabItems(props.items, printScope.value, effectiveToday.value).length === 0) {
+      if (summary.value.dueToday > 0) printScope.value = 'due';
+      else if (summary.value.pending > 0) printScope.value = 'pending';
+      else printScope.value = 'all';
+    }
+  }
+  showPrintPanel.value = !showPrintPanel.value;
+}
+
+function dictationLetterHint(en: string): string {
+  const target = extractSpellingTarget(en);
+  if (!target.letters.length) return '';
+  const wordCount = en.trim().split(/\s+/).filter(Boolean).length;
+  if (wordCount > 1) {
+    return `${wordCount} 词 · 共 ${target.letters.length} 字母`;
+  }
+  return `共 ${target.letters.length} 字母`;
+}
+
+function cleanupPrintMode() {
+  if (afterPrintCleanup) {
+    afterPrintCleanup();
+    afterPrintCleanup = null;
+  }
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('is-en-vocab-printing');
+  }
+  activePrintJob.value = null;
+}
+
+async function triggerVocabPrint() {
+  printNotice.value = '';
+  const list = printItems.value;
+  if (!list.length) {
+    printNotice.value = '当前所选范围暂无词卡，请切换其他范围后再打印。';
+    return;
+  }
+  if (typeof window === 'undefined' || typeof window.print !== 'function') {
+    printNotice.value = '当前环境暂不支持调用系统打印。';
+    return;
+  }
+
+  stopPlayback();
+  cleanupPrintMode();
+  activePrintJob.value = {
+    mode: printMode.value,
+    scope: printScope.value,
+    scopeLabel: printScopeLabel.value,
+    items: list.map((item) => ({ ...item })),
+    date: effectiveToday.value
+  };
+  await nextTick();
+  if (typeof document !== 'undefined') {
+    document.body.classList.add('is-en-vocab-printing');
+  }
+
+  const onAfterPrint = () => {
+    cleanupPrintMode();
+  };
+  const onFocusFallback = () => {
+    cleanupPrintMode();
+  };
+  const printMql =
+    typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
+  const onMediaChange = (event: MediaQueryListEvent) => {
+    if (!event.matches) cleanupPrintMode();
+  };
+
+  window.addEventListener('afterprint', onAfterPrint, { once: true });
+  window.addEventListener('focus', onFocusFallback, { once: true });
+  printMql?.addEventListener?.('change', onMediaChange);
+  const fallbackTimer = window.setTimeout(() => {
+    cleanupPrintMode();
+  }, 60_000);
+
+  afterPrintCleanup = () => {
+    window.clearTimeout(fallbackTimer);
+    window.removeEventListener('afterprint', onAfterPrint);
+    window.removeEventListener('focus', onFocusFallback);
+    printMql?.removeEventListener?.('change', onMediaChange);
+  };
+
+  try {
+    window.print();
+  } catch {
+    cleanupPrintMode();
+    printNotice.value = '打印对话框未能打开，请稍后重试。';
+  }
+}
+
 function submitSpelling() {
   const card = activeSpellingCard.value;
   const target = spellingTarget.value;
@@ -388,16 +571,20 @@ function submitSpelling() {
   spellingResult.value = evaluation;
 
   if (evaluation.isCorrect) {
-    spellingPassedCard.value = { ...card };
-    const shouldAutoMaster = !card.mastered;
-    spellingAutoMastered.value = shouldAutoMaster;
-    spellingFeedback.value = shouldAutoMaster
-      ? '太棒了！拼写完全正确，已自动标为「已掌握」✨'
-      : '太棒了！拼写依然稳稳拿捏 ✨';
-    triggerStarMoment({ tier: 'tap', message: `拼对了 ${card.en}` });
-    if (shouldAutoMaster) {
-      emit('toggle-mastered', card.id);
+    const preview =
+      recordVocabReviewResult([card], card.id, true, effectiveToday.value)[0] ?? card;
+    spellingPassedCard.value = { ...preview };
+    const newlyMastered = !card.mastered && Boolean(preview.mastered);
+    spellingAutoMastered.value = newlyMastered;
+    if (card.mastered) {
+      spellingFeedback.value = '太棒了！拼写依然稳稳拿捏，已稳固掌握 ✨';
+    } else if (preview.mastered) {
+      spellingFeedback.value = '太棒了！拼写完全正确，已完成 5 轮巩固并稳固掌握 ✨';
+    } else {
+      spellingFeedback.value = `太棒了！拼写完全正确，已推进到第 ${preview.reviewStage} 轮，下次复测：${preview.nextReviewDate} ✨`;
     }
+    triggerStarMoment({ tier: 'tap', message: `拼对了 ${card.en}` });
+    emit('review-result', { id: card.id, remembered: true });
     return;
   }
 
@@ -519,6 +706,16 @@ function handleFlashcardKeydown(event: KeyboardEvent) {
   }
 }
 
+watch(
+  () => props.initialFilter,
+  (next) => {
+    if (next) {
+      userChangedFilter.value = true;
+      filter.value = next;
+    }
+  }
+);
+
 watch([filter, mode], () => {
   stopPlayback();
   cardIndex.value = 0;
@@ -529,7 +726,15 @@ watch([filter, mode], () => {
 
 watch(
   () => props.items,
-  (nextItems) => {
+  (nextItems, prevItems) => {
+    if (
+      !userChangedFilter.value &&
+      (!prevItems || prevItems.length === 0) &&
+      nextItems.length > 0 &&
+      summarizeVocabBox(nextItems, effectiveToday.value).dueToday > 0
+    ) {
+      filter.value = 'due';
+    }
     if (
       spellingPassedCard.value &&
       !nextItems.some((item) => item.id === spellingPassedCard.value?.id)
@@ -588,6 +793,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopPlayback();
+  cleanupPrintMode();
   if (typeof window !== 'undefined') {
     window.removeEventListener('pagehide', stopPlayback);
     window.removeEventListener('keydown', handleFlashcardKeydown);
@@ -605,22 +811,35 @@ onBeforeUnmount(() => {
         <span aria-hidden="true">‹</span>
         <span>返回首页</span>
       </button>
-      <button
-        type="button"
-        class="button secondary vocab-add-toggle"
-        :aria-expanded="showAddForm"
-        @click="showAddForm = !showAddForm"
-      >
-        <Plus :size="17" aria-hidden="true" />
-        <span>{{ showAddForm ? '收起录入' : '新增自定义好词好句' }}</span>
-      </button>
+      <div class="vocab-top-actions">
+        <button
+          v-if="items.length > 0"
+          type="button"
+          class="button secondary vocab-print-toggle"
+          :aria-expanded="showPrintPanel"
+          @click="togglePrintPanel"
+        >
+          <Printer :size="17" aria-hidden="true" />
+          <span>{{ showPrintPanel ? '收起打印' : '🖨️ 打印 A4 词单' }}</span>
+        </button>
+        <button
+          type="button"
+          class="button secondary vocab-add-toggle"
+          :aria-expanded="showAddForm"
+          @click="showAddForm = !showAddForm"
+        >
+          <Plus :size="17" aria-hidden="true" />
+          <span>{{ showAddForm ? '收起录入' : '新增自定义好词好句' }}</span>
+        </button>
+      </div>
     </div>
 
     <div class="page-heading vocab-heading">
-      <span class="game-eyebrow">PERSONAL FLASHCARD BOX · 随身闪卡</span>
+      <span class="game-eyebrow">PERSONAL FLASHCARD BOX · 艾宾浩斯间隔复习</span>
       <h1 id="vocab-box-title">个人生词好句闪卡宝盒</h1>
-      <p>随时收藏课本和绘本里的好词好句，用翻卡记忆和听音拼词两种方式反复巩固。</p>
+      <p>按 1 / 2 / 4 / 7 / 15 天艾宾浩斯节奏巩固好词好句，支持翻卡记忆、听音拼词与 A4 默写词单打印。</p>
       <div class="vocab-stats-strip" role="status" aria-live="polite">
+        <span class="vocab-stat-pill is-due">🔥 今日待巩固 <strong>{{ summary.dueToday }}</strong></span>
         <span class="vocab-stat-pill">全部 <strong>{{ summary.total }}</strong></span>
         <span class="vocab-stat-pill is-pending">待巩固 <strong>{{ summary.pending }}</strong></span>
         <span class="vocab-stat-pill is-mastered">已掌握 <strong>{{ summary.mastered }}</strong></span>
@@ -629,6 +848,95 @@ onBeforeUnmount(() => {
     </div>
 
     <p v-if="syncHint" class="account-notice vocab-sync-hint" role="status">{{ syncHint }}</p>
+
+    <section
+      v-if="showPrintPanel && items.length > 0"
+      class="panel vocab-print-panel"
+      aria-label="打印 A4 词单设置"
+    >
+      <div class="vocab-print-panel-head">
+        <div>
+          <h2>🖨️ 打印 A4 词单</h2>
+          <p class="muted">自动切换纯净 A4 竖版黑白排版，不打印页面导航与按钮。</p>
+        </div>
+      </div>
+
+      <div class="vocab-print-options">
+        <div class="vocab-print-group">
+          <span class="vocab-print-group-label">词单样式</span>
+          <div class="vocab-chip-group" role="group" aria-label="选择 A4 词单样式">
+            <button
+              type="button"
+              class="shelf-filter-btn"
+              :class="{ active: printMode === 'dictation' }"
+              :aria-pressed="printMode === 'dictation'"
+              @click="printMode = 'dictation'"
+            >
+              ✍️ 看中文默写英文纸
+            </button>
+            <button
+              type="button"
+              class="shelf-filter-btn"
+              :class="{ active: printMode === 'bilingual' }"
+              :aria-pressed="printMode === 'bilingual'"
+              @click="printMode = 'bilingual'"
+            >
+              📖 中英对照词卡
+            </button>
+          </div>
+        </div>
+
+        <div class="vocab-print-group">
+          <span class="vocab-print-group-label">词单范围</span>
+          <div class="vocab-chip-group" role="group" aria-label="选择打印范围">
+            <button
+              type="button"
+              class="shelf-filter-btn"
+              :class="{ active: printScope === 'due' }"
+              :aria-pressed="printScope === 'due'"
+              @click="printScope = 'due'"
+            >
+              🔥 今日待巩固（{{ summary.dueToday }}）
+            </button>
+            <button
+              type="button"
+              class="shelf-filter-btn"
+              :class="{ active: printScope === 'pending' }"
+              :aria-pressed="printScope === 'pending'"
+              @click="printScope = 'pending'"
+            >
+              全部未掌握（{{ summary.pending }}）
+            </button>
+            <button
+              type="button"
+              class="shelf-filter-btn"
+              :class="{ active: printScope === 'all' }"
+              :aria-pressed="printScope === 'all'"
+              @click="printScope = 'all'"
+            >
+              全部收藏词（{{ summary.total }}）
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <p class="vocab-print-summary" role="status">
+        已选「{{ printMode === 'dictation' ? '看中文默写英文纸' : '中英对照词卡' }} · {{ printScopeLabel }}」，共 <strong>{{ printItems.length }}</strong> 个词句。
+      </p>
+      <p v-if="printNotice" class="error-message" role="alert">{{ printNotice }}</p>
+      <div class="account-actions">
+        <button
+          type="button"
+          class="button"
+          :disabled="printItems.length === 0"
+          @click="triggerVocabPrint"
+        >
+          <Printer :size="17" aria-hidden="true" />
+          <span>立即打印 A4 词单</span>
+        </button>
+        <button type="button" class="button secondary" @click="showPrintPanel = false">收起</button>
+      </div>
+    </section>
 
     <form
       v-if="showAddForm"
@@ -702,10 +1010,19 @@ onBeforeUnmount(() => {
         <div class="vocab-chip-group" role="group" aria-label="按掌握状态筛选">
           <button
             type="button"
+            class="shelf-filter-btn vocab-due-chip"
+            :class="{ active: filter === 'due', 'has-due': summary.dueToday > 0 }"
+            :aria-pressed="filter === 'due'"
+            @click="setFilter('due')"
+          >
+            🔥 今日待巩固（{{ summary.dueToday }}）
+          </button>
+          <button
+            type="button"
             class="shelf-filter-btn"
             :class="{ active: filter === 'all' }"
             :aria-pressed="filter === 'all'"
-            @click="filter = 'all'"
+            @click="setFilter('all')"
           >
             全部（{{ summary.total }}）
           </button>
@@ -714,7 +1031,7 @@ onBeforeUnmount(() => {
             class="shelf-filter-btn"
             :class="{ active: filter === 'pending' }"
             :aria-pressed="filter === 'pending'"
-            @click="filter = 'pending'"
+            @click="setFilter('pending')"
           >
             待巩固（{{ summary.pending }}）
           </button>
@@ -723,7 +1040,7 @@ onBeforeUnmount(() => {
             class="shelf-filter-btn"
             :class="{ active: filter === 'mastered' }"
             :aria-pressed="filter === 'mastered'"
-            @click="filter = 'mastered'"
+            @click="setFilter('mastered')"
           >
             已掌握（{{ summary.mastered }}）
           </button>
@@ -758,6 +1075,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <p v-if="reviewFeedback" class="vocab-review-toast" role="status" aria-live="polite">
+        {{ reviewFeedback }}
+      </p>
+
       <div v-if="!filteredCards.length && !spellingPassedCard" class="star-empty-state vocab-empty">
         <BookmarkCheck :size="48" class="star-empty-icon" aria-hidden="true" />
         <template v-if="items.length === 0">
@@ -769,9 +1090,17 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template v-else>
-          <h3>当前筛选下暂时没有卡片</h3>
-          <p>{{ filter === 'pending' ? '太棒了，宝盒里的词句都已标为掌握！' : '还没有标记“已掌握”的卡片，先去练习几张吧。' }}</p>
-          <button type="button" class="button secondary" @click="filter = 'all'">查看全部词卡</button>
+          <h3>{{ filter === 'due' ? '今天的到期生词已巩固完成' : '当前筛选下暂时没有卡片' }}</h3>
+          <p>
+            {{
+              filter === 'due'
+                ? '太棒了，今天到期的词卡都复习完啦！可以查看全部词卡或去绘本收新词。'
+                : filter === 'pending'
+                  ? '太棒了，宝盒里的词句都已标为掌握！'
+                  : '还没有标记“已掌握”的卡片，先去练习几张吧。'
+            }}
+          </p>
+          <button type="button" class="button secondary" @click="setFilter('all')">查看全部词卡</button>
         </template>
       </div>
 
@@ -779,10 +1108,12 @@ onBeforeUnmount(() => {
       <div v-else-if="studyView === 'flashcard' && currentCard" class="vocab-stage-wrap">
         <div class="vocab-card-meta">
           <span class="vocab-progress-label">第 {{ Math.min(cardIndex + 1, filteredCards.length) }} / {{ filteredCards.length }} 张</span>
-          <span v-if="currentCard.source" class="vocab-source-tag">{{ currentCard.source }}</span>
-          <span class="book-status-badge" :class="currentCard.mastered ? 'completed' : 'started'">
-            <span v-if="currentCard.mastered" aria-hidden="true">✓ </span>{{ currentCard.mastered ? '已掌握' : '待巩固' }}
-          </span>
+          <div class="vocab-meta-badges">
+            <span v-if="currentCard.source" class="vocab-source-tag">{{ currentCard.source }}</span>
+            <span class="book-status-badge vocab-stage-badge" :class="stageBadgeClass(currentCard)">
+              <span v-if="currentCard.mastered" aria-hidden="true">✓ </span>{{ stageLabel(currentCard) }}
+            </span>
+          </div>
         </div>
 
         <div
@@ -835,6 +1166,24 @@ onBeforeUnmount(() => {
               <Volume2 :size="18" aria-hidden="true" />
               <span>{{ isSpeaking ? '正在朗读…' : '再听一遍发音' }}</span>
             </button>
+            <div class="vocab-ebbinghaus-actions" role="group" aria-label="记录本轮记忆结果" @click.stop>
+              <button
+                type="button"
+                class="button vocab-review-btn is-remembered"
+                :disabled="saving"
+                @click.stop="submitFlashcardReview(currentCard, true)"
+              >
+                <span>✅ 记住了（进入下一轮）</span>
+              </button>
+              <button
+                type="button"
+                class="button secondary vocab-review-btn is-forgot"
+                :disabled="saving"
+                @click.stop="submitFlashcardReview(currentCard, false)"
+              >
+                <span>🔄 还不熟（明天再练）</span>
+              </button>
+            </div>
           </template>
         </div>
 
@@ -903,14 +1252,16 @@ onBeforeUnmount(() => {
             </template>
             <template v-else>本轮拼写完成</template>
           </span>
-          <span v-if="activeSpellingCard.source" class="vocab-source-tag">{{ activeSpellingCard.source }}</span>
-          <span
-            class="book-status-badge"
-            :class="(spellingSolved || activeSpellingCard.mastered) ? 'completed' : 'started'"
-          >
-            <span v-if="spellingSolved || activeSpellingCard.mastered" aria-hidden="true">✓ </span>
-            {{ (spellingSolved || activeSpellingCard.mastered) ? '已掌握' : '待巩固' }}
-          </span>
+          <div class="vocab-meta-badges">
+            <span v-if="activeSpellingCard.source" class="vocab-source-tag">{{ activeSpellingCard.source }}</span>
+            <span
+              class="book-status-badge vocab-stage-badge"
+              :class="stageBadgeClass(activeSpellingCard)"
+            >
+              <span v-if="activeSpellingCard.mastered" aria-hidden="true">✓ </span>
+              {{ stageLabel(activeSpellingCard) }}
+            </span>
+          </div>
         </div>
 
         <div class="spelling-prompt-card">
@@ -1133,7 +1484,7 @@ onBeforeUnmount(() => {
     <section v-if="filteredCards.length" class="panel vocab-list-panel" aria-label="生词宝盒列表">
       <div class="section-heading">
         <h2>词卡清单（{{ filteredCards.length }}）</h2>
-        <span class="muted">待巩固卡片会优先排在前面</span>
+        <span class="muted">今日到期与低阶段词卡会优先排在前面</span>
       </div>
       <ul class="vocab-list">
         <li
@@ -1149,7 +1500,10 @@ onBeforeUnmount(() => {
           >
             <strong>{{ item.en }}</strong>
             <span>{{ item.zh }}</span>
-            <small v-if="item.source">{{ item.source }}</small>
+            <span class="vocab-row-meta">
+              <span class="vocab-row-stage" :class="stageBadgeClass(item)">{{ stageLabel(item) }}</span>
+              <small v-if="item.source">{{ item.source }}</small>
+            </span>
           </button>
           <div class="vocab-row-actions">
             <button
@@ -1183,6 +1537,81 @@ onBeforeUnmount(() => {
         </li>
       </ul>
     </section>
+
+    <Teleport to="body">
+      <section v-if="activePrintJob" class="en-vocab-print-sheet" aria-hidden="true">
+        <header class="en-print-head">
+          <div>
+            <p class="en-print-kicker">
+              羊驼英语 · 生词宝盒 A4 词单{{ childName ? ' · ' + childName : '' }}
+            </p>
+            <h1 class="en-print-title">
+              {{
+                activePrintJob.mode === 'dictation'
+                  ? '看中文默写英文练习纸'
+                  : '生词好句中英对照词卡'
+              }}
+            </h1>
+          </div>
+          <div class="en-print-meta">
+            <span>范围：{{ activePrintJob.scopeLabel }}（{{ activePrintJob.items.length }} 词）</span>
+            <span>日期：{{ activePrintJob.date }}</span>
+            <span v-if="activePrintJob.mode === 'dictation'">得分：____ / {{ activePrintJob.items.length }}</span>
+          </div>
+        </header>
+
+        <p class="en-print-instruction">
+          {{
+            activePrintJob.mode === 'dictation'
+              ? '请根据左侧中文释义，在右侧横线上工整默写出对应的英文单词或词组，完成后可对照宝盒核对并记录艾宾浩斯复习进度。'
+              : '先遮住中文读英文，再遮住英文说中文；建议按 1 / 2 / 4 / 7 / 15 天间隔复习巩固。'
+          }}
+        </p>
+
+        <ol
+          v-if="activePrintJob.mode === 'dictation'"
+          class="en-print-dictation-list"
+        >
+          <li
+            v-for="(item, idx) in activePrintJob.items"
+            :key="item.id"
+            class="en-print-dictation-row"
+          >
+            <div class="en-print-dictation-prompt">
+              <span class="en-print-num">{{ idx + 1 }}.</span>
+              <span class="en-print-zh">{{ item.zh }}</span>
+              <span v-if="dictationLetterHint(item.en)" class="en-print-hint">
+                （{{ dictationLetterHint(item.en) }}）
+              </span>
+              <span v-if="item.source" class="en-print-source">{{ item.source }}</span>
+            </div>
+            <div class="en-print-write-line" />
+          </li>
+        </ol>
+
+        <ol v-else class="en-print-bilingual-grid">
+          <li
+            v-for="(item, idx) in activePrintJob.items"
+            :key="item.id"
+            class="en-print-bilingual-card"
+          >
+            <div class="en-print-card-top">
+              <span class="en-print-num">{{ idx + 1 }}.</span>
+              <strong class="en-print-en">{{ item.en }}</strong>
+            </div>
+            <p class="en-print-card-zh">{{ item.zh }}</p>
+            <p class="en-print-card-meta">
+              <span>{{ getVocabStageLabel(item, activePrintJob.date) }}</span>
+              <span v-if="item.source"> · {{ item.source }}</span>
+            </p>
+          </li>
+        </ol>
+
+        <footer class="en-print-foot">
+          羊驼学习机 · 羊驼英语艾宾浩斯间隔复习（第 1 / 2 / 4 / 7 / 15 天科学巩固）
+        </footer>
+      </section>
+    </Teleport>
   </section>
 </template>
 
@@ -1744,6 +2173,167 @@ onBeforeUnmount(() => {
   color: var(--star-danger-ink, #b42318);
 }
 
+.vocab-top-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.vocab-top-actions .button {
+  min-height: 44px;
+}
+
+.vocab-stat-pill.is-due {
+  background: linear-gradient(135deg, #dff9ef 0%, #eafaf5 100%);
+  border-color: rgba(4, 120, 87, 0.28);
+  color: #065f46;
+}
+
+.vocab-due-chip.has-due:not(.active) {
+  background: linear-gradient(135deg, #e4fbf2 0%, #f1fdf8 100%);
+  border-color: rgba(4, 120, 87, 0.34);
+  color: #065f46;
+}
+
+.vocab-print-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: linear-gradient(135deg, #f1fbf7 0%, #f4faff 100%);
+  border-color: rgba(4, 120, 87, 0.22);
+}
+
+.vocab-print-panel h2 {
+  margin: 0 0 4px;
+}
+
+.vocab-print-panel-head p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.vocab-print-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vocab-print-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vocab-print-group-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.vocab-print-summary {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--star-ink, #1e2d48);
+}
+
+.vocab-print-panel .account-actions .button {
+  min-height: 44px;
+}
+
+.vocab-review-toast {
+  margin: 0 0 14px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #e4fbf2 0%, #f4fdf9 100%);
+  border: 1.5px solid rgba(4, 120, 87, 0.26);
+  color: #065f46;
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.vocab-meta-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vocab-stage-badge.due {
+  background: #ffefdc;
+  color: #92400e;
+  border: 1px solid rgba(180, 83, 9, 0.26);
+}
+
+.vocab-ebbinghaus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(4, 120, 87, 0.24);
+}
+
+.vocab-review-btn {
+  min-height: 44px;
+  padding: 10px 18px;
+  font-weight: 800;
+}
+
+.vocab-review-btn.is-remembered {
+  background: linear-gradient(135deg, #0d9488 0%, #047857 100%);
+  color: #ffffff;
+  border-color: rgba(4, 120, 87, 0.35);
+}
+
+.vocab-review-btn.is-remembered:hover:not(:disabled) {
+  background: linear-gradient(135deg, #0f766e 0%, #065f46 100%);
+}
+
+.vocab-review-btn.is-forgot {
+  background: #fff7ed;
+  color: #9a3412;
+  border-color: rgba(194, 65, 12, 0.3);
+}
+
+.vocab-review-btn.is-forgot:hover:not(:disabled) {
+  background: #ffedd5;
+}
+
+.vocab-row-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.vocab-row-stage {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: var(--star-text-2xs, 0.8rem);
+  font-weight: 700;
+  background: #e7f6ff;
+  color: #075985;
+}
+
+.vocab-row-stage.due {
+  background: #ffefdc;
+  color: #92400e;
+}
+
+.vocab-row-stage.completed {
+  background: #dff7ec;
+  color: #065f46;
+}
+
 @media (min-width: 600px) and (max-width: 1023px) {
   .vocab-form-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1794,6 +2384,19 @@ onBeforeUnmount(() => {
   }
   .vocab-row-actions {
     justify-content: flex-end;
+  }
+  .vocab-top-actions {
+    width: 100%;
+  }
+  .vocab-top-actions .button {
+    flex: 1 1 auto;
+  }
+  .vocab-ebbinghaus-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .vocab-review-btn {
+    width: 100%;
   }
 }
 </style>
@@ -1921,5 +2524,230 @@ body.eye-care .vocab-page .vocab-list-row.active {
 
 body.eye-care .vocab-page .vocab-list-row.mastered {
   background: #eaf0df;
+}
+
+body.eye-care .vocab-page .vocab-stat-pill.is-due,
+body.eye-care .vocab-page .vocab-due-chip.has-due:not(.active),
+body.eye-care .vocab-page .vocab-review-toast {
+  background: #e6eedd;
+  border-color: rgba(54, 87, 59, 0.3);
+  color: #27442b;
+}
+
+body.eye-care .vocab-page .vocab-print-panel {
+  background: #f5ecd8;
+  border-color: rgba(122, 92, 50, 0.26);
+}
+
+body.eye-care .vocab-page .vocab-stage-badge.due,
+body.eye-care .vocab-page .vocab-row-stage.due {
+  background: #f5e6c8;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #6b4712;
+}
+
+body.eye-care .vocab-page .vocab-row-stage {
+  background: #efe5ce;
+  color: #4b3d2c;
+}
+
+body.eye-care .vocab-page .vocab-row-stage.completed {
+  background: #e3ecd8;
+  color: #27442b;
+}
+
+body.eye-care .vocab-page .vocab-review-btn.is-remembered {
+  background: linear-gradient(135deg, #3c6642 0%, #2f5234 100%);
+  color: #fcf7eb;
+}
+
+body.eye-care .vocab-page .vocab-review-btn.is-forgot {
+  background: #f5ebd1;
+  border-color: rgba(122, 92, 50, 0.34);
+  color: #6b4712;
+}
+
+/* ==========================================================================
+   羊驼英语生词宝盒 A4 清洁打印页（屏幕隐藏，仅 body.is-en-vocab-printing 打印时呈现）
+   ========================================================================== */
+.en-vocab-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body.is-en-vocab-printing {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  body.is-en-vocab-printing > *:not(.en-vocab-print-sheet) {
+    display: none !important;
+  }
+
+  body.is-en-vocab-printing > .en-vocab-print-sheet {
+    display: block !important;
+    max-width: 182mm;
+    margin: 0 auto;
+    padding: 0;
+    background: #ffffff;
+    color: #111827;
+    font-family:
+      'PingFang SC',
+      'Hiragino Sans GB',
+      'Noto Sans SC',
+      -apple-system,
+      BlinkMacSystemFont,
+      sans-serif;
+    font-size: 11pt;
+    line-height: 1.5;
+  }
+
+  .en-print-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 6mm;
+    padding-bottom: 3.5mm;
+    border-bottom: 1.8px solid #1e2d48;
+  }
+
+  .en-print-kicker {
+    margin: 0;
+    font-size: 9pt;
+    font-weight: 700;
+    color: #4b5563;
+  }
+
+  .en-print-title {
+    margin: 1mm 0 0;
+    font-size: 16pt;
+    font-weight: 900;
+    color: #111827;
+  }
+
+  .en-print-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4mm;
+    font-size: 9.5pt;
+    font-weight: 700;
+    color: #374151;
+  }
+
+  .en-print-instruction {
+    margin: 3mm 0 4.5mm;
+    font-size: 9.5pt;
+    color: #4b5563;
+  }
+
+  .en-print-dictation-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4mm;
+  }
+
+  .en-print-dictation-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 6mm;
+    padding: 3mm 3.5mm;
+    border: 1px solid #cbd5e1;
+    border-radius: 2mm;
+    break-inside: avoid;
+  }
+
+  .en-print-dictation-prompt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1.5mm;
+  }
+
+  .en-print-num {
+    font-weight: 900;
+    color: #111827;
+  }
+
+  .en-print-zh {
+    font-size: 11.5pt;
+    font-weight: 800;
+    color: #111827;
+  }
+
+  .en-print-hint {
+    font-size: 8.5pt;
+    color: #4b5563;
+  }
+
+  .en-print-source {
+    font-size: 8.5pt;
+    color: #6b7280;
+    width: 100%;
+  }
+
+  .en-print-write-line {
+    min-height: 9mm;
+    border-bottom: 1.4px solid #374151;
+  }
+
+  .en-print-bilingual-grid {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3.5mm;
+  }
+
+  .en-print-bilingual-card {
+    padding: 3mm 3.5mm;
+    border: 1px solid #cbd5e1;
+    border-radius: 2mm;
+    break-inside: avoid;
+  }
+
+  .en-print-card-top {
+    display: flex;
+    align-items: baseline;
+    gap: 1.5mm;
+  }
+
+  .en-print-en {
+    font-size: 12pt;
+    font-weight: 800;
+    color: #111827;
+    overflow-wrap: anywhere;
+  }
+
+  .en-print-card-zh {
+    margin: 1mm 0 0;
+    font-size: 10.5pt;
+    color: #1f2937;
+  }
+
+  .en-print-card-meta {
+    margin: 1.2mm 0 0;
+    font-size: 8.5pt;
+    color: #6b7280;
+  }
+
+  .en-print-foot {
+    margin-top: 6mm;
+    padding-top: 3mm;
+    border-top: 1px dashed #9ca3af;
+    font-size: 8.5pt;
+    text-align: center;
+    color: #4b5563;
+  }
 }
 </style>

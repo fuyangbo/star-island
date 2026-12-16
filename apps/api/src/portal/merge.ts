@@ -21,6 +21,40 @@ export interface PortalCurriculumMistakeEntry {
   mastered?: boolean;
 }
 
+export interface PortalCustomDictationList {
+  id: string;
+  title: string;
+  words: string[];
+  createdAt: string;
+}
+
+export interface PortalMentalMathDayStat {
+  rounds: number;
+  bestAccuracy: number;
+  bestStreak: number;
+  totalCorrect: number;
+  totalQuestions: number;
+}
+
+export interface PortalMentalMathStats {
+  totalRounds: number;
+  bestAccuracy: number;
+  bestStreak: number;
+  bestSeconds?: number;
+  daily: Record<string, PortalMentalMathDayStat>;
+}
+
+export interface PortalFocusDayStat {
+  sessions: number;
+  minutes: number;
+}
+
+export interface PortalFocusStats {
+  totalSessions: number;
+  totalMinutes: number;
+  daily: Record<string, PortalFocusDayStat>;
+}
+
 export interface PortalChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -29,6 +63,8 @@ export interface PortalChineseState {
   sentenceImitations?: Record<string, string>;
   reciteProgress?: Record<string, PortalReciteProgress>;
   dictationWrongWords?: Record<string, string[]>;
+  customDictationLists?: PortalCustomDictationList[];
+  poetryMasteredIds?: string[];
 }
 
 export interface PortalPreferences {
@@ -42,6 +78,8 @@ export interface PortalCloudState {
   teacherRoundsCompleted: number;
   completedLevels: Record<string, PortalLevelCompletion>;
   curriculumMistakes?: Record<string, PortalCurriculumMistakeEntry>;
+  mentalMath?: PortalMentalMathStats;
+  focusStats?: PortalFocusStats;
   chinese: PortalChineseState;
   dailyPlayDates: string[];
   preferences: PortalPreferences;
@@ -80,7 +118,63 @@ const safeKeySchema = z
   .max(64)
   .refine(isSafeKey, '无效键名');
 
-const dateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const DATE_STRING_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const dateStringSchema = z.string().regex(DATE_STRING_PATTERN);
+
+const customDictationIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48)
+  .refine(isSafeKey, '无效键名');
+
+const customDictationListSchema = z
+  .object({
+    id: customDictationIdSchema,
+    title: z.string().trim().min(1).max(40),
+    words: z.array(z.string().trim().min(1).max(24)).min(1).max(40),
+    createdAt: z.string().trim().min(1).max(40),
+  })
+  .strict();
+
+const mentalMathDayStatSchema = z
+  .object({
+    rounds: z.number().int().min(0).max(200),
+    bestAccuracy: z.number().int().min(0).max(100),
+    bestStreak: z.number().int().min(0).max(100),
+    totalCorrect: z.number().int().min(0).max(20_000),
+    totalQuestions: z.number().int().min(0).max(20_000),
+  })
+  .strict();
+
+const mentalMathStatsSchema = z
+  .object({
+    totalRounds: z.number().int().min(0).max(100_000),
+    bestAccuracy: z.number().int().min(0).max(100),
+    bestStreak: z.number().int().min(0).max(100),
+    bestSeconds: z.number().int().min(1).max(3600).optional(),
+    daily: z
+      .record(dateStringSchema, mentalMathDayStatSchema)
+      .refine((days) => Object.keys(days).length <= 60, '口算每日记录超出上限'),
+  })
+  .strict();
+
+const focusDayStatSchema = z
+  .object({
+    sessions: z.number().int().min(0).max(99),
+    minutes: z.number().int().min(0).max(1440),
+  })
+  .strict();
+
+const focusStatsSchema = z
+  .object({
+    totalSessions: z.number().int().min(0).max(100_000),
+    totalMinutes: z.number().int().min(0).max(1_000_000),
+    daily: z
+      .record(dateStringSchema, focusDayStatSchema)
+      .refine((days) => Object.keys(days).length <= 60, '专注每日记录超出上限'),
+  })
+  .strict();
 
 const levelCompletionSchema = z
   .object({
@@ -134,7 +228,9 @@ const chineseStateSchema = z
       .refine((items) => {
         const entries = Object.entries(items);
         if (entries.length > 100) return false;
-        return entries.reduce((sum, [, text]) => sum + text.length, 0) <= 20_000;
+        return (
+          entries.reduce((sum, [, text]) => sum + text.length, 0) <= 20_000
+        );
       }, '仿写作品内容超出上限')
       .optional(),
     reciteProgress: z
@@ -151,6 +247,8 @@ const chineseStateSchema = z
         '听写易错词记录超出上限',
       )
       .optional(),
+    customDictationLists: z.array(customDictationListSchema).max(20).optional(),
+    poetryMasteredIds: z.array(safeKeySchema).max(100).optional(),
   })
   .strict();
 
@@ -179,6 +277,8 @@ export const portalCloudStateSchema = z
         '同步错题记录超出上限',
       )
       .optional(),
+    mentalMath: mentalMathStatsSchema.optional(),
+    focusStats: focusStatsSchema.optional(),
     chinese: chineseStateSchema,
     dailyPlayDates: z.array(dateStringSchema).max(2000),
     preferences: preferencesSchema,
@@ -309,6 +409,331 @@ function normalizeDictationWordList(words: readonly string[]): string[] {
   return out;
 }
 
+function clampInt(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function normalizeCustomDictationList(
+  item: PortalCustomDictationList,
+): PortalCustomDictationList | null {
+  const cleanId = item.id.trim().slice(0, 48);
+  if (!cleanId || !isSafeKey(cleanId)) return null;
+  const title = item.title.trim().slice(0, 40);
+  if (!title) return null;
+  const createdAt = item.createdAt.trim().slice(0, 40);
+  if (!createdAt) return null;
+
+  const seen = new Set<string>();
+  const words: string[] = [];
+  for (const raw of item.words) {
+    if (words.length >= 40) break;
+    const cleaned = raw.trim().slice(0, 24);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    words.push(cleaned);
+  }
+  if (words.length === 0) return null;
+
+  return {
+    id: cleanId,
+    title,
+    words,
+    createdAt,
+  };
+}
+
+function normalizeCustomDictationLists(
+  lists: readonly PortalCustomDictationList[] | undefined,
+): PortalCustomDictationList[] {
+  if (!lists || lists.length === 0) return [];
+  const seen = new Set<string>();
+  const out: PortalCustomDictationList[] = [];
+  for (const item of lists) {
+    if (out.length >= 20) break;
+    if (!item) continue;
+    const clean = normalizeCustomDictationList(item);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    out.push(clean);
+  }
+  return out;
+}
+
+function normalizePoetryMasteredIds(
+  ids: readonly string[] | undefined,
+): string[] {
+  if (!ids || ids.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of ids) {
+    if (out.length >= 100) break;
+    const cleaned = raw.trim().slice(0, 64);
+    if (!cleaned || !isSafeKey(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+function normalizeMentalMathDayStat(
+  stat: PortalMentalMathDayStat,
+): PortalMentalMathDayStat {
+  return {
+    rounds: clampInt(stat.rounds, 0, 200),
+    bestAccuracy: clampInt(stat.bestAccuracy, 0, 100),
+    bestStreak: clampInt(stat.bestStreak, 0, 100),
+    totalCorrect: clampInt(stat.totalCorrect, 0, 20_000),
+    totalQuestions: clampInt(stat.totalQuestions, 0, 20_000),
+  };
+}
+
+function normalizeMentalMathStats(
+  stats: PortalMentalMathStats | undefined,
+): PortalMentalMathStats | undefined {
+  if (!stats) return undefined;
+
+  const validDates = Object.keys(stats.daily ?? {})
+    .filter((date) => DATE_STRING_PATTERN.test(date) && isSafeKey(date))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 60);
+
+  const daily: Record<string, PortalMentalMathDayStat> = {};
+  let sumDailyRounds = 0;
+  let maxDailyAccuracy = 0;
+  let maxDailyStreak = 0;
+  for (const date of validDates) {
+    const rawDay = getOwnRecordValue(stats.daily, date);
+    if (!rawDay) continue;
+    const cleanDay = normalizeMentalMathDayStat(rawDay);
+    setSafeOwnProperty(daily, date, cleanDay);
+    sumDailyRounds += cleanDay.rounds;
+    maxDailyAccuracy = Math.max(maxDailyAccuracy, cleanDay.bestAccuracy);
+    maxDailyStreak = Math.max(maxDailyStreak, cleanDay.bestStreak);
+  }
+
+  const totalRounds = clampInt(
+    Math.max(clampInt(stats.totalRounds, 0, 100_000), sumDailyRounds),
+    0,
+    100_000,
+  );
+  const bestAccuracy = clampInt(
+    Math.max(clampInt(stats.bestAccuracy, 0, 100), maxDailyAccuracy),
+    0,
+    100,
+  );
+  const bestStreak = clampInt(
+    Math.max(clampInt(stats.bestStreak, 0, 100), maxDailyStreak),
+    0,
+    100,
+  );
+  const bestSeconds =
+    typeof stats.bestSeconds === 'number' &&
+    Number.isFinite(stats.bestSeconds) &&
+    Math.trunc(stats.bestSeconds) >= 1
+      ? clampInt(stats.bestSeconds, 1, 3600)
+      : undefined;
+
+  if (
+    totalRounds === 0 &&
+    bestAccuracy === 0 &&
+    bestStreak === 0 &&
+    bestSeconds === undefined &&
+    Object.keys(daily).length === 0
+  ) {
+    return undefined;
+  }
+
+  return {
+    totalRounds,
+    bestAccuracy,
+    bestStreak,
+    ...(bestSeconds !== undefined ? { bestSeconds } : {}),
+    daily,
+  };
+}
+
+function mergeMentalMathStats(
+  cloud: PortalMentalMathStats | undefined,
+  incoming: PortalMentalMathStats | undefined,
+): PortalMentalMathStats | undefined {
+  const c = normalizeMentalMathStats(cloud);
+  const i = normalizeMentalMathStats(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const allDates = [
+    ...new Set([...Object.keys(c.daily), ...Object.keys(i.daily)]),
+  ]
+    .filter((date) => DATE_STRING_PATTERN.test(date) && isSafeKey(date))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 60);
+
+  const daily: Record<string, PortalMentalMathDayStat> = {};
+  let sumDailyRounds = 0;
+  let maxDailyAccuracy = 0;
+  let maxDailyStreak = 0;
+  for (const date of allDates) {
+    const cd = getOwnRecordValue(c.daily, date);
+    const id = getOwnRecordValue(i.daily, date);
+    const mergedDay: PortalMentalMathDayStat | null =
+      cd && id
+        ? {
+            rounds: Math.max(cd.rounds, id.rounds),
+            bestAccuracy: Math.max(cd.bestAccuracy, id.bestAccuracy),
+            bestStreak: Math.max(cd.bestStreak, id.bestStreak),
+            totalCorrect: Math.max(cd.totalCorrect, id.totalCorrect),
+            totalQuestions: Math.max(cd.totalQuestions, id.totalQuestions),
+          }
+        : cd
+          ? { ...cd }
+          : id
+            ? { ...id }
+            : null;
+    if (!mergedDay) continue;
+    setSafeOwnProperty(daily, date, mergedDay);
+    sumDailyRounds += mergedDay.rounds;
+    maxDailyAccuracy = Math.max(maxDailyAccuracy, mergedDay.bestAccuracy);
+    maxDailyStreak = Math.max(maxDailyStreak, mergedDay.bestStreak);
+  }
+
+  const bestSeconds =
+    c.bestSeconds !== undefined && i.bestSeconds !== undefined
+      ? Math.min(c.bestSeconds, i.bestSeconds)
+      : (c.bestSeconds ?? i.bestSeconds);
+
+  return {
+    totalRounds: clampInt(
+      Math.max(c.totalRounds, i.totalRounds, sumDailyRounds),
+      0,
+      100_000,
+    ),
+    bestAccuracy: clampInt(
+      Math.max(c.bestAccuracy, i.bestAccuracy, maxDailyAccuracy),
+      0,
+      100,
+    ),
+    bestStreak: clampInt(
+      Math.max(c.bestStreak, i.bestStreak, maxDailyStreak),
+      0,
+      100,
+    ),
+    ...(bestSeconds !== undefined ? { bestSeconds } : {}),
+    daily,
+  };
+}
+
+function normalizeFocusDayStat(stat: PortalFocusDayStat): PortalFocusDayStat {
+  return {
+    sessions: clampInt(stat.sessions, 0, 99),
+    minutes: clampInt(stat.minutes, 0, 1440),
+  };
+}
+
+function normalizeFocusStats(
+  stats: PortalFocusStats | undefined,
+): PortalFocusStats | undefined {
+  if (!stats) return undefined;
+
+  const validDates = Object.keys(stats.daily ?? {})
+    .filter((date) => DATE_STRING_PATTERN.test(date) && isSafeKey(date))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 60);
+
+  const daily: Record<string, PortalFocusDayStat> = {};
+  let sumDailySessions = 0;
+  let sumDailyMinutes = 0;
+  for (const date of validDates) {
+    const rawDay = getOwnRecordValue(stats.daily, date);
+    if (!rawDay) continue;
+    const cleanDay = normalizeFocusDayStat(rawDay);
+    setSafeOwnProperty(daily, date, cleanDay);
+    sumDailySessions += cleanDay.sessions;
+    sumDailyMinutes += cleanDay.minutes;
+  }
+
+  const totalSessions = clampInt(
+    Math.max(clampInt(stats.totalSessions, 0, 100_000), sumDailySessions),
+    0,
+    100_000,
+  );
+  const totalMinutes = clampInt(
+    Math.max(clampInt(stats.totalMinutes, 0, 1_000_000), sumDailyMinutes),
+    0,
+    1_000_000,
+  );
+
+  if (
+    totalSessions === 0 &&
+    totalMinutes === 0 &&
+    Object.keys(daily).length === 0
+  ) {
+    return undefined;
+  }
+
+  return {
+    totalSessions,
+    totalMinutes,
+    daily,
+  };
+}
+
+function mergeFocusStats(
+  cloud: PortalFocusStats | undefined,
+  incoming: PortalFocusStats | undefined,
+): PortalFocusStats | undefined {
+  const c = normalizeFocusStats(cloud);
+  const i = normalizeFocusStats(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const allDates = [
+    ...new Set([...Object.keys(c.daily), ...Object.keys(i.daily)]),
+  ]
+    .filter((date) => DATE_STRING_PATTERN.test(date) && isSafeKey(date))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 60);
+
+  const daily: Record<string, PortalFocusDayStat> = {};
+  let sumDailySessions = 0;
+  let sumDailyMinutes = 0;
+  for (const date of allDates) {
+    const cd = getOwnRecordValue(c.daily, date);
+    const id = getOwnRecordValue(i.daily, date);
+    const mergedDay: PortalFocusDayStat | null =
+      cd && id
+        ? {
+            sessions: Math.max(cd.sessions, id.sessions),
+            minutes: Math.max(cd.minutes, id.minutes),
+          }
+        : cd
+          ? { ...cd }
+          : id
+            ? { ...id }
+            : null;
+    if (!mergedDay) continue;
+    setSafeOwnProperty(daily, date, mergedDay);
+    sumDailySessions += mergedDay.sessions;
+    sumDailyMinutes += mergedDay.minutes;
+  }
+
+  return {
+    totalSessions: clampInt(
+      Math.max(c.totalSessions, i.totalSessions, sumDailySessions),
+      0,
+      100_000,
+    ),
+    totalMinutes: clampInt(
+      Math.max(c.totalMinutes, i.totalMinutes, sumDailyMinutes),
+      0,
+      1_000_000,
+    ),
+    daily,
+  };
+}
+
 /**
  * Normalize a validated portal cloud state for consistent storage and comparison.
  */
@@ -326,7 +751,9 @@ export function normalizePortalCloudState(
 
   const sentenceImitations: Record<string, string> = {};
   if (state.chinese.sentenceImitations) {
-    for (const [key, text] of Object.entries(state.chinese.sentenceImitations)) {
+    for (const [key, text] of Object.entries(
+      state.chinese.sentenceImitations,
+    )) {
       if (!isSafeKey(key)) continue;
       const trimmed = text.trim();
       if (trimmed) {
@@ -337,7 +764,9 @@ export function normalizePortalCloudState(
 
   const reciteProgress: Record<string, PortalReciteProgress> = {};
   if (state.chinese.reciteProgress) {
-    for (const [storyId, entry] of Object.entries(state.chinese.reciteProgress)) {
+    for (const [storyId, entry] of Object.entries(
+      state.chinese.reciteProgress,
+    )) {
       if (!isSafeKey(storyId) || !entry) continue;
       const clean = normalizeReciteEntry(entry);
       if (clean) {
@@ -378,6 +807,15 @@ export function normalizePortalCloudState(
     }
   }
 
+  const customDictationLists = normalizeCustomDictationLists(
+    state.chinese.customDictationLists,
+  );
+  const poetryMasteredIds = normalizePoetryMasteredIds(
+    state.chinese.poetryMasteredIds,
+  );
+  const mentalMath = normalizeMentalMathStats(state.mentalMath);
+  const focusStats = normalizeFocusStats(state.focusStats);
+
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
     totalStars: state.totalStars,
@@ -386,6 +824,8 @@ export function normalizePortalCloudState(
     ...(Object.keys(curriculumMistakes).length > 0
       ? { curriculumMistakes }
       : {}),
+    ...(mentalMath ? { mentalMath } : {}),
+    ...(focusStats ? { focusStats } : {}),
     chinese: {
       completedStoryIds: dedupeStrings(state.chinese.completedStoryIds),
       storyNotes,
@@ -398,6 +838,8 @@ export function normalizePortalCloudState(
       ...(Object.keys(dictationWrongWords).length > 0
         ? { dictationWrongWords }
         : {}),
+      ...(customDictationLists.length > 0 ? { customDictationLists } : {}),
+      ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -596,6 +1038,24 @@ export function mergePortalStates(
     }
   }
 
+  // 自定义听写词单：按 id 去重合并，incoming（本地）优先保留，最多 20 组
+  const customDictationLists = normalizeCustomDictationLists([
+    ...(incoming.chinese.customDictationLists ?? []),
+    ...(cloud.chinese.customDictationLists ?? []),
+  ]);
+
+  // 古诗闯关已掌握 ID：集合去重并集，最多 100 个
+  const poetryMasteredIds = normalizePoetryMasteredIds([
+    ...(cloud.chinese.poetryMasteredIds ?? []),
+    ...(incoming.chinese.poetryMasteredIds ?? []),
+  ]);
+
+  const mentalMath = mergeMentalMathStats(
+    cloud.mentalMath,
+    incoming.mentalMath,
+  );
+  const focusStats = mergeFocusStats(cloud.focusStats, incoming.focusStats);
+
   return {
     currentGrade: incoming.currentGrade,
     totalStars,
@@ -604,6 +1064,8 @@ export function mergePortalStates(
     ...(Object.keys(curriculumMistakes).length > 0
       ? { curriculumMistakes }
       : {}),
+    ...(mentalMath ? { mentalMath } : {}),
+    ...(focusStats ? { focusStats } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -616,6 +1078,8 @@ export function mergePortalStates(
       ...(Object.keys(dictationWrongWords).length > 0
         ? { dictationWrongWords }
         : {}),
+      ...(customDictationLists.length > 0 ? { customDictationLists } : {}),
+      ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
     },
     dailyPlayDates,
     preferences: {

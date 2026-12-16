@@ -7,7 +7,12 @@ import type {
   ChineseReciteProgress,
   CurriculumCatalogEntry,
   CurriculumMistakeEntry,
+  CustomDictationList,
+  FocusDayStat,
+  FocusStats,
   GradeLevel,
+  MentalMathDayStat,
+  MentalMathStats,
   StarIslandState,
   SubjectLinks
 } from '../types/game';
@@ -67,6 +72,221 @@ export const MAX_CURRICULUM_MISTAKES = 120;
 export const MAX_DICTATION_STORY_COUNT = 40;
 export const MAX_DICTATION_WORDS_PER_STORY = 20;
 export const MAX_DICTATION_WORD_LENGTH = 24;
+export const MAX_CUSTOM_DICTATION_LISTS = 20;
+export const MAX_CUSTOM_DICTATION_WORDS = 40;
+export const MAX_CUSTOM_DICTATION_TITLE_LENGTH = 40;
+export const MAX_POETRY_MASTERED_IDS = 100;
+export const MAX_DAILY_STATS_DAYS = 60;
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function clampInt(value: unknown, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+/**
+ * 解析家长输入的学校听写词表：支持空格、换行、中英文逗号、顿号、分号自动拆分，
+ * 自动去首尾空白、截断单字词长度 <= 24、去重并限制最多 40 词。
+ */
+export function parseCustomDictationWords(rawInput: string): string[] {
+  if (typeof rawInput !== 'string') return [];
+  const tokens = rawInput.split(/[\s,，、;；]+/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tokens) {
+    if (out.length >= MAX_CUSTOM_DICTATION_WORDS) break;
+    const cleaned = raw.trim().slice(0, MAX_DICTATION_WORD_LENGTH);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+export function normalizeCustomDictationLists(
+  raw: unknown
+): CustomDictationList[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const seenIds = new Set<string>();
+  const out: CustomDictationList[] = [];
+  for (const entry of raw) {
+    if (out.length >= MAX_CUSTOM_DICTATION_LISTS) break;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 48) : '';
+    const id = rawId && !UNSAFE_IMITATION_KEYS.has(rawId) ? rawId : '';
+    const title =
+      typeof obj.title === 'string'
+        ? obj.title.trim().slice(0, MAX_CUSTOM_DICTATION_TITLE_LENGTH)
+        : '';
+    const createdAt =
+      typeof obj.createdAt === 'string' && obj.createdAt.trim()
+        ? obj.createdAt.trim().slice(0, 40)
+        : getLocalDateKey();
+    if (!id || !title || seenIds.has(id) || !Array.isArray(obj.words)) continue;
+
+    const seenWords = new Set<string>();
+    const words: string[] = [];
+    for (const rawWord of obj.words) {
+      if (words.length >= MAX_CUSTOM_DICTATION_WORDS) break;
+      if (typeof rawWord !== 'string') continue;
+      const cleaned = rawWord.trim().slice(0, MAX_DICTATION_WORD_LENGTH);
+      if (!cleaned || seenWords.has(cleaned)) continue;
+      seenWords.add(cleaned);
+      words.push(cleaned);
+    }
+    if (words.length === 0) continue;
+
+    seenIds.add(id);
+    out.push({ id, title, words, createdAt });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function normalizePoetryMasteredIds(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (out.length >= MAX_POETRY_MASTERED_IDS) break;
+    const key = cleanImitationKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function normalizeMentalMathStats(raw: unknown): MentalMathStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const rawDaily =
+    obj.daily && typeof obj.daily === 'object' && !Array.isArray(obj.daily)
+      ? (obj.daily as Record<string, unknown>)
+      : {};
+
+  const validDates = Object.keys(rawDaily)
+    .filter((date) => DATE_RE.test(date) && !UNSAFE_IMITATION_KEYS.has(date))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, MAX_DAILY_STATS_DAYS);
+
+  const daily: Record<string, MentalMathDayStat> = {};
+  let sumDailyRounds = 0;
+  let maxDailyAccuracy = 0;
+  let maxDailyStreak = 0;
+  for (const date of validDates) {
+    const rawDay = Object.hasOwn(rawDaily, date) ? rawDaily[date] : undefined;
+    if (!rawDay || typeof rawDay !== 'object' || Array.isArray(rawDay)) continue;
+    const d = rawDay as Record<string, unknown>;
+    const cleanDay: MentalMathDayStat = {
+      rounds: clampInt(d.rounds, 0, 200),
+      bestAccuracy: clampInt(d.bestAccuracy, 0, 100),
+      bestStreak: clampInt(d.bestStreak, 0, 100),
+      totalCorrect: clampInt(d.totalCorrect, 0, 20_000),
+      totalQuestions: clampInt(d.totalQuestions, 0, 20_000)
+    };
+    daily[date] = cleanDay;
+    sumDailyRounds += cleanDay.rounds;
+    maxDailyAccuracy = Math.max(maxDailyAccuracy, cleanDay.bestAccuracy);
+    maxDailyStreak = Math.max(maxDailyStreak, cleanDay.bestStreak);
+  }
+
+  const totalRounds = clampInt(
+    Math.max(clampInt(obj.totalRounds, 0, 100_000), sumDailyRounds),
+    0,
+    100_000
+  );
+  const bestAccuracy = clampInt(
+    Math.max(clampInt(obj.bestAccuracy, 0, 100), maxDailyAccuracy),
+    0,
+    100
+  );
+  const bestStreak = clampInt(
+    Math.max(clampInt(obj.bestStreak, 0, 100), maxDailyStreak),
+    0,
+    100
+  );
+  const bestSeconds =
+    typeof obj.bestSeconds === 'number' &&
+    Number.isFinite(obj.bestSeconds) &&
+    Math.trunc(obj.bestSeconds) >= 1
+      ? clampInt(obj.bestSeconds, 1, 3600)
+      : undefined;
+
+  if (
+    totalRounds === 0 &&
+    bestAccuracy === 0 &&
+    bestStreak === 0 &&
+    bestSeconds === undefined &&
+    Object.keys(daily).length === 0
+  ) {
+    return undefined;
+  }
+
+  return {
+    totalRounds,
+    bestAccuracy,
+    bestStreak,
+    ...(bestSeconds !== undefined ? { bestSeconds } : {}),
+    daily
+  };
+}
+
+export function normalizeFocusStats(raw: unknown): FocusStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const rawDaily =
+    obj.daily && typeof obj.daily === 'object' && !Array.isArray(obj.daily)
+      ? (obj.daily as Record<string, unknown>)
+      : {};
+
+  const validDates = Object.keys(rawDaily)
+    .filter((date) => DATE_RE.test(date) && !UNSAFE_IMITATION_KEYS.has(date))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, MAX_DAILY_STATS_DAYS);
+
+  const daily: Record<string, FocusDayStat> = {};
+  let sumDailySessions = 0;
+  let sumDailyMinutes = 0;
+  for (const date of validDates) {
+    const rawDay = Object.hasOwn(rawDaily, date) ? rawDaily[date] : undefined;
+    if (!rawDay || typeof rawDay !== 'object' || Array.isArray(rawDay)) continue;
+    const d = rawDay as Record<string, unknown>;
+    const cleanDay: FocusDayStat = {
+      sessions: clampInt(d.sessions, 0, 99),
+      minutes: clampInt(d.minutes, 0, 1440)
+    };
+    daily[date] = cleanDay;
+    sumDailySessions += cleanDay.sessions;
+    sumDailyMinutes += cleanDay.minutes;
+  }
+
+  const totalSessions = clampInt(
+    Math.max(clampInt(obj.totalSessions, 0, 100_000), sumDailySessions),
+    0,
+    100_000
+  );
+  const totalMinutes = clampInt(
+    Math.max(clampInt(obj.totalMinutes, 0, 1_000_000), sumDailyMinutes),
+    0,
+    1_000_000
+  );
+
+  if (
+    totalSessions === 0 &&
+    totalMinutes === 0 &&
+    Object.keys(daily).length === 0
+  ) {
+    return undefined;
+  }
+
+  return {
+    totalSessions,
+    totalMinutes,
+    daily
+  };
+}
 
 const VALID_CURRICULUM_LEVEL_IDS = new Set<string>(
   CURRICULUM_CATALOG.map((item) => item.id)
@@ -695,6 +915,271 @@ export function recordChineseReciteBlank(
   };
 }
 
+/**
+ * 记录一轮每日口算热身营战绩到云同步结构 mentalMath（同时计入每日活跃日期）。
+ */
+export function recordMentalMathRound(
+  state: StarIslandState,
+  stats: {
+    date: string;
+    accuracy: number;
+    streak: number;
+    correct: number;
+    total: number;
+    seconds: number;
+  }
+): StarIslandState {
+  const dateKey =
+    typeof stats.date === 'string' && DATE_RE.test(stats.date.trim())
+      ? stats.date.trim()
+      : getLocalDateKey();
+  const accuracy = clampInt(stats.accuracy, 0, 100);
+  const streak = clampInt(stats.streak, 0, 100);
+  const correct = clampInt(stats.correct, 0, 20_000);
+  const total = clampInt(stats.total, 0, 20_000);
+  const safeSeconds =
+    typeof stats.seconds === 'number' && Number.isFinite(stats.seconds) && stats.seconds > 0
+      ? clampInt(Math.max(1, Math.round(stats.seconds)), 1, 3600)
+      : undefined;
+
+  const prev = normalizeMentalMathStats(state.mentalMath);
+  const prevDaily = prev?.daily ?? {};
+  const prevDay = Object.hasOwn(prevDaily, dateKey) ? prevDaily[dateKey] : undefined;
+
+  const nextDay: MentalMathDayStat = {
+    rounds: clampInt((prevDay?.rounds ?? 0) + 1, 0, 200),
+    bestAccuracy: Math.max(prevDay?.bestAccuracy ?? 0, accuracy),
+    bestStreak: Math.max(prevDay?.bestStreak ?? 0, streak),
+    totalCorrect: clampInt((prevDay?.totalCorrect ?? 0) + correct, 0, 20_000),
+    totalQuestions: clampInt((prevDay?.totalQuestions ?? 0) + total, 0, 20_000)
+  };
+
+  const mergedDaily: Record<string, MentalMathDayStat> = {
+    ...prevDaily,
+    [dateKey]: nextDay
+  };
+
+  // 仅当正确率达标（>= 60%）时刷新历史最快用时，避免胡乱提交刷出虚假最快记录
+  const nextBestSeconds =
+    accuracy >= 60 && safeSeconds !== undefined
+      ? prev?.bestSeconds !== undefined
+        ? Math.min(prev.bestSeconds, safeSeconds)
+        : safeSeconds
+      : prev?.bestSeconds;
+
+  const nextMentalMath = normalizeMentalMathStats({
+    totalRounds: clampInt((prev?.totalRounds ?? 0) + 1, 0, 100_000),
+    bestAccuracy: Math.max(prev?.bestAccuracy ?? 0, accuracy),
+    bestStreak: Math.max(prev?.bestStreak ?? 0, streak),
+    ...(nextBestSeconds !== undefined ? { bestSeconds: nextBestSeconds } : {}),
+    daily: mergedDaily
+  });
+
+  const nextDailyDates = state.dailyPlayDates.includes(dateKey)
+    ? state.dailyPlayDates
+    : [...state.dailyPlayDates, dateKey];
+
+  return {
+    ...state,
+    dailyPlayDates: nextDailyDates,
+    ...(nextMentalMath ? { mentalMath: nextMentalMath } : {})
+  };
+}
+
+/**
+ * 将护眼专注钟当日快照同步到云端 focusStats（幂等取较大值，无新增不触发脏写）。
+ */
+export function recordFocusDailySnapshot(
+  state: StarIslandState,
+  snap: { date: string; sessions: number; minutes: number }
+): StarIslandState {
+  const sessions = clampInt(snap.sessions, 0, 99);
+  const minutes = clampInt(snap.minutes, 0, 1440);
+  if (sessions <= 0 && minutes <= 0) return state;
+
+  const dateKey =
+    typeof snap.date === 'string' && DATE_RE.test(snap.date.trim())
+      ? snap.date.trim()
+      : getLocalDateKey();
+
+  const prev = normalizeFocusStats(state.focusStats);
+  const prevDaily = prev?.daily ?? {};
+  const prevDay = Object.hasOwn(prevDaily, dateKey) ? prevDaily[dateKey] : undefined;
+  const nextSessions = Math.max(prevDay?.sessions ?? 0, sessions);
+  const nextMinutes = Math.max(prevDay?.minutes ?? 0, minutes);
+
+  if (prevDay && nextSessions === prevDay.sessions && nextMinutes === prevDay.minutes) {
+    return state;
+  }
+
+  const deltaSessions = nextSessions - (prevDay?.sessions ?? 0);
+  const deltaMinutes = nextMinutes - (prevDay?.minutes ?? 0);
+
+  const nextFocusStats = normalizeFocusStats({
+    totalSessions: clampInt((prev?.totalSessions ?? 0) + deltaSessions, 0, 100_000),
+    totalMinutes: clampInt((prev?.totalMinutes ?? 0) + deltaMinutes, 0, 1_000_000),
+    daily: {
+      ...prevDaily,
+      [dateKey]: {
+        sessions: nextSessions,
+        minutes: nextMinutes
+      }
+    }
+  });
+
+  if (!nextFocusStats) return state;
+  return {
+    ...state,
+    focusStats: nextFocusStats
+  };
+}
+
+/**
+ * 新建或更新家长自定义学校听写词表（最多 20 组，每组 1..40 词，每词 1..24 字）。
+ */
+export function saveCustomDictationList(
+  state: StarIslandState,
+  list: { id?: string; title: string; words: string[]; createdAt?: string }
+): StarIslandState {
+  const title =
+    typeof list.title === 'string'
+      ? list.title.trim().slice(0, MAX_CUSTOM_DICTATION_TITLE_LENGTH)
+      : '';
+  const seenWords = new Set<string>();
+  const words: string[] = [];
+  if (Array.isArray(list.words)) {
+    for (const rawWord of list.words) {
+      if (words.length >= MAX_CUSTOM_DICTATION_WORDS) break;
+      if (typeof rawWord !== 'string') continue;
+      const cleaned = rawWord.trim().slice(0, MAX_DICTATION_WORD_LENGTH);
+      if (!cleaned || seenWords.has(cleaned)) continue;
+      seenWords.add(cleaned);
+      words.push(cleaned);
+    }
+  }
+  if (!title || words.length === 0) return state;
+
+  const existingLists = normalizeCustomDictationLists(state.chinese.customDictationLists) ?? [];
+  const rawId = typeof list.id === 'string' ? list.id.trim().slice(0, 48) : '';
+  const safeProvidedId = rawId && !UNSAFE_IMITATION_KEYS.has(rawId) ? rawId : '';
+  const existingIdx = safeProvidedId
+    ? existingLists.findIndex((item) => item.id === safeProvidedId)
+    : -1;
+
+  let nextLists: CustomDictationList[];
+  if (existingIdx >= 0) {
+    const prevItem = existingLists[existingIdx]!;
+    const updated: CustomDictationList = {
+      id: prevItem.id,
+      title,
+      words,
+      createdAt:
+        typeof list.createdAt === 'string' && list.createdAt.trim()
+          ? list.createdAt.trim().slice(0, 40)
+          : prevItem.createdAt
+    };
+    nextLists = existingLists.map((item, idx) => (idx === existingIdx ? updated : item));
+  } else {
+    if (existingLists.length >= MAX_CUSTOM_DICTATION_LISTS) {
+      return state;
+    }
+    const generatedId =
+      safeProvidedId ||
+      `cdl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const createdAt =
+      typeof list.createdAt === 'string' && list.createdAt.trim()
+        ? list.createdAt.trim().slice(0, 40)
+        : getLocalDateKey();
+    nextLists = [{ id: generatedId.slice(0, 48), title, words, createdAt }, ...existingLists];
+  }
+
+  return {
+    ...state,
+    chinese: {
+      ...state.chinese,
+      customDictationLists: nextLists
+    }
+  };
+}
+
+/**
+ * 删除指定 ID 的家长自定义听写词表；清空后不留空数组字段。
+ */
+export function deleteCustomDictationList(
+  state: StarIslandState,
+  id: string
+): StarIslandState {
+  const cleanId = typeof id === 'string' ? id.trim() : '';
+  const existingLists = state.chinese.customDictationLists;
+  if (!cleanId || !existingLists || existingLists.length === 0) return state;
+  const remaining = existingLists.filter((item) => item.id !== cleanId);
+  if (remaining.length === existingLists.length) return state;
+
+  const nextChinese: ChineseReadingState = { ...state.chinese };
+  if (remaining.length > 0) {
+    nextChinese.customDictationLists = remaining;
+  } else {
+    delete nextChinese.customDictationLists;
+  }
+  return {
+    ...state,
+    chinese: nextChinese
+  };
+}
+
+/**
+ * 将古诗/小古文闯关题目 ID 标记为已掌握（幂等、最多 100 个，首次掌握时计入今日阅读与活跃日期并可选发星）。
+ */
+export function markPoetryMastered(
+  state: StarIslandState,
+  id: string,
+  dateKey: string = getLocalDateKey(),
+  rewardStars = 0
+): StarIslandState {
+  const key = cleanImitationKey(id);
+  if (!key) return state;
+  const existing = normalizePoetryMasteredIds(state.chinese.poetryMasteredIds) ?? [];
+  const alreadyMastered = existing.includes(key);
+  const safeDate = DATE_RE.test(dateKey.trim()) ? dateKey.trim() : getLocalDateKey();
+
+  if (alreadyMastered) {
+    // 已掌握过仍记录今日语文活跃日期（若当日尚未打卡），绝不重复发星
+    const hasReadDate = state.chinese.readingDates.includes(safeDate);
+    const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+    if (hasReadDate && hasDailyDate) return state;
+    return {
+      ...state,
+      dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+      chinese: {
+        ...state.chinese,
+        readingDates: hasReadDate
+          ? state.chinese.readingDates
+          : [...state.chinese.readingDates, safeDate]
+      }
+    };
+  }
+
+  if (existing.length >= MAX_POETRY_MASTERED_IDS) return state;
+  const safeStars = clampInt(rewardStars, 0, 10);
+  const nextReadingDates = state.chinese.readingDates.includes(safeDate)
+    ? state.chinese.readingDates
+    : [...state.chinese.readingDates, safeDate];
+  const nextDailyDates = state.dailyPlayDates.includes(safeDate)
+    ? state.dailyPlayDates
+    : [...state.dailyPlayDates, safeDate];
+
+  return {
+    ...state,
+    totalStars: state.totalStars + safeStars,
+    dailyPlayDates: nextDailyDates,
+    chinese: {
+      ...state.chinese,
+      readingDates: nextReadingDates,
+      poetryMasteredIds: [...existing, key]
+    }
+  };
+}
+
 export function updateSubjectLinks(
   state: StarIslandState,
   links: Partial<SubjectLinks>
@@ -762,6 +1247,8 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const sentenceImitations = normalizeSentenceImitations(obj.sentenceImitations);
   const reciteProgress = normalizeReciteProgress(obj.reciteProgress);
   const dictationWrongWords = normalizeDictationWrongWords(obj.dictationWrongWords);
+  const customDictationLists = normalizeCustomDictationLists(obj.customDictationLists);
+  const poetryMasteredIds = normalizePoetryMasteredIds(obj.poetryMasteredIds);
   return {
     completedStoryIds,
     storyNotes,
@@ -769,7 +1256,9 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     readingDates,
     ...(sentenceImitations ? { sentenceImitations } : {}),
     ...(reciteProgress ? { reciteProgress } : {}),
-    ...(dictationWrongWords ? { dictationWrongWords } : {})
+    ...(dictationWrongWords ? { dictationWrongWords } : {}),
+    ...(customDictationLists ? { customDictationLists } : {}),
+    ...(poetryMasteredIds ? { poetryMasteredIds } : {})
   };
 }
 
@@ -816,6 +1305,8 @@ export function importStateJson(
       : [];
 
     const curriculumMistakes = normalizeCurriculumMistakes(obj.curriculumMistakes);
+    const mentalMath = normalizeMentalMathStats(obj.mentalMath);
+    const focusStats = normalizeFocusStats(obj.focusStats);
 
     const restored: StarIslandState = {
       version: 1,
@@ -827,6 +1318,8 @@ export function importStateJson(
       totalStars: Math.floor(obj.totalStars),
       completedLevels: completed,
       ...(curriculumMistakes ? { curriculumMistakes } : {}),
+      ...(mentalMath ? { mentalMath } : {}),
+      ...(focusStats ? { focusStats } : {}),
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -910,7 +1403,6 @@ export function saveStateToBrowser(state: StarIslandState): void {
 }
 
 const UNSAFE_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function clampPortalGrade(grade?: number): GradeLevel {
   if (typeof grade !== 'number' || !Number.isFinite(grade)) return 4;
@@ -968,7 +1460,11 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const sentenceImitations = normalizeSentenceImitations(state.chinese.sentenceImitations);
   const reciteProgress = normalizeReciteProgress(state.chinese.reciteProgress);
   const dictationWrongWords = normalizeDictationWrongWords(state.chinese.dictationWrongWords);
+  const customDictationLists = normalizeCustomDictationLists(state.chinese.customDictationLists);
+  const poetryMasteredIds = normalizePoetryMasteredIds(state.chinese.poetryMasteredIds);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
+  const mentalMath = normalizeMentalMathStats(state.mentalMath);
+  const focusStats = normalizeFocusStats(state.focusStats);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -979,6 +1475,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     ),
     completedLevels,
     ...(curriculumMistakes ? { curriculumMistakes } : {}),
+    ...(mentalMath ? { mentalMath } : {}),
+    ...(focusStats ? { focusStats } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -986,7 +1484,9 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       readingDates: dedupeValidDates(state.chinese.readingDates),
       ...(sentenceImitations ? { sentenceImitations } : {}),
       ...(reciteProgress ? { reciteProgress } : {}),
-      ...(dictationWrongWords ? { dictationWrongWords } : {})
+      ...(dictationWrongWords ? { dictationWrongWords } : {}),
+      ...(customDictationLists ? { customDictationLists } : {}),
+      ...(poetryMasteredIds ? { poetryMasteredIds } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -1005,7 +1505,11 @@ export function applyPortalCloudState(
   const cloudImitations = normalizeSentenceImitations(cloud.chinese.sentenceImitations);
   const cloudRecite = normalizeReciteProgress(cloud.chinese.reciteProgress);
   const cloudDictation = normalizeDictationWrongWords(cloud.chinese.dictationWrongWords);
+  const cloudCustomDictation = normalizeCustomDictationLists(cloud.chinese.customDictationLists);
+  const cloudPoetryMastered = normalizePoetryMasteredIds(cloud.chinese.poetryMasteredIds);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
+  const cloudMentalMath = normalizeMentalMathStats(cloud.mentalMath);
+  const cloudFocusStats = normalizeFocusStats(cloud.focusStats);
   const nextState: StarIslandState = {
     ...base,
     version: 1,
@@ -1021,7 +1525,9 @@ export function applyPortalCloudState(
       readingDates: [...cloud.chinese.readingDates],
       ...(cloudImitations ? { sentenceImitations: cloudImitations } : {}),
       ...(cloudRecite ? { reciteProgress: cloudRecite } : {}),
-      ...(cloudDictation ? { dictationWrongWords: cloudDictation } : {})
+      ...(cloudDictation ? { dictationWrongWords: cloudDictation } : {}),
+      ...(cloudCustomDictation ? { customDictationLists: cloudCustomDictation } : {}),
+      ...(cloudPoetryMastered ? { poetryMasteredIds: cloudPoetryMastered } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
     soundEnabled: cloud.preferences.soundEnabled !== false,
@@ -1031,6 +1537,16 @@ export function applyPortalCloudState(
     nextState.curriculumMistakes = cloudMistakes;
   } else {
     delete nextState.curriculumMistakes;
+  }
+  if (cloudMentalMath) {
+    nextState.mentalMath = cloudMentalMath;
+  } else {
+    delete nextState.mentalMath;
+  }
+  if (cloudFocusStats) {
+    nextState.focusStats = cloudFocusStats;
+  } else {
+    delete nextState.focusStats;
   }
   return nextState;
 }

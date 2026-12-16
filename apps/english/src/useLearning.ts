@@ -20,11 +20,13 @@ import {
 } from './account';
 import {
   clearLocalVocabBox,
+  getBeijingDateString,
   hasVocabItem,
   isVocabBoxDirty,
   mergeVocabLists,
   normalizeVocabList,
   readLocalVocabBox,
+  recordVocabReviewResult,
   removeVocabItem,
   setVocabBoxDirty,
   sortVocabItems,
@@ -98,7 +100,10 @@ export function useLearning() {
     return summary;
   }
 
-  function assignCloud(value: CloudState, options: { preserveDirtyVocab?: boolean } = {}) {
+  function assignCloud(
+    value: CloudState,
+    options: { preserveDirtyVocab?: boolean; forceOverwriteVocab?: boolean } = {}
+  ) {
     lessonRecords.value = value.lessonRecords ?? [];
     gameRecords.value = value.gameRecords ?? [];
     profile.value = value.profile;
@@ -107,12 +112,16 @@ export function useLearning() {
     cloudStars.value = value.totalStars;
     currentDate.value = value.serverDate;
     const scope = account.child.value?.id ?? 'guest';
-    if (options.preserveDirtyVocab && isVocabBoxDirty(scope)) {
+    const shouldPreserveDirty = options.forceOverwriteVocab
+      ? false
+      : (options.preserveDirtyVocab ?? true);
+    if (shouldPreserveDirty && isVocabBoxDirty(scope)) {
       vocabBox.value = readLocalVocabBox(scope);
       vocabSyncNotice.value = '存在待同步的本机生词改动，恢复联网后将自动上云。';
     } else {
       const normalizedVocab = sortVocabItems(
-        normalizeVocabList(value.profile.vocabBox, value.serverDate)
+        normalizeVocabList(value.profile.vocabBox, value.serverDate),
+        value.serverDate
       );
       vocabBox.value = normalizedVocab;
       vocabSyncNotice.value = '';
@@ -326,7 +335,10 @@ export function useLearning() {
   async function persistVocabBox(
     nextItems: readonly EnglishVocabItem[]
   ): Promise<{ synced: boolean; error?: string }> {
-    const sorted = sortVocabItems(normalizeVocabList(nextItems, currentDate.value));
+    const sorted = sortVocabItems(
+      normalizeVocabList(nextItems, currentDate.value),
+      currentDate.value
+    );
     const selected = account.child.value;
     const scope = selected?.id ?? 'guest';
     vocabBox.value = sorted;
@@ -348,7 +360,7 @@ export function useLearning() {
       );
       setVocabBoxDirty(scope, false);
       if (selected.id === account.child.value?.id && result.state) {
-        assignCloud(result.state);
+        assignCloud(result.state, { forceOverwriteVocab: true });
       }
       return { synced: true };
     } catch (error) {
@@ -390,8 +402,24 @@ export function useLearning() {
   }
 
   async function toggleVocabItemMastered(id: string) {
-    const next = toggleVocabMastered(vocabBox.value, id);
+    const todayStr = /^\d{4}-\d{2}-\d{2}$/.test(currentDate.value)
+      ? currentDate.value
+      : getBeijingDateString();
+    const next = toggleVocabMastered(vocabBox.value, id, todayStr);
     return persistVocabBox(next);
+  }
+
+  async function recordVocabReview(
+    id: string,
+    remembered: boolean
+  ): Promise<{ synced: boolean; error?: string; item?: EnglishVocabItem }> {
+    const todayStr = /^\d{4}-\d{2}-\d{2}$/.test(currentDate.value)
+      ? currentDate.value
+      : getBeijingDateString();
+    const next = recordVocabReviewResult(vocabBox.value, id, remembered, todayStr);
+    const updatedItem = next.find((entry) => entry.id === id);
+    const outcome = await persistVocabBox(next);
+    return { ...outcome, item: updatedItem };
   }
 
   async function deleteVocabItem(id: string) {
@@ -442,9 +470,11 @@ export function useLearning() {
     vocabBox,
     vocabSaving,
     vocabSyncNotice,
+    currentDate,
     toggleCollectVocab,
     addCustomVocab,
     toggleVocabItemMastered,
+    recordVocabReview,
     deleteVocabItem
   };
 }

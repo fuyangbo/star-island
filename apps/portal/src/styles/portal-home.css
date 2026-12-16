@@ -2817,3 +2817,242 @@ body.eye-care .os1-first-step-cta {
   color: var(--ink-muted);
   text-align: center;
 }
+
+/* ==========================================================================
+   AI智学桌面：「本周轻目标 & 羊驼勋章」清透薄荷粉彩轻卡片
+   ========================================================================== */
+.os1-weekly-card {
+  border-radius: var(--pt-radius-card, 24px);
+  padding: 16px 20px;
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-card-border);
+  box-shadow: var(--pt-shadow-soft);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+body.eye-care .os1-weekly-card {
+  background: var(--star-surface);
+  border-color: var(--star-border);
+}
+
+.os1-weekly-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.os1-weekly-head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.os1-weekly-sub {
+  margin: 2px 0 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.os1-weekly-goals-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.os1-goal-chip {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--pt-subcard-border);
+  background: var(--pt-card-sky);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.os1-goal-chip.tone-amber {
+  background: var(--pt-card-apricot);
+  border-color: var(--pt-pill-apricot-border);
+}
+
+.os1-goal-chip.tone-mint {
+  background: var(--pt-card-mint);
+  border-color: var(--pt-pill-mint-border);
+}
+
+.os1-goal-chip.tone-sky {
+  background: var(--pt-card-sky);
+  border-color: var(--pt-pill-sky-border);
+}
+
+.os1-goal-chip.tone-lavender {
+  background: var(--pt-card-lavender);
+  border-color: var(--pt-pill-lavender-border);
+}
+
+.os1-goal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.84rem;
+}
+
+.os1-goal-label {
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.os1-goal-value {
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.os1-goal-check {
+  display: inline-block;
+  margin-left: 3px;
+  color: #047857;
+}
+
+.os1-goal-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  overflow: hidden;
+}
+
+.os1-goal-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8 0%, #10b981 100%);
+  transition: width 260ms ease-out;
+}
+
+.os1-goal-chip.tone-amber .os1-goal-fill {
+  background: linear-gradient(90deg, #f59e0b 0%, #f97316 100%);
+}
+
+.os1-goal-chip.tone-lavender .os1-goal-fill {
+  background: linear-gradient(90deg, #8b5cf6 0%, #6366f1 100%);
+}
+
+.os1-badge-preview-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.os1-badge-mini {
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  border: 1px dashed var(--pt-subcard-border);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  opacity: 0.72;
+}
+
+.os1-badge-mini.is-unlocked {
+  opacity: 1;
+  border-style: solid;
+  background: var(--pt-card-mint);
+  border-color: var(--pt-pill-mint-border);
+  color: var(--pt-pill-mint-ink);
+  box-shadow: var(--pt-shadow-sm);
+}
+
+.os1-badge-mini.is-unlocked.tone-amber,
+.os1-badge-mini.is-unlocked.tone-gold {
+  background: var(--pt-card-apricot);
+  border-color: var(--pt-pill-apricot-border);
+  color: var(--pt-pill-apricot-ink);
+}
+
+.os1-badge-mini.is-unlocked.tone-sky {
+  background: var(--pt-card-sky);
+  border-color: var(--pt-pill-sky-border);
+  color: var(--pt-pill-sky-ink);
+}
+
+.os1-badge-mini.is-unlocked.tone-lavender {
+  background: var(--pt-card-lavender);
+  border-color: var(--pt-pill-lavender-border);
+  color: var(--pt-pill-lavender-ink);
+}
+
+.os1-badge-mini.is-unlocked.tone-berry {
+  background: linear-gradient(135deg, #ffe7f1 0%, #fff7fa 100%);
+  border-color: rgba(190, 24, 93, 0.24);
+  color: #9d174d;
+}
+
+.os1-badge-mini-emoji {
+  font-size: 1rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.os1-badge-mini-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.eye-care .os1-goal-track {
+  background: rgba(122, 92, 50, 0.14);
+}
+
+body.eye-care .os1-badge-mini {
+  background: rgba(252, 247, 235, 0.78);
+  border-color: rgba(122, 92, 50, 0.26);
+  color: var(--star-ink-muted);
+}
+
+body.eye-care .os1-badge-mini.is-unlocked {
+  color: var(--star-ink);
+  border-color: rgba(122, 92, 50, 0.42);
+}
+
+@media (max-width: 1023px) {
+  .os1-weekly-goals-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .os1-badge-preview-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 599px) {
+  .os1-weekly-card {
+    padding: 14px;
+  }
+
+  .os1-weekly-goals-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .os1-badge-preview-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

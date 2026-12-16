@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Clock } from 'lucide-vue-next';
 import {
   EYE_BREAK_SECONDS,
@@ -20,6 +20,11 @@ import {
   type FocusTimerState
 } from '../../../../packages/shared/src/focusTimer.ts';
 
+const props = defineProps<{
+  childId?: string;
+}>();
+
+const resolvedChildId = computed(() => props.childId?.trim() || '');
 const mounted = ref(false);
 const popoverOpen = ref(false);
 const breakDismissedManually = ref(false);
@@ -27,7 +32,9 @@ const wrapRef = ref<HTMLElement | null>(null);
 const popoverRef = ref<HTMLElement | null>(null);
 
 const nowMs = ref(Date.now());
-const state = ref<FocusTimerState>(readFocusTimerState(undefined, nowMs.value));
+const state = ref<FocusTimerState>(
+  readFocusTimerState(undefined, nowMs.value, resolvedChildId.value || undefined)
+);
 
 let tickTimer: ReturnType<typeof setInterval> | undefined;
 let unsubscribeSync: (() => void) | undefined;
@@ -79,7 +86,7 @@ const breakCountdownSeconds = computed(() =>
 function commitState(next: FocusTimerState) {
   state.value = next;
   nowMs.value = Date.now();
-  writeFocusTimerState(next);
+  writeFocusTimerState(next, undefined, resolvedChildId.value || undefined);
 }
 
 function tick() {
@@ -93,7 +100,7 @@ function tick() {
     next.sessionDate !== state.value.sessionDate
   ) {
     state.value = next;
-    writeFocusTimerState(next);
+    writeFocusTimerState(next, undefined, resolvedChildId.value || undefined);
     if (next.phase === 'break-ready' || next.phase === 'break-done') {
       breakDismissedManually.value = false;
     }
@@ -181,16 +188,11 @@ function handleDocumentKeydown(event: KeyboardEvent) {
   }
 }
 
-function handleVisibilityChange() {
-  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-    state.value = readFocusTimerState();
-    tick();
-  }
-}
-
-onMounted(() => {
-  mounted.value = true;
-  state.value = readFocusTimerState();
+function bindScopeSync() {
+  unsubscribeSync?.();
+  unsubscribeSync = undefined;
+  const scope = resolvedChildId.value || undefined;
+  state.value = readFocusTimerState(undefined, Date.now(), scope);
   tick();
   unsubscribeSync = subscribeFocusTimerSync((synced) => {
     const prevPhase = state.value.phase;
@@ -202,7 +204,31 @@ onMounted(() => {
     ) {
       breakDismissedManually.value = false;
     }
-  });
+  }, scope);
+}
+
+watch(resolvedChildId, () => {
+  popoverOpen.value = false;
+  breakDismissedManually.value = false;
+  if (mounted.value) {
+    bindScopeSync();
+  }
+});
+
+function handleVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    state.value = readFocusTimerState(
+      undefined,
+      Date.now(),
+      resolvedChildId.value || undefined
+    );
+    tick();
+  }
+}
+
+onMounted(() => {
+  mounted.value = true;
+  bindScopeSync();
   tickTimer = setInterval(tick, 1000);
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', handleDocumentClick);

@@ -1037,7 +1037,11 @@ describe('portal cloud state sync (/api/portal/*)', () => {
     );
     expect(reciteMerge.status).toBe(200);
     expect(reciteMerge.data.state.chinese.reciteProgress).toEqual({
-      'walking-tree': { mastered: [0, 1, 2], total: 4, updatedAt: '2026-12-09' },
+      'walking-tree': {
+        mastered: [0, 1, 2],
+        total: 4,
+        updatedAt: '2026-12-09',
+      },
     });
 
     // v5: Unified stars ledger across portal (math + chinese) + english + mathReview
@@ -1165,7 +1169,9 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       },
     });
     expect(rewardedPut.status).toBe(200);
-    expect(rewardedPut.data.state.chinese.reciteProgress?.['walking-tree']).toEqual({
+    expect(
+      rewardedPut.data.state.chinese.reciteProgress?.['walking-tree'],
+    ).toEqual({
       mastered: [],
       total: 4,
       updatedAt: '2026-12-09',
@@ -1404,5 +1410,391 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       }),
     });
     expect(badDictationKeyRes.statusCode).toBe(400);
+  });
+
+  it('test_v9_mentalMath_focusStats_customDictationLists_poetryMasteredIds_roundtrip_merge_and_safety', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v9-sync@test.local',
+      '爸爸',
+      'v9云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-v9-sync@test.local', ownerPassword);
+
+    const initialState: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      mentalMath: {
+        totalRounds: 5,
+        bestAccuracy: 90,
+        bestStreak: 8,
+        bestSeconds: 52,
+        daily: {
+          '2026-12-13': {
+            rounds: 2,
+            bestAccuracy: 85,
+            bestStreak: 6,
+            totalCorrect: 17,
+            totalQuestions: 20,
+          },
+          '2026-12-14': {
+            rounds: 3,
+            bestAccuracy: 90,
+            bestStreak: 8,
+            totalCorrect: 27,
+            totalQuestions: 30,
+          },
+        },
+      },
+      focusStats: {
+        totalSessions: 3,
+        totalMinutes: 55,
+        daily: {
+          '2026-12-13': { sessions: 1, minutes: 20 },
+          '2026-12-14': { sessions: 2, minutes: 35 },
+        },
+      },
+      chinese: {
+        completedStoryIds: ['walking-tree'],
+        storyNotes: {},
+        favoriteSentences: [],
+        readingDates: ['2026-12-14'],
+        customDictationLists: [
+          {
+            id: 'list-shared',
+            title: '第一单元云端词单',
+            words: ['宽阔', '笼罩', '宽阔'],
+            createdAt: '2026-12-13',
+          },
+          {
+            id: 'list-cloud-only',
+            title: '云端旧词单',
+            words: ['风平浪静'],
+            createdAt: '2026-12-12',
+          },
+        ],
+        poetryMasteredIds: ['poem-jingyesi', 'poem-chunxiao'],
+      },
+    };
+
+    // 1. PUT /state 持久化并校验规范化输出，preferences 不泄露内部槽位
+    const putRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: initialState,
+    });
+    expect(putRes.status).toBe(200);
+    expect(putRes.data.revision).toBe(1);
+    expect(putRes.data.state.preferences).toEqual({
+      soundEnabled: true,
+      eyeCareMode: false,
+    });
+    expect(putRes.data.state.mentalMath).toEqual(initialState.mentalMath);
+    expect(putRes.data.state.focusStats).toEqual(initialState.focusStats);
+    expect(putRes.data.state.chinese.customDictationLists).toEqual([
+      {
+        id: 'list-shared',
+        title: '第一单元云端词单',
+        words: ['宽阔', '笼罩'],
+        createdAt: '2026-12-13',
+      },
+      {
+        id: 'list-cloud-only',
+        title: '云端旧词单',
+        words: ['风平浪静'],
+        createdAt: '2026-12-12',
+      },
+    ]);
+    expect(putRes.data.state.chinese.poetryMasteredIds).toEqual([
+      'poem-jingyesi',
+      'poem-chunxiao',
+    ]);
+
+    // 2. GET /state 验证从数据库读取完整保真
+    const getRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'GET', `/api/portal/children/${child.id}/state`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.data.state.mentalMath).toEqual(initialState.mentalMath);
+    expect(getRes.data.state.focusStats).toEqual(initialState.focusStats);
+    expect(getRes.data.state.chinese.customDictationLists).toEqual(
+      putRes.data.state.chinese.customDictationLists,
+    );
+    expect(getRes.data.state.chinese.poetryMasteredIds).toEqual([
+      'poem-jingyesi',
+      'poem-chunxiao',
+    ]);
+
+    // 3. POST /merge 验证确定性无损合并：
+    // - mentalMath: 12-14 同日取 max，保留 12-13、新增 12-15，totalRounds 取 max(a,b,sumDaily)，bestSeconds 取正数最小值 45
+    // - focusStats: 12-14 同日 sessions/minutes 各自取 max，保留 12-13、新增 12-15，totalSessions/totalMinutes 同步兜底
+    // - customDictationLists: 同 id (list-shared) incoming 优先，保留云端 list-cloud-only，新增 list-local-only
+    // - poetryMasteredIds: 去重并集
+    const mergeRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(4),
+        mentalMath: {
+          totalRounds: 4,
+          bestAccuracy: 95,
+          bestStreak: 7,
+          bestSeconds: 45,
+          daily: {
+            '2026-12-14': {
+              rounds: 4,
+              bestAccuracy: 95,
+              bestStreak: 7,
+              totalCorrect: 38,
+              totalQuestions: 40,
+            },
+            '2026-12-15': {
+              rounds: 2,
+              bestAccuracy: 100,
+              bestStreak: 10,
+              totalCorrect: 20,
+              totalQuestions: 20,
+            },
+          },
+        },
+        focusStats: {
+          totalSessions: 2,
+          totalMinutes: 40,
+          daily: {
+            '2026-12-14': { sessions: 3, minutes: 30 },
+            '2026-12-15': { sessions: 1, minutes: 25 },
+          },
+        },
+        chinese: {
+          completedStoryIds: [],
+          storyNotes: {},
+          favoriteSentences: [],
+          readingDates: [],
+          customDictationLists: [
+            {
+              id: 'list-shared',
+              title: '第一单元本地更新版',
+              words: ['宽阔', '沸腾', '奇观'],
+              createdAt: '2026-12-15',
+            },
+            {
+              id: 'list-local-only',
+              title: '第二单元新词单',
+              words: ['豌豆', '舒适'],
+              createdAt: '2026-12-15',
+            },
+          ],
+          poetryMasteredIds: ['poem-chunxiao', 'poem-dengguanquelou'],
+        },
+      },
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.data.revision).toBe(2);
+    expect(mergeRes.data.state.mentalMath).toEqual({
+      totalRounds: 8, // sumDaily = 2 (12-13) + 4 (12-14) + 2 (12-15) = 8 > max(5, 4)
+      bestAccuracy: 100,
+      bestStreak: 10,
+      bestSeconds: 45,
+      daily: {
+        '2026-12-15': {
+          rounds: 2,
+          bestAccuracy: 100,
+          bestStreak: 10,
+          totalCorrect: 20,
+          totalQuestions: 20,
+        },
+        '2026-12-14': {
+          rounds: 4,
+          bestAccuracy: 95,
+          bestStreak: 8,
+          totalCorrect: 38,
+          totalQuestions: 40,
+        },
+        '2026-12-13': {
+          rounds: 2,
+          bestAccuracy: 85,
+          bestStreak: 6,
+          totalCorrect: 17,
+          totalQuestions: 20,
+        },
+      },
+    });
+    expect(mergeRes.data.state.focusStats).toEqual({
+      totalSessions: 5, // sumDaily = 1 (12-13) + 3 (12-14) + 1 (12-15) = 5 > max(3, 2)
+      totalMinutes: 80, // sumDaily = 20 + 35 + 25 = 80 > max(55, 40)
+      daily: {
+        '2026-12-15': { sessions: 1, minutes: 25 },
+        '2026-12-14': { sessions: 3, minutes: 35 },
+        '2026-12-13': { sessions: 1, minutes: 20 },
+      },
+    });
+    expect(mergeRes.data.state.chinese.customDictationLists).toEqual([
+      {
+        id: 'list-shared',
+        title: '第一单元本地更新版',
+        words: ['宽阔', '沸腾', '奇观'],
+        createdAt: '2026-12-15',
+      },
+      {
+        id: 'list-local-only',
+        title: '第二单元新词单',
+        words: ['豌豆', '舒适'],
+        createdAt: '2026-12-15',
+      },
+      {
+        id: 'list-cloud-only',
+        title: '云端旧词单',
+        words: ['风平浪静'],
+        createdAt: '2026-12-12',
+      },
+    ]);
+    expect(mergeRes.data.state.chinese.poetryMasteredIds).toEqual([
+      'poem-jingyesi',
+      'poem-chunxiao',
+      'poem-dengguanquelou',
+    ]);
+
+    // 4. 再次 GET 验证 merge 结果完整落库
+    const afterMergeGet = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(afterMergeGet.status).toBe(200);
+    expect(afterMergeGet.data.state.mentalMath).toEqual(
+      mergeRes.data.state.mentalMath,
+    );
+    expect(afterMergeGet.data.state.focusStats).toEqual(
+      mergeRes.data.state.focusStats,
+    );
+    expect(afterMergeGet.data.state.chinese.customDictationLists).toEqual(
+      mergeRes.data.state.chinese.customDictationLists,
+    );
+    expect(afterMergeGet.data.state.chinese.poetryMasteredIds).toEqual(
+      mergeRes.data.state.chinese.poetryMasteredIds,
+    );
+
+    // 5. 拒绝危险键写入（400）
+    const badPayloads = [
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          customDictationLists: [
+            {
+              id: 'constructor',
+              title: '非法词单',
+              words: ['测试'],
+              createdAt: '2026-12-15',
+            },
+          ],
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          poetryMasteredIds: ['__proto__'],
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        mentalMath: {
+          totalRounds: 1,
+          bestAccuracy: 100,
+          bestStreak: 10,
+          daily: JSON.parse(
+            '{"__proto__":{"rounds":1,"bestAccuracy":100,"bestStreak":10,"totalCorrect":10,"totalQuestions":10}}',
+          ),
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        focusStats: {
+          totalSessions: 1,
+          totalMinutes: 20,
+          daily: JSON.parse('{"prototype":{"sessions":1,"minutes":20}}'),
+        },
+      },
+    ];
+
+    for (const badState of badPayloads) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({
+          baseRevision: 2,
+          state: badState,
+        }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+
+    // 6. 即使底层 DB JSONB 被注入非法键或超过 60 天记录，GET 仍安全过滤并按日期倒序保留 60 天
+    const overflowDailyFocus: Record<
+      string,
+      { sessions: number; minutes: number }
+    > = {
+      constructor: { sessions: 9, minutes: 99 },
+      prototype: { sessions: 9, minutes: 99 },
+    };
+    for (let i = 0; i < 65; i++) {
+      const d = new Date(Date.UTC(2026, 9, 1 + i));
+      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+      overflowDailyFocus[key] = { sessions: 1, minutes: 20 };
+    }
+    await env.db.$executeRawUnsafe(
+      `UPDATE portal_states
+       SET preferences = preferences || jsonb_build_object('_focusStats', jsonb_build_object('totalSessions', 65, 'totalMinutes', 1300, 'daily', $2::jsonb)),
+           chinese_state = chinese_state || '{"poetryMasteredIds":["__proto__","constructor","poem-safe"]}'::jsonb
+       WHERE child_id = $1::uuid`,
+      child.id,
+      JSON.stringify(overflowDailyFocus),
+    );
+
+    const sanitizedGet = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(sanitizedGet.status).toBe(200);
+    expect(sanitizedGet.data.state.chinese.poetryMasteredIds).toEqual([
+      'poem-safe',
+    ]);
+    const focusDailyKeys = Object.keys(
+      sanitizedGet.data.state.focusStats?.daily ?? {},
+    );
+    expect(focusDailyKeys).toHaveLength(60);
+    expect(focusDailyKeys[0]).toBe('2026-12-04');
+    expect(focusDailyKeys[59]).toBe('2026-10-06');
+    expect(
+      Object.hasOwn(
+        sanitizedGet.data.state.focusStats?.daily ?? {},
+        'constructor',
+      ),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(
+        sanitizedGet.data.state.focusStats?.daily ?? {},
+        'prototype',
+      ),
+    ).toBe(false);
   });
 });

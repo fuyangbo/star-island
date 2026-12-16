@@ -11,7 +11,12 @@ import {
   setSafeOwnProperty,
   type PortalCloudState,
   type PortalCurriculumMistakeEntry,
+  type PortalCustomDictationList,
+  type PortalFocusDayStat,
+  type PortalFocusStats,
   type PortalLevelCompletion,
+  type PortalMentalMathDayStat,
+  type PortalMentalMathStats,
   type PortalReciteProgress,
 } from '../portal/merge.js';
 import {
@@ -55,6 +60,74 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function toStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === 'string');
+}
+
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function toFiniteNonNegativeInt(value: unknown, fallback = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.trunc(value));
+}
+
+function parseRawMentalMathStats(
+  raw: unknown,
+): PortalMentalMathStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const rawDaily = isPlainObject(raw.daily) ? raw.daily : {};
+  const daily: Record<string, PortalMentalMathDayStat> = {};
+  for (const [date, val] of Object.entries(rawDaily)) {
+    if (
+      !DATE_KEY_PATTERN.test(date) ||
+      !isSafeKey(date) ||
+      !isPlainObject(val)
+    ) {
+      continue;
+    }
+    setSafeOwnProperty(daily, date, {
+      rounds: toFiniteNonNegativeInt(val.rounds),
+      bestAccuracy: toFiniteNonNegativeInt(val.bestAccuracy),
+      bestStreak: toFiniteNonNegativeInt(val.bestStreak),
+      totalCorrect: toFiniteNonNegativeInt(val.totalCorrect),
+      totalQuestions: toFiniteNonNegativeInt(val.totalQuestions),
+    });
+  }
+  const bestSeconds =
+    typeof raw.bestSeconds === 'number' &&
+    Number.isFinite(raw.bestSeconds) &&
+    Math.trunc(raw.bestSeconds) >= 1
+      ? Math.trunc(raw.bestSeconds)
+      : undefined;
+  return {
+    totalRounds: toFiniteNonNegativeInt(raw.totalRounds),
+    bestAccuracy: toFiniteNonNegativeInt(raw.bestAccuracy),
+    bestStreak: toFiniteNonNegativeInt(raw.bestStreak),
+    ...(bestSeconds !== undefined ? { bestSeconds } : {}),
+    daily,
+  };
+}
+
+function parseRawFocusStats(raw: unknown): PortalFocusStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const rawDaily = isPlainObject(raw.daily) ? raw.daily : {};
+  const daily: Record<string, PortalFocusDayStat> = {};
+  for (const [date, val] of Object.entries(rawDaily)) {
+    if (
+      !DATE_KEY_PATTERN.test(date) ||
+      !isSafeKey(date) ||
+      !isPlainObject(val)
+    ) {
+      continue;
+    }
+    setSafeOwnProperty(daily, date, {
+      sessions: toFiniteNonNegativeInt(val.sessions),
+      minutes: toFiniteNonNegativeInt(val.minutes),
+    });
+  }
+  return {
+    totalSessions: toFiniteNonNegativeInt(raw.totalSessions),
+    totalMinutes: toFiniteNonNegativeInt(raw.totalMinutes),
+    daily,
+  };
 }
 
 function rowToPortalCloudState(
@@ -119,7 +192,10 @@ function rowToPortalCloudState(
         : 0;
     if (total <= 0 || !Array.isArray(val.mastered)) continue;
     const mastered = val.mastered
-      .filter((item): item is number => typeof item === 'number' && Number.isFinite(item))
+      .filter(
+        (item): item is number =>
+          typeof item === 'number' && Number.isFinite(item),
+      )
       .map((item) => Math.trunc(item))
       .filter((item) => item >= 0 && item < total);
     const rewarded = val.rewarded === true;
@@ -160,6 +236,51 @@ function rowToPortalCloudState(
     }
   }
 
+  const customDictationLists: PortalCustomDictationList[] = [];
+  if (Array.isArray(rawChinese.customDictationLists)) {
+    const seenListIds = new Set<string>();
+    for (const item of rawChinese.customDictationLists) {
+      if (customDictationLists.length >= 20) break;
+      if (!isPlainObject(item)) continue;
+      if (
+        typeof item.id !== 'string' ||
+        typeof item.title !== 'string' ||
+        typeof item.createdAt !== 'string' ||
+        !Array.isArray(item.words)
+      ) {
+        continue;
+      }
+      const cleanId = item.id.trim().slice(0, 48);
+      const title = item.title.trim().slice(0, 40);
+      const createdAt = item.createdAt.trim().slice(0, 40);
+      if (!cleanId || !isSafeKey(cleanId) || seenListIds.has(cleanId)) continue;
+      if (!title || !createdAt) continue;
+      const seenWords = new Set<string>();
+      const words: string[] = [];
+      for (const w of item.words) {
+        if (words.length >= 40) break;
+        if (typeof w !== 'string') continue;
+        const cleaned = w.trim().slice(0, 24);
+        if (!cleaned || seenWords.has(cleaned)) continue;
+        seenWords.add(cleaned);
+        words.push(cleaned);
+      }
+      if (words.length === 0) continue;
+      seenListIds.add(cleanId);
+      customDictationLists.push({ id: cleanId, title, words, createdAt });
+    }
+  }
+
+  const poetryMasteredIds: string[] = [];
+  const seenPoetryIds = new Set<string>();
+  for (const rawId of toStringArray(rawChinese.poetryMasteredIds)) {
+    if (poetryMasteredIds.length >= 100) break;
+    const cleanId = rawId.trim().slice(0, 64);
+    if (!cleanId || !isSafeKey(cleanId) || seenPoetryIds.has(cleanId)) continue;
+    seenPoetryIds.add(cleanId);
+    poetryMasteredIds.push(cleanId);
+  }
+
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
 
   // 零 Prisma 迁移方案：curriculumMistakes 持久化在 preferences JSONB 内部槽位 `_curriculumMistakes`
@@ -193,6 +314,14 @@ function rowToPortalCloudState(
     }
   }
 
+  // 零 Prisma 迁移方案：mentalMath 与 focusStats 持久化在 preferences JSONB 内部槽位 `_mentalMath` / `_focusStats`
+  const mentalMath = parseRawMentalMathStats(
+    rawPrefs._mentalMath ?? rawPrefs.mentalMath,
+  );
+  const focusStats = parseRawFocusStats(
+    rawPrefs._focusStats ?? rawPrefs.focusStats,
+  );
+
   return normalizePortalCloudState({
     currentGrade: clampPortalGrade(row.currentGrade ?? empty.currentGrade),
     totalStars: Math.max(0, Math.trunc(row.totalStars)),
@@ -201,6 +330,8 @@ function rowToPortalCloudState(
     ...(Object.keys(curriculumMistakes).length > 0
       ? { curriculumMistakes }
       : {}),
+    ...(mentalMath ? { mentalMath } : {}),
+    ...(focusStats ? { focusStats } : {}),
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -213,6 +344,8 @@ function rowToPortalCloudState(
       ...(Object.keys(dictationWrongWords).length > 0
         ? { dictationWrongWords }
         : {}),
+      ...(customDictationLists.length > 0 ? { customDictationLists } : {}),
+      ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
     preferences: {
@@ -230,6 +363,8 @@ function toPrismaData(state: PortalCloudState, revision: number, now: Date) {
     Object.keys(state.curriculumMistakes).length > 0
       ? { _curriculumMistakes: state.curriculumMistakes }
       : {}),
+    ...(state.mentalMath ? { _mentalMath: state.mentalMath } : {}),
+    ...(state.focusStats ? { _focusStats: state.focusStats } : {}),
   };
   return {
     currentGrade: state.currentGrade,
@@ -250,29 +385,33 @@ async function computeUnifiedChildStars(
   familyId: string,
   fallbackGrade: number,
 ) {
-  const [portalRow, englishTaskCount, englishGameDates, mathReviewCorrectCount] =
-    await Promise.all([
-      db.portalState.findUnique({ where: { childId } }),
-      db.englishCompletion.count({ where: { familyId, childId } }),
-      db.englishGameCompletion.findMany({
-        where: { familyId, childId },
-        distinct: ['date'],
-        select: { date: true },
-      }),
-      db.reviewEvent.count({
-        where: {
-          outcome: 'independent_correct',
-          mistakeIdRef: {
-            questionIdRef: {
-              paperIdRef: {
-                childId,
-                childIdRef: { familyId },
-              },
+  const [
+    portalRow,
+    englishTaskCount,
+    englishGameDates,
+    mathReviewCorrectCount,
+  ] = await Promise.all([
+    db.portalState.findUnique({ where: { childId } }),
+    db.englishCompletion.count({ where: { familyId, childId } }),
+    db.englishGameCompletion.findMany({
+      where: { familyId, childId },
+      distinct: ['date'],
+      select: { date: true },
+    }),
+    db.reviewEvent.count({
+      where: {
+        outcome: 'independent_correct',
+        mistakeIdRef: {
+          questionIdRef: {
+            paperIdRef: {
+              childId,
+              childIdRef: { familyId },
             },
           },
         },
-      }),
-    ]);
+      },
+    }),
+  ]);
 
   let math = 0;
   let chinese = 0;

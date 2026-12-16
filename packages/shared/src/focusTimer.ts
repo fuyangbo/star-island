@@ -1,6 +1,7 @@
 import type { MinimalStorage } from './eyeCare.js';
 
 export const SHARED_FOCUS_TIMER_KEY = 'star-os:focus-timer';
+export const SHARED_FOCUS_TIMER_PREFIX = 'star-os:focus-timer:';
 export const FOCUS_PRESET_MINUTES = [15, 20, 25] as const;
 export type FocusPresetMinutes = (typeof FOCUS_PRESET_MINUTES)[number];
 
@@ -21,8 +22,15 @@ export interface FocusTimerState {
   remainingMs: number;
   endsAt: number | null;
   completedSessionsToday: number;
+  completedMinutesToday: number;
   sessionDate: string;
   updatedAt: number;
+}
+
+export interface FocusDailySnapshot {
+  date: string;
+  sessions: number;
+  minutes: number;
 }
 
 type MinimalWindowLike = {
@@ -77,23 +85,30 @@ export function createIdleFocusTimer(
   durationMinutes: FocusPresetMinutes = DEFAULT_FOCUS_MINUTES,
   nowMs: number = Date.now(),
   completedSessionsToday = 0,
+  completedMinutesToday?: number,
 ): FocusTimerState {
   const preset = normalizePresetMinutes(durationMinutes);
+  const sessions = Number.isFinite(completedSessionsToday)
+    ? Math.min(99, Math.max(0, Math.floor(completedSessionsToday)))
+    : 0;
+  const minutes =
+    completedMinutesToday !== undefined &&
+    Number.isFinite(completedMinutesToday)
+      ? Math.min(1440, Math.max(0, Math.floor(completedMinutesToday)))
+      : Math.min(1440, sessions * preset);
   return {
     phase: 'idle',
     durationMinutes: preset,
     remainingMs: preset * 60 * 1000,
     endsAt: null,
-    completedSessionsToday: Math.max(0, Math.floor(completedSessionsToday)),
+    completedSessionsToday: sessions,
+    completedMinutesToday: minutes,
     sessionDate: getBeijingDateKey(nowMs),
     updatedAt: nowMs,
   };
 }
 
-function normalizeRawState(
-  raw: unknown,
-  nowMs: number,
-): FocusTimerState {
+function normalizeRawState(raw: unknown, nowMs: number): FocusTimerState {
   if (!raw || typeof raw !== 'object') {
     return createIdleFocusTimer(DEFAULT_FOCUS_MINUTES, nowMs);
   }
@@ -107,6 +122,16 @@ function normalizeRawState(
     rawDate === today && Number.isFinite(rawSessions) && rawSessions > 0
       ? Math.min(99, Math.floor(rawSessions))
       : 0;
+  const hasExplicitMinutes =
+    typeof obj.completedMinutesToday === 'number' &&
+    Number.isFinite(obj.completedMinutesToday) &&
+    obj.completedMinutesToday >= 0;
+  const completedMinutesToday =
+    rawDate !== today
+      ? 0
+      : hasExplicitMinutes
+        ? Math.min(1440, Math.floor(obj.completedMinutesToday as number))
+        : Math.min(1440, completedSessionsToday * durationMinutes);
 
   const validPhases: FocusTimerPhase[] = [
     'idle',
@@ -158,6 +183,7 @@ function normalizeRawState(
       remainingMs,
       endsAt,
       completedSessionsToday,
+      completedMinutesToday,
       sessionDate: today,
       updatedAt,
     },
@@ -175,6 +201,14 @@ export function reconcileFocusTimer(
   const today = getBeijingDateKey(nowMs);
   const completedSessionsToday =
     state.sessionDate === today ? state.completedSessionsToday : 0;
+  const normalizedMinutes =
+    typeof state.completedMinutesToday === 'number' &&
+    Number.isFinite(state.completedMinutesToday) &&
+    state.completedMinutesToday >= 0
+      ? Math.min(1440, Math.floor(state.completedMinutesToday))
+      : Math.min(1440, completedSessionsToday * state.durationMinutes);
+  const completedMinutesToday =
+    state.sessionDate === today ? normalizedMinutes : 0;
 
   if (state.phase === 'running' && state.endsAt !== null) {
     const left = state.endsAt - nowMs;
@@ -185,6 +219,7 @@ export function reconcileFocusTimer(
         remainingMs: EYE_BREAK_SECONDS * 1000,
         endsAt: null,
         completedSessionsToday,
+        completedMinutesToday,
         sessionDate: today,
         updatedAt: nowMs,
       };
@@ -193,6 +228,7 @@ export function reconcileFocusTimer(
       ...state,
       remainingMs: left,
       completedSessionsToday,
+      completedMinutesToday,
       sessionDate: today,
     };
   }
@@ -206,6 +242,10 @@ export function reconcileFocusTimer(
         remainingMs: 0,
         endsAt: null,
         completedSessionsToday: Math.min(99, completedSessionsToday + 1),
+        completedMinutesToday: Math.min(
+          1440,
+          completedMinutesToday + state.durationMinutes,
+        ),
         sessionDate: today,
         updatedAt: nowMs,
       };
@@ -214,6 +254,7 @@ export function reconcileFocusTimer(
       ...state,
       remainingMs: left,
       completedSessionsToday,
+      completedMinutesToday,
       sessionDate: today,
     };
   }
@@ -222,7 +263,15 @@ export function reconcileFocusTimer(
     return {
       ...state,
       completedSessionsToday: 0,
+      completedMinutesToday: 0,
       sessionDate: today,
+    };
+  }
+
+  if (state.completedMinutesToday !== completedMinutesToday) {
+    return {
+      ...state,
+      completedMinutesToday,
     };
   }
 
@@ -245,6 +294,7 @@ export function startFocusTimer(
     remainingMs: durationMs,
     endsAt: nowMs + durationMs,
     completedSessionsToday: current.completedSessionsToday,
+    completedMinutesToday: current.completedMinutesToday,
     sessionDate: getBeijingDateKey(nowMs),
     updatedAt: nowMs,
   };
@@ -295,7 +345,12 @@ export function resetFocusTimer(
   const preset = normalizePresetMinutes(
     durationMinutes ?? current.durationMinutes,
   );
-  return createIdleFocusTimer(preset, nowMs, current.completedSessionsToday);
+  return createIdleFocusTimer(
+    preset,
+    nowMs,
+    current.completedSessionsToday,
+    current.completedMinutesToday,
+  );
 }
 
 export function startEyeBreak(
@@ -322,7 +377,36 @@ export function dismissEyeBreak(
     current.durationMinutes,
     nowMs,
     current.completedSessionsToday,
+    current.completedMinutesToday,
   );
+}
+
+/**
+ * 提取今日专注统计快照，供 Portal 云同步写入 focusStats.daily。
+ */
+export function getFocusDailySnapshot(
+  state: FocusTimerState,
+): FocusDailySnapshot {
+  const date =
+    typeof state.sessionDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(state.sessionDate)
+      ? state.sessionDate
+      : getBeijingDateKey(state.updatedAt);
+  const sessions =
+    Number.isFinite(state.completedSessionsToday) &&
+    state.completedSessionsToday > 0
+      ? Math.min(99, Math.floor(state.completedSessionsToday))
+      : 0;
+  const minutes =
+    typeof state.completedMinutesToday === 'number' &&
+    Number.isFinite(state.completedMinutesToday) &&
+    state.completedMinutesToday >= 0
+      ? Math.min(1440, Math.floor(state.completedMinutesToday))
+      : Math.min(
+          1440,
+          sessions * normalizePresetMinutes(state.durationMinutes),
+        );
+  return { date, sessions, minutes };
 }
 
 export function getRemainingMs(
@@ -345,14 +429,54 @@ export function formatCountdown(ms: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+export function resolveFocusTimerStorageKey(childId?: string | null): string {
+  const cleaned = typeof childId === 'string' ? childId.trim() : '';
+  if (!cleaned) return SHARED_FOCUS_TIMER_KEY;
+  return `${SHARED_FOCUS_TIMER_PREFIX}${cleaned}`;
+}
+
+type RemovableStorage = MinimalStorage & {
+  removeItem?: (key: string) => void;
+  length?: number;
+  key?: (index: number) => string | null;
+};
+
+export function clearFocusTimerStorage(storage?: RemovableStorage): void {
+  const store = resolveStorage(storage) as RemovableStorage | null;
+  if (!store || typeof store.removeItem !== 'function') return;
+  try {
+    store.removeItem(SHARED_FOCUS_TIMER_KEY);
+  } catch {
+    // 忽略删除异常
+  }
+  try {
+    const keys = new Set<string>(Object.keys(store));
+    if (typeof store.length === 'number' && typeof store.key === 'function') {
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (k) keys.add(k);
+      }
+    }
+    for (const k of keys) {
+      if (k === SHARED_FOCUS_TIMER_KEY || k.startsWith(SHARED_FOCUS_TIMER_PREFIX)) {
+        store.removeItem(k);
+      }
+    }
+  } catch {
+    // 忽略枚举异常
+  }
+}
+
 export function readFocusTimerState(
   storage?: MinimalStorage,
   nowMs: number = Date.now(),
+  childId?: string | null,
 ): FocusTimerState {
   const store = resolveStorage(storage);
   if (!store) return createIdleFocusTimer(DEFAULT_FOCUS_MINUTES, nowMs);
+  const storageKey = resolveFocusTimerStorageKey(childId);
   try {
-    const raw = store.getItem(SHARED_FOCUS_TIMER_KEY);
+    const raw = store.getItem(storageKey);
     if (!raw) return createIdleFocusTimer(DEFAULT_FOCUS_MINUTES, nowMs);
     return normalizeRawState(JSON.parse(raw), nowMs);
   } catch {
@@ -363,11 +487,13 @@ export function readFocusTimerState(
 export function writeFocusTimerState(
   state: FocusTimerState,
   storage?: MinimalStorage,
+  childId?: string | null,
 ): void {
   const store = resolveStorage(storage);
   if (!store) return;
+  const storageKey = resolveFocusTimerStorageKey(childId);
   try {
-    store.setItem(SHARED_FOCUS_TIMER_KEY, JSON.stringify(state));
+    store.setItem(storageKey, JSON.stringify(state));
   } catch {
     // 忽略隐私模式或配额限制
   }
@@ -375,24 +501,26 @@ export function writeFocusTimerState(
 
 export function subscribeFocusTimerSync(
   onChange: (state: FocusTimerState) => void,
+  childId?: string | null,
 ): () => void {
   const win = getGlobalWindow();
   if (!win?.addEventListener || !win.removeEventListener) {
     return () => {};
   }
+  const storageKey = resolveFocusTimerStorageKey(childId);
 
   const handleStorage = (event: {
     key?: string | null;
     newValue?: string | null;
   }) => {
-    if (event.key === SHARED_FOCUS_TIMER_KEY || event.key === null) {
-      onChange(readFocusTimerState());
+    if (event.key === storageKey || event.key === null) {
+      onChange(readFocusTimerState(undefined, Date.now(), childId));
     }
   };
 
   const handlePageShow = (event: { persisted?: boolean }) => {
     if (event.persisted) {
-      onChange(readFocusTimerState());
+      onChange(readFocusTimerState(undefined, Date.now(), childId));
     }
   };
 

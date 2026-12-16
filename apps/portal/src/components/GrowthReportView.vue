@@ -24,6 +24,8 @@ import type {
   EnglishLiveSummary,
   MathLiveSummary
 } from '../utils/crossSubjectApi';
+import { computeWeeklyGoalsAndBadges } from '../utils/weeklyGoalsAndBadges';
+import { formatMentalMathDuration } from '../engine/mentalMathEngine';
 import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
@@ -207,6 +209,33 @@ const keepsakeReviewLine = computed(() => {
 
 const keepsakeDateLabel = computed(() => new Date().toLocaleDateString('zh-CN'));
 
+/* ==================== 本周轻目标、口算/专注云端汇总与羊驼勋章墙 ==================== */
+const weeklyReport = computed(() =>
+  computeWeeklyGoalsAndBadges({
+    state: props.state,
+    englishSummary: props.englishSummary,
+    mathSummary: props.mathSummary
+  })
+);
+
+const mentalMathBestTimeLabel = computed(() => {
+  const sec = weeklyReport.value.activitySummary.mentalMathBestSeconds;
+  return sec !== null ? formatMentalMathDuration(sec * 1000) : '待刷新';
+});
+
+const keepsakeMentalFocusLine = computed(() => {
+  const s = weeklyReport.value.activitySummary;
+  const mmPart =
+    s.mentalMathTotalRounds > 0
+      ? `口算本周 ${s.mentalMathWeekRounds} 局 / 累计 ${s.mentalMathTotalRounds} 局（最佳 ${s.mentalMathBestAccuracy}% · 连对 ${s.mentalMathBestStreak} 题）`
+      : '口算热身暂未打卡';
+  const focusPart =
+    s.focusTotalSessions > 0
+      ? `护眼专注本周 ${s.focusWeekSessions} 轮 ${s.focusWeekMinutes} 分钟 / 累计 ${s.focusTotalSessions} 轮 ${s.focusTotalMinutes} 分钟`
+      : '护眼专注钟暂未完成整轮';
+  return `${mmPart}；${focusPart}`;
+});
+
 function printKeepsake() {
   if (typeof window !== 'undefined' && typeof window.print === 'function') {
     window.print();
@@ -371,6 +400,79 @@ function printKeepsake() {
             </span>
           </li>
         </ol>
+      </section>
+
+      <!-- ⚡ 口算热身与 🌿 护眼专注跨端云端汇总（手机端家长可直接查看平板战绩） -->
+      <section class="report-sync-duo" aria-labelledby="report-mm-focus-heading">
+        <div class="report-sync-duo-head">
+          <h2 id="report-mm-focus-heading" class="activity-strip-title">
+            ⚡ 口算热身与 🌿 护眼专注
+          </h2>
+          <span class="activity-strip-meta">跨端云同步 · 近 7 天北京时间统计</span>
+        </div>
+        <div class="report-sync-duo-grid">
+          <article class="report-sync-card is-amber">
+            <div class="report-sync-card-head">
+              <strong>⚡ 每日口算热身营</strong>
+              <span class="report-sync-badge">
+                近 7 天 {{ weeklyReport.activitySummary.mentalMathWeekRounds }} 局
+              </span>
+            </div>
+            <div class="report-sync-metrics">
+              <span>累计 <b>{{ weeklyReport.activitySummary.mentalMathTotalRounds }}</b> 局</span>
+              <span>最佳正确率 <b>{{ weeklyReport.activitySummary.mentalMathBestAccuracy }}%</b></span>
+              <span>最高连对 <b>{{ weeklyReport.activitySummary.mentalMathBestStreak }}</b> 题</span>
+              <span>最佳用时 <b>{{ mentalMathBestTimeLabel }}</b></span>
+            </div>
+          </article>
+
+          <article class="report-sync-card is-mint">
+            <div class="report-sync-card-head">
+              <strong>🌿 20-20-20 护眼专注钟</strong>
+              <span class="report-sync-badge">
+                近 7 天 {{ weeklyReport.activitySummary.focusWeekSessions }} 轮 · {{ weeklyReport.activitySummary.focusWeekMinutes }} 分钟
+              </span>
+            </div>
+            <div class="report-sync-metrics">
+              <span>累计完成 <b>{{ weeklyReport.activitySummary.focusTotalSessions }}</b> 轮</span>
+              <span>累计护眼专注 <b>{{ weeklyReport.activitySummary.focusTotalMinutes }}</b> 分钟</span>
+              <span>本周轻目标 <b>{{ weeklyReport.goals[3]?.current ?? 0 }}/{{ weeklyReport.goals[3]?.target ?? 3 }}</b> 轮</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 🦙 羊驼主题勋章墙（6 枚跨科勋章 + 本周轻目标进度） -->
+      <section class="alpaca-badge-wall" aria-labelledby="alpaca-badge-wall-heading">
+        <div class="activity-strip-head">
+          <h2 id="alpaca-badge-wall-heading" class="activity-strip-title">
+            🦙 羊驼主题勋章墙
+          </h2>
+          <span class="activity-strip-meta">
+            已点亮 {{ weeklyReport.badgesUnlockedCount }} / {{ weeklyReport.badges.length }} 枚 · 本周轻目标达成 {{ weeklyReport.goalsCompletedCount }}/4 项
+          </span>
+        </div>
+        <div class="alpaca-badge-grid" role="list">
+          <article
+            v-for="badge in weeklyReport.badges"
+            :key="badge.id"
+            role="listitem"
+            class="alpaca-badge-card"
+            :class="[`tone-${badge.tone}`, { 'is-unlocked': badge.unlocked }]"
+          >
+            <div class="alpaca-badge-top">
+              <span class="alpaca-badge-emoji" aria-hidden="true">{{ badge.emoji }}</span>
+              <div>
+                <h3 class="alpaca-badge-name">{{ badge.title }}</h3>
+                <span class="alpaca-badge-state">
+                  {{ badge.unlocked ? '✨ 已点亮' : '🌱 蓄力中' }}
+                </span>
+              </div>
+            </div>
+            <p class="alpaca-badge-desc">{{ badge.description }}</p>
+            <p class="alpaca-badge-progress">{{ badge.progressText }}</p>
+          </article>
+        </div>
       </section>
 
       <section class="os1-live-strip light" aria-label="语数外跨科云端同步摘要">
@@ -579,6 +681,25 @@ function printKeepsake() {
             <li>
               <strong>📄 数学错题复习</strong>
               <span>{{ keepsakeReviewLine }}</span>
+            </li>
+          </ul>
+        </section>
+
+        <section class="keepsake-section">
+          <h2>⚡ 口算热身与 🌿 护眼专注</h2>
+          <p class="keepsake-star-line">{{ keepsakeMentalFocusLine }}</p>
+        </section>
+
+        <section class="keepsake-section">
+          <h2>🦙 羊驼主题勋章墙（已点亮 {{ weeklyReport.badgesUnlockedCount }}/{{ weeklyReport.badges.length }}）</h2>
+          <ul class="keepsake-badge-grid">
+            <li
+              v-for="badge in weeklyReport.badges"
+              :key="badge.id"
+              :class="{ 'is-unlocked': badge.unlocked }"
+            >
+              <strong>{{ badge.emoji }} {{ badge.title }} · {{ badge.unlocked ? '已点亮' : '蓄力中' }}</strong>
+              <span>{{ badge.progressText }}</span>
             </li>
           </ul>
         </section>

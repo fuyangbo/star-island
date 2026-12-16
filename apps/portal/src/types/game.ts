@@ -265,6 +265,40 @@ export interface ChineseReciteProgress {
   rewarded?: boolean;
 }
 
+export interface CustomDictationList {
+  id: string;
+  title: string;
+  words: string[];
+  createdAt: string;
+}
+
+export interface MentalMathDayStat {
+  rounds: number;
+  bestAccuracy: number;
+  bestStreak: number;
+  totalCorrect: number;
+  totalQuestions: number;
+}
+
+export interface MentalMathStats {
+  totalRounds: number;
+  bestAccuracy: number;
+  bestStreak: number;
+  bestSeconds?: number;
+  daily: Record<string, MentalMathDayStat>;
+}
+
+export interface FocusDayStat {
+  sessions: number;
+  minutes: number;
+}
+
+export interface FocusStats {
+  totalSessions: number;
+  totalMinutes: number;
+  daily: Record<string, FocusDayStat>;
+}
+
 export interface ChineseReadingState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -276,6 +310,10 @@ export interface ChineseReadingState {
   reciteProgress?: Record<string, ChineseReciteProgress>;
   /** 本课词语语音听写易错词列表：键为课文 id，值为去重词语数组（可选，兼容旧存档缺省） */
   dictationWrongWords?: Record<string, string[]>;
+  /** 家长自定义学校听写词表（最多 20 组，每组 1..40 词，每词 1..24 字） */
+  customDictationLists?: CustomDictationList[];
+  /** 古诗/小古文名句接龙与字词释义已掌握题目 ID（最多 100 个） */
+  poetryMasteredIds?: string[];
 }
 
 export interface CurriculumMistakeEntry {
@@ -298,6 +336,10 @@ export interface StarIslandState {
   completedLevels: Record<string, LevelCompletionRecord>;
   /** 人教版教材同步数学首答错题本：键为合法同步关卡 levelId（可选，兼容旧存档缺省） */
   curriculumMistakes?: Record<string, CurriculumMistakeEntry>;
+  /** 每日口算热身营云端同步统计（最近 60 天，可选兼容旧存档） */
+  mentalMath?: MentalMathStats;
+  /** 护眼专注钟云端同步统计（最近 60 天，可选兼容旧存档） */
+  focusStats?: FocusStats;
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;

@@ -620,7 +620,9 @@ body.eye-care .cur-track-btn.active .cur-track-pill {
   background: var(--star-surface-muted);
 }
 
-.cur-field-row.is-active .cur-number-input {
+.cur-field-row.is-active .cur-number-input,
+.cur-field-row.is-active .cur-number-slot,
+.cur-number-slot.is-active {
   border-color: var(--star-brand-600);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--star-brand-600) 16%, transparent);
 }
@@ -678,7 +680,8 @@ body.eye-care .cur-track-btn.active .cur-track-pill {
   gap: 8px;
 }
 
-.cur-number-input {
+.cur-number-input,
+.cur-number-slot {
   width: 192px;
   max-width: 100%;
   min-height: 46px;
@@ -694,6 +697,57 @@ body.eye-care .cur-track-btn.active .cur-track-pill {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.cur-number-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.cur-number-slot.is-wrong {
+  border-color: var(--star-danger-ink);
+  background: var(--star-danger-bg);
+}
+
+.cur-number-slot.is-solved {
+  border-color: var(--star-success-ink);
+  background: var(--star-success-bg);
+}
+
+.cur-slot-value {
+  color: var(--star-ink);
+  word-break: break-all;
+}
+
+.cur-slot-placeholder {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--star-ink-muted);
+}
+
+.cur-slot-caret {
+  display: inline-block;
+  width: 2.5px;
+  height: 1.18em;
+  border-radius: 2px;
+  background: var(--star-brand-600);
+  flex-shrink: 0;
+  animation: cur-caret-blink 1.05s steps(1, end) infinite;
+}
+
+@keyframes cur-caret-blink {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  56%,
+  100% {
+    opacity: 0;
+  }
 }
 
 .cur-number-input::placeholder {
@@ -935,7 +989,8 @@ body.eye-care .cur-track-btn.active .cur-track-pill {
     grid-column: 1 / -1;
   }
 
-  .cur-number-input {
+  .cur-number-input,
+  .cur-number-slot {
     width: 156px;
   }
 }
@@ -947,6 +1002,10 @@ body.eye-care .cur-track-btn.active .cur-track-pill {
   .cur-key {
     transition: none;
     transform: none;
+  }
+
+  .cur-slot-caret {
+    animation: none;
   }
 }
 

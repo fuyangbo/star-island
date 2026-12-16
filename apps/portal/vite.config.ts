@@ -16,6 +16,9 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/chineseDictationWords.ts')) {
             return 'chinese-dictation-data';
           }
+          if (normalized.endsWith('/src/data/chinesePoetryQuiz.ts')) {
+            return 'chinese-poetry-quiz-data';
+          }
           if (normalized.endsWith('/src/data/curriculumGrade4Upper.ts')) {
             return 'curriculum-g4-upper';
           }

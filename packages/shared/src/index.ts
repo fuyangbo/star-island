@@ -314,6 +314,7 @@ export type { MinimalStorage } from './eyeCare.js';
 
 export {
   SHARED_FOCUS_TIMER_KEY,
+  SHARED_FOCUS_TIMER_PREFIX,
   FOCUS_PRESET_MINUTES,
   DEFAULT_FOCUS_MINUTES,
   EYE_BREAK_SECONDS,
@@ -327,8 +328,11 @@ export {
   resetFocusTimer,
   startEyeBreak,
   dismissEyeBreak,
+  getFocusDailySnapshot,
   getRemainingMs,
   formatCountdown,
+  resolveFocusTimerStorageKey,
+  clearFocusTimerStorage,
   readFocusTimerState,
   writeFocusTimerState,
   subscribeFocusTimerSync,
@@ -337,4 +341,5 @@ export type {
   FocusPresetMinutes,
   FocusTimerPhase,
   FocusTimerState,
+  FocusDailySnapshot,
 } from './focusTimer.js';

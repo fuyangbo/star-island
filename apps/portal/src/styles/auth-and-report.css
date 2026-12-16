@@ -1046,6 +1046,228 @@ body.eye-care .weekly-print-btn {
 }
 
 /* ==========================================================================
+   成长档案：口算热身 + 护眼专注跨端汇总 & 羊驼主题勋章墙
+   ========================================================================== */
+.report-sync-duo,
+.alpaca-badge-wall {
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--pt-card-glass);
+  border: 1px solid var(--pt-subcard-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.report-sync-duo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.report-sync-duo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.report-sync-card {
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--pt-subcard-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-sync-card.is-amber {
+  background: var(--pt-card-apricot);
+  border-color: var(--pt-pill-apricot-border);
+}
+
+.report-sync-card.is-mint {
+  background: var(--pt-card-mint);
+  border-color: var(--pt-pill-mint-border);
+}
+
+.report-sync-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.94rem;
+  color: var(--ink);
+}
+
+.report-sync-badge {
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--pt-subcard-border);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.report-sync-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.report-sync-metrics b {
+  color: var(--ink);
+  font-weight: 900;
+}
+
+.alpaca-badge-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.alpaca-badge-card {
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1.5px dashed var(--pt-subcard-border);
+  background: rgba(255, 255, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  opacity: 0.82;
+}
+
+.alpaca-badge-card.is-unlocked {
+  opacity: 1;
+  border-style: solid;
+  background: var(--pt-card-mint);
+  border-color: var(--pt-pill-mint-border);
+  box-shadow: var(--pt-shadow-sm);
+}
+
+.alpaca-badge-card.is-unlocked.tone-amber,
+.alpaca-badge-card.is-unlocked.tone-gold {
+  background: var(--pt-card-apricot);
+  border-color: var(--pt-pill-apricot-border);
+}
+
+.alpaca-badge-card.is-unlocked.tone-sky {
+  background: var(--pt-card-sky);
+  border-color: var(--pt-pill-sky-border);
+}
+
+.alpaca-badge-card.is-unlocked.tone-lavender {
+  background: var(--pt-card-lavender);
+  border-color: var(--pt-pill-lavender-border);
+}
+
+.alpaca-badge-card.is-unlocked.tone-berry {
+  background: linear-gradient(135deg, #ffe7f1 0%, #fff7fa 100%);
+  border-color: rgba(190, 24, 93, 0.24);
+}
+
+.alpaca-badge-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.alpaca-badge-emoji {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid var(--pt-subcard-border);
+  display: grid;
+  place-items: center;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.alpaca-badge-name {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.alpaca-badge-state {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.alpaca-badge-card.is-unlocked .alpaca-badge-state {
+  color: #065f46;
+}
+
+.alpaca-badge-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.alpaca-badge-progress {
+  margin: 0;
+  margin-top: auto;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+body.eye-care .report-sync-duo,
+body.eye-care .alpaca-badge-wall {
+  background: #f5ebd5;
+  border-color: rgba(154, 108, 46, 0.28);
+}
+
+body.eye-care .report-sync-badge,
+body.eye-care .alpaca-badge-emoji {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #3b2e1f;
+}
+
+body.eye-care .alpaca-badge-card {
+  background: rgba(252, 247, 235, 0.86);
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+body.eye-care .alpaca-badge-card.is-unlocked {
+  border-color: rgba(74, 120, 82, 0.48);
+}
+
+body.eye-care .alpaca-badge-card.is-unlocked .alpaca-badge-state {
+  color: #1f4024;
+}
+
+@media (max-width: 1023px) {
+  .alpaca-badge-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 599px) {
+  .report-sync-duo-grid,
+  .alpaca-badge-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
    本周成长纪念卡：屏幕隐藏，仅打印 / 另存为 PDF 时展示
    ========================================================================== */
 .growth-keepsake {
@@ -1149,6 +1371,43 @@ body.eye-care .weekly-print-btn {
 
   .keepsake-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .keepsake-badge-grid {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2mm;
+  }
+
+  .keepsake-badge-grid li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5mm;
+    padding: 2mm 2.5mm;
+    border-radius: 2.5mm;
+    background: #ffffff;
+    border: 1px dashed rgba(100, 116, 139, 0.45);
+    break-inside: avoid;
+  }
+
+  .keepsake-badge-grid li.is-unlocked {
+    border-style: solid;
+    border-color: #047857;
+    background: #ecfdf5;
+  }
+
+  .keepsake-badge-grid li strong {
+    font-size: 9.5pt;
+    font-weight: 900;
+    color: #1e2d48;
+  }
+
+  .keepsake-badge-grid li span {
+    font-size: 8.5pt;
+    color: #475569;
   }
 
   .keepsake-grid li,

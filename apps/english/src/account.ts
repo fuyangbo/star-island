@@ -120,7 +120,11 @@ export function wipeSharedAuthCaches() {
     }
     wipeAllLocalVocabStorage(localStorage);
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('star-os:mental-math:')) {
+      if (
+        key.startsWith('star-os:mental-math:') ||
+        key === 'star-os:focus-timer' ||
+        key.startsWith('star-os:focus-timer:')
+      ) {
         localStorage.removeItem(key);
       }
     }

@@ -3,10 +3,15 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { MistakeView } from '@math/shared';
 import { apiUrl } from '../api/client';
+import { getMistakes } from '../api/papers';
 import MistakeDiagnosisCard from '../components/MistakeDiagnosisCard.vue';
 import SkeletonBlock from '../components/SkeletonBlock.vue';
 import { useMistakesList } from '../composables/useMistakesList';
-import type { OfficialErrorReason } from '../utils/mistakeStats';
+import {
+  pickFocusedMistakesForReason,
+  type FocusedMistakeCandidate,
+  type OfficialErrorReason,
+} from '../utils/mistakeStats';
 import {
   MAX_PENDING_PRINT_IDS,
   savePendingPrintSelection,
@@ -44,6 +49,7 @@ const baselineItems = ref<MistakeView[]>([]);
 
 // 多选进入 A4 重练卷（跨页保留，切孩子自动清空）
 const selectedMap = ref<Record<string, { id: string; childId: string }>>({});
+const printingReason = ref('');
 
 const hasActiveFilter = computed(
   () =>
@@ -137,6 +143,102 @@ function onSelectDiagnosisReason(nextReason: OfficialErrorReason) {
   reason.value = reason.value === nextReason ? '' : nextReason;
   page.value = 1;
   void load();
+}
+
+async function fetchFocusedCandidates(
+  childId: string,
+  targetReason: OfficialErrorReason,
+): Promise<FocusedMistakeCandidate[]> {
+  const collected: FocusedMistakeCandidate[] = [];
+  const seen = new Set<string>();
+
+  const appendRows = (rows: readonly MistakeView[]) => {
+    for (const row of rows) {
+      if (!row?.id || seen.has(row.id)) continue;
+      seen.add(row.id);
+      collected.push(row as FocusedMistakeCandidate);
+    }
+  };
+
+  const fetchPages = async (includeReasonFilter: boolean) => {
+    const firstQuery = new URLSearchParams({
+      childId,
+      page: '1',
+    });
+    if (includeReasonFilter) {
+      firstQuery.set('reason', targetReason);
+    }
+    const first = await getMistakes(firstQuery);
+    appendRows(first.items);
+
+    const maxPages = Math.min(3, Math.ceil(first.total / 20));
+    for (
+      let nextPage = 2;
+      nextPage <= maxPages && collected.length < 60;
+      nextPage += 1
+    ) {
+      const q = new URLSearchParams({
+        childId,
+        page: String(nextPage),
+      });
+      if (includeReasonFilter) {
+        q.set('reason', targetReason);
+      }
+      const next = await getMistakes(q);
+      appendRows(next.items);
+      if (!next.items.length) break;
+    }
+  };
+
+  // 「待明确」需同时纳入显式标注「待明确」与空错因题，统一拉取全量候选再由 pickFocusedMistakesForReason 精准筛选
+  if (targetReason === '待明确') {
+    await fetchPages(false);
+  } else {
+    await fetchPages(true);
+  }
+
+  return collected;
+}
+
+async function onPrintDiagnosisReason(payload: {
+  reason: OfficialErrorReason;
+  label: string;
+}) {
+  const activeChildId = childFilter.value.trim();
+  if (!activeChildId || activeChildId === '__ALL__') {
+    showToast('请先在上方选择一位孩子，再生成该孩子的专题巩固卷');
+    return;
+  }
+  if (printingReason.value) return;
+
+  printingReason.value = payload.reason;
+  try {
+    const candidates = await fetchFocusedCandidates(
+      activeChildId,
+      payload.reason,
+    );
+    const picked = pickFocusedMistakesForReason(candidates, payload.reason, 8);
+    if (picked.mistakeIds.length === 0) {
+      showToast('当前该错因下暂无可打印错题');
+      return;
+    }
+
+    const label = payload.label.trim() || payload.reason;
+    savePendingPrintSelection({
+      childId: activeChildId,
+      mistakeIds: picked.mistakeIds,
+      presetTitle: `${label}专项巩固卷`,
+      reasonLabel: label,
+    });
+    await router.push('/print');
+  } catch (e) {
+    showToast(
+      e instanceof Error ? e.message : '生成专题巩固卷失败，请稍后重试',
+      'error',
+    );
+  } finally {
+    printingReason.value = '';
+  }
 }
 
 function onChildFilterChange(event: Event) {
@@ -268,7 +370,9 @@ onMounted(() => {
       :selected-reason="reason"
       :scope-label="diagnosisScopeLabel"
       :loading="busy"
+      :printing-reason="printingReason"
       @select-reason="onSelectDiagnosisReason"
+      @print-reason="onPrintDiagnosisReason"
     />
 
     <section v-if="error" role="alert" class="star-error-state review-state-box">

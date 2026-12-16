@@ -3413,3 +3413,404 @@ body.eye-care .cn-portfolio-work {
     color: #374151;
   }
 }
+
+/* ==========================================================================
+   语文进阶：家长自定义学校听写词表 + 古诗/小古文 3 分钟闯关
+   ========================================================================== */
+.cn-custom-dict-body,
+.cn-poetry-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cn-custom-dict-form {
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: var(--pt-card-sky);
+  border: 1.5px solid var(--pt-subcard-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cn-custom-dict-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cn-custom-dict-form-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.cn-custom-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cn-custom-field label {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.cn-custom-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cn-custom-count {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.cn-custom-save-btn {
+  min-height: 44px;
+}
+
+.cn-custom-word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cn-custom-word-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--pt-subcard-border);
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.cn-custom-word-chip.is-warn {
+  background: #fff1f2;
+  border-color: rgba(225, 29, 72, 0.34);
+  color: #be123c;
+}
+
+.cn-custom-word-chip.is-more {
+  background: var(--pt-pill-sky-bg);
+  color: var(--pt-pill-sky-ink);
+}
+
+.cn-custom-saved-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cn-custom-list-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cn-custom-list-card {
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--pt-card-glass);
+  border: 1.5px solid var(--pt-subcard-border);
+  box-shadow: var(--pt-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cn-custom-list-head strong {
+  display: block;
+  font-size: 1rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.cn-custom-list-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.cn-custom-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.cn-custom-list-actions > button {
+  min-height: 44px;
+}
+
+/* 古诗 / 小古文 3 分钟闯关 */
+.cn-poetry-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cn-poetry-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cn-poetry-source {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.cn-poetry-prompt-card {
+  padding: 20px 22px;
+  border-radius: 20px;
+  background: var(--pt-hero-bg);
+  border: 1.5px solid var(--pt-hero-border);
+  text-align: center;
+}
+
+.cn-poetry-prompt {
+  margin: 0;
+  font-size: 1.24rem;
+  font-weight: 900;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.cn-poetry-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cn-poetry-option-btn {
+  min-height: 52px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1.5px solid var(--pt-subcard-border);
+  background: var(--pt-card-glass);
+  color: var(--ink);
+  font-size: 0.98rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  line-height: 1.45;
+}
+
+.cn-poetry-option-btn:hover:not(:disabled) {
+  background: var(--pt-card-sky);
+  border-color: var(--star-brand-600);
+}
+
+.cn-poetry-option-btn.is-correct {
+  opacity: 1;
+  background: var(--pt-card-mint);
+  border-color: #047857;
+  color: #065f46;
+}
+
+.cn-poetry-option-btn.is-wrong {
+  opacity: 1;
+  background: #fff1f2;
+  border-color: #e11d48;
+  color: #be123c;
+}
+
+.cn-poetry-opt-letter {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--pt-pill-sky-bg);
+  color: var(--pt-pill-sky-ink);
+  font-size: 0.86rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.cn-poetry-option-btn.is-correct .cn-poetry-opt-letter {
+  background: #047857;
+  color: #ffffff;
+}
+
+.cn-poetry-option-btn.is-wrong .cn-poetry-opt-letter {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.cn-poetry-explain-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--pt-pill-mint-border);
+  background: var(--pt-card-mint);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cn-poetry-explain-card.is-try {
+  background: var(--pt-card-apricot);
+  border-color: var(--pt-pill-apricot-border);
+}
+
+.cn-poetry-explain-card strong {
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+
+.cn-poetry-explain-card p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.cn-poetry-explain-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cn-poetry-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cn-poetry-summary-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: var(--pt-hero-bg);
+  border: 1.5px solid var(--pt-hero-border);
+}
+
+.cn-poetry-summary-emoji {
+  font-size: 2.2rem;
+  line-height: 1;
+}
+
+.cn-poetry-summary-hero h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.cn-poetry-summary-hero p {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.cn-poetry-review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cn-poetry-review-item {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--pt-card-glass);
+  border: 1px solid var(--pt-subcard-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cn-poetry-review-item.is-ok {
+  border-color: var(--pt-pill-mint-border);
+  background: var(--pt-card-mint);
+}
+
+.cn-poetry-review-item.is-miss {
+  border-color: var(--pt-pill-apricot-border);
+  background: var(--pt-card-apricot);
+}
+
+.cn-poetry-review-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.cn-poetry-review-item p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+.cn-poetry-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+body.eye-care .cn-custom-dict-form,
+body.eye-care .cn-custom-list-card,
+body.eye-care .cn-poetry-option-btn {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #3b2e1f;
+}
+
+body.eye-care .cn-custom-word-chip {
+  background: #f5ebd5;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #3b2e1f;
+}
+
+body.eye-care .cn-poetry-option-btn.is-correct {
+  background: #dce8d7;
+  border-color: #4a7852;
+  color: #1f4024;
+}
+
+body.eye-care .cn-poetry-option-btn.is-wrong {
+  background: #f9ece8;
+  border-color: #b0444c;
+  color: #7d252e;
+}
+
+@media (max-width: 767px) {
+  .cn-custom-list-grid,
+  .cn-poetry-options {
+    grid-template-columns: 1fr;
+  }
+
+  .cn-custom-list-actions > button,
+  .cn-poetry-summary-actions > button {
+    flex: 1 1 auto;
+  }
+}

@@ -50,7 +50,9 @@ function wipeSharedAuthCaches() {
       if (
         key.startsWith('star-os:english-vocab:') ||
         key.startsWith('star-os:english-vocab-dirty:') ||
-        key.startsWith('star-os:mental-math:')
+        key.startsWith('star-os:mental-math:') ||
+        key === 'star-os:focus-timer' ||
+        key.startsWith('star-os:focus-timer:')
       ) {
         localStorage.removeItem(key);
       }

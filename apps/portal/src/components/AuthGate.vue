@@ -151,7 +151,7 @@ async function submitAuthedInviteAccept() {
         <TabletIcons name="ai-buddy" :size="44" />
         <div>
           <strong>羊驼学习机</strong>
-          <small>star.7niao.top · 全科成长桌面</small>
+          <small>star.7niao.top · 语数外全科学习小平板</small>
         </div>
       </div>
 
@@ -175,12 +175,12 @@ async function submitAuthedInviteAccept() {
         <span class="auth-trust-pill">🔒 本设备 30 天免登录 · 家庭私有空间</span>
         <h1>陪孩子稳步成长的<br />全科学习小平板</h1>
         <p>
-          一次登录即可使用语文精读、数学思维 {{ totalMathLevels }} 关、羊驼英语听读测验，以及家长数学整卷错题本与 A4 打印。
+          一次登录即可使用语文精读与词句作品集、每日口算营与数学思维 {{ totalMathLevels }} 关、羊驼英语 4A/4B 听读拼词，以及家长数学整卷错题本与 A4 打印。
         </p>
         <ul class="auth-feature-list">
-          <li>📖 语文笔记与金句跨设备云端同步</li>
-          <li>⚖️ 数学思维工坊离线照常可用，联网自动合并</li>
-          <li>🎧 4A 英语原版课本音频与错题复习全通</li>
+          <li>📖 语文笔记、古诗闯关与词句作品集跨设备云端同步</li>
+          <li>⚖️ 每日口算营与数学思维工坊离线照常可用，联网自动合并</li>
+          <li>🎧 4A + 4B 英语原版课本、生词拼词与错题复习全通</li>
         </ul>
       </section>
 

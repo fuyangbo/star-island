@@ -200,11 +200,13 @@ describe('curriculumEngine', () => {
     expect(sanitizeCurriculumPaste('12345678901234567890', 14)).toBe('12345678901234');
   });
 
-  it('keeps CurriculumChallenge numeric inputs readonly with inputmode="none" to prevent OS IME conflict', () => {
+  it('uses pure button display slots (cur-number-slot) instead of native <input> in CurriculumChallenge to completely prevent tablet OS keyboard popups', () => {
     const vuePath = resolve(__dirname, '../src/components/CurriculumChallenge.vue');
     const source = readFileSync(vuePath, 'utf8');
-    expect(source).toContain('inputmode="none"');
-    expect(source).toMatch(/inputmode="none"[\s\S]{0,80}\breadonly\b/);
-    expect(source).not.toContain('inputmode="decimal"');
+    expect(source).not.toMatch(/<input\b/i);
+    expect(source).toContain('class="cur-number-slot"');
+    expect(source).toContain('role="textbox"');
+    expect(source).toContain('aria-readonly="true"');
+    expect(source).toContain("scrollIntoView({ block: 'nearest', behavior: 'smooth' })");
   });
 });

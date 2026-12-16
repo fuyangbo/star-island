@@ -1,6 +1,6 @@
 /* 羊驼学习机安全离线缓存 Service Worker（双桶隔离，绝不缓存 /api/ 或流式音视频） */
-const SHELL_HTML_CACHE = 'star-island-pages-v4';
-const STATIC_ASSET_CACHE = 'star-island-assets-v4';
+const SHELL_HTML_CACHE = 'star-island-pages-v9';
+const STATIC_ASSET_CACHE = 'star-island-assets-v9';
 const ACTIVE_CACHES = [SHELL_HTML_CACHE, STATIC_ASSET_CACHE];
 const MAX_STATIC_ENTRIES = 160;
 
@@ -133,7 +133,13 @@ if (
   typeof self.addEventListener === 'function'
 ) {
   self.addEventListener('install', (event) => {
-    event.waitUntil(prewarmRootShell().then(() => self.skipWaiting()));
+    event.waitUntil(prewarmRootShell());
+  });
+
+  self.addEventListener('message', (event) => {
+    if (event && event.data && event.data.type === 'SKIP_WAITING') {
+      self.skipWaiting();
+    }
   });
 
   self.addEventListener('activate', (event) => {

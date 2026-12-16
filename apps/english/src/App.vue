@@ -57,7 +57,7 @@ import {
 } from './domain';
 import { assetUrl } from './paths';
 import { useLearning } from './useLearning';
-import { summarizeVocabBox } from './vocabBox';
+import { summarizeVocabBox, type VocabFilter } from './vocabBox';
 
 const AsyncViewSkeleton = defineComponent({
   name: 'AsyncViewSkeleton',
@@ -149,9 +149,11 @@ const {
   vocabBox,
   vocabSaving,
   vocabSyncNotice,
+  currentDate,
   toggleCollectVocab,
   addCustomVocab,
   toggleVocabItemMastered,
+  recordVocabReview,
   deleteVocabItem
 } = useLearning();
 
@@ -201,7 +203,8 @@ const featuredBook = computed(
 const dailyLabel = computed(() =>
   lessonDone(featuredBook.value.id).length ? '继续今天的学习' : '开始今天的学习'
 );
-const vocabSummary = computed(() => summarizeVocabBox(vocabBox.value));
+const vocabSummary = computed(() => summarizeVocabBox(vocabBox.value, currentDate.value));
+const vocabInitialFilter = ref<VocabFilter | undefined>(undefined);
 
 interface HomeOverviewSummary {
   due: number;
@@ -457,9 +460,33 @@ async function handleToggleVocabMastered(id: string) {
   }
 }
 
+async function handleVocabReviewResult(payload: { id: string; remembered: boolean }) {
+  const res = await recordVocabReview(payload.id, payload.remembered);
+  const item = res.item ?? vocabBox.value.find((entry) => entry.id === payload.id);
+  if (res.error) {
+    showToast('复习进度已在本机保存（联网后自动同步）', '');
+    return;
+  }
+  if (!item) return;
+  if (payload.remembered) {
+    if (item.mastered) {
+      showToast(`太棒了，「${item.en}」已完成 5 轮巩固并稳固掌握！`, 'success');
+    } else if (item.nextReviewDate) {
+      showToast(`记住了！「${item.en}」进入第 ${item.reviewStage ?? 1} 轮，${item.nextReviewDate} 复测`, 'success');
+    }
+  } else if (item.nextReviewDate) {
+    showToast(`没关系，「${item.en}」已安排明天（${item.nextReviewDate}）再练一次`, '');
+  }
+}
+
 async function handleDeleteVocab(id: string) {
   const res = await deleteVocabItem(id);
   showToast(res.error ? '已从本机生词宝盒移除' : '已从生词宝盒移除', '');
+}
+
+function openVocabReview(initialFilter?: VocabFilter) {
+  vocabInitialFilter.value = initialFilter;
+  navigate('vocab');
 }
 
 function navigate(nextPage: Page) {
@@ -856,7 +883,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <FocusTimerWidget />
+        <FocusTimerWidget :child-id="account.child.value?.id || ''" />
         <button
           type="button"
           class="os-eye-btn"
@@ -980,7 +1007,13 @@ onBeforeUnmount(() => {
           <span aria-hidden="true">‹</span>
           <span>返回校内课程</span>
         </button>
-        <LearningOverview mode="review" :daily-flow="journey" @done="navigate('today')" />
+        <LearningOverview
+          mode="review"
+          :daily-flow="journey"
+          :vocab-due-count="vocabSummary.dueToday"
+          @done="navigate('today')"
+          @open-vocab="openVocabReview('due')"
+        />
       </template>
 
       <QuizPage
@@ -1052,8 +1085,12 @@ onBeforeUnmount(() => {
         :items="vocabBox"
         :saving="vocabSaving"
         :sync-hint="vocabSyncNotice"
+        :initial-filter="vocabInitialFilter"
+        :today-date="currentDate"
+        :child-name="account.child.value?.name"
         @add="handleAddCustomVocab"
         @toggle-mastered="handleToggleVocabMastered"
+        @review-result="handleVocabReviewResult"
         @remove="handleDeleteVocab"
         @go-reading="navigate('reading')"
         @back="navigate('today')"
@@ -1096,6 +1133,25 @@ onBeforeUnmount(() => {
             :src="islandArtSrc"
             alt="小狐狸在开满花的学习岛上读书，身后是树屋和蓝色海洋"
           />
+        </section>
+
+        <section
+          v-if="vocabSummary.dueToday > 0"
+          class="panel vocab-due-banner"
+          aria-label="今日待巩固生词快捷入口"
+        >
+          <div class="vocab-due-banner-copy">
+            <span class="vocab-due-banner-eyebrow">艾宾浩斯间隔复习 · 每日 2 分钟</span>
+            <h2>🔥 今日待巩固 {{ vocabSummary.dueToday }} 个生词</h2>
+            <p>按 1 / 2 / 4 / 7 / 15 天节奏复习到期词卡，记牢更轻松。</p>
+          </div>
+          <button
+            type="button"
+            class="button vocab-due-banner-cta"
+            @click="openVocabReview('due')"
+          >
+            立即复习生词 →
+          </button>
         </section>
 
         <section class="home-focus-strip" aria-label="首屏核心学习入口">
@@ -1146,13 +1202,19 @@ onBeforeUnmount(() => {
             </h2>
             <p>
               {{
-                vocabSummary.total > 0
-                  ? `待巩固 ${vocabSummary.pending} 张 · 已掌握 ${vocabSummary.mastered} 张`
-                  : '收藏课本与绘本重点词句，支持听音猜义与看中想英'
+                vocabSummary.dueToday > 0
+                  ? `今日待巩固 ${vocabSummary.dueToday} 张 · 已掌握 ${vocabSummary.mastered} 张`
+                  : vocabSummary.total > 0
+                    ? `待巩固 ${vocabSummary.pending} 张 · 已掌握 ${vocabSummary.mastered} 张`
+                    : '收藏课本与绘本重点词句，支持听音猜义与看中想英'
               }}
             </p>
-            <button type="button" class="button" @click="navigate('vocab')">
-              打开闪卡宝盒 →
+            <button
+              type="button"
+              class="button"
+              @click="openVocabReview(vocabSummary.dueToday > 0 ? 'due' : undefined)"
+            >
+              {{ vocabSummary.dueToday > 0 ? '去复习到期生词 →' : '打开闪卡宝盒 →' }}
             </button>
           </article>
         </section>
@@ -1250,7 +1312,13 @@ onBeforeUnmount(() => {
           <h1>每一点努力，都算数</h1>
           <p>看看你已经走过的路，也为下一次探索留一点期待。</p>
         </section>
-        <LearningOverview mode="report" @quiz="openQuiz" @review="navigate('review')" />
+        <LearningOverview
+          mode="report"
+          :vocab-due-count="vocabSummary.dueToday"
+          @quiz="openQuiz"
+          @review="navigate('review')"
+          @open-vocab="openVocabReview('due')"
+        />
         <div class="growth-summary">
           <Star :size="44" class="gold-star" aria-hidden="true" />
           <div>

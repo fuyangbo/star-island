@@ -1635,4 +1635,135 @@ describe('unified english api routes under /api/english/*', () => {
       'gentle breeze',
     ]);
   });
+
+  it('test_vocabBox_ebbinghaus_review_fields_survive_PUT_vocab_PUT_plan_GET_state', async () => {
+    await seedUserWithFamily(
+      'dad-vocab-ebbinghaus@example.test',
+      '爸爸',
+      '艾宾浩斯之家',
+      ownerPassword,
+    );
+    const dad = await loginAs(
+      'dad-vocab-ebbinghaus@example.test',
+      ownerPassword,
+    );
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小羊驼', grade: 4 },
+    );
+    expect(childRes.status).toBe(201);
+    const childId = childRes.data.child.id;
+    const base = `/api/english/children/${childId}`;
+
+    type VocabCard = {
+      id: string;
+      en: string;
+      zh: string;
+      mastered: boolean;
+      addedAt: string;
+      reviewStage?: number;
+      nextReviewDate?: string;
+      lastReviewedAt?: string;
+    };
+
+    const longTs = '2026-12-15T08:30:45.123456789012345Z';
+    const vocabSave = await authedJson<{
+      vocabBox: VocabCard[];
+      state: { profile: { vocabBox?: VocabCard[] } };
+    }>(dad, 'PUT', `${base}/vocab`, {
+      items: [
+        {
+          id: 'vb-stage0',
+          en: 'explore',
+          zh: '探索',
+          source: '4A Unit 2',
+          mastered: false,
+          addedAt: '2026-12-15',
+          reviewStage: 0,
+          nextReviewDate: '2026-12-16',
+          lastReviewedAt: longTs,
+        },
+        {
+          id: 'vb-stage3',
+          en: 'wonderful',
+          zh: '精彩的',
+          source: '绘本',
+          mastered: false,
+          addedAt: '2026-12-10',
+          reviewStage: 3,
+          nextReviewDate: '2026-12-22',
+          lastReviewedAt: '2026-12-15',
+        },
+        {
+          id: 'vb-legacy',
+          en: 'sunshine',
+          zh: '阳光',
+          mastered: true,
+          addedAt: '2026-12-01',
+        },
+        {
+          id: 'vb-invalid-meta',
+          en: 'horizon',
+          zh: '地平线',
+          mastered: false,
+          addedAt: '2026-12-15',
+          reviewStage: 9,
+          nextReviewDate: '2026/12/16',
+          lastReviewedAt: '   ',
+        },
+      ],
+    });
+    expect(vocabSave.status).toBe(200);
+    expect(vocabSave.data.vocabBox).toHaveLength(4);
+    expect(vocabSave.data.vocabBox[0]).toMatchObject({
+      id: 'vb-stage0',
+      en: 'explore',
+      reviewStage: 0,
+      nextReviewDate: '2026-12-16',
+      lastReviewedAt: longTs.slice(0, 32),
+    });
+    expect(vocabSave.data.vocabBox[1]).toMatchObject({
+      id: 'vb-stage3',
+      en: 'wonderful',
+      reviewStage: 3,
+      nextReviewDate: '2026-12-22',
+      lastReviewedAt: '2026-12-15',
+    });
+    expect(vocabSave.data.vocabBox[2]?.reviewStage).toBeUndefined();
+    expect(vocabSave.data.vocabBox[2]?.nextReviewDate).toBeUndefined();
+    expect(vocabSave.data.vocabBox[2]?.lastReviewedAt).toBeUndefined();
+    expect(vocabSave.data.vocabBox[3]?.reviewStage).toBeUndefined();
+    expect(vocabSave.data.vocabBox[3]?.nextReviewDate).toBeUndefined();
+    expect(vocabSave.data.vocabBox[3]?.lastReviewedAt).toBeUndefined();
+
+    // PUT /plan 行锁保留 vocabBox 时，三个艾宾浩斯复习字段同样无损保留
+    const planRes = await authedJson<{
+      profile: { grade: number; vocabBox?: VocabCard[] };
+    }>(dad, 'PUT', `${base}/plan`, {
+      profile: {
+        grade: 5,
+        schoolTextbook: 'WUCHANG SHIYAN 4A',
+        readingSeries: '牛津阅读树',
+        readingLevel: 'L4',
+      },
+      tasks: [
+        { id: 'listen', minutes: 8 },
+        { id: 'read', minutes: 10 },
+        { id: 'speak', minutes: 5 },
+        { id: 'words', minutes: 5 },
+      ],
+    });
+    expect(planRes.status).toBe(200);
+    expect(planRes.data.profile.grade).toBe(5);
+    expect(planRes.data.profile.vocabBox).toEqual(vocabSave.data.vocabBox);
+
+    // GET /state 往返读取完全一致
+    const stateRes = await authedJson<{
+      profile: { vocabBox?: VocabCard[] };
+    }>(dad, 'GET', `${base}/state`);
+    expect(stateRes.status).toBe(200);
+    expect(stateRes.data.profile.vocabBox).toEqual(vocabSave.data.vocabBox);
+  });
 });

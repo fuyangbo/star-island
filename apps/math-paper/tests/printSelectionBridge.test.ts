@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_PENDING_PRINT_IDS,
+  MAX_PRESET_TITLE_LENGTH,
+  MAX_REASON_LABEL_LENGTH,
   PENDING_PRINT_SELECTION_KEY,
   consumePendingPrintSelection,
   savePendingPrintSelection,
@@ -102,5 +104,48 @@ describe('printSelectionBridge', () => {
       savePendingPrintSelection({ mistakeIds: ['m1'] }, throwingStore),
     ).toBe(false);
     expect(consumePendingPrintSelection(throwingStore)).toBeNull();
+  });
+
+  it('persists, trims, and truncates optional presetTitle (40 chars) and reasonLabel (20 chars)', () => {
+    const longTitle = `  ${'专'.repeat(55)}  `;
+    const longReason = `  ${'错'.repeat(28)}  `;
+
+    expect(
+      savePendingPrintSelection({
+        childId: 'child-9',
+        mistakeIds: ['m1', 'm2'],
+        presetTitle: longTitle,
+        reasonLabel: longReason,
+      }),
+    ).toBe(true);
+
+    const consumed = consumePendingPrintSelection();
+    expect(consumed).not.toBeNull();
+    expect(consumed?.childId).toBe('child-9');
+    expect(consumed?.mistakeIds).toEqual(['m1', 'm2']);
+    expect(consumed?.presetTitle).toHaveLength(MAX_PRESET_TITLE_LENGTH);
+    expect(consumed?.reasonLabel).toHaveLength(MAX_REASON_LABEL_LENGTH);
+    expect(consumePendingPrintSelection()).toBeNull();
+  });
+
+  it('remains backward compatible with legacy { childId, mistakeIds, createdAt } payload', () => {
+    store.setItem(
+      PENDING_PRINT_SELECTION_KEY,
+      JSON.stringify({
+        childId: 'child-legacy',
+        mistakeIds: ['m10', 'm11'],
+        createdAt: 1700000000000,
+      }),
+    );
+
+    const consumed = consumePendingPrintSelection();
+    expect(consumed).toEqual({
+      childId: 'child-legacy',
+      mistakeIds: ['m10', 'm11'],
+      savedAt: 1700000000000,
+    });
+    expect(consumed?.presetTitle).toBeUndefined();
+    expect(consumed?.reasonLabel).toBeUndefined();
+    expect(store.getItem(PENDING_PRINT_SELECTION_KEY)).toBeNull();
   });
 });

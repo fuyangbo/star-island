@@ -442,7 +442,7 @@ async function logout() {
               </p>
             </div>
           </div>
-          <FocusTimerWidget />
+          <FocusTimerWidget :child-id="auth.selectedId || ''" />
           <button
             type="button"
             class="os-top-pill eye-care-btn"

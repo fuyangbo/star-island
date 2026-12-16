@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type { UnifiedChild } from '@math/shared';
+import { z } from 'zod';
 import { resolveSafeAssetPath, sendAudio } from '../english/audio-stream.js';
 import { chapters, isChapter, textbook, units } from '../english/curriculum.js';
 import { isOriginalReader, originalReaders } from '../english/readers.js';
@@ -44,6 +45,8 @@ export type EnglishAssetsConfig = {
 const kinds = ['listen', 'read', 'speak', 'words'] as const;
 type Kind = (typeof kinds)[number];
 
+const VOCAB_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 export interface EnglishVocabItem {
   id: string;
   en: string;
@@ -52,7 +55,23 @@ export interface EnglishVocabItem {
   source?: string;
   mastered?: boolean;
   addedAt: string;
+  reviewStage?: number;
+  nextReviewDate?: string;
+  lastReviewedAt?: string;
 }
+
+export const englishVocabItemSchema = z.object({
+  id: z.string().trim().min(1).max(80).optional(),
+  en: z.string().trim().min(1).max(140),
+  zh: z.string().trim().min(1).max(140),
+  audio: z.string().trim().max(180).optional(),
+  source: z.string().trim().max(80).optional(),
+  mastered: z.boolean().optional(),
+  addedAt: z.string().trim().max(32).optional(),
+  reviewStage: z.number().int().min(0).max(5).optional(),
+  nextReviewDate: z.string().trim().regex(VOCAB_DATE_PATTERN).optional(),
+  lastReviewedAt: z.string().trim().max(32).optional(),
+});
 
 interface EnglishProfile {
   grade: number;
@@ -170,6 +189,22 @@ function normalizeVocabBox(raw: unknown): EnglishVocabItem[] {
       typeof item.addedAt === 'string' && item.addedAt.trim()
         ? item.addedAt.trim().slice(0, 32)
         : todayBeijing();
+    const reviewStage =
+      typeof item.reviewStage === 'number' &&
+      Number.isInteger(item.reviewStage) &&
+      item.reviewStage >= 0 &&
+      item.reviewStage <= 5
+        ? item.reviewStage
+        : undefined;
+    const nextReviewDate =
+      typeof item.nextReviewDate === 'string' &&
+      VOCAB_DATE_PATTERN.test(item.nextReviewDate.trim())
+        ? item.nextReviewDate.trim()
+        : undefined;
+    const lastReviewedAt =
+      typeof item.lastReviewedAt === 'string' && item.lastReviewedAt.trim()
+        ? item.lastReviewedAt.trim().slice(0, 32)
+        : undefined;
     out.push({
       id: idVal,
       en,
@@ -178,6 +213,9 @@ function normalizeVocabBox(raw: unknown): EnglishVocabItem[] {
       ...(source ? { source } : {}),
       mastered: Boolean(item.mastered),
       addedAt,
+      ...(reviewStage !== undefined ? { reviewStage } : {}),
+      ...(nextReviewDate ? { nextReviewDate } : {}),
+      ...(lastReviewedAt ? { lastReviewedAt } : {}),
     });
     if (out.length >= 150) break;
   }
@@ -1207,7 +1245,11 @@ export async function registerEnglishRoutes(
             lessonId: attemptRow.lessonId,
             submittedAt: { not: null, gte: attemptRow.submittedAt },
           },
-          orderBy: [{ submittedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          orderBy: [
+            { submittedAt: 'asc' },
+            { createdAt: 'asc' },
+            { id: 'asc' },
+          ],
           select: {
             id: true,
             submittedAt: true,

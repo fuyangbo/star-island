@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addBeijingDays,
   buildVocabId,
   clearLocalVocabBox,
   filterVocabItems,
+  getBeijingDateString,
+  getVocabStageLabel,
   hasVocabItem,
   isVocabBoxDirty,
+  isVocabDueToday,
   LOCAL_VOCAB_DIRTY_PREFIX,
   LOCAL_VOCAB_STORAGE_PREFIX,
   MAX_VOCAB_ITEMS,
@@ -12,6 +16,7 @@ import {
   normalizeVocabAudio,
   normalizeVocabList,
   readLocalVocabBox,
+  recordVocabReviewResult,
   removeVocabItem,
   resolveSentenceAudioPath,
   resolveWordAudioPath,
@@ -20,6 +25,7 @@ import {
   summarizeVocabBox,
   toggleVocabMastered,
   upsertVocabItem,
+  VOCAB_REVIEW_INTERVALS_DAYS,
   wipeAllLocalVocabStorage,
   writeLocalVocabBox,
   type EnglishVocabItem
@@ -109,7 +115,12 @@ describe('vocabBox pure logic', () => {
     expect(sorted.map((item) => item.id)).toEqual(['3', '2', '1', '4']);
     expect(filterVocabItems(items, 'pending').map((i) => i.id)).toEqual(['3', '2']);
     expect(filterVocabItems(items, 'mastered').map((i) => i.id)).toEqual(['1', '4']);
-    expect(summarizeVocabBox(items)).toEqual({ total: 4, pending: 2, mastered: 2 });
+    expect(summarizeVocabBox(items)).toEqual({
+      total: 4,
+      pending: 2,
+      mastered: 2,
+      dueToday: 2
+    });
   });
 
   it('toggles mastery, removes by id or english phrase, and enforces MAX_VOCAB_ITEMS', () => {
@@ -204,5 +215,221 @@ describe('vocabBox pure logic', () => {
     expect(store.has(LOCAL_VOCAB_STORAGE_PREFIX + 'child-1')).toBe(false);
     expect(store.has(LOCAL_VOCAB_DIRTY_PREFIX + 'child-1')).toBe(false);
     expect(store.get('star-os:eye-care')).toBe('1');
+  });
+
+  it('computes Beijing natural dates and day offsets purely independent of local timezone', () => {
+    expect(VOCAB_REVIEW_INTERVALS_DAYS).toEqual([1, 2, 4, 7, 15]);
+
+    // 2026-12-15T15:59:59Z -> 北京时间 2026-12-15 23:59:59
+    expect(getBeijingDateString(Date.UTC(2026, 11, 15, 15, 59, 59))).toBe('2026-12-15');
+    // 2026-12-15T16:00:00Z -> 北京时间 2026-12-16 00:00:00
+    expect(getBeijingDateString(Date.UTC(2026, 11, 15, 16, 0, 0))).toBe('2026-12-16');
+
+    expect(addBeijingDays('2026-12-15', 1)).toBe('2026-12-16');
+    expect(addBeijingDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addBeijingDays('2026-02-28', 1)).toBe('2026-03-01');
+    expect(addBeijingDays('2028-02-28', 1)).toBe('2028-02-29');
+    expect(addBeijingDays('2026-12-20', 15)).toBe('2027-01-04');
+    expect(addBeijingDays('2026-01-01', -1)).toBe('2025-12-31');
+  });
+
+  it('advances Ebbinghaus stages 0→1→2→3→4→5 (mastered) and resets to stage 0 (+1 day) when forgotten', () => {
+    let list: EnglishVocabItem[] = [
+      { id: 'vb-apple', en: 'apple', zh: '苹果', mastered: false, addedAt: '2026-12-15' },
+      { id: 'vb-book', en: 'book', zh: '书', mastered: false, addedAt: '2026-12-15' }
+    ];
+
+    // Stage 0 -> 1 (+1 天)
+    list = recordVocabReviewResult(list, 'vb-apple', true, '2026-12-15');
+    expect(list[0]).toMatchObject({
+      mastered: false,
+      reviewStage: 1,
+      nextReviewDate: '2026-12-16',
+      lastReviewedAt: '2026-12-15'
+    });
+    expect(isVocabDueToday(list[0]!, '2026-12-15')).toBe(false);
+    expect(isVocabDueToday(list[0]!, '2026-12-16')).toBe(true);
+    expect(getVocabStageLabel(list[0]!, '2026-12-15')).toBe('第 1 轮 · 2026-12-16 复测');
+    expect(getVocabStageLabel(list[0]!, '2026-12-16')).toBe('第 1 轮 · 今日待巩固');
+
+    // Stage 1 -> 2 (+2 天)
+    list = recordVocabReviewResult(list, 'vb-apple', true, '2026-12-16');
+    expect(list[0]).toMatchObject({
+      mastered: false,
+      reviewStage: 2,
+      nextReviewDate: '2026-12-18',
+      lastReviewedAt: '2026-12-16'
+    });
+    expect(getVocabStageLabel(list[0]!, '2026-12-16')).toBe('第 2 轮 · 2026-12-18 复测');
+
+    // Stage 2 -> 3 (+4 天)
+    list = recordVocabReviewResult(list, 'vb-apple', true, '2026-12-18');
+    expect(list[0]).toMatchObject({
+      mastered: false,
+      reviewStage: 3,
+      nextReviewDate: '2026-12-22',
+      lastReviewedAt: '2026-12-18'
+    });
+
+    // Stage 3 -> 4 (+7 天)
+    list = recordVocabReviewResult(list, 'vb-apple', true, '2026-12-22');
+    expect(list[0]).toMatchObject({
+      mastered: false,
+      reviewStage: 4,
+      nextReviewDate: '2026-12-29',
+      lastReviewedAt: '2026-12-22'
+    });
+
+    // Stage 4 -> 5 (满阶自动掌握，清空 nextReviewDate)
+    list = recordVocabReviewResult(list, 'vb-apple', true, '2026-12-29');
+    expect(list[0]).toMatchObject({
+      mastered: true,
+      reviewStage: 5,
+      lastReviewedAt: '2026-12-29'
+    });
+    expect(list[0]!.nextReviewDate).toBeUndefined();
+    expect(isVocabDueToday(list[0]!, '2027-01-30')).toBe(false);
+    expect(getVocabStageLabel(list[0]!, '2027-01-30')).toBe('已稳固掌握');
+
+    // 还不熟：重置到 stage 0，明天再练
+    list = recordVocabReviewResult(list, 'vb-apple', false, '2026-12-30');
+    expect(list[0]).toMatchObject({
+      mastered: false,
+      reviewStage: 0,
+      nextReviewDate: '2026-12-31',
+      lastReviewedAt: '2026-12-30'
+    });
+    expect(isVocabDueToday(list[0]!, '2026-12-30')).toBe(false);
+    expect(isVocabDueToday(list[0]!, '2026-12-31')).toBe(true);
+    // 未操作的其他词卡保持不变
+    expect(list[1]).toEqual({
+      id: 'vb-book',
+      en: 'book',
+      zh: '书',
+      mastered: false,
+      addedAt: '2026-12-15'
+    });
+  });
+
+  it('filters due cards sorted by lower stage and earlier nextReviewDate, compatible with legacy cards', () => {
+    const today = '2026-12-15';
+    const items: EnglishVocabItem[] = [
+      // 已掌握：永不到期
+      { id: 'done', en: 'done', zh: '完成', mastered: true, reviewStage: 5, addedAt: '2026-12-01' },
+      // 尚未到期
+      { id: 'future', en: 'future', zh: '未来', mastered: false, reviewStage: 1, nextReviewDate: '2026-12-17', addedAt: '2026-12-15' },
+      // 到期 stage 2，较晚到期
+      { id: 's2-late', en: 's2-late', zh: '二阶晚', mastered: false, reviewStage: 2, nextReviewDate: '2026-12-15', addedAt: '2026-12-10' },
+      // 到期 stage 2，较早逾期
+      { id: 's2-early', en: 's2-early', zh: '二阶早', mastered: false, reviewStage: 2, nextReviewDate: '2026-12-12', addedAt: '2026-12-10' },
+      // 旧词卡（无 reviewStage / nextReviewDate）：默认到期、stage 0
+      { id: 'legacy', en: 'legacy', zh: '旧词卡', mastered: false, addedAt: '2026-12-14' },
+      // 逾期 stage 0，明确有较早 nextReviewDate
+      { id: 's0-overdue', en: 's0-overdue', zh: '零阶逾期', mastered: false, reviewStage: 0, nextReviewDate: '2026-12-13', addedAt: '2026-12-12' }
+    ];
+
+    expect(isVocabDueToday(items.find((i) => i.id === 'legacy')!, today)).toBe(true);
+    expect(getVocabStageLabel(items.find((i) => i.id === 'legacy')!, today)).toBe('今日待巩固');
+
+    const due = filterVocabItems(items, 'due', today);
+    expect(due.map((i) => i.id)).toEqual(['s0-overdue', 'legacy', 's2-early', 's2-late']);
+
+    expect(summarizeVocabBox(items, today)).toEqual({
+      total: 6,
+      pending: 5,
+      mastered: 1,
+      dueToday: 4
+    });
+  });
+
+  it('normalizes and merges Ebbinghaus review metadata cleanly without data loss', () => {
+    const normalized = normalizeVocabList([
+      {
+        id: 'vb-valid',
+        en: 'valid',
+        zh: '有效',
+        mastered: false,
+        addedAt: '2026-12-10',
+        reviewStage: 3,
+        nextReviewDate: '2026-12-19',
+        lastReviewedAt: '2026-12-15'
+      },
+      {
+        id: 'vb-bad',
+        en: 'bad',
+        zh: '非法字段应被过滤',
+        mastered: false,
+        addedAt: '2026-12-10',
+        reviewStage: 9,
+        nextReviewDate: '2026/12/19',
+        lastReviewedAt: 'not-a-date'
+      }
+    ]);
+    expect(normalized[0]).toMatchObject({
+      reviewStage: 3,
+      nextReviewDate: '2026-12-19',
+      lastReviewedAt: '2026-12-15'
+    });
+    expect(normalized[1]!.reviewStage).toBeUndefined();
+    expect(normalized[1]!.nextReviewDate).toBeUndefined();
+    expect(normalized[1]!.lastReviewedAt).toBeUndefined();
+
+    const merged = mergeVocabLists(
+      [
+        {
+          id: 'vb-newer',
+          en: 'newer',
+          zh: '较新复习',
+          mastered: false,
+          addedAt: '2026-12-10',
+          reviewStage: 1,
+          nextReviewDate: '2026-12-16',
+          lastReviewedAt: '2026-12-15'
+        },
+        {
+          id: 'vb-higher',
+          en: 'higher',
+          zh: '同日高阶',
+          mastered: false,
+          addedAt: '2026-12-10',
+          reviewStage: 3,
+          nextReviewDate: '2026-12-19',
+          lastReviewedAt: '2026-12-15'
+        }
+      ],
+      [
+        {
+          id: 'vb-newer',
+          en: 'Newer',
+          zh: '较新复习',
+          mastered: false,
+          addedAt: '2026-12-10',
+          reviewStage: 2,
+          nextReviewDate: '2026-12-19',
+          lastReviewedAt: '2026-12-17'
+        },
+        {
+          id: 'vb-higher',
+          en: 'higher',
+          zh: '同日高阶',
+          mastered: false,
+          addedAt: '2026-12-10',
+          reviewStage: 1,
+          nextReviewDate: '2026-12-16',
+          lastReviewedAt: '2026-12-15'
+        }
+      ]
+    );
+
+    expect(merged.find((i) => i.id === 'vb-newer')).toMatchObject({
+      reviewStage: 2,
+      nextReviewDate: '2026-12-19',
+      lastReviewedAt: '2026-12-17'
+    });
+    expect(merged.find((i) => i.id === 'vb-higher')).toMatchObject({
+      reviewStage: 3,
+      nextReviewDate: '2026-12-19',
+      lastReviewedAt: '2026-12-15'
+    });
   });
 });

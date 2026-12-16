@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { PaperDetail, PaperPageView } from '@math/shared';
 import { analysisConsent, startPaperAnalysis } from '../api/analysis';
@@ -11,9 +11,12 @@ import { confirmAction } from '../utils/confirm';
 import { formatShanghaiDate } from '../utils/date';
 import { showToast } from '../utils/toast';
 
+const MAX_PAPER_PAGES = 6;
+
 const life = { active: true };
 onBeforeUnmount(() => {
   life.active = false;
+  syncPreviewDialog(false);
 });
 
 const auth = useAuth();
@@ -29,9 +32,124 @@ const error = ref('');
 const message = ref('');
 const cameraInput = ref<HTMLInputElement | null>(null);
 const albumInput = ref<HTMLInputElement | null>(null);
+const previewDialogRef = ref<HTMLDialogElement | null>(null);
+const previewCloseBtnRef = ref<HTMLButtonElement | null>(null);
+const previewPageId = ref<string | null>(null);
+let previewPressedOutside = false;
 let analysisKey = crypto.randomUUID();
 const clientKey = crypto.randomUUID();
 const queue = ref<{ file: File; state: string; error: string }[]>([]);
+
+const pages = computed(() => detail.value?.pages ?? []);
+const uploadedCount = computed(() => pages.value.length);
+const hasPendingQueue = computed(() =>
+  queue.value.some((q) => !['已上传', '重复图片'].includes(q.state)),
+);
+const canAddMorePages = computed(
+  () => Boolean(childId.value) && !busy.value && uploadedCount.value < MAX_PAPER_PAGES,
+);
+const previewPage = computed(
+  () => pages.value.find((p) => p.id === previewPageId.value) ?? null,
+);
+const readinessBadge = computed(() => {
+  if (busy.value || hasPendingQueue.value) {
+    return { label: '照片上传处理中…', tone: 'is-sky' };
+  }
+  if (uploadedCount.value === 0) {
+    return { label: '待拍照或选图', tone: 'is-apricot' };
+  }
+  if (uploadedCount.value >= MAX_PAPER_PAGES) {
+    return { label: '已拍满 6 页 · 可开始识别', tone: 'is-mint' };
+  }
+  return { label: '已就绪 · 可继续连拍或识别', tone: 'is-mint' };
+});
+
+function syncPreviewDialog(open: boolean) {
+  const el = previewDialogRef.value;
+  if (!el) return;
+  if (open) {
+    if (!el.open) {
+      if (typeof el.showModal === 'function') {
+        el.showModal();
+      } else {
+        el.setAttribute('open', '');
+      }
+    }
+    void nextTick(() => {
+      previewCloseBtnRef.value?.focus();
+    });
+  } else {
+    if (el.open) {
+      if (typeof el.close === 'function') {
+        el.close();
+      } else {
+        el.removeAttribute('open');
+      }
+    }
+    previewPressedOutside = false;
+  }
+}
+
+function openPreview(page: PaperPageView) {
+  previewPageId.value = page.id;
+}
+
+function closePreview() {
+  previewPageId.value = null;
+}
+
+function isOutsidePreviewDialog(event: PointerEvent): boolean {
+  const el = previewDialogRef.value;
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  return (
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  );
+}
+
+function onPreviewPointerDown(event: PointerEvent) {
+  previewPressedOutside = isOutsidePreviewDialog(event);
+}
+
+function onPreviewPointerUp(event: PointerEvent) {
+  if (
+    previewPressedOutside &&
+    isOutsidePreviewDialog(event) &&
+    previewPage.value
+  ) {
+    closePreview();
+  }
+  previewPressedOutside = false;
+}
+
+watch(
+  previewPage,
+  (page) => {
+    syncPreviewDialog(Boolean(page));
+  },
+  { flush: 'post' },
+);
+
+function triggerCameraCapture() {
+  if (!childId.value || busy.value) return;
+  if (uploadedCount.value >= MAX_PAPER_PAGES) {
+    showToast(`每卷最多上传 ${MAX_PAPER_PAGES} 页照片`);
+    return;
+  }
+  cameraInput.value?.click();
+}
+
+function triggerAlbumSelect() {
+  if (!childId.value || busy.value) return;
+  if (uploadedCount.value >= MAX_PAPER_PAGES) {
+    showToast(`每卷最多上传 ${MAX_PAPER_PAGES} 页照片`);
+    return;
+  }
+  albumInput.value?.click();
+}
 
 async function load() {
   if (!detail.value) return;
@@ -209,7 +327,27 @@ async function remove(page: PaperPageView) {
     </div>
     <RouterLink to="/" class="star-back-btn">‹ 返回首页</RouterLink>
   </section>
-  <RecognitionSteps :step="detail?.pages.length ? 2 : 1" />
+  <RecognitionSteps :step="uploadedCount ? 2 : 1" />
+
+  <!-- 柔和薄荷粉彩：拍前核对小贴士条 -->
+  <section
+    class="mp-upload-tips-bar"
+    aria-label="拍前核对小贴士"
+    aria-live="polite"
+  >
+    <div class="mp-upload-tips-pills">
+      <span class="mp-status-pill is-mint">
+        已拍 {{ uploadedCount }} / {{ MAX_PAPER_PAGES }} 页
+      </span>
+      <span :class="['mp-status-pill', readinessBadge.tone]">
+        {{ readinessBadge.label }}
+      </span>
+    </div>
+    <p class="mp-upload-tips-copy">
+      拍照小贴士：请将试卷平铺桌面、保持横平竖直与光线充足，避免大面积阴影；拍完可点缩略图放大核对字迹清晰度。
+    </p>
+  </section>
+
   <p v-if="error" role="alert" class="error">{{ error }}</p>
   <p v-if="message" role="status" class="success-banner">{{ message }}</p>
   <div class="work-columns upload-flow">
@@ -241,8 +379,8 @@ async function remove(page: PaperPageView) {
           type="button"
           class="upload-choice"
           aria-label="拍照上传"
-          :disabled="busy || !childId"
-          @click="cameraInput?.click()"
+          :disabled="!canAddMorePages"
+          @click="triggerCameraCapture"
         >
           <strong>拍照上传</strong><span>拍下完整一页</span>
         </button>
@@ -250,8 +388,8 @@ async function remove(page: PaperPageView) {
           type="button"
           class="upload-choice"
           aria-label="从相册选择"
-          :disabled="busy || !childId"
-          @click="albumInput?.click()"
+          :disabled="!canAddMorePages"
+          @click="triggerAlbumSelect"
         >
           <strong>从相册选择</strong><span>可一次选择多张</span>
         </button>
@@ -264,7 +402,7 @@ async function remove(page: PaperPageView) {
         capture="environment"
         aria-label="拍摄试卷图片"
         hidden
-        :disabled="busy || !childId"
+        :disabled="!canAddMorePages"
         @change="choose"
       />
       <input
@@ -275,7 +413,7 @@ async function remove(page: PaperPageView) {
         multiple
         aria-label="从相册选择图片"
         hidden
-        :disabled="busy || !childId"
+        :disabled="!canAddMorePages"
         @change="choose"
       />
       <p class="small">
@@ -324,57 +462,114 @@ async function remove(page: PaperPageView) {
       </details>
       <p class="small">照片会保存为草稿。下次可从首页继续，不用重新上传。</p>
     </section>
-    <section class="editor-panel">
-      <h2>检查照片，确认识别</h2>
-      <p v-if="!detail?.pages.length">先在左侧或上方添加照片。无需逐题框选。</p>
+    <section class="editor-panel mp-upload-preview-panel">
+      <div class="mp-card-head">
+        <h2>检查照片，确认识别</h2>
+        <span v-if="uploadedCount" class="mp-status-pill is-sky">
+          共 {{ uploadedCount }} 页
+        </span>
+      </div>
+      <p v-if="!uploadedCount">先在左侧或上方添加照片。无需逐题框选。</p>
       <p v-else>
-        已上传
-        {{ detail.pages.length }} 页。确认方向正确、题目拍完整后，即可识别。
+        已上传 {{ uploadedCount }} 页。点击任意缩略图可放大核对字迹，确认方向正确后即可识别。
       </p>
-      <article
-        v-for="(page, i) in detail?.pages ?? []"
-        :key="page.id"
-        class="page-upload"
+
+      <!-- 已拍 ≥1 页时，页面列表区快捷连拍操作栏（免来回滚屏） -->
+      <div
+        v-if="uploadedCount > 0"
+        class="mp-quick-capture-bar"
+        role="region"
+        aria-label="继续连拍或相册补选"
       >
-        <h3>第 {{ page.pageNo }} 页</h3>
-        <a :href="apiUrl(page.originalUrl)" target="_blank" rel="noopener"
-          >查看原图</a
+        <button
+          type="button"
+          class="mp-quick-capture-btn is-camera"
+          :disabled="!canAddMorePages"
+          aria-label="继续连拍下一页"
+          @click="triggerCameraCapture"
         >
-        <img
-          :src="apiUrl(page.imageUrl) + '?v=' + page.revision"
-          :alt="`第${page.pageNo}页预览`"
-        />
-        <p v-for="note in page.qualityNotes" :key="note" class="quality-note">
-          {{ note }}
-        </p>
-        <div class="actions">
+          <span aria-hidden="true">📷</span>
+          <span>继续连拍下一页</span>
+        </button>
+        <button
+          type="button"
+          class="mp-quick-capture-btn is-album"
+          :disabled="!canAddMorePages"
+          aria-label="相册再选几页"
+          @click="triggerAlbumSelect"
+        >
+          <span aria-hidden="true">🖼️</span>
+          <span>相册再选几页</span>
+        </button>
+      </div>
+      <p
+        v-if="uploadedCount >= MAX_PAPER_PAGES"
+        class="small mp-upload-limit-note"
+      >
+        已达本卷 {{ MAX_PAPER_PAGES }} 页上限，确认方向与字迹无误后即可开始识别。
+      </p>
+
+      <div v-if="pages.length" class="mp-upload-page-grid">
+        <article
+          v-for="(page, i) in pages"
+          :key="page.id"
+          class="page-upload mp-page-card"
+        >
           <button
             type="button"
-            :disabled="busy || i === 0"
-            @click="action(() => reorder(i, -1))"
+            class="mp-page-thumb-btn"
+            :aria-label="`点击放大预览第 ${page.pageNo} 页`"
+            @click="openPreview(page)"
           >
-            上移
+            <span class="mp-page-badge">第 {{ page.pageNo }} 页</span>
+            <img
+              :src="apiUrl(page.imageUrl) + '?v=' + page.revision"
+              :alt="`第${page.pageNo}页预览`"
+              loading="lazy"
+            />
+            <span class="mp-page-zoom-hint" aria-hidden="true">点图放大</span>
           </button>
-          <button
-            type="button"
-            :disabled="busy || i === (detail?.pages.length ?? 0) - 1"
-            @click="action(() => reorder(i, 1))"
-          >
-            下移
-          </button>
-          <button type="button" :disabled="busy" @click="action(() => rotate(page))">
-            旋转90°
-          </button>
-          <button
-            type="button"
-            class="danger"
-            :disabled="busy"
-            @click="action(() => remove(page))"
-          >
-            删除此页
-          </button>
-        </div>
-      </article>
+          <p v-for="note in page.qualityNotes" :key="note" class="quality-note">
+            {{ note }}
+          </p>
+          <div class="actions mp-page-card-actions">
+            <button
+              type="button"
+              :disabled="busy || i === 0"
+              :aria-label="`将第 ${page.pageNo} 页前移`"
+              @click="action(() => reorder(i, -1))"
+            >
+              上移
+            </button>
+            <button
+              type="button"
+              :disabled="busy || i === pages.length - 1"
+              :aria-label="`将第 ${page.pageNo} 页后移`"
+              @click="action(() => reorder(i, 1))"
+            >
+              下移
+            </button>
+            <button
+              type="button"
+              :disabled="busy"
+              :aria-label="`将第 ${page.pageNo} 页顺时针旋转 90 度`"
+              @click="action(() => rotate(page))"
+            >
+              旋转90°
+            </button>
+            <button
+              type="button"
+              class="danger"
+              :disabled="busy"
+              :aria-label="`删除第 ${page.pageNo} 页`"
+              @click="action(() => remove(page))"
+            >
+              删除
+            </button>
+          </div>
+        </article>
+      </div>
+
       <template v-if="detail?.pages.length">
         <RouterLink
           v-if="['queued', 'processing'].includes(detail.status)"
@@ -386,9 +581,7 @@ async function remove(page: PaperPageView) {
           v-else
           type="button"
           class="primary-link upload-start"
-          :disabled="
-            busy || queue.some((q) => !['已上传', '重复图片'].includes(q.state))
-          "
+          :disabled="busy || hasPendingQueue"
           @click="analyze"
         >
           {{ busy ? '正在提交…' : '确认并识别整卷' }}
@@ -403,4 +596,72 @@ async function remove(page: PaperPageView) {
       </template>
     </section>
   </div>
+
+  <!-- 原生 <dialog> 清晰大图预览（支持旋转 90°、Esc 与遮罩点击关闭） -->
+  <dialog
+    ref="previewDialogRef"
+    class="mp-page-preview-dialog"
+    aria-labelledby="mp-page-preview-title"
+    @cancel.prevent="closePreview"
+    @pointerdown="onPreviewPointerDown"
+    @pointerup="onPreviewPointerUp"
+  >
+    <div v-if="previewPage" class="mp-page-preview-card">
+      <div class="mp-page-preview-head">
+        <div class="mp-page-preview-title-wrap">
+          <h2 id="mp-page-preview-title">
+            第 {{ previewPage.pageNo }} 页 · 大图核对
+          </h2>
+          <a
+            :href="apiUrl(previewPage.originalUrl)"
+            target="_blank"
+            rel="noopener"
+            class="mp-page-orig-link"
+          >
+            查看原图
+          </a>
+        </div>
+        <button
+          ref="previewCloseBtnRef"
+          type="button"
+          class="mp-page-preview-close"
+          aria-label="关闭大图预览"
+          @click="closePreview"
+        >
+          关闭
+        </button>
+      </div>
+      <div class="mp-page-preview-body">
+        <img
+          :src="apiUrl(previewPage.imageUrl) + '?v=' + previewPage.revision"
+          :alt="`第${previewPage.pageNo}页清晰大图`"
+          class="mp-page-preview-img"
+        />
+      </div>
+      <p
+        v-for="note in previewPage.qualityNotes"
+        :key="note"
+        class="quality-note"
+      >
+        {{ note }}
+      </p>
+      <div class="mp-page-preview-actions">
+        <button
+          type="button"
+          class="mp-page-preview-rotate"
+          :disabled="busy"
+          @click="action(() => rotate(previewPage!))"
+        >
+          {{ busy ? '正在旋转…' : '顺时针旋转 90°' }}
+        </button>
+        <button
+          type="button"
+          class="primary-link mp-page-preview-done"
+          @click="closePreview"
+        >
+          核对无误，关闭
+        </button>
+      </div>
+    </div>
+  </dialog>
 </template>

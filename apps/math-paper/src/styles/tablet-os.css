@@ -457,6 +457,62 @@
     background: rgba(252, 247, 235, 0.96);
     border-color: rgba(122, 92, 50, 0.3);
   }
+  body.eye-care .mp-reason-print-btn {
+    background: var(--mp-pill-mint-bg, #dbe6d0);
+    border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.28));
+    color: var(--mp-pill-mint-ink, #1e4d2b);
+  }
+  body.eye-care .mp-upload-tips-bar {
+    background: var(--mp-card-mint);
+    border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.24));
+  }
+  body.eye-care .mp-upload-tips-copy {
+    color: var(--star-ink, #34291d);
+  }
+  body.eye-care .editor-panel .mp-quick-capture-btn.is-camera {
+    background: var(--mp-pill-mint-bg, #dbe6d0);
+    border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.28));
+    color: var(--mp-pill-mint-ink, #1e4d2b);
+  }
+  body.eye-care .editor-panel .mp-quick-capture-btn.is-album {
+    background: var(--mp-pill-sky-bg, #dce3e8);
+    border-color: var(--mp-pill-sky-border, rgba(45, 86, 118, 0.28));
+    color: var(--mp-pill-sky-ink, #234966);
+  }
+  body.eye-care .page-upload.mp-page-card {
+    background: var(--star-surface-soft, #f6f0df);
+    border-color: rgba(122, 92, 50, 0.22);
+  }
+  body.eye-care .editor-panel .mp-page-thumb-btn {
+    background: var(--star-surface-muted, #eee4cc);
+    border-color: rgba(122, 92, 50, 0.22);
+  }
+  body.eye-care .mp-page-badge {
+    background: rgba(52, 41, 29, 0.86);
+    color: #fcf7eb;
+  }
+  body.eye-care .mp-page-zoom-hint {
+    background: rgba(252, 247, 235, 0.94);
+    color: var(--star-ink, #34291d);
+  }
+  body.eye-care .mp-page-preview-dialog {
+    background: var(--star-surface, #fcf7eb);
+    border-color: rgba(122, 92, 50, 0.28);
+    color: var(--star-ink, #34291d);
+  }
+  body.eye-care .mp-page-preview-body {
+    background: var(--star-surface-muted, #eee4cc);
+  }
+  body.eye-care .mp-page-preview-close {
+    background: var(--star-surface-soft, #f6f0df);
+    border-color: rgba(122, 92, 50, 0.26);
+    color: var(--star-ink, #34291d);
+  }
+  body.eye-care .mp-page-preview-rotate {
+    background: var(--mp-pill-sky-bg, #dce3e8);
+    border-color: var(--mp-pill-sky-border, rgba(45, 86, 118, 0.28));
+    color: var(--mp-pill-sky-ink, #234966);
+  }
 
   .primary-link,
   .settings-submit {

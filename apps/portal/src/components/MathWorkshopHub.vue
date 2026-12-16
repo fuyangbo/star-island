@@ -18,6 +18,7 @@ import {
   formatMentalMathDuration,
   loadMentalMathRecord
 } from '../engine/mentalMathEngine';
+import { getBeijingDateKey, type FocusDailySnapshot } from '../../../../packages/shared/src/focusTimer';
 import type {
   CurriculumSemester,
   GradeLevel,
@@ -52,6 +53,7 @@ const emit = defineEmits<{
   openParentCorner: [];
   toggleEyeCare: [];
   toggleSound: [];
+  recordFocusSnapshot: [snapshot: FocusDailySnapshot & { childId?: string }];
 }>();
 
 const activeTrack = ref<MathHubTrack>(props.track ?? 'sync');
@@ -302,9 +304,33 @@ function handleGradeSelectChange(event: Event) {
   }
 }
 
-const mentalMathRecord = computed(() =>
-  loadMentalMathRecord(props.childScope || props.state.childName)
-);
+const mentalMathRecord = computed(() => {
+  const local = loadMentalMathRecord(props.childScope || props.state.childName);
+  const cloud = props.state.mentalMath;
+  if (!cloud) return local;
+  const todayKey = getBeijingDateKey();
+  const cloudToday =
+    (Object.hasOwn(cloud.daily, todayKey) ? cloud.daily[todayKey] : undefined) ??
+    (Object.hasOwn(cloud.daily, local.todayDate) ? cloud.daily[local.todayDate] : undefined);
+  const cloudBestMs =
+    typeof cloud.bestSeconds === 'number' && cloud.bestSeconds >= 1
+      ? cloud.bestSeconds * 1000
+      : null;
+  const bestTimeMs =
+    cloudBestMs !== null
+      ? local.bestTimeMs === null
+        ? cloudBestMs
+        : Math.min(local.bestTimeMs, cloudBestMs)
+      : local.bestTimeMs;
+  return {
+    ...local,
+    todayRounds: Math.max(local.todayRounds, cloudToday?.rounds ?? 0),
+    totalRounds: Math.max(local.totalRounds, cloud.totalRounds),
+    bestAccuracy: Math.max(local.bestAccuracy, cloud.bestAccuracy),
+    bestStreak: Math.max(local.bestStreak, cloud.bestStreak),
+    bestTimeMs
+  };
+});
 
 const mentalMathHighlight = computed(() => {
   if (props.activeGrade === 4) return '整十整百乘除 · 分配律凑百 · 小数加减';
@@ -383,7 +409,10 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           <span aria-hidden="true">🌿</span> 护眼
         </button>
 
-        <FocusTimerWidget />
+        <FocusTimerWidget
+          :child-id="childScope"
+          @focus-snapshot="(snap) => emit('recordFocusSnapshot', snap)"
+        />
 
         <button type="button" class="os2-badge-pill pink" @click="emit('openTeacherMode')">
           <span class="os2-badge-icon" aria-hidden="true">

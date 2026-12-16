@@ -15,8 +15,8 @@ import {
   type MentalMathRoundSummary,
   type MentalMathSemester
 } from '../engine/mentalMathEngine';
-import { getLocalDateKey } from '../store/progressStore';
-import type { GradeLevel } from '../types/game';
+import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
+import type { GradeLevel, MentalMathStats } from '../types/game';
 import {
   playCelebrationSound,
   playMagicSound,
@@ -29,6 +29,7 @@ const props = defineProps<{
   grade: GradeLevel;
   childScope?: string;
   childName?: string;
+  cloudStats?: MentalMathStats;
 }>();
 
 const emit = defineEmits<{
@@ -41,6 +42,10 @@ const emit = defineEmits<{
       semester: MentalMathSemester;
       accuracy: number;
       elapsedMs: number;
+      streak: number;
+      correct: number;
+      total: number;
+      date: string;
     }
   ];
 }>();
@@ -59,6 +64,36 @@ const roundFinished = ref(false);
 const roundSummary = ref<MentalMathRoundSummary | null>(null);
 const retryRemainingWrong = ref<MentalMathQuestion[]>([]);
 const record = ref<MentalMathChildRecord>(loadMentalMathRecord(props.childScope));
+
+/** 合并本机与云端口算记录（取优展示），确保换设备登录也能立刻看到历史战绩 */
+const displayRecord = computed<MentalMathChildRecord>(() => {
+  const local = record.value;
+  const cloud = props.cloudStats;
+  if (!cloud) return local;
+
+  const todayKey = getBeijingDateKey();
+  const cloudToday =
+    (Object.hasOwn(cloud.daily, todayKey) ? cloud.daily[todayKey] : undefined) ??
+    (Object.hasOwn(cloud.daily, local.todayDate) ? cloud.daily[local.todayDate] : undefined);
+  const cloudBestTimeMs =
+    typeof cloud.bestSeconds === 'number' && cloud.bestSeconds >= 1
+      ? cloud.bestSeconds * 1000
+      : null;
+
+  let bestTimeMs: number | null = local.bestTimeMs;
+  if (cloudBestTimeMs !== null) {
+    bestTimeMs = bestTimeMs === null ? cloudBestTimeMs : Math.min(bestTimeMs, cloudBestTimeMs);
+  }
+
+  return {
+    ...local,
+    todayRounds: Math.max(local.todayRounds, cloudToday?.rounds ?? 0),
+    totalRounds: Math.max(local.totalRounds, cloud.totalRounds),
+    bestAccuracy: Math.max(local.bestAccuracy, cloud.bestAccuracy),
+    bestStreak: Math.max(local.bestStreak, cloud.bestStreak),
+    bestTimeMs
+  };
+});
 
 // 单题作答反馈（答对短闪、答错停留看巧算提示）
 const stepFeedback = ref<{
@@ -184,20 +219,24 @@ function finishRound() {
 
   if (!isRetryMode.value) {
     record.value = saveMentalMathRoundRecord(props.childScope, summary);
+    const todayKey = getBeijingDateKey();
     if (summary.stars > 0) {
       playCelebrationSound();
-      const todayKey = getLocalDateKey();
-      emit('completeRound', {
-        levelId: `mental-math-${props.grade}-${semester.value}-${todayKey}`,
-        stars: summary.stars,
-        grade: props.grade,
-        semester: semester.value,
-        accuracy: summary.accuracy,
-        elapsedMs: finalElapsed
-      });
     } else {
       playSoftNudgeSound();
     }
+    emit('completeRound', {
+      levelId: `mental-math-${props.grade}-${semester.value}-${todayKey}`,
+      stars: summary.stars,
+      grade: props.grade,
+      semester: semester.value,
+      accuracy: summary.accuracy,
+      elapsedMs: finalElapsed,
+      streak: summary.maxStreak,
+      correct: summary.correct,
+      total: summary.total,
+      date: todayKey
+    });
   } else {
     playCelebrationSound();
   }
@@ -452,12 +491,12 @@ const retryCountAvailable = computed(() =>
         </div>
       </div>
 
-      <div class="mm-stats-strip" aria-label="本机口算热身记录">
-        <span class="mm-stat-pill">📅 今日热身 {{ record.todayRounds }} 局</span>
-        <span class="mm-stat-pill">🎯 最佳正确率 {{ record.bestAccuracy }}%</span>
-        <span class="mm-stat-pill">🔥 最高连对 {{ record.bestStreak }} 题</span>
+      <div class="mm-stats-strip" aria-label="口算热身跨端记录">
+        <span class="mm-stat-pill">📅 今日热身 {{ displayRecord.todayRounds }} 局</span>
+        <span class="mm-stat-pill">🎯 最佳正确率 {{ displayRecord.bestAccuracy }}%</span>
+        <span class="mm-stat-pill">🔥 最高连对 {{ displayRecord.bestStreak }} 题</span>
         <span class="mm-stat-pill">
-          ⏱️ 最佳用时 {{ record.bestTimeMs ? formatMentalMathDuration(record.bestTimeMs) : '待刷新' }}
+          ⏱️ 最佳用时 {{ displayRecord.bestTimeMs ? formatMentalMathDuration(displayRecord.bestTimeMs) : '待刷新' }}
         </span>
       </div>
     </section>
@@ -573,7 +612,7 @@ const retryCountAvailable = computed(() =>
         <div class="mm-summary-metric">
           <span>最高连对</span>
           <strong>{{ roundSummary.maxStreak }} 题</strong>
-          <small>历史最高 {{ record.bestStreak }} 题</small>
+          <small>历史最高 {{ displayRecord.bestStreak }} 题</small>
         </div>
         <div class="mm-summary-metric">
           <span>本局星星</span>

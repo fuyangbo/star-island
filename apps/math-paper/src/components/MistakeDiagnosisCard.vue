@@ -12,16 +12,19 @@ const props = withDefaults(
     selectedReason?: string;
     scopeLabel?: string;
     loading?: boolean;
+    printingReason?: string;
   }>(),
   {
     selectedReason: '',
     scopeLabel: '',
     loading: false,
+    printingReason: '',
   },
 );
 
 const emit = defineEmits<{
   selectReason: [reason: OfficialErrorReason];
+  printReason: [payload: { reason: OfficialErrorReason; label: string }];
 }>();
 
 const diagnosis = computed(() => computeMistakeDiagnosis(props.items));
@@ -64,6 +67,10 @@ const masterySegments = computed(() => {
 
 function handleSelect(reason: OfficialErrorReason) {
   emit('selectReason', reason);
+}
+
+function handlePrintReason(reason: OfficialErrorReason) {
+  emit('printReason', { reason, label: reason });
 }
 </script>
 
@@ -118,49 +125,66 @@ function handleSelect(reason: OfficialErrorReason) {
         </div>
       </div>
 
-      <!-- 7 大错因横向百分比条（仅展示出现过的错因） -->
-      <div class="mp-reason-bars" role="group" aria-label="按错误原因快速筛选">
-        <button
+      <!-- 7 大错因横向百分比条（仅展示出现过的错因，右侧支持一键出专攻 A4 卷） -->
+      <div class="mp-reason-bars" role="group" aria-label="按错误原因快速筛选与一键组卷">
+        <div
           v-for="(stat, index) in diagnosis.activeReasons"
           :key="stat.reason"
-          type="button"
-          class="mp-reason-bar-btn"
+          class="mp-reason-item"
           :class="{
             'is-active': selectedReason === stat.reason,
             'is-top': index === 0,
           }"
-          :aria-pressed="selectedReason === stat.reason"
-          :aria-label="
-            selectedReason === stat.reason
-              ? `${stat.reason}，出现 ${stat.count} 次，占比 ${stat.percent}%，当前已筛选，点击取消筛选`
-              : `${stat.reason}，出现 ${stat.count} 次，占比 ${stat.percent}%，点击按此错因筛选`
-          "
-          @click="handleSelect(stat.reason)"
         >
-          <span class="mp-reason-bar-row">
-            <span class="mp-reason-name-wrap">
-              <strong class="mp-reason-name">{{ stat.reason }}</strong>
-              <span v-if="index === 0" class="mp-reason-tag is-top">
-                最常见
+          <button
+            type="button"
+            class="mp-reason-bar-btn"
+            :class="{
+              'is-active': selectedReason === stat.reason,
+              'is-top': index === 0,
+            }"
+            :aria-pressed="selectedReason === stat.reason"
+            :aria-label="
+              selectedReason === stat.reason
+                ? `${stat.reason}，出现 ${stat.count} 次，占比 ${stat.percent}%，当前已筛选，点击取消筛选`
+                : `${stat.reason}，出现 ${stat.count} 次，占比 ${stat.percent}%，点击按此错因筛选`
+            "
+            @click="handleSelect(stat.reason)"
+          >
+            <span class="mp-reason-bar-row">
+              <span class="mp-reason-name-wrap">
+                <strong class="mp-reason-name">{{ stat.reason }}</strong>
+                <span v-if="index === 0" class="mp-reason-tag is-top">
+                  最常见
+                </span>
+                <span
+                  v-if="selectedReason === stat.reason"
+                  class="mp-reason-tag is-selected"
+                >
+                  已筛选 · 再点取消
+                </span>
               </span>
+              <span class="mp-reason-metric">
+                {{ stat.count }} 题 · {{ stat.percent }}%
+              </span>
+            </span>
+            <span class="mp-reason-track" aria-hidden="true">
               <span
-                v-if="selectedReason === stat.reason"
-                class="mp-reason-tag is-selected"
-              >
-                已筛选 · 再点取消
-              </span>
+                class="mp-reason-fill"
+                :style="{ width: Math.max(6, stat.percent) + '%' }"
+              />
             </span>
-            <span class="mp-reason-metric">
-              {{ stat.count }} 题 · {{ stat.percent }}%
-            </span>
-          </span>
-          <span class="mp-reason-track" aria-hidden="true">
-            <span
-              class="mp-reason-fill"
-              :style="{ width: Math.max(6, stat.percent) + '%' }"
-            />
-          </span>
-        </button>
+          </button>
+          <button
+            type="button"
+            class="mp-reason-print-btn"
+            :disabled="loading || Boolean(printingReason)"
+            :aria-label="`针对「${stat.reason}」错因一键出专攻 A4 卷`"
+            @click="handlePrintReason(stat.reason)"
+          >
+            {{ printingReason === stat.reason ? '组卷中…' : '一键出专攻卷' }}
+          </button>
+        </div>
       </div>
 
       <!-- 温和陪伴建议 -->
