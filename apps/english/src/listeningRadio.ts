@@ -33,6 +33,7 @@ export const RADIO_CHANNELS: readonly RadioChannelOption[] = [
   { id: '4A', label: '4A 上学期', shortLabel: '4A' },
   { id: '4B', label: '4B 下学期', shortLabel: '4B' },
   { id: '5A', label: '5A 五上衔接', shortLabel: '5A' },
+  { id: '5B', label: '5B 五下', shortLabel: '5B' },
   { id: 'readers', label: '牛津绘本', shortLabel: '绘本' },
 ];
 
@@ -51,10 +52,11 @@ export const RADIO_SLEEP_OPTIONS: readonly { minutes: RadioSleepMinutes; label: 
 ];
 
 /**
- * 汇总平台全部真实存在的英语跟读真音频曲目：
+ * 汇总平台全部真实存在的英语跟读真音频曲目（共 76 首）：
  * - 4A 上学期 16 课（`/audio/4a-*-follow.m4a`）
  * - 4B 下学期 16 课（`/audio/4b-*-follow.m4a`）
  * - 5A 五上衔接 16 课（`/audio/5a-*-follow.m4a`）
+ * - 5B 五年级下册 16 课（`/audio/5b-*-follow.m4a`）
  * - 牛津分级绘本 12 本（`/audio/*-follow.m4a`）
  * 仅收录具备有效音频路径的曲目，绝不生成失效 URL。
  */

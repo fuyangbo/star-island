@@ -57,7 +57,7 @@ const emit = defineEmits<{
 const totalLevels = TOTAL_LEVEL_COUNT + CURRICULUM_LEVEL_COUNT;
 const totalChineseStories = CHINESE_STORY_CATALOG.length;
 
-/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（排除 tape-*、dec-*、area-* 与口算等独立拓展关） */
+/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（严格排除 tape-*、dec-*、area-*、eq-*、calc-* 与口算等独立拓展关） */
 const CORE_MATH_LEVEL_ID_SET = new Set<string>(
   ([4, 5, 6] as const).flatMap((g) => [
     ...getCurriculumCatalogForGrade(g).map((l) => l.id),
@@ -75,17 +75,45 @@ const totalDone = computed(
         !id.startsWith('tape-') &&
         !id.startsWith('dec-') &&
         !id.startsWith('area-') &&
+        !id.startsWith('eq-') &&
+        !id.startsWith('calc-') &&
         CORE_MATH_LEVEL_ID_SET.has(id)
     ).length
 );
 
 const DECIMAL_VERTICAL_TOTAL = 15;
 const AREA_CUTOUT_TOTAL = 12;
+const EQUATION_BALANCE_TOTAL = 15;
+const SMART_CALC_TOTAL = 18;
+const CLASSICAL_TEXT_TOTAL = 10;
 const decimalDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('dec-')).length
 );
 const areaDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('area-')).length
+);
+const equationDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('eq-')).length
+);
+const smartCalcDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('calc-')).length
+);
+const classicalDoneCount = computed(() => props.state.chinese.classicalIds?.length ?? 0);
+const wordClinicSummary = computed(() => {
+  const stats = props.state.chinese.wordClinicStats;
+  if (!stats || stats.sessions <= 0) {
+    return { sessions: 0, accuracy: null as number | null };
+  }
+  const accuracy =
+    stats.totalAnswered > 0
+      ? Math.min(100, Math.round((stats.totalCorrect / stats.totalAnswered) * 100))
+      : 0;
+  return { sessions: stats.sessions, accuracy };
+});
+const recentRedeemedWishes = computed(() =>
+  (props.state.wishRewards?.redemptions ?? [])
+    .filter((item) => item.status === 'redeemed')
+    .slice(0, 6)
 );
 const essayDraftCount = computed(() => props.state.chinese.essayDrafts?.length ?? 0);
 
@@ -674,43 +702,56 @@ onBeforeUnmount(() => {
               <span>线段图工坊 <b>{{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }}</b> 关</span>
               <span>小数竖式教练 <b>{{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }}</b> 关</span>
               <span>图形割补面积 <b>{{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }}</b> 关</span>
+              <span>简易方程天平 <b>{{ equationDoneCount }}/{{ EQUATION_BALANCE_TOTAL }}</b> 关</span>
+              <span>运算律巧算 <b>{{ smartCalcDoneCount }}/{{ SMART_CALC_TOTAL }}</b> 关</span>
             </div>
           </article>
 
           <article class="report-sync-card is-mint">
             <div class="report-sync-card-head">
-              <strong>🎯 语文阅读支架与作文工坊</strong>
+              <strong>🎯 语文阅读支架、小古文与作文</strong>
               <span class="report-sync-badge">
-                支架 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇 · 作文 {{ essayDraftCount }} 篇
+                小古文 {{ classicalDoneCount }}/{{ CLASSICAL_TEXT_TOTAL }} 篇 · 作文 {{ essayDraftCount }} 篇
               </span>
             </div>
             <div class="report-sync-metrics">
               <span>阅读理解 6 大支架 <b>{{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }}</b> 篇</span>
+              <span>小古文精读与断句 <b>{{ classicalDoneCount }}/{{ CLASSICAL_TEXT_TOTAL }}</b> 篇</span>
               <span>同步作文草稿 <b>{{ essayDraftCount }}</b> 篇</span>
             </div>
           </article>
 
           <article class="report-sync-card is-amber">
             <div class="report-sync-card-head">
-              <strong>⚡ 语文基础 3 分钟快练</strong>
+              <strong>⚡ 语文基础快练与字词诊所</strong>
               <span class="report-sync-badge">
-                {{ v10Summary.languageDrillSessions > 0 ? `累计 ${v10Summary.languageDrillSessions} 轮` : '成语/病句/关联词/标点' }}
+                {{
+                  wordClinicSummary.sessions > 0
+                    ? `诊所 ${wordClinicSummary.sessions} 轮 · ${wordClinicSummary.accuracy ?? 0}%`
+                    : v10Summary.languageDrillSessions > 0
+                      ? `基础快练 ${v10Summary.languageDrillSessions} 轮`
+                      : '字词/成语/病句专项'
+                }}
               </span>
             </div>
             <div class="report-sync-metrics">
               <template v-if="v10Summary.languageDrillSessions > 0">
-                <span>累计正确率 <b>{{ v10Summary.languageDrillAccuracy ?? 0 }}%</b></span>
-                <span>最高连对 <b>{{ v10Summary.languageDrillBestStreak }}</b> 题</span>
+                <span>基础快练正确率 <b>{{ v10Summary.languageDrillAccuracy ?? 0 }}%</b>（连对 {{ v10Summary.languageDrillBestStreak }}）</span>
               </template>
-              <span v-else>每轮 6 题配一句话口诀，轻松扫清语文基础易错点</span>
+              <span v-if="wordClinicSummary.sessions > 0">
+                多音形近字诊所 <b>{{ wordClinicSummary.sessions }}</b> 轮（正确率 <b>{{ wordClinicSummary.accuracy ?? 0 }}%</b>）
+              </span>
+              <span v-if="v10Summary.languageDrillSessions === 0 && wordClinicSummary.sessions === 0">
+                3 分钟轻刷多音字、形近字、成语与病句，错词一键入听写池
+              </span>
             </div>
           </article>
 
           <article class="report-sync-card is-lavender">
             <div class="report-sync-card-head">
-              <strong>🔬 小学科学百科馆</strong>
+              <strong>🔬 科学百科与 🎁 家庭心愿兑换</strong>
               <span class="report-sync-badge">
-                已解锁 {{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }} 张
+                科学 {{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }} 张 · 已兑 {{ recentRedeemedWishes.length }} 项
               </span>
             </div>
             <div class="report-sync-metrics">
@@ -718,6 +759,16 @@ onBeforeUnmount(() => {
                 已收集 <b>{{ v10Summary.scienceCardsMasteredCount }}</b> 枚好奇探索科学徽章
               </span>
               <span v-else>24 张趣味图文科普卡 + 居家安全小实验等你点亮</span>
+            </div>
+            <div v-if="recentRedeemedWishes.length > 0" class="v12-report-wish-list" role="list" aria-label="近期已核销家庭心愿">
+              <span
+                v-for="wish in recentRedeemedWishes"
+                :key="wish.id"
+                role="listitem"
+                class="v12-report-wish-pill"
+              >
+                🏅 {{ wish.wishTitle }}（{{ (wish.redeemedAt || wish.requestedAt).slice(0, 10) }}）
+              </span>
             </div>
           </article>
         </div>

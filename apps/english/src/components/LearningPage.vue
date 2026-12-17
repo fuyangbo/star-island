@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BookmarkPlus, Check, Mic, Play, Square, Volume2 } from 'lucide-vue-next';
-import { localDate, type Book, type TaskKind } from '../domain';
+import { localDate, resolveBookTerm, type Book, type TaskKind } from '../domain';
 import { reviewRetelling } from '../retelling';
 import { account } from '../account';
 import {
@@ -34,12 +34,7 @@ const emit = defineEmits<{
   'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }];
 }>();
 
-const bookTerm = computed(() => {
-  if (props.book.term) return props.book.term;
-  if (props.book.id.startsWith('5a-')) return '5A';
-  if (props.book.id.startsWith('4b-')) return '4B';
-  return '4A';
-});
+const bookTerm = computed(() => resolveBookTerm(props.book));
 const hasRecordedGameAudio = computed(() => Boolean(props.book.audioSrc));
 const hasTextbookAssets = computed(() => Boolean(props.book.unit && bookTerm.value === '4A'));
 

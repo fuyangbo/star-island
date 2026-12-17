@@ -112,6 +112,49 @@ export interface PortalScreenGuard {
   updatedAt?: string;
 }
 
+export interface PortalExamSprint {
+  enabled: boolean;
+  examTitle: string;
+  examDate: string;
+  focusSubjects: string[];
+  completedDays: number[];
+  updatedAt: string;
+}
+
+export interface PortalWishItem {
+  id: string;
+  title: string;
+  costStars: number;
+  icon: string;
+  active: boolean;
+}
+
+export type PortalWishRedemptionStatus = 'pending' | 'redeemed' | 'cancelled';
+
+export interface PortalWishRedemption {
+  id: string;
+  wishId: string;
+  wishTitle: string;
+  costStars: number;
+  status: PortalWishRedemptionStatus;
+  requestedAt: string;
+  redeemedAt?: string;
+}
+
+export interface PortalWishRewards {
+  enabled: boolean;
+  wishes: PortalWishItem[];
+  redemptions: PortalWishRedemption[];
+  updatedAt: string;
+}
+
+export interface PortalWordClinicStats {
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: number;
+  lastDate: string;
+}
+
 export interface PortalEssayDraft {
   id: string;
   topicId: string;
@@ -135,6 +178,8 @@ export interface PortalChineseState {
   readingCoachIds?: string[];
   languageDrillStats?: PortalLanguageDrillStats;
   essayDrafts?: PortalEssayDraft[];
+  classicalIds?: string[];
+  wordClinicStats?: PortalWordClinicStats;
 }
 
 export interface PortalPreferences {
@@ -155,6 +200,8 @@ export interface PortalCloudState {
   weeklyPlan?: PortalWeeklyPlan;
   alpacaRoom?: PortalAlpacaRoom;
   screenGuard?: PortalScreenGuard;
+  examSprint?: PortalExamSprint;
+  wishRewards?: PortalWishRewards;
   chinese: PortalChineseState;
   dailyPlayDates: string[];
   preferences: PortalPreferences;
@@ -212,6 +259,13 @@ const ALPACA_ROOM_SLOTS: readonly (keyof PortalAlpacaRoomEquipped)[] = [
   'glasses',
   'desk',
   'backdrop',
+];
+
+const EXAM_SPRINT_SUBJECTS = ['math', 'chinese', 'english'] as const;
+const WISH_REDEMPTION_STATUSES: readonly PortalWishRedemptionStatus[] = [
+  'pending',
+  'redeemed',
+  'cancelled',
 ];
 
 const weekdayKeySchema = z
@@ -285,6 +339,66 @@ const screenGuardSchema = z
       .regex(UNLOCK_PIN_PATTERN, '解锁口令格式无效')
       .optional(),
     updatedAt: z.string().trim().max(40).optional(),
+  })
+  .strict();
+
+const examSprintSubjectSchema = z.enum(EXAM_SPRINT_SUBJECTS);
+
+const examSprintSchema = z
+  .object({
+    enabled: z.boolean(),
+    examTitle: z.string().trim().min(1).max(40).default('期末冲刺'),
+    examDate: dateStringSchema,
+    focusSubjects: z.array(examSprintSubjectSchema).max(6),
+    completedDays: z.array(z.number().int().min(1).max(7)).max(14),
+    updatedAt: z.string().trim().min(1).max(40),
+  })
+  .strict();
+
+const wishItemIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48)
+  .refine(isSafeKey, '无效键名');
+
+const wishItemSchema = z
+  .object({
+    id: wishItemIdSchema,
+    title: z.string().trim().min(1).max(40),
+    costStars: z.number().int().min(5).max(500),
+    icon: z.string().trim().min(1).max(24).default('gift'),
+    active: z.boolean(),
+  })
+  .strict();
+
+const wishRedemptionSchema = z
+  .object({
+    id: safeKeySchema,
+    wishId: wishItemIdSchema,
+    wishTitle: z.string().trim().min(1).max(40),
+    costStars: z.number().int().min(5).max(500),
+    status: z.enum(['pending', 'redeemed', 'cancelled']),
+    requestedAt: z.string().trim().min(1).max(40),
+    redeemedAt: z.string().trim().min(1).max(40).optional(),
+  })
+  .strict();
+
+const wishRewardsSchema = z
+  .object({
+    enabled: z.boolean(),
+    wishes: z.array(wishItemSchema).max(12),
+    redemptions: z.array(wishRedemptionSchema).max(40),
+    updatedAt: z.string().trim().min(1).max(40),
+  })
+  .strict();
+
+const wordClinicStatsSchema = z
+  .object({
+    totalCorrect: z.number().int().min(0).max(1_000_000),
+    totalAnswered: z.number().int().min(0).max(1_000_000),
+    sessions: z.number().int().min(0).max(100_000),
+    lastDate: z.string().trim().max(40),
   })
   .strict();
 
@@ -467,6 +581,8 @@ const chineseStateSchema = z
     readingCoachIds: z.array(safeKeySchema).max(120).optional(),
     languageDrillStats: languageDrillStatsSchema.optional(),
     essayDrafts: z.array(essayDraftSchema).max(24).optional(),
+    classicalIds: z.array(safeKeySchema).max(32).optional(),
+    wordClinicStats: wordClinicStatsSchema.optional(),
   })
   .strict();
 
@@ -502,6 +618,8 @@ export const portalCloudStateSchema = z
     weeklyPlan: weeklyPlanSchema.optional(),
     alpacaRoom: alpacaRoomSchema.optional(),
     screenGuard: screenGuardSchema.optional(),
+    examSprint: examSprintSchema.optional(),
+    wishRewards: wishRewardsSchema.optional(),
     chinese: chineseStateSchema,
     dailyPlayDates: z.array(dateStringSchema).max(2000),
     preferences: preferencesSchema,
@@ -1345,6 +1463,348 @@ function mergeScreenGuard(
   return incomingWins ? { ...i } : { ...c };
 }
 
+function normalizeExamSprint(
+  sprint: PortalExamSprint | undefined,
+): PortalExamSprint | undefined {
+  if (!sprint) return undefined;
+  const examDate =
+    typeof sprint.examDate === 'string' ? sprint.examDate.trim() : '';
+  if (!DATE_STRING_PATTERN.test(examDate)) return undefined;
+  const updatedAt =
+    typeof sprint.updatedAt === 'string'
+      ? sprint.updatedAt.trim().slice(0, 40)
+      : '';
+  if (!updatedAt) return undefined;
+
+  const examTitle =
+    typeof sprint.examTitle === 'string' && sprint.examTitle.trim()
+      ? sprint.examTitle.trim().slice(0, 40)
+      : '期末冲刺';
+
+  const seenSubjects = new Set<string>();
+  const focusSubjects: string[] = [];
+  if (Array.isArray(sprint.focusSubjects)) {
+    for (const rawSubj of sprint.focusSubjects) {
+      if (typeof rawSubj !== 'string') continue;
+      const cleaned = rawSubj.trim();
+      if (
+        !(EXAM_SPRINT_SUBJECTS as readonly string[]).includes(cleaned) ||
+        seenSubjects.has(cleaned)
+      ) {
+        continue;
+      }
+      seenSubjects.add(cleaned);
+      focusSubjects.push(cleaned);
+    }
+  }
+  const resolvedSubjects =
+    focusSubjects.length > 0 ? focusSubjects : [...EXAM_SPRINT_SUBJECTS];
+
+  const daySet = new Set<number>();
+  if (Array.isArray(sprint.completedDays)) {
+    for (const rawDay of sprint.completedDays) {
+      if (typeof rawDay !== 'number' || !Number.isFinite(rawDay)) continue;
+      const n = Math.trunc(rawDay);
+      if (n >= 1 && n <= 7) daySet.add(n);
+    }
+  }
+  const completedDays = [...daySet].sort((a, b) => a - b);
+
+  return {
+    enabled: Boolean(sprint.enabled),
+    examTitle,
+    examDate,
+    focusSubjects: resolvedSubjects,
+    completedDays,
+    updatedAt,
+  };
+}
+
+function mergeExamSprint(
+  cloud: PortalExamSprint | undefined,
+  incoming: PortalExamSprint | undefined,
+): PortalExamSprint | undefined {
+  const c = normalizeExamSprint(cloud);
+  const i = normalizeExamSprint(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const incomingWins = i.updatedAt >= c.updatedAt;
+  const winner = incomingWins ? i : c;
+  // 同一考期合并 7 天打卡并集；换考期视为新一轮冲刺，取较新一方的 completedDays
+  const completedDays =
+    c.examDate === i.examDate
+      ? [...new Set([...c.completedDays, ...i.completedDays])].sort(
+          (a, b) => a - b,
+        )
+      : [...winner.completedDays];
+
+  return {
+    enabled: winner.enabled,
+    examTitle: winner.examTitle,
+    examDate: winner.examDate,
+    focusSubjects: [...winner.focusSubjects],
+    completedDays,
+    updatedAt: winner.updatedAt,
+  };
+}
+
+function normalizeWishItem(item: PortalWishItem): PortalWishItem | null {
+  const cleanId = typeof item.id === 'string' ? item.id.trim().slice(0, 48) : '';
+  const title =
+    typeof item.title === 'string' ? item.title.trim().slice(0, 40) : '';
+  if (!cleanId || !isSafeKey(cleanId) || !title) return null;
+  if (typeof item.costStars !== 'number' || !Number.isFinite(item.costStars)) {
+    return null;
+  }
+  const rawIcon = typeof item.icon === 'string' ? item.icon.trim().slice(0, 24) : '';
+  return {
+    id: cleanId,
+    title,
+    costStars: clampInt(item.costStars, 5, 500),
+    icon: rawIcon || 'gift',
+    active: Boolean(item.active),
+  };
+}
+
+function isTerminalRedemptionStatus(
+  status: PortalWishRedemptionStatus,
+): boolean {
+  return status === 'redeemed' || status === 'cancelled';
+}
+
+function getRedemptionTimestamp(item: PortalWishRedemption): string {
+  return item.redeemedAt ?? item.requestedAt;
+}
+
+function pickWinningRedemption(
+  existing: PortalWishRedemption,
+  candidate: PortalWishRedemption,
+): PortalWishRedemption {
+  const existingTerminal = isTerminalRedemptionStatus(existing.status);
+  const candidateTerminal = isTerminalRedemptionStatus(candidate.status);
+  if (candidateTerminal && !existingTerminal) return { ...candidate };
+  if (existingTerminal && !candidateTerminal) return { ...existing };
+  const existingTs = getRedemptionTimestamp(existing);
+  const candidateTs = getRedemptionTimestamp(candidate);
+  return candidateTs >= existingTs ? { ...candidate } : { ...existing };
+}
+
+function normalizeWishRedemption(
+  item: PortalWishRedemption,
+): PortalWishRedemption | null {
+  const cleanId = typeof item.id === 'string' ? item.id.trim().slice(0, 64) : '';
+  const wishId =
+    typeof item.wishId === 'string' ? item.wishId.trim().slice(0, 48) : '';
+  const wishTitle =
+    typeof item.wishTitle === 'string' ? item.wishTitle.trim().slice(0, 40) : '';
+  const requestedAt =
+    typeof item.requestedAt === 'string'
+      ? item.requestedAt.trim().slice(0, 40)
+      : '';
+  if (
+    !cleanId ||
+    !isSafeKey(cleanId) ||
+    !wishId ||
+    !isSafeKey(wishId) ||
+    !wishTitle ||
+    !requestedAt
+  ) {
+    return null;
+  }
+  if (typeof item.costStars !== 'number' || !Number.isFinite(item.costStars)) {
+    return null;
+  }
+  if (!WISH_REDEMPTION_STATUSES.includes(item.status)) {
+    return null;
+  }
+  const redeemedAt =
+    typeof item.redeemedAt === 'string' && item.redeemedAt.trim()
+      ? item.redeemedAt.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    id: cleanId,
+    wishId,
+    wishTitle,
+    costStars: clampInt(item.costStars, 5, 500),
+    status: item.status,
+    requestedAt,
+    ...(redeemedAt ? { redeemedAt } : {}),
+  };
+}
+
+function normalizeWishRedemptions(
+  redemptions: readonly PortalWishRedemption[] | undefined,
+): PortalWishRedemption[] {
+  if (!redemptions || redemptions.length === 0) return [];
+  const byId = new Map<string, PortalWishRedemption>();
+  for (const raw of redemptions) {
+    if (!raw) continue;
+    const clean = normalizeWishRedemption(raw);
+    if (!clean) continue;
+    const existing = byId.get(clean.id);
+    if (!existing) {
+      byId.set(clean.id, clean);
+    } else {
+      byId.set(clean.id, pickWinningRedemption(existing, clean));
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) =>
+      a.requestedAt < b.requestedAt
+        ? 1
+        : a.requestedAt > b.requestedAt
+          ? -1
+          : a.id < b.id
+            ? -1
+            : a.id > b.id
+              ? 1
+              : 0,
+    )
+    .slice(0, 40);
+}
+
+function normalizeWishRewards(
+  rewards: PortalWishRewards | undefined,
+): PortalWishRewards | undefined {
+  if (!rewards) return undefined;
+  const updatedAt =
+    typeof rewards.updatedAt === 'string'
+      ? rewards.updatedAt.trim().slice(0, 40)
+      : '';
+  if (!updatedAt) return undefined;
+
+  const seenWishIds = new Set<string>();
+  const wishes: PortalWishItem[] = [];
+  if (Array.isArray(rewards.wishes)) {
+    for (const rawItem of rewards.wishes) {
+      if (wishes.length >= 12) break;
+      if (!rawItem) continue;
+      const clean = normalizeWishItem(rawItem);
+      if (!clean || seenWishIds.has(clean.id)) continue;
+      seenWishIds.add(clean.id);
+      wishes.push(clean);
+    }
+  }
+
+  const redemptions = normalizeWishRedemptions(rewards.redemptions);
+
+  return {
+    enabled: Boolean(rewards.enabled),
+    wishes,
+    redemptions,
+    updatedAt,
+  };
+}
+
+function mergeWishRewards(
+  cloud: PortalWishRewards | undefined,
+  incoming: PortalWishRewards | undefined,
+): PortalWishRewards | undefined {
+  const c = normalizeWishRewards(cloud);
+  const i = normalizeWishRewards(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const incomingWins = i.updatedAt >= c.updatedAt;
+  const winner = incomingWins ? i : c;
+
+  // 合并兑换记录：先放 cloud，再合入 incoming，保证同级别同时间本地（incoming）优先，且终态始终优先于 pending
+  const byId = new Map<string, PortalWishRedemption>();
+  for (const item of c.redemptions) {
+    byId.set(item.id, { ...item });
+  }
+  for (const item of i.redemptions) {
+    const existing = byId.get(item.id);
+    if (!existing) {
+      byId.set(item.id, { ...item });
+    } else {
+      byId.set(item.id, pickWinningRedemption(existing, item));
+    }
+  }
+  const redemptions = [...byId.values()]
+    .sort((a, b) =>
+      a.requestedAt < b.requestedAt
+        ? 1
+        : a.requestedAt > b.requestedAt
+          ? -1
+          : a.id < b.id
+            ? -1
+            : a.id > b.id
+              ? 1
+              : 0,
+    )
+    .slice(0, 40);
+
+  return {
+    enabled: winner.enabled,
+    wishes: winner.wishes.map((w) => ({ ...w })),
+    redemptions,
+    updatedAt: winner.updatedAt,
+  };
+}
+
+function normalizeWordClinicStats(
+  stats: PortalWordClinicStats | undefined,
+): PortalWordClinicStats | undefined {
+  if (!stats) return undefined;
+  const sessions = clampInt(stats.sessions, 0, 100_000);
+  const totalAnswered = clampInt(stats.totalAnswered, 0, 1_000_000);
+  const totalCorrect = Math.min(
+    totalAnswered,
+    clampInt(stats.totalCorrect, 0, 1_000_000),
+  );
+  const lastDate =
+    typeof stats.lastDate === 'string'
+      ? stats.lastDate.trim().slice(0, 40)
+      : '';
+
+  if (sessions === 0 && totalAnswered === 0 && totalCorrect === 0 && !lastDate) {
+    return undefined;
+  }
+
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions,
+    lastDate,
+  };
+}
+
+function mergeWordClinicStats(
+  cloud: PortalWordClinicStats | undefined,
+  incoming: PortalWordClinicStats | undefined,
+): PortalWordClinicStats | undefined {
+  const c = normalizeWordClinicStats(cloud);
+  const i = normalizeWordClinicStats(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const lastDate = !c.lastDate
+    ? i.lastDate
+    : !i.lastDate
+      ? c.lastDate
+      : c.lastDate >= i.lastDate
+        ? c.lastDate
+        : i.lastDate;
+  const totalAnswered = Math.max(c.totalAnswered, i.totalAnswered);
+  const totalCorrect = Math.min(
+    totalAnswered,
+    Math.max(c.totalCorrect, i.totalCorrect),
+  );
+
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions: Math.max(c.sessions, i.sessions),
+    lastDate,
+  };
+}
+
 function normalizeEssayDraft(
   item: PortalEssayDraft,
 ): PortalEssayDraft | null {
@@ -1508,6 +1968,10 @@ export function normalizePortalCloudState(
     state.chinese.languageDrillStats,
   );
   const essayDrafts = normalizeEssayDrafts(state.chinese.essayDrafts);
+  const classicalIds = normalizeSafeIdList(state.chinese.classicalIds, 32);
+  const wordClinicStats = normalizeWordClinicStats(
+    state.chinese.wordClinicStats,
+  );
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
   const mathMockExams = normalizeMathMockExams(state.mathMockExams);
@@ -1515,6 +1979,8 @@ export function normalizePortalCloudState(
   const weeklyPlan = normalizeWeeklyPlan(state.weeklyPlan);
   const alpacaRoom = normalizeAlpacaRoom(state.alpacaRoom);
   const screenGuard = normalizeScreenGuard(state.screenGuard);
+  const examSprint = normalizeExamSprint(state.examSprint);
+  const wishRewards = normalizeWishRewards(state.wishRewards);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -1531,6 +1997,8 @@ export function normalizePortalCloudState(
     ...(weeklyPlan ? { weeklyPlan } : {}),
     ...(alpacaRoom ? { alpacaRoom } : {}),
     ...(screenGuard ? { screenGuard } : {}),
+    ...(examSprint ? { examSprint } : {}),
+    ...(wishRewards ? { wishRewards } : {}),
     chinese: {
       completedStoryIds: dedupeStrings(state.chinese.completedStoryIds),
       storyNotes,
@@ -1548,6 +2016,8 @@ export function normalizePortalCloudState(
       ...(readingCoachIds.length > 0 ? { readingCoachIds } : {}),
       ...(languageDrillStats ? { languageDrillStats } : {}),
       ...(essayDrafts.length > 0 ? { essayDrafts } : {}),
+      ...(classicalIds.length > 0 ? { classicalIds } : {}),
+      ...(wordClinicStats ? { wordClinicStats } : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -1800,11 +2270,32 @@ export function mergePortalStates(
   // 时长与睡前守护：按 updatedAt 较新胜出（同时间本地优先）
   const screenGuard = mergeScreenGuard(cloud.screenGuard, incoming.screenGuard);
 
+  // 期末冲刺：按 updatedAt 较新胜出；同考期 completedDays 取并集，换考期取较新一方
+  const examSprint = mergeExamSprint(cloud.examSprint, incoming.examSprint);
+
+  // 星星心愿单：enabled/wishes 取 updatedAt 较新一方，redemptions 按 id 合并（终态优先于 pending，保留 40 条）
+  const wishRewards = mergeWishRewards(cloud.wishRewards, incoming.wishRewards);
+
   // 语文作文草稿：按 id 去重（同 id 取 updatedAt 较新者，同时间本地优先），倒序保留最近 24 篇
   const essayDrafts = normalizeEssayDrafts([
     ...(incoming.chinese.essayDrafts ?? []),
     ...(cloud.chinese.essayDrafts ?? []),
   ]);
+
+  // 小古文精读已掌握 ID：集合去重并集，最多 32 个
+  const classicalIds = normalizeSafeIdList(
+    [
+      ...(cloud.chinese.classicalIds ?? []),
+      ...(incoming.chinese.classicalIds ?? []),
+    ],
+    32,
+  );
+
+  // 病句/词语诊所统计：累计值取 max，lastDate 取较晚值
+  const wordClinicStats = mergeWordClinicStats(
+    cloud.chinese.wordClinicStats,
+    incoming.chinese.wordClinicStats,
+  );
 
   return {
     currentGrade: incoming.currentGrade,
@@ -1821,6 +2312,8 @@ export function mergePortalStates(
     ...(weeklyPlan ? { weeklyPlan } : {}),
     ...(alpacaRoom ? { alpacaRoom } : {}),
     ...(screenGuard ? { screenGuard } : {}),
+    ...(examSprint ? { examSprint } : {}),
+    ...(wishRewards ? { wishRewards } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -1838,6 +2331,8 @@ export function mergePortalStates(
       ...(readingCoachIds.length > 0 ? { readingCoachIds } : {}),
       ...(languageDrillStats ? { languageDrillStats } : {}),
       ...(essayDrafts.length > 0 ? { essayDrafts } : {}),
+      ...(classicalIds.length > 0 ? { classicalIds } : {}),
+      ...(wordClinicStats ? { wordClinicStats } : {}),
     },
     dailyPlayDates,
     preferences: {

@@ -15,6 +15,9 @@ export default defineConfig({
           if (id.includes('englishReadingPassages')) {
             return 'english-reading-quiz-data';
           }
+          if (id.includes('englishWritingTopics')) {
+            return 'english-writing-data';
+          }
           return undefined;
         },
       },

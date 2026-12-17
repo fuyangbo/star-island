@@ -11,12 +11,14 @@ export type WeeklyPlanTaskTarget =
         | 'tape-diagram'
         | 'decimal-vertical'
         | 'area-cutout'
+        | 'equation-balance'
+        | 'smart-calc'
         | 'math-mock-exam'
         | 'science';
     }
   | {
       type: 'chinese-tool';
-      tool: 'read' | 'coach' | 'drill' | 'essay';
+      tool: 'read' | 'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic';
     }
   | {
       type: 'submodule';
@@ -97,6 +99,22 @@ export const WEEKLY_TASK_CATALOG: readonly WeeklyPlanTaskItem[] = [
     target: { type: 'portal-route', route: 'area-cutout' }
   },
   {
+    code: 'math-equation',
+    label: '简易方程天平',
+    subject: 'math',
+    estimateMinutes: 8,
+    emoji: '⚖️',
+    target: { type: 'portal-route', route: 'equation-balance' }
+  },
+  {
+    code: 'math-smart-calc',
+    label: '运算律巧算教练',
+    subject: 'math',
+    estimateMinutes: 8,
+    emoji: '🧠',
+    target: { type: 'portal-route', route: 'smart-calc' }
+  },
+  {
     code: 'math-mock',
     label: '模拟小测',
     subject: 'math',
@@ -149,6 +167,22 @@ export const WEEKLY_TASK_CATALOG: readonly WeeklyPlanTaskItem[] = [
     target: { type: 'chinese-tool', tool: 'essay' }
   },
   {
+    code: 'chinese-classical',
+    label: '小古文精读断句',
+    subject: 'chinese',
+    estimateMinutes: 8,
+    emoji: '📜',
+    target: { type: 'chinese-tool', tool: 'classical' }
+  },
+  {
+    code: 'chinese-word-clinic',
+    label: '多音形近字诊所',
+    subject: 'chinese',
+    estimateMinutes: 6,
+    emoji: '🩺',
+    target: { type: 'chinese-tool', tool: 'word-clinic' }
+  },
+  {
     code: 'english-lesson',
     label: '英语校内课本',
     subject: 'english',
@@ -182,6 +216,18 @@ export const WEEKLY_TASK_CATALOG: readonly WeeklyPlanTaskItem[] = [
       type: 'submodule',
       href: '/english/#/lab',
       label: '英语拼读语法与阅读'
+    }
+  },
+  {
+    code: 'english-writing',
+    label: '英语看图写话',
+    subject: 'english',
+    estimateMinutes: 10,
+    emoji: '✏️',
+    target: {
+      type: 'submodule',
+      href: '/english/#/lab?tab=writing',
+      label: '英语看图写话'
     }
   },
   {
@@ -248,6 +294,37 @@ const TASK_MAP = new Map<string, WeeklyPlanTaskItem>(
 
 export function findWeeklyTaskItem(code: string): WeeklyPlanTaskItem | undefined {
   return TASK_MAP.get(code.trim());
+}
+
+const CROSS_APP_TO_WEEKLY_MAP: Record<string, readonly string[]> = {
+  'math-paper': ['math-mistakes'],
+  'math-mistakes': ['math-mistakes'],
+  'english-read': ['english-lesson'],
+  'english-lesson': ['english-lesson'],
+  'english-radio': ['english-lesson'],
+  'english-vocab': ['english-vocab'],
+  'english-lab': ['english-lab'],
+  'english-writing': ['english-writing']
+};
+
+/**
+ * 将跨端自动打卡信号码（如 math-paper / english-read / english-vocab / english-writing 等）
+ * 映射为每周陪学任务单中的标准任务码列表（去重且兼容直接任务码）。
+ */
+export function mapCrossAppCodeToWeeklyTaskCodes(rawCode: string): string[] {
+  const clean = typeof rawCode === 'string' ? rawCode.trim() : '';
+  if (!clean) return [];
+  const out = new Set<string>();
+  const mapped = Object.hasOwn(CROSS_APP_TO_WEEKLY_MAP, clean)
+    ? CROSS_APP_TO_WEEKLY_MAP[clean]
+    : undefined;
+  if (mapped) {
+    for (const item of mapped) out.add(item);
+  }
+  if (TASK_MAP.has(clean)) {
+    out.add(clean);
+  }
+  return [...out];
 }
 
 export function getWeeklyPlanTemplate(

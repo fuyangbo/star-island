@@ -46,6 +46,8 @@ const emit = defineEmits<{
   openTapeDiagram: [];
   openDecimalVertical: [];
   openAreaCutout: [];
+  openEquationBalance: [];
+  openSmartCalc: [];
   openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
@@ -345,6 +347,8 @@ const mentalMathHighlight = computed(() => {
 const TAPE_DIAGRAM_TOTAL = 18;
 const DECIMAL_VERTICAL_TOTAL = 15;
 const AREA_CUTOUT_TOTAL = 12;
+const EQUATION_BALANCE_TOTAL = 15;
+const SMART_CALC_TOTAL = 18;
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
 );
@@ -353,6 +357,12 @@ const decimalDoneCount = computed(
 );
 const areaDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('area-')).length
+);
+const equationDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('eq-')).length
+);
+const smartCalcDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('calc-')).length
 );
 const mockExamCount = computed(() => props.state.mathMockExams?.length ?? 0);
 const mockExamBestScore = computed<number | null>(() => {
@@ -606,6 +616,46 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
               @click="emit('openAreaCutout')"
             >
               进入割补面积实验 →
+            </button>
+          </article>
+
+          <article class="m10-hub-tool-card is-teal">
+            <div class="m10-hub-tool-main">
+              <div class="m10-hub-tool-head">
+                <span class="m10-hub-tool-badge is-teal">⚖️ 简易方程天平建模实验室</span>
+                <span class="mm-hub-stat">已过 {{ equationDoneCount }}/{{ EQUATION_BALANCE_TOTAL }} 关</span>
+              </div>
+              <h3 class="m10-hub-tool-title">看天平建式 · 代入验算攻克简易方程</h3>
+              <p class="m10-hub-tool-desc">
+                15 关覆盖天平写方程、一步与两步解方程、应用题设 x 建模，告别移项丢符号。
+              </p>
+            </div>
+            <button
+              type="button"
+              class="m10-hub-tool-cta is-teal"
+              @click="emit('openEquationBalance')"
+            >
+              进入方程天平实验室 →
+            </button>
+          </article>
+
+          <article class="m10-hub-tool-card is-coral">
+            <div class="m10-hub-tool-main">
+              <div class="m10-hub-tool-head">
+                <span class="m10-hub-tool-badge is-coral">🧠 运算律简便计算巧算教练</span>
+                <span class="mm-hub-stat">已过 {{ smartCalcDoneCount }}/{{ SMART_CALC_TOTAL }} 关</span>
+              </div>
+              <h3 class="m10-hub-tool-title">18 关拆式巧算 + 3 分钟挑战 + A4 卷</h3>
+              <p class="m10-hub-tool-desc">
+                凑整好朋友、乘法分配律、连减连除与小数巧算专项，省步提速不列长竖式。
+              </p>
+            </div>
+            <button
+              type="button"
+              class="m10-hub-tool-cta is-coral"
+              @click="emit('openSmartCalc')"
+            >
+              进入巧算教练 →
             </button>
           </article>
         </section>

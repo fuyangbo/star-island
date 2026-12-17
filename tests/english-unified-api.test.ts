@@ -12,6 +12,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -251,7 +252,7 @@ describe('unified english api routes under /api/english/*', () => {
     );
     expect(curriculum.status).toBe(200);
     expect(curriculum.headers['cache-control']).toBe('no-store');
-    expect(curriculum.data.chapters).toHaveLength(48);
+    expect(curriculum.data.chapters).toHaveLength(64);
 
     const gamesCatalog = await authedJson<{
       games: unknown[];
@@ -1357,7 +1358,7 @@ describe('unified english api routes under /api/english/*', () => {
       }[];
     }>(dad, 'GET', '/api/english/games');
     expect(gamesCatalog.status).toBe(200);
-    expect(gamesCatalog.data.books).toHaveLength(60);
+    expect(gamesCatalog.data.books).toHaveLength(76);
     expect(
       gamesCatalog.data.books.find((b) => b.id === 'greenhouse')?.level,
     ).toBe(5);
@@ -1440,7 +1441,7 @@ describe('unified english api routes under /api/english/*', () => {
       activityDates: string[];
     }>(dad, 'GET', `${base}/overview`);
     expect(overview.status).toBe(200);
-    expect(overview.data.lessons).toHaveLength(48);
+    expect(overview.data.lessons).toHaveLength(64);
     expect(overview.data.lessons.some((l) => l.id === 'library')).toBe(false);
     expect(overview.data.lessons.some((l) => l.id === 'greenhouse')).toBe(
       false,
@@ -1451,7 +1452,8 @@ describe('unified english api routes under /api/english/*', () => {
         (l) =>
           l.id.startsWith('4a-') ||
           l.id.startsWith('4b-') ||
-          l.id.startsWith('5a-'),
+          l.id.startsWith('5a-') ||
+          l.id.startsWith('5b-'),
       ),
     ).toBe(true);
     expect(overview.data.readerCompletedCount).toBe(3);
@@ -1913,7 +1915,7 @@ describe('unified english api routes under /api/english/*', () => {
       );
       expect(postUnsupported.status).toBe(400);
       expect(postUnsupported.data.message ?? postUnsupported.data.error).toContain(
-        '当前仅 4A 课次支持听音选择测验',
+        '当前仅 4A 与 5B 课次支持听音选择测验',
       );
 
       const getUnsupported = await authedJson<{ error?: string; message?: string }>(
@@ -1923,8 +1925,229 @@ describe('unified english api routes under /api/english/*', () => {
       );
       expect(getUnsupported.status).toBe(400);
       expect(getUnsupported.data.message ?? getUnsupported.data.error).toContain(
-        '当前仅 4A 课次支持听音选择测验',
+        '当前仅 4A 与 5B 课次支持听音选择测验',
       );
+    }
+  });
+
+  it('test_5b_curriculum_quizzes_games_and_disk_audio_assets', async () => {
+    // 1. 静态课程目录总量 64 课，其中 5B 4 单元 16 课
+    expect(chapters).toHaveLength(64);
+    const units5B = units.filter((u) => u.term === '5B');
+    expect(units5B).toHaveLength(4);
+    expect(units5B.map((u) => u.id)).toEqual([1, 2, 3, 4]);
+
+    const chapters5B = chapters.filter((c) => c.term === '5B');
+    expect(chapters5B).toHaveLength(16);
+    expect(isChapter('5b-u1-l1')).toBe(true);
+    expect(isChapter('5b-u4-l4')).toBe(true);
+    expect(isChapter('5b-u5-l1')).toBe(false);
+
+    const audioDir = join(process.cwd(), 'apps/english/public/audio');
+    const gamesAudioDir = join(audioDir, 'games');
+
+    for (const ch of chapters5B) {
+      expect(ch.id).toBe(`5b-u${ch.unit}-l${ch.lesson}`);
+      expect(ch.audioSrc).toBe(`/audio/${ch.id}-follow.m4a`);
+      expect(ch.timingsSrc).toBe(`/audio/${ch.id}-follow.json`);
+      expect(ch.words).toHaveLength(6);
+      expect(new Set(ch.words.map((w) => w.en)).size).toBe(6);
+      expect(new Set(ch.words.map((w) => w.zh)).size).toBe(6);
+      expect(ch.paragraphs).toHaveLength(4);
+      expect(ch.translations).toHaveLength(4);
+      expect(ch.easySentences).toHaveLength(3);
+      expect(ch.sentences).toHaveLength(3);
+      expect(ch.steps).toHaveLength(4);
+
+      // 跟读 .m4a (>10KB) 与 .json 真实存在于磁盘且合法可读
+      const followAudioStat = await stat(join(audioDir, `${ch.id}-follow.m4a`));
+      expect(followAudioStat.size).toBeGreaterThan(10240);
+
+      const timingRaw = await readFile(
+        join(audioDir, `${ch.id}-follow.json`),
+        'utf8',
+      );
+      const timing = JSON.parse(timingRaw) as {
+        version: number;
+        text: string;
+        duration: number;
+        words: { offset: number; length: number; start: number; end: number }[];
+      };
+      expect(timing.version).toBe(1);
+      expect(timing.duration).toBeGreaterThan(0);
+      expect(timing.words.length).toBeGreaterThan(0);
+      expect(timing.text).toBe(
+        `${ch.title}.\n\n${ch.paragraphs.join('\n\n')}`,
+      );
+
+      // 12 个游戏真音频 + 1 个课文理解测验音频全部存在于磁盘
+      const gameBook = gameBooks.find((b) => b.id === ch.id);
+      expect(gameBook).toBeDefined();
+      expect(gameBook?.title).toBe(
+        `5B U${ch.unit} L${ch.lesson} · ${ch.title}`,
+      );
+      for (const gid of gameIds) {
+        expect(gameAnswers(gid, ch.id, 'easy')?.length).toBeGreaterThan(0);
+        expect(gameAnswers(gid, ch.id, 'challenge')?.length).toBeGreaterThan(0);
+      }
+
+      const audioPaths = gameAudioPaths(ch.id);
+      expect(audioPaths).toHaveLength(12);
+      for (const relPath of audioPaths!) {
+        const filename = relPath.replace(/^\/audio\/games\//, '');
+        const clipStat = await stat(join(gamesAudioDir, filename));
+        expect(clipStat.size).toBeGreaterThan(1000);
+      }
+
+      const compStat = await stat(
+        join(gamesAudioDir, `${ch.id}-comprehension.m4a`),
+      );
+      expect(compStat.size).toBeGreaterThan(10240);
+
+      // 5B 题库完整可用（19 题）
+      expect(hasQuizForChapter(ch.id)).toBe(true);
+      const bank = buildQuestionBank(ch.id);
+      expect(bank).toHaveLength(19);
+      for (const q of bank) {
+        expect(q.options).toHaveLength(4);
+        expect(q.options.some((o) => o.id === q.answer)).toBe(true);
+        expect(q.audio.kind).toBe('practice');
+      }
+    }
+
+    // 2. HTTP API 校验：curriculum / games / chapter / 游戏通关 / 5B 测验创建与交卷
+    await seedUserWithFamily(
+      'dad-5b@example.test',
+      '爸爸',
+      '五下英语之家',
+      ownerPassword,
+    );
+    const dad = await loginAs('dad-5b@example.test', ownerPassword);
+    const childRes = await authedJson<{ child: { id: string } }>(
+      dad,
+      'POST',
+      '/api/children',
+      { nickname: '小羊驼五下', grade: 5 },
+    );
+    expect(childRes.status).toBe(201);
+    const childId = childRes.data.child.id;
+    const base = `/api/english/children/${childId}`;
+
+    const curriculumRes = await authedJson<{
+      units: { id: number; term: string; title: string }[];
+      chapters: {
+        id: string;
+        term: string;
+        audioSrc: string;
+        timingsSrc: string;
+      }[];
+    }>(dad, 'GET', '/api/english/curriculum');
+    expect(curriculumRes.status).toBe(200);
+    expect(curriculumRes.data.chapters).toHaveLength(64);
+    const api5BChapters = curriculumRes.data.chapters.filter(
+      (c) => c.term === '5B',
+    );
+    expect(api5BChapters).toHaveLength(16);
+    expect(api5BChapters[0]).toMatchObject({
+      id: '5b-u1-l1',
+      term: '5B',
+      audioSrc: '/audio/5b-u1-l1-follow.m4a',
+      timingsSrc: '/audio/5b-u1-l1-follow.json',
+    });
+
+    const gamesRes = await authedJson<{
+      books: { id: string; title: string }[];
+    }>(dad, 'GET', '/api/english/games');
+    expect(gamesRes.status).toBe(200);
+    const api5BGameBooks = gamesRes.data.books.filter((b) =>
+      b.id.startsWith('5b-'),
+    );
+    expect(api5BGameBooks).toHaveLength(16);
+
+    const switchRes = await authedJson<{
+      profile: { schoolLesson: string; schoolTextbook: string };
+    }>(dad, 'POST', `${base}/chapter`, { lessonId: '5b-u1-l1' });
+    expect(switchRes.status).toBe(200);
+    expect(switchRes.data.profile.schoolLesson).toBe('5b-u1-l1');
+    expect(switchRes.data.profile.schoolTextbook).toBe('PEP 5B');
+
+    // 通关 5B 全部 4 类游戏
+    for (const gid of gameIds) {
+      const playRes = await authedJson<{ totalStars: number }>(
+        dad,
+        'POST',
+        `${base}/games/${gid}`,
+        {
+          bookId: '5b-u2-l2',
+          level: 'challenge',
+          answers: gameAnswers(gid, '5b-u2-l2', 'challenge')!,
+        },
+      );
+      expect(playRes.status).toBe(200);
+      expect(playRes.data.totalStars).toBe(10);
+    }
+
+    // 校验 5B 四个单元测验均可正常创建、拉取并交卷
+    for (const lessonId of [
+      '5b-u1-l1',
+      '5b-u2-l1',
+      '5b-u3-l1',
+      '5b-u4-l4',
+    ] as const) {
+      const startQuiz = await authedJson<{
+        id: string;
+        lessonId: string;
+        version: number;
+        questions: {
+          id: string;
+          skill: string;
+          options: { id: string; text: string }[];
+          audio: { kind: string; file?: string };
+        }[];
+      }>(dad, 'POST', `${base}/quizzes`, {
+        lessonId,
+        requestKey: `req-5b-quiz-${lessonId}-0001`,
+      });
+      expect(startQuiz.status).toBe(201);
+      expect(startQuiz.data.lessonId).toBe(lessonId);
+      expect(startQuiz.data.questions).toHaveLength(6);
+      expect(
+        startQuiz.data.questions.some((q) => q.skill === '课文理解'),
+      ).toBe(true);
+      for (const q of startQuiz.data.questions) {
+        expect(q.options).toHaveLength(4);
+        expect(q.audio.kind).toBe('practice');
+        expect(q.audio.file).toBeTruthy();
+        const fileStat = await stat(join(gamesAudioDir, q.audio.file!));
+        expect(fileStat.size).toBeGreaterThan(1000);
+      }
+
+      const listQuiz = await authedJson<{ id: string; lessonId: string }[]>(
+        dad,
+        'GET',
+        `${base}/quizzes?lessonId=${encodeURIComponent(lessonId)}`,
+      );
+      expect(listQuiz.status).toBe(200);
+      expect(listQuiz.data.some((r) => r.id === startQuiz.data.id)).toBe(true);
+
+      // 读真值提交全对交卷
+      const pgAttempt = await env.db.englishQuizAttempt.findUniqueOrThrow({
+        where: { id: startQuiz.data.id },
+      });
+      const snapshot = pgAttempt.questions as unknown as QuizQuestion[];
+      const allCorrect = Object.fromEntries(
+        snapshot.map((q) => [q.id, q.answer]),
+      );
+      const submitRes = await authedJson<{
+        score: number;
+        report: { correct: number };
+      }>(dad, 'POST', `${base}/quizzes/${startQuiz.data.id}/submit`, {
+        version: startQuiz.data.version,
+        choices: allCorrect,
+      });
+      expect(submitRes.status).toBe(200);
+      expect(submitRes.data.score).toBe(100);
+      expect(submitRes.data.report.correct).toBe(6);
     }
   });
 });

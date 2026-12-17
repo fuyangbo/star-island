@@ -90,6 +90,12 @@ const ChineseLanguageDrillModal = defineAsyncComponent(
 const ChineseEssayWorkshopModal = defineAsyncComponent(
   () => import('./ChineseEssayWorkshopModal.vue')
 );
+const ChineseClassicalModal = defineAsyncComponent(
+  () => import('./ChineseClassicalModal.vue')
+);
+const ChineseWordClinicModal = defineAsyncComponent(
+  () => import('./ChineseWordClinicModal.vue')
+);
 
 const props = defineProps<{
   activeChildId?: string;
@@ -100,7 +106,7 @@ const props = defineProps<{
   languageDrillStats?: ChineseLanguageDrillStats;
   totalStars?: number;
   autoOpenStoryId?: string | null;
-  autoOpenTool?: 'coach' | 'drill' | 'essay' | null;
+  autoOpenTool?: 'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic' | null;
 }>();
 
 const emit = defineEmits<{
@@ -117,17 +123,26 @@ const emit = defineEmits<{
   recordLanguageDrillSession: [payload: { total: number; correct: number; bestStreak: number; date: string }];
   saveEssayDraft: [draft: ChineseEssayDraft];
   deleteEssayDraft: [draftId: string];
+  completeClassical: [payload: { id: string; title: string; firstPass: boolean }];
+  completeWordClinicSession: [payload: { correct: number; total: number; wrongWords: string[] }];
+  addWordClinicWrongWords: [words: string[]];
   consumedAutoOpen: [];
   consumedAutoOpenTool: [];
 }>();
 
 const READING_COACH_TOTAL = 12;
+const CLASSICAL_TEXT_TOTAL = 10;
+const WORD_CLINIC_TOTAL = 48;
 const readingCoachMounted = ref(false);
 const readingCoachOpen = ref(false);
 const languageDrillMounted = ref(false);
 const languageDrillOpen = ref(false);
 const essayWorkshopMounted = ref(false);
 const essayWorkshopOpen = ref(false);
+const classicalMounted = ref(false);
+const classicalOpen = ref(false);
+const wordClinicMounted = ref(false);
+const wordClinicOpen = ref(false);
 const activeChildKey = computed(() => (props.activeChildId ?? '').trim() || 'guest');
 
 watch(
@@ -136,6 +151,8 @@ watch(
     readingCoachOpen.value = false;
     languageDrillOpen.value = false;
     essayWorkshopOpen.value = false;
+    classicalOpen.value = false;
+    wordClinicOpen.value = false;
   }
 );
 
@@ -148,6 +165,21 @@ const resolvedLanguageDrillStats = computed(
 const resolvedEssayDrafts = computed<ChineseEssayDraft[]>(
   () => props.chineseState.essayDrafts ?? []
 );
+const resolvedClassicalIds = computed<string[]>(
+  () => props.chineseState.classicalIds ?? []
+);
+const resolvedWordClinicStats = computed(
+  () => props.chineseState.wordClinicStats
+);
+const wordClinicBadgeText = computed(() => {
+  const stats = resolvedWordClinicStats.value;
+  if (!stats || stats.sessions <= 0) return `共 ${WORD_CLINIC_TOTAL} 题`;
+  const pct =
+    stats.totalAnswered > 0
+      ? Math.round((stats.totalCorrect / stats.totalAnswered) * 100)
+      : 0;
+  return `已练 ${stats.sessions} 轮 · ${pct}%`;
+});
 const languageDrillBadgeText = computed(() => {
   const stats = resolvedLanguageDrillStats.value;
   if (!stats || stats.sessions <= 0) return '成语/病句/关联词/标点';
@@ -174,6 +206,18 @@ function openEssayWorkshopModal() {
   playTapSound();
   essayWorkshopMounted.value = true;
   essayWorkshopOpen.value = true;
+}
+
+function openClassicalModal() {
+  playTapSound();
+  classicalMounted.value = true;
+  classicalOpen.value = true;
+}
+
+function openWordClinicModal() {
+  playTapSound();
+  wordClinicMounted.value = true;
+  wordClinicOpen.value = true;
 }
 
 const sentenceScope = ref<'grade' | 'all'>('grade');
@@ -577,7 +621,8 @@ const allCrossLessonWrongWords = computed<CrossLessonWrongEntry[]>(() => {
     const curated = story ? resolveStoryDictationWords(story) : [];
     const lookup = new Map(curated.map((w) => [w.word, w]));
     const grade: GradeLevel = story?.grade ?? props.grade;
-    const storyTitle = story?.title ?? '课内精读';
+    const storyTitle =
+      story?.title ?? (storyId === 'word-clinic' ? '多音形近字诊所' : '课内精读');
     const gradeLabel = GRADE_META[grade].label;
 
     for (const word of words) {
@@ -1967,7 +2012,9 @@ function consumeAutoOpen(storyId: string | null | undefined) {
   emit('consumedAutoOpen');
 }
 
-function consumeAutoOpenTool(tool: 'coach' | 'drill' | 'essay' | null | undefined) {
+function consumeAutoOpenTool(
+  tool: 'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic' | null | undefined
+) {
   if (!tool) return;
   if (tool === 'coach') {
     openReadingCoachModal();
@@ -1975,6 +2022,10 @@ function consumeAutoOpenTool(tool: 'coach' | 'drill' | 'essay' | null | undefine
     openLanguageDrillModal();
   } else if (tool === 'essay') {
     openEssayWorkshopModal();
+  } else if (tool === 'classical') {
+    openClassicalModal();
+  } else if (tool === 'word-clinic') {
+    openWordClinicModal();
   }
   emit('consumedAutoOpenTool');
 }
@@ -2451,6 +2502,41 @@ onBeforeUnmount(() => {
       </div>
       <button type="button" class="os2-parent-mini-link" @click="openJourneyDialog">
         12周路线 →
+      </button>
+    </div>
+
+    <!-- v12 语文双专项入口卡：小古文精读与断句 + 多音形近字诊所 -->
+    <div class="v12-cn-lab-grid" aria-label="小古文精读与多音形近字诊所">
+      <button
+        type="button"
+        class="v12-cn-lab-card"
+        @click="openClassicalModal"
+      >
+        <div class="v12-cn-lab-copy">
+          <div class="v12-cn-lab-head">
+            <strong><span aria-hidden="true">📜</span> 小古文精读与断句（{{ CLASSICAL_TEXT_TOTAL }} 篇）</strong>
+            <span class="v12-cn-lab-badge">
+              已掌握 {{ resolvedClassicalIds.length }}/{{ CLASSICAL_TEXT_TOTAL }} 篇
+            </span>
+          </div>
+          <p>点词看古今异义 · 动手画斜线断句 · 文意三关轻松拿下小学必考文言文</p>
+        </div>
+        <span class="v12-cn-lab-arrow">进入精读 ›</span>
+      </button>
+
+      <button
+        type="button"
+        class="v12-cn-lab-card is-rose"
+        @click="openWordClinicModal"
+      >
+        <div class="v12-cn-lab-copy">
+          <div class="v12-cn-lab-head">
+            <strong><span aria-hidden="true">🩺</span> 多音形近字诊所（{{ WORD_CLINIC_TOTAL }} 题）</strong>
+            <span class="v12-cn-lab-badge">{{ wordClinicBadgeText }}</span>
+          </div>
+          <p>语境定音 + 偏旁辨字 + 易错笔顺 3 分钟快刷，错词一键收入听写池</p>
+        </div>
+        <span class="v12-cn-lab-arrow">去诊所 ›</span>
       </button>
     </div>
 
@@ -4604,6 +4690,29 @@ onBeforeUnmount(() => {
       @close="essayWorkshopOpen = false"
       @save-draft="(draft) => emit('saveEssayDraft', draft)"
       @delete-draft="(draftId) => emit('deleteEssayDraft', draftId)"
+    />
+
+    <!-- 弹窗 9：小古文精读与断句（10 篇课内必考，按需异步分包） -->
+    <ChineseClassicalModal
+      v-if="classicalMounted"
+      :key="activeChildKey"
+      :open="classicalOpen"
+      :completed-ids="resolvedClassicalIds"
+      :active-child-name="childName"
+      @close="classicalOpen = false"
+      @complete-classical="(payload) => emit('completeClassical', payload)"
+    />
+
+    <!-- 弹窗 10：多音形近字诊所（48 题快刷 + 错词一键入听写池，按需异步分包） -->
+    <ChineseWordClinicModal
+      v-if="wordClinicMounted"
+      :key="activeChildKey"
+      :open="wordClinicOpen"
+      :stats="resolvedWordClinicStats"
+      :active-child-name="childName"
+      @close="wordClinicOpen = false"
+      @complete-session="(payload) => emit('completeWordClinicSession', payload)"
+      @add-wrong-words="(words) => emit('addWordClinicWrongWords', words)"
     />
   </section>
 </template>

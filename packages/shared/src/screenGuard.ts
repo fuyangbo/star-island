@@ -3,6 +3,7 @@ import { getBeijingDateKey } from './focusTimer.js';
 
 export const SCREEN_USAGE_KEY_PREFIX = 'star-os:screen-usage:';
 export const SCREEN_UNLOCK_KEY_PREFIX = 'star-os:screen-unlock:';
+export const SCREEN_GUARD_CFG_KEY_PREFIX = 'star-os:screen-guard-cfg';
 
 const MAX_DAILY_USAGE_SECONDS = 86_400;
 const HHMM_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -44,6 +45,14 @@ export const DEFAULT_SCREEN_GUARD_CONFIG: ScreenGuardConfig = {
 
 type MinimalWindowLike = {
   localStorage?: MinimalStorage;
+  addEventListener?: (
+    type: string,
+    listener: (event: { key?: string | null }) => void,
+  ) => void;
+  removeEventListener?: (
+    type: string,
+    listener: (event: { key?: string | null }) => void,
+  ) => void;
 };
 
 type RemovableStorage = MinimalStorage & {
@@ -57,7 +66,7 @@ function getGlobalWindow(): MinimalWindowLike | null {
   return g.window ?? null;
 }
 
-function resolveStorage(storage?: MinimalStorage): MinimalStorage | null {
+function resolveStorage(storage?: MinimalStorage | null): MinimalStorage | null {
   if (storage) return storage;
   return getGlobalWindow()?.localStorage ?? null;
 }
@@ -86,10 +95,90 @@ export function resolveScreenUnlockKey(childId?: string | null): string {
   return `${SCREEN_UNLOCK_KEY_PREFIX}${normalizeChildSegment(childId)}`;
 }
 
+export function resolveScreenGuardConfigKey(childId?: string | null): string {
+  return `${SCREEN_GUARD_CFG_KEY_PREFIX}:${normalizeChildSegment(childId)}`;
+}
+
 /**
- * 退出登录时清理全部时长累计与临时解锁缓存，防止跨账号串数据。
+ * 读取指定孩子的跨端护眼与时长守护配置缓存；缺失或非法时返回默认配置副本。
  */
-export function clearScreenGuardStorage(storage?: RemovableStorage): void {
+export function readScreenGuardConfig(
+  childId?: string | null,
+  storage?: MinimalStorage | null,
+): ScreenGuardConfig {
+  const store = resolveStorage(storage);
+  if (!store) return { ...DEFAULT_SCREEN_GUARD_CONFIG };
+  try {
+    const raw = store.getItem(resolveScreenGuardConfigKey(childId));
+    if (!raw) return { ...DEFAULT_SCREEN_GUARD_CONFIG };
+    const parsed = JSON.parse(raw) as Partial<ScreenGuardConfig> | null;
+    return normalizeScreenGuardConfig(parsed);
+  } catch {
+    return { ...DEFAULT_SCREEN_GUARD_CONFIG };
+  }
+}
+
+/**
+ * 归一化并写入指定孩子的跨端护眼与时长守护配置缓存，返回写入后的规范配置。
+ */
+export function writeScreenGuardConfig(
+  config: Partial<ScreenGuardConfig> | null | undefined,
+  childId?: string | null,
+  storage?: MinimalStorage | null,
+): ScreenGuardConfig {
+  const normalized = normalizeScreenGuardConfig(config);
+  const store = resolveStorage(storage);
+  if (store) {
+    try {
+      store.setItem(
+        resolveScreenGuardConfigKey(childId),
+        JSON.stringify(normalized),
+      );
+    } catch {
+      // 忽略隐私模式或配额限制
+    }
+  }
+  return normalized;
+}
+
+/**
+ * 订阅指定孩子在同源多标签页/三端应用间的护眼配置、当日时长与临时解锁变更事件。
+ */
+export function subscribeScreenGuardSync(
+  childId: string | null | undefined,
+  onChange: () => void,
+): () => void {
+  const win = getGlobalWindow();
+  if (!win?.addEventListener || !win.removeEventListener) {
+    return () => {};
+  }
+  const cfgKey = resolveScreenGuardConfigKey(childId);
+  const usageKey = resolveScreenUsageKey(childId);
+  const unlockKey = resolveScreenUnlockKey(childId);
+
+  const handleStorage = (event: { key?: string | null }) => {
+    if (
+      event.key === null ||
+      event.key === cfgKey ||
+      event.key === usageKey ||
+      event.key === unlockKey
+    ) {
+      onChange();
+    }
+  };
+
+  win.addEventListener('storage', handleStorage);
+  return () => {
+    win.removeEventListener?.('storage', handleStorage);
+  };
+}
+
+/**
+ * 退出登录时清理全部时长累计、配置缓存与临时解锁缓存，防止跨账号串数据。
+ */
+export function clearScreenGuardStorage(
+  storage?: RemovableStorage | null,
+): void {
   const store = resolveStorage(storage) as RemovableStorage | null;
   if (!store || typeof store.removeItem !== 'function') return;
   try {
@@ -103,7 +192,8 @@ export function clearScreenGuardStorage(storage?: RemovableStorage): void {
     for (const k of keys) {
       if (
         k.startsWith('star-os:screen-usage') ||
-        k.startsWith('star-os:screen-unlock')
+        k.startsWith('star-os:screen-unlock') ||
+        k.startsWith(SCREEN_GUARD_CFG_KEY_PREFIX)
       ) {
         store.removeItem(k);
       }

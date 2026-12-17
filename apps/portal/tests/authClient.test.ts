@@ -311,8 +311,11 @@ describe('authClient', () => {
       'star-os:english-vocab:c1': '[{"id":"vb-1","en":"hi","zh":"你好","addedAt":"2026-12-08"}]',
       'star-os:english-vocab-dirty:c1': '1',
       'star-os:english-reading-quiz:c1': '{"my-new-teachers":{"bestScore":4,"total":4}}',
+      'star-os:english-writing-drafts:c1': '{"writing-01":{"text":"My weekend is fun."}}',
       'star-os:screen-usage:c1': '{"date":"2026-12-16","usedSeconds":600}',
       'star-os:screen-unlock:c1': '{"untilMs":9999999999999}',
+      'star-os:screen-guard-cfg:c1': '{"enabled":true,"dailyLimitMinutes":30}',
+      'star-os:weekly-auto-done:c1:2026-12-17': '["english-vocab","math-paper"]',
       'star-os:eyecare': '1'
     });
     writeCachedSession(cached, storage);
@@ -331,8 +334,11 @@ describe('authClient', () => {
     expect(storage.getItem('star-os:english-vocab:c1')).toBeNull();
     expect(storage.getItem('star-os:english-vocab-dirty:c1')).toBeNull();
     expect(storage.getItem('star-os:english-reading-quiz:c1')).toBeNull();
+    expect(storage.getItem('star-os:english-writing-drafts:c1')).toBeNull();
     expect(storage.getItem('star-os:screen-usage:c1')).toBeNull();
     expect(storage.getItem('star-os:screen-unlock:c1')).toBeNull();
+    expect(storage.getItem('star-os:screen-guard-cfg:c1')).toBeNull();
+    expect(storage.getItem('star-os:weekly-auto-done:c1:2026-12-17')).toBeNull();
     expect(storage.getItem('star-os:eyecare')).toBe('1');
   });
 

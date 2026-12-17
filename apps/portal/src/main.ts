@@ -9,6 +9,7 @@ import './styles/workshops.css';
 import './styles/curriculum.css';
 import './styles/chinese.css';
 import './styles/auth-and-report.css';
+import './styles/v12-portal-extras.css';
 
 createApp(App).mount('#app');
 

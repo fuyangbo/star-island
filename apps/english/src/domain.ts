@@ -142,3 +142,41 @@ export function filterReadersByBand(
       typeof book.level === 'number' && book.level >= min && book.level <= max,
   );
 }
+
+/**
+ * 解析课本章节所属学期（4A / 4B / 5A / 5B）。
+ */
+export function resolveBookTerm(
+  bookOrId: string | { id: string; term?: string } | undefined,
+): CurriculumTerm {
+  if (!bookOrId) return '4A';
+  if (typeof bookOrId !== 'string' && bookOrId.term) {
+    if (
+      bookOrId.term === '4A' ||
+      bookOrId.term === '4B' ||
+      bookOrId.term === '5A' ||
+      bookOrId.term === '5B'
+    ) {
+      return bookOrId.term;
+    }
+  }
+  const id = typeof bookOrId === 'string' ? bookOrId : bookOrId.id;
+  if (id.startsWith('5b-')) return '5B';
+  if (id.startsWith('5a-')) return '5A';
+  if (id.startsWith('4b-')) return '4B';
+  return '4A';
+}
+
+/**
+ * 判断课本章节是否已开放听音选择测验（4A 与 5B 已全面支持，4B 与 5A 走同步游戏）。
+ */
+export function isLessonQuizSupported(
+  bookOrId: string | { id: string; term?: string } | undefined,
+): boolean {
+  if (!bookOrId) return false;
+  const term = resolveBookTerm(bookOrId);
+  const id = typeof bookOrId === 'string' ? bookOrId : bookOrId.id;
+  if (term === '4A') return id.startsWith('4a-') || (typeof bookOrId !== 'string' && bookOrId.term === '4A');
+  if (term === '5B') return id.startsWith('5b-') || (typeof bookOrId !== 'string' && bookOrId.term === '5B');
+  return false;
+}

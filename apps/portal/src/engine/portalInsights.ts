@@ -20,9 +20,14 @@ import { getLocalDateKey } from '../store/progressStore';
 import type {
   GradeLevel,
   LevelCompletionRecord,
+  PortalExamSprint,
   WeeklyPlanConfig,
   WorkshopId
 } from '../types/game';
+import {
+  computeExamSprintCountdown,
+  type ExamSprintCountdown
+} from './examSprintEngine';
 import { joinSubjectHash, type MathErrorReasonCount } from '../utils/crossSubjectApi';
 
 export const WORKSHOP_LABELS: Record<WorkshopId, string> = {
@@ -465,10 +470,44 @@ export interface TodayFirstStepInput {
   mathMistakesHref: string;
   /** 家长每周陪学任务单（启用且今日有未完成任务时优先驱动今日第一步） */
   weeklyPlan?: WeeklyPlanConfig;
+  /** 考前 7 天冲刺配置（启用且处于 0..7 天冲刺窗口时提供温和联动提示） */
+  examSprint?: PortalExamSprint;
   /** 注入星期键 '1'..'7'，便于单测；缺省时由 todayKey 自动推导 */
   todayWeekdayKey?: string;
   /** 注入当前日期键，便于单测；默认今天 */
   todayKey?: string;
+}
+
+export interface ExamSprintHomeSummary {
+  visible: boolean;
+  examTitle: string;
+  examDate: string;
+  completedCount: number;
+  totalDays: number;
+  countdown: ExamSprintCountdown;
+}
+
+/**
+ * 汇总首页考前 7 天冲刺条展示状态：仅当启用且处于考前 0..7 天有效冲刺窗口内时返回 visible=true。
+ */
+export function resolveExamSprintHomeSummary(
+  examSprint: PortalExamSprint | undefined,
+  todayKey?: string
+): ExamSprintHomeSummary | null {
+  if (!examSprint || !examSprint.enabled) return null;
+  const countdown = computeExamSprintCountdown(
+    examSprint.examDate,
+    examSprint.examTitle,
+    todayKey
+  );
+  return {
+    visible: countdown.inSprintWindow,
+    examTitle: examSprint.examTitle || '期末冲刺',
+    examDate: examSprint.examDate,
+    completedCount: examSprint.completedDays.length,
+    totalDays: 7,
+    countdown
+  };
 }
 
 export const DEFAULT_ENGLISH_DUE_THRESHOLD = 5;
@@ -620,6 +659,16 @@ export function resolveTodayWeeklyPlanChecklist(
 export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep {
   const todayKey = input.todayKey ?? getLocalDateKey();
   const errorReason = recommendWorkshopByErrorReasons(input.topErrorReasons);
+  const sprintSummary = resolveExamSprintHomeSummary(input.examSprint, todayKey);
+  const sprintSuffix =
+    sprintSummary && sprintSummary.visible
+      ? sprintSummary.countdown.phase === 'exam-day'
+        ? ` · 今日是「${sprintSummary.examTitle}」，轻松上阵`
+        : ` · 距「${sprintSummary.examTitle}」还有 ${sprintSummary.countdown.daysLeft} 天`
+      : '';
+
+  const withSprintHint = (step: TodayFirstStep): TodayFirstStep =>
+    sprintSuffix ? { ...step, detail: `${step.detail}${sprintSuffix}` } : step;
 
   if (input.weeklyPlan?.enabled) {
     const planSummary = resolveTodayWeeklyPlanChecklist(input.weeklyPlan, {
@@ -630,7 +679,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
     });
     const nextTask = planSummary.items.find((item) => !item.done);
     if (nextTask) {
-      return {
+      return withSprintHint({
         kind: 'weekly-plan',
         kicker: '家长今日陪学第 1 步',
         weeklyTaskCode: nextTask.code,
@@ -642,7 +691,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
         actionLabel: `去完成${nextTask.label}`,
         target: nextTask.resolvedTarget,
         errorReason: null
-      };
+      });
     }
   }
 
@@ -651,7 +700,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
     : 0;
 
   if (dueMathCount > 0) {
-    return {
+    return withSprintHint({
       kind: 'math-review',
       dedupeKey: 'math-review',
       emoji: '📄',
@@ -667,7 +716,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
         label: '数学今日错题复习'
       },
       errorReason
-    };
+    });
   }
 
   const dueEnglishCount =
@@ -683,7 +732,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
 
   if (dueEnglishCount >= englishThreshold) {
     const englishHref = input.englishHref?.trim() || '/english/';
-    return {
+    return withSprintHint({
       kind: 'english-review',
       dedupeKey: 'english-review',
       emoji: '🎧',
@@ -697,13 +746,13 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
         label: '羊驼英语'
       },
       errorReason: null
-    };
+    });
   }
 
   if (errorReason) {
     const picked = pickWorkshopLevel(errorReason.workshopId, input.grade, input.completedLevels);
     if (picked) {
-      return {
+      return withSprintHint({
         kind: 'error-reason-workshop',
         dedupeKey: `math:${picked.levelId}`,
         emoji: '🎯',
@@ -717,7 +766,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
           levelId: picked.levelId
         },
         errorReason
-      };
+      });
     }
   }
 
@@ -725,7 +774,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
   const recommendedStory = getRecommendedCatalogStory(input.grade, input.completedStoryIds);
   const readToday = input.readingDates.some((date) => date.trim() === todayKey);
   if (!completedStories.has(recommendedStory.id) && !readToday) {
-    return {
+    return withSprintHint({
       kind: 'chinese-reading',
       dedupeKey: `chinese:${recommendedStory.id}`,
       emoji: '📖',
@@ -735,11 +784,11 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
       actionLabel: '开始精读',
       target: { type: 'chinese-story', storyId: recommendedStory.id },
       errorReason: null
-    };
+    });
   }
 
   const math = getRecommendedMathLevel(input.grade, input.completedLevels);
-  return {
+  return withSprintHint({
     kind: 'math-level',
     dedupeKey: `math:${math.levelId}`,
     emoji: '🎮',
@@ -751,7 +800,7 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
     actionLabel: '开始闯关',
     target: { type: 'math-level', workshopId: math.workshopId, levelId: math.levelId },
     errorReason: null
-  };
+  });
 }
 
 export const pickTodayFirstStep = buildTodayFirstStep;

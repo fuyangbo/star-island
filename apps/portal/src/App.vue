@@ -19,6 +19,8 @@ const AreaCutoutLab = defineAsyncComponent(() => import('./components/AreaCutout
 const BalanceWorkshop = defineAsyncComponent(() => import('./components/BalanceWorkshop.vue'));
 const CurriculumChallenge = defineAsyncComponent(() => import('./components/CurriculumChallenge.vue'));
 const DecimalVerticalCoach = defineAsyncComponent(() => import('./components/DecimalVerticalCoach.vue'));
+const EquationBalanceLab = defineAsyncComponent(() => import('./components/EquationBalanceLab.vue'));
+const ExamSprintModal = defineAsyncComponent(() => import('./components/ExamSprintModal.vue'));
 const GeometryWorkshop = defineAsyncComponent(() => import('./components/GeometryWorkshop.vue'));
 const GrowthReportView = defineAsyncComponent(() => import('./components/GrowthReportView.vue'));
 const LogicWorkshop = defineAsyncComponent(() => import('./components/LogicWorkshop.vue'));
@@ -28,8 +30,10 @@ const MentalMathCamp = defineAsyncComponent(() => import('./components/MentalMat
 const ParentCornerDialog = defineAsyncComponent(() => import('./components/ParentCornerDialog.vue'));
 const PotionWorkshop = defineAsyncComponent(() => import('./components/PotionWorkshop.vue'));
 const ScienceDiscovery = defineAsyncComponent(() => import('./components/ScienceDiscovery.vue'));
+const SmartCalcCoach = defineAsyncComponent(() => import('./components/SmartCalcCoach.vue'));
 const TapeDiagramWorkshop = defineAsyncComponent(() => import('./components/TapeDiagramWorkshop.vue'));
 const TeacherMode = defineAsyncComponent(() => import('./components/TeacherMode.vue'));
+const WishRewardsModal = defineAsyncComponent(() => import('./components/WishRewardsModal.vue'));
 import { getCatalogForGrade } from './data/levelsCatalog';
 import { getCurriculumCatalogForGrade } from './data/curriculumCatalog';
 import {
@@ -37,7 +41,9 @@ import {
   loadCurriculumLevelById
 } from './data/curriculumLoader';
 import {
+  addChineseDictationWrongWords,
   applyPortalCloudState,
+  cancelWishRedemption,
   clampPortalGrade,
   createDefaultState,
   deleteChineseEssayDraft,
@@ -46,19 +52,24 @@ import {
   getLocalDateKey,
   importStateJson,
   loadStateFromBrowser,
+  markChineseClassicalCompleted,
   markChineseReadingCoachCompleted,
   markPoetryMastered,
   markScienceCardMastered,
+  markWeeklyPlanTaskDoneIdempotent,
   recordChineseLanguageDrillSession,
   recordChineseReciteBlank,
   recordChineseStoryNote,
+  recordChineseWordClinicSession,
   recordCurriculumMistake,
   recordFocusDailySnapshot,
   recordLevelCompletion,
   recordMathMockExam,
   recordMentalMathRound,
   recordTeacherRound,
+  redeemWishRequest,
   removeSentenceImitation,
+  requestWishRedemption,
   sanitizeSubjectUrl,
   saveChineseEssayDraft,
   saveCustomDictationList,
@@ -66,6 +77,7 @@ import {
   saveStateToBrowser,
   STORAGE_KEY,
   toggleChineseDictationWrongWord,
+  toggleExamSprintDay,
   toggleEyeCareMode,
   toggleFavoriteSentence,
   toggleSoundEnabled,
@@ -73,17 +85,29 @@ import {
   toPortalCloudState,
   unlockAlpacaRoomItem,
   updateChildProfile,
+  updateExamSprint,
   updateScreenGuardConfig,
   updateSubjectLinks,
-  updateWeeklyPlan
+  updateWeeklyPlan,
+  updateWishRewards
 } from './store/progressStore';
+import {
+  getBeijingWeekdayKey,
+  mapCrossAppCodeToWeeklyTaskCodes
+} from './data/weeklyPlanTemplates';
 import { getBeijingDateKey, type FocusDailySnapshot } from '../../../packages/shared/src/focusTimer';
+import {
+  readCrossAppTasksDone,
+  subscribeCrossAppCheckinSync
+} from '../../../packages/shared/src/crossAppCheckin';
 import {
   addDailyUsageSeconds,
   evaluateScreenGuard,
   grantTemporaryUnlock,
   readDailyUsageSeconds,
   readTemporaryUnlockUntil,
+  subscribeScreenGuardSync,
+  writeScreenGuardConfig,
   type ScreenGuardStatus
 } from '../../../packages/shared/src/screenGuard';
 import { buildRecentActivityDays } from './engine/portalInsights';
@@ -96,6 +120,8 @@ import type {
   CurriculumLevel,
   GradeLevel,
   MathMockExamEntry,
+  PortalExamSprint,
+  PortalWishRewards,
   ScreenGuardConfig,
   StarIslandState,
   SubjectLinks,
@@ -222,6 +248,13 @@ let swReloadTriggered = false;
 const parentDialogOpen = ref(false);
 const alpacaRoomMounted = ref(false);
 const alpacaRoomOpen = ref(false);
+const examSprintMounted = ref(false);
+const examSprintOpen = ref(false);
+const wishRewardsMounted = ref(false);
+const wishRewardsOpen = ref(false);
+const externalChineseTool = ref<'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic' | null>(
+  null
+);
 const englishSummary = ref<EnglishLiveSummary>({ status: 'guest' });
 const mathSummary = ref<MathLiveSummary>({ status: 'guest' });
 const unifiedStars = ref<UnifiedStarsSummary>({ status: 'guest' });
@@ -304,11 +337,40 @@ const showScreenGuardOverlay = computed(
 function handleVisibilityChange() {
   if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
     refreshScreenGuardStatus();
+    syncCrossAppCheckinsForToday();
+  }
+}
+
+function syncCrossAppCheckinsForToday() {
+  if (bootState.value !== 'authenticated' && bootState.value !== 'offline-cached') {
+    return;
+  }
+  const plan = state.value.weeklyPlan;
+  if (!plan || !plan.enabled) return;
+  const todayKey = getBeijingDateKey();
+  const weekdayKey = getBeijingWeekdayKey(todayKey);
+  const scheduledToday = new Set(plan.days[weekdayKey] ?? []);
+  const rawCodes = readCrossAppTasksDone(screenGuardChildKey.value, todayKey);
+  if (rawCodes.length === 0) return;
+
+  let next = state.value;
+  for (const rawCode of rawCodes) {
+    const mapped = mapCrossAppCodeToWeeklyTaskCodes(rawCode);
+    for (const taskCode of mapped) {
+      if (scheduledToday.size === 0 || scheduledToday.has(taskCode)) {
+        next = markWeeklyPlanTaskDoneIdempotent(next, todayKey, taskCode);
+      }
+    }
+  }
+  if (next !== state.value) {
+    state.value = next;
   }
 }
 
 let suppressNextCloudSync = false;
 let unsubscribeEyeCareSync: (() => void) | null = null;
+let unsubscribeCrossAppCheckin: (() => void) | null = null;
+let unsubscribeScreenGuardSync: (() => void) | null = null;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 let offlineNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 let eyeCareToastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -616,8 +678,10 @@ async function hydrateChildPortalState(
     dirtySyncFlag.value = false;
     pendingRetryChildId.value = '';
     syncErrorNotice.value = '';
-    const mergedState = applyPortalCloudState(baseState, snapshot.state, child.nickname);
+    const mergedState = applyPortalCloudState(baseState, snapshot.state, child.nickname, child.id);
     applyLocalStateSilently(mergedState);
+    writeScreenGuardConfig(mergedState.screenGuard, child.id);
+    syncCrossAppCheckinsForToday();
     return true;
   } catch {
     if (preferMerge) {
@@ -951,6 +1015,8 @@ async function handleLogout() {
   syncDebounceTimer = undefined;
   parentDialogOpen.value = false;
   alpacaRoomOpen.value = false;
+  examSprintOpen.value = false;
+  wishRewardsOpen.value = false;
   guardUnlockExpanded.value = false;
   guardUnlockInput.value = '';
   guardUnlockError.value = '';
@@ -1012,6 +1078,7 @@ function handlePageShow(event: PageTransitionEvent) {
       await flushPendingSyncNow();
     }
     await runBootCheck({ silent: true });
+    syncCrossAppCheckinsForToday();
   })();
 }
 
@@ -1113,8 +1180,17 @@ onMounted(() => {
     document.addEventListener('visibilitychange', handleVisibilityChange);
   }
   unsubscribeEyeCareSync = subscribeEyeCareSync(handleSharedEyeCareChange);
+  unsubscribeCrossAppCheckin = subscribeCrossAppCheckinSync(
+    screenGuardChildKey.value,
+    syncCrossAppCheckinsForToday
+  );
+  unsubscribeScreenGuardSync = subscribeScreenGuardSync(
+    screenGuardChildKey.value,
+    refreshScreenGuardStatus
+  );
   evaluateAutoEyeCare();
   refreshScreenGuardStatus();
+  syncCrossAppCheckinsForToday();
   autoEyeCareInterval = setInterval(() => {
     evaluateAutoEyeCare();
   }, 60_000);
@@ -1142,6 +1218,10 @@ onBeforeUnmount(() => {
   clearTimeout(crossTabSyncTimer);
   unsubscribeEyeCareSync?.();
   unsubscribeEyeCareSync = null;
+  unsubscribeCrossAppCheckin?.();
+  unsubscribeCrossAppCheckin = null;
+  unsubscribeScreenGuardSync?.();
+  unsubscribeScreenGuardSync = null;
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   }
@@ -1228,9 +1308,25 @@ watch(
   ([nextChildId], [prevChildId]) => {
     if (prevChildId !== undefined && nextChildId !== prevChildId) {
       alpacaRoomOpen.value = false;
+      examSprintOpen.value = false;
+      wishRewardsOpen.value = false;
       guardUnlockExpanded.value = false;
       guardUnlockInput.value = '';
       guardUnlockError.value = '';
+      unsubscribeCrossAppCheckin?.();
+      unsubscribeCrossAppCheckin = subscribeCrossAppCheckinSync(
+        nextChildId || 'guest',
+        syncCrossAppCheckinsForToday
+      );
+      unsubscribeScreenGuardSync?.();
+      unsubscribeScreenGuardSync = subscribeScreenGuardSync(
+        nextChildId || 'guest',
+        refreshScreenGuardStatus
+      );
+    }
+    if (bootState.value === 'authenticated' || bootState.value === 'offline-cached') {
+      writeScreenGuardConfig(state.value.screenGuard, nextChildId || 'guest');
+      syncCrossAppCheckinsForToday();
     }
     refreshScreenGuardStatus();
   },
@@ -1243,6 +1339,8 @@ const isGameStage = computed(
     route.value.name === 'tape-diagram' ||
     route.value.name === 'decimal-vertical' ||
     route.value.name === 'area-cutout' ||
+    route.value.name === 'equation-balance' ||
+    route.value.name === 'smart-calc' ||
     route.value.name === 'math-mock-exam' ||
     route.value.name === 'science' ||
     route.value.name === 'curriculum' ||
@@ -1258,6 +1356,8 @@ const stageTitle = computed(() => {
   if (route.value.name === 'tape-diagram') return '线段图应用题工坊';
   if (route.value.name === 'decimal-vertical') return '小数竖式对位小教练';
   if (route.value.name === 'area-cutout') return '多边形割补面积实验室';
+  if (route.value.name === 'equation-balance') return '简易方程天平建模实验室';
+  if (route.value.name === 'smart-calc') return '运算律简便计算巧算教练';
   if (route.value.name === 'math-mock-exam') return '20 分钟模拟小测';
   if (route.value.name === 'science') return '小学科学百科馆';
   if (route.value.name === 'curriculum') return '人教同步';
@@ -1276,6 +1376,12 @@ const decimalCompletedIds = computed(() =>
 );
 const areaCompletedIds = computed(() =>
   Object.keys(state.value.completedLevels).filter((id) => id.startsWith('area-'))
+);
+const equationCompletedIds = computed(() =>
+  Object.keys(state.value.completedLevels).filter((id) => id.startsWith('eq-'))
+);
+const smartCalcCompletedIds = computed(() =>
+  Object.keys(state.value.completedLevels).filter((id) => id.startsWith('calc-'))
 );
 
 // 首屏只依赖轻量目录（id/年级/标题）；完整题库在进入具体工坊时才异步加载
@@ -1663,9 +1769,67 @@ function handleCompleteAreaLevel(payload: {
   maybeCelebrateDayComplete(prev, next, earned);
 }
 
+function handleCompleteEquationLevel(payload: {
+  levelId: string;
+  stars: number;
+  firstTry: boolean;
+}) {
+  const prev = state.value;
+  let next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  if (next.weeklyPlan?.enabled) {
+    next = markWeeklyPlanTaskDoneIdempotent(next, getBeijingDateKey(), 'math-equation');
+  }
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: payload.firstTry ? '简易方程天平一次建模成功！' : '简易方程代入验算通关！'
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleCompleteSmartCalcLevel(payload: {
+  levelId: string;
+  stars: number;
+  firstTry: boolean;
+}) {
+  const prev = state.value;
+  let next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  if (next.weeklyPlan?.enabled) {
+    next = markWeeklyPlanTaskDoneIdempotent(next, getBeijingDateKey(), 'math-smart-calc');
+  }
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: payload.firstTry ? '运算律巧算一次通关！' : '掌握一道简便巧算好技巧！'
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
 function handleOpenAlpacaRoom() {
   alpacaRoomMounted.value = true;
   alpacaRoomOpen.value = true;
+}
+
+function handleOpenExamSprint() {
+  examSprintMounted.value = true;
+  examSprintOpen.value = true;
+}
+
+function handleOpenWishRewards() {
+  wishRewardsMounted.value = true;
+  wishRewardsOpen.value = true;
 }
 
 function handleUnlockAlpacaItem(payload: { itemId: string; cost: number }) {
@@ -1685,8 +1849,90 @@ function handleToggleWeeklyTaskDone(payload: { dateKey: string; taskCode: string
 }
 
 function handleUpdateScreenGuard(config: ScreenGuardConfig) {
-  state.value = updateScreenGuardConfig(state.value, config);
+  state.value = updateScreenGuardConfig(state.value, config, screenGuardChildKey.value);
   refreshScreenGuardStatus();
+}
+
+function handleUpdateExamSprint(sprint: PortalExamSprint) {
+  state.value = updateExamSprint(state.value, sprint);
+}
+
+function handleToggleExamSprintDay(dayIndex: number) {
+  state.value = toggleExamSprintDay(state.value, dayIndex);
+}
+
+function handleUpdateWishRewards(rewards: PortalWishRewards) {
+  state.value = updateWishRewards(state.value, rewards);
+}
+
+function handleRequestWishRedemption(wishId: string) {
+  state.value = requestWishRedemption(state.value, wishId);
+}
+
+function handleRedeemWishRequest(redemptionId: string) {
+  state.value = redeemWishRequest(state.value, redemptionId);
+}
+
+function handleCancelWishRedemption(redemptionId: string) {
+  state.value = cancelWishRedemption(state.value, redemptionId);
+}
+
+function handleCompleteChineseClassical(payload: {
+  id: string;
+  title: string;
+  firstPass: boolean;
+}) {
+  const prev = state.value;
+  let next = markChineseClassicalCompleted(prev, payload.id);
+  if (next.weeklyPlan?.enabled) {
+    next = markWeeklyPlanTaskDoneIdempotent(next, getBeijingDateKey(), 'chinese-classical');
+  }
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: `小古文《${payload.title}》精读断句通关！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleCompleteChineseWordClinic(payload: {
+  correct: number;
+  total: number;
+  wrongWords: string[];
+}) {
+  const prev = state.value;
+  let next = recordChineseWordClinicSession(prev, {
+    correct: payload.correct,
+    total: payload.total,
+    date: getBeijingDateKey()
+  });
+  if (next.weeklyPlan?.enabled) {
+    next = markWeeklyPlanTaskDoneIdempotent(next, getBeijingDateKey(), 'chinese-word-clinic');
+  }
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: `多音形近字诊所完成 ${payload.correct}/${payload.total} 题！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleAddWordClinicWrongWords(words: string[]) {
+  if (!Array.isArray(words) || words.length === 0) return;
+  state.value = addChineseDictationWrongWords(state.value, 'word-clinic', words);
+  showEyeCareToast(`已将 ${words.length} 个易错词加入语文听写易错词池！`);
 }
 
 function handleSaveEssayDraft(draft: ChineseEssayDraft) {
@@ -1719,6 +1965,20 @@ function handleNavigateDiagnosisTarget(rawTarget: string) {
   }
   if (target.startsWith('/english')) {
     void handleOpenSubmodule(target, '羊驼英语');
+    return;
+  }
+  if (target.startsWith('chinese:')) {
+    const tool = target.slice('chinese:'.length);
+    if (
+      tool === 'coach' ||
+      tool === 'drill' ||
+      tool === 'essay' ||
+      tool === 'classical' ||
+      tool === 'word-clinic'
+    ) {
+      externalChineseTool.value = tool;
+    }
+    navigatePortal({ name: 'portal' }, { tab: 'chinese' });
     return;
   }
   if (target.startsWith('/?tab=')) {
@@ -2144,7 +2404,7 @@ async function handleResyncFromCloud() {
       :total-stars="resolvedStars.total"
       :child-id="activeChildId"
       :hide-back-math="route.name === 'science'"
-      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'decimal-vertical' || route.name === 'area-cutout' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
+      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'decimal-vertical' || route.name === 'area-cutout' || route.name === 'equation-balance' || route.name === 'smart-calc' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
       @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -2164,6 +2424,7 @@ async function handleResyncFromCloud() {
       :boot-mode="bootState"
       :offline-message="offlineNotice"
       :sync-error="syncErrorNotice"
+      :external-chinese-tool="externalChineseTool"
       @update:rail-tab="handleDesktopTabChange"
       @select-grade="handleSelectGrade"
       @enter-math-full="(track) => navigatePortal({ name: 'math-hub', track: track ?? 'sync' })"
@@ -2177,9 +2438,13 @@ async function handleResyncFromCloud() {
       @open-tape-diagram="navigatePortal({ name: 'tape-diagram' }, { tab: 'math' })"
       @open-decimal-vertical="navigatePortal({ name: 'decimal-vertical' }, { tab: 'math' })"
       @open-area-cutout="navigatePortal({ name: 'area-cutout' }, { tab: 'math' })"
+      @open-equation-balance="navigatePortal({ name: 'equation-balance' }, { tab: 'math' })"
+      @open-smart-calc="navigatePortal({ name: 'smart-calc' }, { tab: 'math' })"
       @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-science="navigatePortal({ name: 'science' }, { tab: 'ai' })"
       @open-alpaca-room="handleOpenAlpacaRoom"
+      @open-exam-sprint="handleOpenExamSprint"
+      @open-wish-rewards="handleOpenWishRewards"
       @open-teacher-mode="navigatePortal({ name: 'teacher' })"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
@@ -2198,6 +2463,10 @@ async function handleResyncFromCloud() {
       @record-language-drill-session="handleRecordLanguageDrillSession"
       @save-essay-draft="handleSaveEssayDraft"
       @delete-essay-draft="handleDeleteEssayDraft"
+      @complete-classical="handleCompleteChineseClassical"
+      @complete-word-clinic-session="handleCompleteChineseWordClinic"
+      @add-word-clinic-wrong-words="handleAddWordClinicWrongWords"
+      @consumed-external-chinese-tool="externalChineseTool = null"
       @record-focus-snapshot="handleRecordFocusSnapshot"
       @retry-online="runBootCheck"
       @retry-sync="handleRetrySync"
@@ -2219,6 +2488,8 @@ async function handleResyncFromCloud() {
       @open-tape-diagram="navigatePortal({ name: 'tape-diagram' }, { tab: 'math' })"
       @open-decimal-vertical="navigatePortal({ name: 'decimal-vertical' }, { tab: 'math' })"
       @open-area-cutout="navigatePortal({ name: 'area-cutout' }, { tab: 'math' })"
+      @open-equation-balance="navigatePortal({ name: 'equation-balance' }, { tab: 'math' })"
+      @open-smart-calc="navigatePortal({ name: 'smart-calc' }, { tab: 'math' })"
       @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
@@ -2289,6 +2560,26 @@ async function handleResyncFromCloud() {
       :child-name="state.childName"
       @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
       @complete-level="handleCompleteAreaLevel"
+    />
+
+    <EquationBalanceLab
+      v-else-if="route.name === 'equation-balance'"
+      :key="activeChildId || 'guest'"
+      :completed-ids="equationCompletedIds"
+      :sound-enabled="state.soundEnabled"
+      :active-child-name="state.childName"
+      @complete="handleCompleteEquationLevel"
+      @exit="navigatePortal({ name: 'math-hub', track: 'sync' })"
+    />
+
+    <SmartCalcCoach
+      v-else-if="route.name === 'smart-calc'"
+      :key="activeChildId || 'guest'"
+      :completed-ids="smartCalcCompletedIds"
+      :sound-enabled="state.soundEnabled"
+      :active-child-name="state.childName"
+      @complete="handleCompleteSmartCalcLevel"
+      @exit="navigatePortal({ name: 'math-hub', track: 'sync' })"
     />
 
     <MathMockExam
@@ -2473,6 +2764,10 @@ async function handleResyncFromCloud() {
       @eye-care-schedule-changed="evaluateAutoEyeCare"
       @update-weekly-plan="handleUpdateWeeklyPlan"
       @update-screen-guard="handleUpdateScreenGuard"
+      @update-exam-sprint="handleUpdateExamSprint"
+      @update-wish-rewards="handleUpdateWishRewards"
+      @open-exam-sprint="handleOpenExamSprint"
+      @open-wish-rewards="handleOpenWishRewards"
     />
 
     <AlpacaRoomModal
@@ -2485,6 +2780,31 @@ async function handleResyncFromCloud() {
       @close="alpacaRoomOpen = false"
       @unlock="handleUnlockAlpacaItem"
       @equip="handleEquipAlpacaItem"
+    />
+
+    <ExamSprintModal
+      v-if="examSprintMounted"
+      :key="activeChildId || 'guest'"
+      :open="examSprintOpen"
+      :state="state"
+      :active-child-id="activeChildId"
+      @close="examSprintOpen = false"
+      @toggle-day="handleToggleExamSprintDay"
+      @navigate-target="handleNavigateDiagnosisTarget"
+      @open-parent-corner="parentDialogOpen = true"
+    />
+
+    <WishRewardsModal
+      v-if="wishRewardsMounted"
+      :key="activeChildId || 'guest'"
+      :open="wishRewardsOpen"
+      :state="state"
+      :total-honor-stars="state.totalStars"
+      @close="wishRewardsOpen = false"
+      @request-wish="handleRequestWishRedemption"
+      @redeem-wish="handleRedeemWishRequest"
+      @cancel-wish="handleCancelWishRedemption"
+      @open-parent-corner="parentDialogOpen = true"
     />
   </div>
 

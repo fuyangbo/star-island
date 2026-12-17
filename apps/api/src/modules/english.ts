@@ -755,9 +755,18 @@ export async function registerEnglishRoutes(
         where: { id: childId },
         select: { grade: true, englishProfile: true },
       });
+      const targetChapter = chapters.find((entry) => entry.id === lessonId);
+      const schoolTextbook =
+        targetChapter?.term === '5B'
+          ? 'PEP 5B'
+          : targetChapter?.term === '5A'
+            ? 'PEP 5A'
+            : targetChapter?.term === '4B'
+              ? 'WUCHANG SHIYAN 4B'
+              : 'WUCHANG SHIYAN 4A';
       const profile: EnglishProfile = {
         ...normalizeProfile(live.englishProfile, live.grade),
-        schoolTextbook: 'WUCHANG SHIYAN 4A',
+        schoolTextbook,
         schoolLesson: lessonId,
       };
       await tx.child.update({
@@ -939,7 +948,7 @@ export async function registerEnglishRoutes(
     if (!hasQuizForChapter(lessonId)) {
       throw new AppError(
         400,
-        '当前仅 4A 课次支持听音选择测验，4B 与 5A 请使用本课同步游戏练习。',
+        '当前仅 4A 与 5B 课次支持听音选择测验，4B 与 5A 请使用本课同步游戏练习。',
       );
     }
     const rows = await db.englishQuizAttempt.findMany({
@@ -973,7 +982,7 @@ export async function registerEnglishRoutes(
     if (!hasQuizForChapter(lessonId)) {
       throw new AppError(
         400,
-        '当前仅 4A 课次支持听音选择测验，4B 与 5A 请使用本课同步游戏练习。',
+        '当前仅 4A 与 5B 课次支持听音选择测验，4B 与 5A 请使用本课同步游戏练习。',
       );
     }
     const requestKey = requireText(input.requestKey, '请求标识', 16, 80);

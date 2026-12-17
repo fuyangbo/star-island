@@ -58,6 +58,18 @@ export default defineConfig({
           if (normalized.endsWith('/src/engine/crossSubjectDiagnosis.ts')) {
             return 'cross-subject-diagnosis';
           }
+          if (normalized.endsWith('/src/data/equationBalanceLevels.ts')) {
+            return 'equation-balance-data';
+          }
+          if (normalized.endsWith('/src/data/smartCalcLevels.ts')) {
+            return 'smart-calc-data';
+          }
+          if (normalized.endsWith('/src/data/chineseClassicalTexts.ts')) {
+            return 'chinese-classical-data';
+          }
+          if (normalized.endsWith('/src/data/chineseWordClinic.ts')) {
+            return 'chinese-word-clinic-data';
+          }
           return undefined;
         }
       }

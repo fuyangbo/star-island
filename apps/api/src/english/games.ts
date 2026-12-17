@@ -84,7 +84,7 @@ export function gameAnswers(
 
 /**
  * Return the 12 canonical game audio paths (6 words + 3 easy sentences + 3 challenge sentences)
- * for any reader or school curriculum chapter (4A / 4B / 5A).
+ * for any reader or school curriculum chapter (4A / 4B / 5A / 5B).
  */
 export function gameAudioPaths(bookId: string): string[] | null {
   const book = gameBooks.find((entry) => entry.id === bookId);

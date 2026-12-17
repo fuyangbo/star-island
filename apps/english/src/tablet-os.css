@@ -2170,17 +2170,19 @@ body.eye-care .vocab-due-banner-cta {
     width: 100%;
   }
   .term-switch-bar {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
     width: 100%;
   }
   .term-pill {
-    flex: 1 1 0;
     flex-direction: column;
     justify-content: center;
     gap: 2px;
     padding: 8px 6px;
     font-size: 13px;
     text-align: center;
+    min-width: 0;
   }
   .vocab-shortcut-hint {
     display: none;
@@ -2225,6 +2227,19 @@ body.eye-care .vocab-due-banner-cta {
   gap: 8px;
   width: 100%;
   margin-top: auto;
+}
+
+.home-extend-actions.is-triple {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 599px) {
+  .home-extend-actions.is-triple {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .home-extend-actions.is-triple .button:last-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .home-extend-actions .button {
@@ -2348,5 +2363,321 @@ body.eye-care .reading-v11-card.is-exam {
   .curriculum-radio-btn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+/* ==================== v12 三端共享护眼休眠锁遮罩（柔色清透 + 暖纸护眼） ==================== */
+.v11-guard-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  padding: 20px;
+  background: linear-gradient(155deg, rgba(226, 248, 240, 0.96) 0%, rgba(228, 243, 255, 0.96) 100%);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+}
+
+body.eye-care .v11-guard-backdrop {
+  background: linear-gradient(155deg, rgba(244, 235, 212, 0.97) 0%, rgba(237, 232, 206, 0.97) 100%);
+}
+
+.v11-guard-card {
+  width: min(460px, 100%);
+  padding: 28px 24px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid rgba(15, 118, 110, 0.24);
+  box-shadow: 0 24px 52px rgba(30, 58, 95, 0.16);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--star-ink, #1e2d48);
+}
+
+body.eye-care .v11-guard-card {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.32);
+  color: #3b2e1f;
+}
+
+.v11-guard-moon {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #dcfce7 0%, #e0f2fe 100%);
+  display: grid;
+  place-items: center;
+  font-size: 2.3rem;
+}
+
+.v11-guard-card h2 {
+  margin: 0;
+  font-size: 1.24rem;
+  font-weight: 900;
+}
+
+.v11-guard-reason {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: #eefaf4;
+  color: #065f46;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+body.eye-care .v11-guard-reason {
+  background: #e6edd7;
+  color: #1f4024;
+}
+
+.v11-guard-tip {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.v11-guard-unlock-box {
+  width: 100%;
+  margin-top: 6px;
+  padding: 14px;
+  border-radius: 18px;
+  background: #f6fbff;
+  border: 1.5px solid rgba(116, 174, 222, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+body.eye-care .v11-guard-unlock-box {
+  background: #f4ecd8;
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+.v11-guard-unlock-box label {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--star-ink, #1e2d48);
+}
+
+.v11-guard-unlock-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v11-guard-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(116, 174, 222, 0.42);
+  background: #ffffff;
+  color: var(--star-ink, #1e2d48);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+body.eye-care .v11-guard-input {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.34);
+  color: #34291d;
+}
+
+.v11-guard-error {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+/* ==================== v12 五年级英语写话 A4 四线三格稿纸打印样式 ==================== */
+.v12-en-writing-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 13mm;
+  }
+
+  body.is-v12-en-writing-printing {
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.is-v12-en-writing-printing > *:not(.v12-en-writing-print-sheet) {
+    display: none !important;
+  }
+
+  body.is-v12-en-writing-printing > .v12-en-writing-print-sheet {
+    display: block !important;
+    width: 184mm;
+    max-width: 184mm;
+    margin: 0 auto;
+    padding: 0;
+    background: #ffffff;
+    color: #111827;
+    font-family:
+      'PingFang SC',
+      'Hiragino Sans GB',
+      'Noto Sans SC',
+      -apple-system,
+      BlinkMacSystemFont,
+      sans-serif;
+  }
+
+  .v12-en-print-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 6mm;
+    padding-bottom: 3mm;
+    border-bottom: 1.8px solid #1e2d48;
+  }
+
+  .v12-en-print-kicker {
+    margin: 0;
+    font-size: 9pt;
+    font-weight: 700;
+    color: #4b5563;
+  }
+
+  .v12-en-print-title {
+    margin: 1mm 0 0;
+    font-size: 16pt;
+    font-weight: 900;
+    color: #111827;
+  }
+
+  .v12-en-print-meta {
+    display: flex;
+    gap: 5mm;
+    font-size: 9.5pt;
+    font-weight: 700;
+    color: #374151;
+    white-space: nowrap;
+  }
+
+  .v12-en-print-prompts {
+    margin: 3.5mm 0 4.5mm;
+    padding: 2.5mm 3.5mm;
+    border: 1px solid #cbd5e1;
+    border-radius: 3mm;
+    background: #f8fafc;
+    font-size: 9pt;
+    line-height: 1.5;
+    color: #1f2937;
+  }
+
+  .v12-en-print-tip,
+  .v12-en-print-words {
+    margin: 0;
+  }
+
+  .v12-en-print-words {
+    margin-top: 1.2mm;
+  }
+
+  .v12-en-print-prompt-list {
+    margin: 1.8mm 0 0;
+    padding-left: 5mm;
+  }
+
+  .v12-en-print-copy-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4.5mm;
+  }
+
+  .v12-en-print-copy-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2.4mm;
+    break-inside: avoid;
+  }
+
+  .v12-en-print-blank-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6mm;
+    margin-top: 4mm;
+  }
+
+  /* 标准英语四线三格（高度 13.5mm：顶线 0%，虚线中线 33.3%，红基线 66.7%，底线 100%） */
+  .v12-en-four-line {
+    position: relative;
+    height: 13.5mm;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .v12-en-line-top,
+  .v12-en-line-mid,
+  .v12-en-line-base,
+  .v12-en-line-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0;
+    pointer-events: none;
+  }
+
+  .v12-en-line-top {
+    top: 0;
+    border-top: 0.7pt solid #94a3b8;
+  }
+
+  .v12-en-line-mid {
+    top: 33.33%;
+    border-top: 0.7pt dashed #60a5fa;
+  }
+
+  .v12-en-line-base {
+    top: 66.67%;
+    border-top: 1pt solid #dc2626;
+  }
+
+  .v12-en-line-bottom {
+    bottom: 0;
+    border-top: 0.7pt solid #94a3b8;
+  }
+
+  .v12-en-trace-text {
+    position: absolute;
+    left: 1.5mm;
+    right: 1.5mm;
+    bottom: 33.33%;
+    font-family: 'Comic Sans MS', 'Trebuchet MS', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 11.5pt;
+    line-height: 1;
+    color: rgba(30, 45, 72, 0.34);
+    letter-spacing: 0.2pt;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .v12-en-print-footer {
+    margin-top: 6mm;
+    padding-top: 2.5mm;
+    border-top: 0.8pt dashed #cbd5e1;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.5pt;
+    color: #4b5563;
   }
 }

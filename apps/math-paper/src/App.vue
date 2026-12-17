@@ -1,3 +1,30 @@
+<script lang="ts">
+export interface GuardUnlockVerifyParams {
+  unlockPin?: string;
+  input: string;
+  quizA: number;
+  quizB: number;
+}
+
+export function verifyScreenGuardUnlock(
+  params: GuardUnlockVerifyParams,
+): { ok: true } | { ok: false; error: string } {
+  const pin = (params.unlockPin ?? '').trim();
+  const answer = params.input.trim();
+  if (/^\d{4}$/.test(pin)) {
+    if (answer !== pin) {
+      return { ok: false, error: '解锁口令不正确，请再检查一下 4 位数字。' };
+    }
+    return { ok: true };
+  }
+  const expected = params.quizA * params.quizB;
+  if (!answer || Number(answer) !== expected) {
+    return { ok: false, error: '结果不太对哦，请家长重新核对一下乘积。' };
+  }
+  return { ok: true };
+}
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -9,6 +36,17 @@ import {
   subscribeEyeCareSync,
   writeSharedEyeCare,
 } from '../../../packages/shared/src/eyeCare';
+import {
+  addDailyUsageSeconds,
+  evaluateScreenGuard,
+  grantTemporaryUnlock,
+  readDailyUsageSeconds,
+  readScreenGuardConfig,
+  readTemporaryUnlockUntil,
+  subscribeScreenGuardSync,
+  type ScreenGuardConfig,
+  type ScreenGuardStatus,
+} from '../../../packages/shared/src/screenGuard';
 import { redirectToPortalLogin } from './api/client';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import FocusTimerWidget from './components/FocusTimerWidget.vue';
@@ -36,6 +74,114 @@ const isChildFocusMode = computed(
 
 const eyeCare = ref(readSharedEyeCare(EYE_CARE_FALLBACK_KEYS) === true);
 applyEyeCareClass(eyeCare.value);
+
+/* ==================== v12 三端共享护眼时长限额与睡前休眠锁 ==================== */
+function readStoredActiveChildId(): string {
+  if (typeof window === 'undefined' || !window.localStorage) return '';
+  try {
+    return (window.localStorage.getItem(ACTIVE_CHILD_KEY) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+const activeChildId = computed(() => {
+  const fromStore = auth.selectedId.trim();
+  if (fromStore) return fromStore;
+  const rawQuery = route.query.childId;
+  const fromQuery =
+    typeof rawQuery === 'string'
+      ? rawQuery.trim()
+      : Array.isArray(rawQuery) && typeof rawQuery[0] === 'string'
+        ? rawQuery[0].trim()
+        : '';
+  if (fromQuery) return fromQuery;
+  return readStoredActiveChildId();
+});
+
+const screenGuardChildKey = computed(() => activeChildId.value || 'guest');
+const screenGuardConfig = ref<ScreenGuardConfig>(
+  readScreenGuardConfig(screenGuardChildKey.value),
+);
+const screenGuardStatus = ref<ScreenGuardStatus>(
+  evaluateScreenGuard(
+    screenGuardConfig.value,
+    readDailyUsageSeconds(screenGuardChildKey.value),
+    new Date(),
+    readTemporaryUnlockUntil(screenGuardChildKey.value),
+  ),
+);
+const guardUnlockExpanded = ref(false);
+const guardUnlockInput = ref('');
+const guardUnlockError = ref('');
+const guardQuizA = ref(14);
+const guardQuizB = ref(6);
+
+const hasGuardPin = computed(() =>
+  /^\d{4}$/.test((screenGuardConfig.value.unlockPin ?? '').trim()),
+);
+
+// 未登录页（/login）或登录态尚未就绪时绝不误锁，避免阻断登录或切账号
+const isGuardActiveSession = computed(
+  () => !loginPage.value && Boolean(auth.loaded && auth.user),
+);
+
+const showScreenGuardOverlay = computed(
+  () => isGuardActiveSession.value && screenGuardStatus.value.locked,
+);
+
+function rollGuardQuiz() {
+  guardQuizA.value = 12 + Math.floor(Math.random() * 17);
+  guardQuizB.value = 3 + Math.floor(Math.random() * 6);
+}
+
+function refreshScreenGuardState() {
+  const childKey = screenGuardChildKey.value;
+  const latestCfg = readScreenGuardConfig(childKey);
+  screenGuardConfig.value = latestCfg;
+  const usedSec = readDailyUsageSeconds(childKey);
+  const unlockUntil = readTemporaryUnlockUntil(childKey);
+  screenGuardStatus.value = evaluateScreenGuard(
+    latestCfg,
+    usedSec,
+    new Date(),
+    unlockUntil,
+  );
+}
+
+function toggleGuardUnlockForm() {
+  guardUnlockExpanded.value = !guardUnlockExpanded.value;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
+  if (guardUnlockExpanded.value && !hasGuardPin.value) {
+    rollGuardQuiz();
+  }
+}
+
+function submitGuardUnlock() {
+  const result = verifyScreenGuardUnlock({
+    unlockPin: screenGuardConfig.value.unlockPin,
+    input: guardUnlockInput.value,
+    quizA: guardQuizA.value,
+    quizB: guardQuizB.value,
+  });
+  if (!result.ok) {
+    guardUnlockError.value = result.error;
+    return;
+  }
+  grantTemporaryUnlock(screenGuardChildKey.value, 15);
+  guardUnlockExpanded.value = false;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
+  refreshScreenGuardState();
+  showToast('家长已验证解锁，本次将临时放行 15 分钟。', 'success');
+}
+
+function handleGuardVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    refreshScreenGuardState();
+  }
+}
 
 const starPopoverOpen = ref(false);
 const starPopoverRootRef = ref<HTMLElement | null>(null);
@@ -159,7 +305,17 @@ function checkAutoEyeCareSchedule() {
 
 let crossPageSyncTimer: ReturnType<typeof setTimeout> | undefined;
 let eyeCareScheduleTimer: ReturnType<typeof setInterval> | undefined;
+let screenGuardInterval: ReturnType<typeof setInterval> | undefined;
 let unsubscribeEyeCare: (() => void) | undefined;
+let unsubscribeScreenGuard: (() => void) | undefined;
+
+function setupScreenGuardSync() {
+  unsubscribeScreenGuard?.();
+  unsubscribeScreenGuard = subscribeScreenGuardSync(
+    screenGuardChildKey.value,
+    refreshScreenGuardState,
+  );
+}
 
 async function syncCrossPageSession() {
   if (loginPage.value) return;
@@ -187,6 +343,7 @@ function handlePageShow(event: PageTransitionEvent) {
   if (latestEyeCare !== null) {
     applyAndTrackEyeCare(latestEyeCare, false);
   }
+  refreshScreenGuardState();
   if (event.persisted) {
     scheduleCrossPageSync();
   }
@@ -256,14 +413,58 @@ watch(
   },
 );
 
+watch(screenGuardChildKey, () => {
+  guardUnlockExpanded.value = false;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
+  setupScreenGuardSync();
+  refreshScreenGuardState();
+});
+
+watch(isGuardActiveSession, (active) => {
+  if (active) {
+    refreshScreenGuardState();
+  } else {
+    guardUnlockExpanded.value = false;
+    guardUnlockInput.value = '';
+    guardUnlockError.value = '';
+  }
+});
+
+watch(showScreenGuardOverlay, (locked) => {
+  if (locked) {
+    closeStarPopover();
+  }
+});
+
 onMounted(() => {
   unsubscribeEyeCare = subscribeEyeCareSync(
     (enabled) => applyAndTrackEyeCare(enabled, false),
     EYE_CARE_FALLBACK_KEYS,
   );
   checkAutoEyeCareSchedule();
+  setupScreenGuardSync();
+  refreshScreenGuardState();
   if (typeof window !== 'undefined') {
     eyeCareScheduleTimer = setInterval(checkAutoEyeCareSchedule, 60_000);
+    screenGuardInterval = setInterval(() => {
+      const visible =
+        typeof document === 'undefined' ||
+        document.visibilityState === 'visible';
+      const childKey = screenGuardChildKey.value;
+      const latestCfg = readScreenGuardConfig(childKey);
+      screenGuardConfig.value = latestCfg;
+      const anyGuardOn = Boolean(latestCfg.enabled || latestCfg.bedtimeEnabled);
+      if (
+        isGuardActiveSession.value &&
+        visible &&
+        anyGuardOn &&
+        !screenGuardStatus.value.locked
+      ) {
+        addDailyUsageSeconds(childKey, 15);
+      }
+      refreshScreenGuardState();
+    }, 15_000);
   }
   if (!loginPage.value && auth.selectedId) {
     void refreshUnifiedStars(auth.selectedId);
@@ -275,13 +476,16 @@ onMounted(() => {
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', handleGlobalPointerDown);
+    document.addEventListener('visibilitychange', handleGuardVisibilityChange);
   }
 });
 
 onBeforeUnmount(() => {
   clearTimeout(crossPageSyncTimer);
   if (eyeCareScheduleTimer) clearInterval(eyeCareScheduleTimer);
+  if (screenGuardInterval) clearInterval(screenGuardInterval);
   unsubscribeEyeCare?.();
+  unsubscribeScreenGuard?.();
   if (typeof window !== 'undefined') {
     window.removeEventListener('pageshow', handlePageShow);
     window.removeEventListener('storage', handleStorageChange);
@@ -289,6 +493,10 @@ onBeforeUnmount(() => {
   }
   if (typeof document !== 'undefined') {
     document.removeEventListener('pointerdown', handleGlobalPointerDown);
+    document.removeEventListener(
+      'visibilitychange',
+      handleGuardVisibilityChange,
+    );
   }
 });
 
@@ -314,6 +522,7 @@ async function logout() {
         'is-child-focus': isChildFocusMode,
       },
     ]"
+    :inert="showScreenGuardOverlay"
   >
     <aside v-if="!loginPage && !isChildFocusMode" class="sidebar">
       <RouterLink to="/" class="brand">
@@ -481,19 +690,86 @@ async function logout() {
       </RouterLink>
     </nav>
     <ConfirmDialog />
-    <div
-      v-if="toastState.visible && toastState.message"
-      :class="[
-        'star-toast',
-        {
-          'is-success': toastState.tone === 'success',
-          'is-error': toastState.tone === 'error',
-        },
-      ]"
-      role="status"
-      aria-live="polite"
-    >
-      {{ toastState.message }}
+  </div>
+
+  <!-- v12 三端共享护眼休眠锁遮罩（挂在主容器之外，与主学习机视觉及解锁体验一致） -->
+  <div
+    v-if="showScreenGuardOverlay"
+    class="v11-guard-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="v12-mp-guard-title"
+  >
+    <div class="v11-guard-card">
+      <div class="v11-guard-moon" aria-hidden="true">🌙</div>
+      <h2 id="v12-mp-guard-title">小羊驼提醒：先让眼睛休息一下吧</h2>
+      <p class="v11-guard-reason">
+        <template v-if="screenGuardStatus.reason === 'bedtime'">
+          已进入睡前护眼时段（{{ screenGuardConfig.bedtimeStart || '21:30' }}–{{ screenGuardConfig.bedtimeEnd || '06:30' }}）
+        </template>
+        <template v-else>
+          今日已累计学习满 {{ screenGuardStatus.limitMinutes }} 分钟（已用 {{ screenGuardStatus.usedMinutes }} 分钟）
+        </template>
+      </p>
+      <p class="v11-guard-tip">
+        错题复习进度已经稳稳存好啦！去喝口水、眺望一下远方的绿植，让眼睛和小脑袋充充电，明天再继续练习吧～
+      </p>
+
+      <button
+        type="button"
+        class="v11-guard-toggle-btn"
+        :aria-expanded="guardUnlockExpanded"
+        @click="toggleGuardUnlockForm"
+      >
+        {{ guardUnlockExpanded ? '收起家长解锁 ▲' : '🔑 家长解锁 +15 分钟 ▼' }}
+      </button>
+
+      <form
+        v-if="guardUnlockExpanded"
+        class="v11-guard-unlock-box"
+        @submit.prevent="submitGuardUnlock"
+      >
+        <label for="v12-mp-guard-unlock-input">
+          <template v-if="hasGuardPin">
+            请输入 4 位家长解锁口令：
+          </template>
+          <template v-else>
+            家长验证心算：<strong>{{ guardQuizA }} × {{ guardQuizB }} = ?</strong>
+          </template>
+        </label>
+        <div class="v11-guard-unlock-row">
+          <input
+            id="v12-mp-guard-unlock-input"
+            v-model="guardUnlockInput"
+            class="v11-guard-input"
+            :type="hasGuardPin ? 'password' : 'text'"
+            inputmode="numeric"
+            autocomplete="off"
+            :placeholder="hasGuardPin ? '输入 4 位口令' : '输入乘积结果'"
+          />
+          <button type="submit" class="v11-guard-submit-btn">
+            临时延长 15 分钟
+          </button>
+        </div>
+        <p v-if="guardUnlockError" class="v11-guard-error" role="alert">
+          {{ guardUnlockError }}
+        </p>
+      </form>
     </div>
+  </div>
+
+  <div
+    v-if="toastState.visible && toastState.message"
+    :class="[
+      'star-toast',
+      {
+        'is-success': toastState.tone === 'success',
+        'is-error': toastState.tone === 'error',
+      },
+    ]"
+    role="status"
+    aria-live="polite"
+  >
+    {{ toastState.message }}
   </div>
 </template>

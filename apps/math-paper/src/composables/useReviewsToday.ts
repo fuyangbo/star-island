@@ -1,4 +1,5 @@
 import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue';
+import { markCrossAppTaskDone } from '../../../../packages/shared/src/crossAppCheckin';
 import {
   triggerStarMoment,
   type StarMomentOptions,
@@ -459,6 +460,14 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
       snoozedToday.value = false;
       childVerifyPhase.value = false;
 
+      // 跨端自动打卡信号：提交复习成功后点亮羊驼桌面当日每周计划「错题复习」
+      if (submittedCount > 0 && childId) {
+        const storage =
+          typeof localStorage !== 'undefined' ? localStorage : undefined;
+        markCrossAppTaskDone(childId, 'math-paper', undefined, storage);
+        markCrossAppTaskDone(childId, 'math-mistakes', undefined, storage);
+      }
+
       await load({ preserveSession: true });
 
       const earnedStars = verifiedMasteredCount * 5;
@@ -501,6 +510,12 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
         sessionCompleted.value += submittedCount;
         sessionMastered.value += verifiedMasteredCount;
         sessionEarnedStars.value += verifiedMasteredCount * 5;
+        if (childId) {
+          const storage =
+            typeof localStorage !== 'undefined' ? localStorage : undefined;
+          markCrossAppTaskDone(childId, 'math-paper', undefined, storage);
+          markCrossAppTaskDone(childId, 'math-mistakes', undefined, storage);
+        }
         if (verifiedMasteredCount > 0 && childId) {
           void refreshStarsFn(childId);
         }
@@ -558,6 +573,14 @@ export function useReviewsToday(options: UseReviewsTodayOptions = {}) {
         sessionEarnedStars.value += 5;
       }
       snoozedToday.value = false;
+
+      // 跨端自动打卡信号：提交复习记录成功后点亮羊驼桌面当日每周计划「错题复习」
+      if (childId) {
+        const storage =
+          typeof localStorage !== 'undefined' ? localStorage : undefined;
+        markCrossAppTaskDone(childId, 'math-paper', undefined, storage);
+        markCrossAppTaskDone(childId, 'math-mistakes', undefined, storage);
+      }
 
       const feedback = OUTCOME_MESSAGES[outcome];
       message.value = feedback;

@@ -10,6 +10,7 @@ import {
   Volume2
 } from 'lucide-vue-next';
 import { triggerStarMoment } from '../../../../packages/shared/src/starMoment.ts';
+import { markCrossAppTaskDone } from '../../../../packages/shared/src/crossAppCheckin.ts';
 import {
   countPassageWords,
   englishReadingPassages,
@@ -243,6 +244,7 @@ function submitPassage() {
   };
   progressMap.value = nextMap;
   writeProgressMap(props.childId, nextMap);
+  markCrossAppTaskDone(props.childId, 'english-lab');
 
   if (correct === passage.questions.length) {
     triggerStarMoment({ tier: 'tap', message: '满分通关！考场阅读定位超准！' });

@@ -10,7 +10,7 @@ import {
   textbook,
   type CurriculumTerm,
 } from '../../../api/src/english/curriculum.ts';
-import type { TaskKind, LessonRecord } from '../domain';
+import { isLessonQuizSupported, type TaskKind, type LessonRecord } from '../domain';
 import { hasVocabItem, resolveWordAudioPath, type EnglishVocabItem } from '../vocabBox';
 const props = defineProps<{ nextAction?: 'listen' | 'read' | 'quiz' | 'daily'; selected: string; lessonRecords: LessonRecord[]; saving: boolean; selectChapter: (id: string) => Promise<void>; vocabItems?: EnglishVocabItem[] }>();
 const emit = defineEmits<{ study: [kind: TaskKind, bookId: string]; games: [bookId: string]; quiz: [bookId: string]; review: []; daily: [id:string]; 'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }]; 'open-radio': [channel: CurriculumTerm] }>();
@@ -23,6 +23,7 @@ const termOptions: { id: CurriculumTerm; label: string; meta: string }[] = [
   { id: '4A', label: '4A 上学期', meta: 'Units 1–4' },
   { id: '4B', label: '4B 下学期', meta: 'Units 5–8' },
   { id: '5A', label: '5A 五上衔接', meta: 'Units 1–4' },
+  { id: '5B', label: '5B 五下', meta: 'Units 1–4' },
 ];
 const visibleUnits = computed(() => units.filter(unit => unit.term === activeTerm.value));
 
@@ -67,7 +68,7 @@ async function choose(id: string) {
     await props.selectChapter(id);
     const chosen = chapters.find(chapter => chapter.id === id);
     if (props.nextAction === 'daily') emit('daily', id);
-    else if (props.nextAction === 'quiz' && chosen?.term === '4A') emit('quiz', id);
+    else if (props.nextAction === 'quiz' && isLessonQuizSupported(chosen)) emit('quiz', id);
     else emit('study', props.nextAction === 'read' ? 'read' : 'listen', id);
   }
   catch (failure) { error.value = failure instanceof Error ? failure.message : '章节未保存，请重试。'; }
@@ -76,7 +77,7 @@ async function choose(id: string) {
 </script>
 <template>
   <section class="curriculum-page">
-    <div class="page-heading"><span class="game-eyebrow">校内同步 · 四年级上下册 · 五年级上册（4A / 4B / 5A）</span><h1>{{ textbook.title }}</h1><p>先选学期（4A / 4B / 5A）、单元和课次，再按本课内容听、读、说、练。</p></div>
+    <div class="page-heading"><span class="game-eyebrow">校内同步 · 四年级上下册 · 五年级上下册（4A / 4B / 5A / 5B）</span><h1>{{ textbook.title }}</h1><p>先选学期（4A / 4B / 5A / 5B）、单元和课次，再按本课内容听、读、说、练。</p></div>
     <div class="term-switch-row">
       <div class="term-switch-bar" role="group" aria-label="选择学期">
         <button
@@ -112,7 +113,7 @@ async function choose(id: string) {
         <button class="button secondary" @click="emit('study', 'read', current.id)">{{ current.term === '4A' ? '阅读课本原页' : '阅读同步短文' }}</button>
         <button class="button secondary" @click="emit('study', 'speak', current.id)">口语复述</button>
         <button class="button secondary" @click="emit('games', current.id)">本课小游戏</button>
-        <button v-if="current.term === '4A'" class="button" @click="emit('quiz', current.id)">听写选择与评分</button>
+        <button v-if="isLessonQuizSupported(current)" class="button" @click="emit('quiz', current.id)">听写选择与评分</button>
         <button v-else class="button" @click="emit('study', 'words', current.id)">表达积累</button>
       </div>
       <div v-if="current.words?.length" class="chapter-vocab-strip" aria-label="本课核心词一键收藏">
@@ -134,10 +135,10 @@ async function choose(id: string) {
       </div>
     </section>
     <LearningOverview mode="route" :lesson-id="selected" @study="(kind,id)=>emit('study',kind,id)" @quiz="id=>emit('quiz',id)" @games="id=>emit('games',id)" @review="emit('review')" />
-    <details class="curriculum-help"><summary>教材与录音说明</summary><p class="footnote curriculum-note">4A 课本原音频已按 CD 编号关联到各课并内嵌原页；4B 下学期（Units 5–8）与 5A 五年级上册（Units 1–4）共 32 课均配套同步跟读音频（支持变速与逐词高亮）及配套词句小游戏。牛津阅读树在阅读书架单独安排。</p></details>
+    <details class="curriculum-help"><summary>教材与录音说明</summary><p class="footnote curriculum-note">4A 课本原音频已按 CD 编号关联到各课并内嵌原页；4B 下学期（Units 5–8）、5A 五年级上册（Units 1–4）与 5B 五年级下册（Units 1–4）共 48 课均配套同步跟读音频（支持变速与逐词高亮）及配套词句小游戏，其中 4A 与 5B 支持听音选择测验与错题巩固。牛津阅读树在阅读书架单独安排。</p></details>
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
     <div class="unit-tabs" role="tablist" aria-label="选择课程单元"><button v-for="unit in visibleUnits" :id="`unit-tab-${unit.term}-${unit.id}`" :key="`${unit.term}-${unit.id}`" :aria-label="`${unit.term} Unit ${unit.id} ${unit.zh}`" :tabindex="activeTerm === unit.term && activeUnit === unit.id ? 0 : -1" role="tab" :aria-selected="activeTerm === unit.term && activeUnit === unit.id" :aria-controls="`unit-panel-${unit.term}-${unit.id}`" @keydown="moveUnit($event,unit.id)" @click="activeUnit=unit.id"><strong>Unit {{ unit.id }}</strong><span>{{ unit.zh }}</span></button></div>
-    <section v-for="unit in visibleUnits" :id="`unit-panel-${unit.term}-${unit.id}`" :key="`${unit.term}-${unit.id}`" class="panel curriculum-unit" :class="{ 'visible-unit': activeTerm === unit.term && activeUnit === unit.id }"><div class="unit-heading"><span class="unit-number">{{ String(unit.id).padStart(2, '0') }}</span><div><h2>Unit {{ unit.id }} · {{ unit.title }}</h2><p>{{ unit.term }} · {{ unit.zh }}</p></div></div><div class="chapter-list"><article v-for="chapter in chapters.filter(chapter => chapter.term === unit.term && chapter.unit === unit.id)" :key="chapter.id" class="chapter-row" :class="{ active: selected === chapter.id }"><div class="chapter-copy"><span class="game-eyebrow">{{ chapter.term }} · LESSON {{ chapter.lesson }} <span v-if="selected === chapter.id"> · 当前选择</span></span><h3>{{ chapter.title }} <small>{{ chapter.subtitle }}</small></h3><p>{{ chapter.focus }}</p><p v-if="progress(chapter.id)" class="success-message">本课已学习 {{ progress(chapter.id) }}/4 项</p></div><button type="button" class="button" :disabled="saving || !!choosing" @click="choose(chapter.id)"><Check v-if="selected === chapter.id" :size="16" aria-hidden="true" /><BookOpen v-else :size="16" aria-hidden="true" />{{ choosing === chapter.id ? '正在准备…' : selected === chapter.id ? '继续学习' : '开始学习' }}</button><button v-if="chapter.term === '4A'" class="button secondary" :disabled="saving || !!choosing" @click="emit('quiz', chapter.id)">本课测验</button><button v-else class="button secondary" :disabled="saving || !!choosing" @click="emit('games', chapter.id)">本课游戏</button></article></div></section>
+    <section v-for="unit in visibleUnits" :id="`unit-panel-${unit.term}-${unit.id}`" :key="`${unit.term}-${unit.id}`" class="panel curriculum-unit" :class="{ 'visible-unit': activeTerm === unit.term && activeUnit === unit.id }"><div class="unit-heading"><span class="unit-number">{{ String(unit.id).padStart(2, '0') }}</span><div><h2>Unit {{ unit.id }} · {{ unit.title }}</h2><p>{{ unit.term }} · {{ unit.zh }}</p></div></div><div class="chapter-list"><article v-for="chapter in chapters.filter(chapter => chapter.term === unit.term && chapter.unit === unit.id)" :key="chapter.id" class="chapter-row" :class="{ active: selected === chapter.id }"><div class="chapter-copy"><span class="game-eyebrow">{{ chapter.term }} · LESSON {{ chapter.lesson }} <span v-if="selected === chapter.id"> · 当前选择</span></span><h3>{{ chapter.title }} <small>{{ chapter.subtitle }}</small></h3><p>{{ chapter.focus }}</p><p v-if="progress(chapter.id)" class="success-message">本课已学习 {{ progress(chapter.id) }}/4 项</p></div><button type="button" class="button" :disabled="saving || !!choosing" @click="choose(chapter.id)"><Check v-if="selected === chapter.id" :size="16" aria-hidden="true" /><BookOpen v-else :size="16" aria-hidden="true" />{{ choosing === chapter.id ? '正在准备…' : selected === chapter.id ? '继续学习' : '开始学习' }}</button><button v-if="isLessonQuizSupported(chapter)" class="button secondary" :disabled="saving || !!choosing" @click="emit('quiz', chapter.id)">本课测验</button><button v-else class="button secondary" :disabled="saving || !!choosing" @click="emit('games', chapter.id)">本课游戏</button></article></div></section>
     <section v-if="activeTerm === '4A'" class="panel textbook-extras"><h2>导入与复习音频</h2><details v-for="extra in audioSections.filter(section => !section.id.startsWith('4a-'))" :key="extra.id" @toggle="extraToggled"><summary>{{ extra.title }} · {{ extra.tracks.length }} 段</summary><TextbookAudio :lesson-id="extra.id" /></details></section>
   </section>
 </template>

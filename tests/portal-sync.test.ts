@@ -2849,4 +2849,686 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       'eyeCareMode',
     ]);
   });
+
+  it('test_v12_examSprint_wishRewards_classicalIds_wordClinicStats_sync_and_merge', async () => {
+    // 1. 老版本 payload（不含任何 v12 新增字段）100% 兼容
+    const legacyV11Payload = {
+      ...createEmptyPortalState(4),
+      totalStars: 20,
+    };
+    const parsedLegacy = portalCloudStateSchema.safeParse(legacyV11Payload);
+    expect(parsedLegacy.success).toBe(true);
+
+    // 2. normalize + toPrismaData / rowToPortalCloudState 往返保真 & 对外 preferences 隔离内部槽位
+    const fullV12State = normalizePortalCloudState({
+      ...createEmptyPortalState(5),
+      totalStars: 88,
+      examSprint: {
+        enabled: true,
+        examTitle: '  四年级期末冲刺  ',
+        examDate: '2027-01-15',
+        focusSubjects: ['math', 'math', 'english'],
+        completedDays: [3, 1, 3, 2],
+        updatedAt: '2026-12-17T08:00:00Z',
+      },
+      wishRewards: {
+        enabled: true,
+        wishes: [
+          {
+            id: 'wish-icecream',
+            title: '周末冰淇淋',
+            costStars: 30,
+            icon: 'ice-cream',
+            active: true,
+          },
+          {
+            id: 'wish-icecream',
+            title: '重复ID应被去重',
+            costStars: 50,
+            icon: 'gift',
+            active: false,
+          },
+          {
+            id: 'wish-book',
+            title: '买一本漫画书',
+            costStars: 120,
+            icon: '   ', // 空白 icon 归一化回退 'gift'
+            active: true,
+          },
+        ],
+        redemptions: [
+          {
+            id: 'red-older',
+            wishId: 'wish-icecream',
+            wishTitle: '周末冰淇淋',
+            costStars: 30,
+            status: 'pending',
+            requestedAt: '2026-12-15T10:00:00Z',
+          },
+          {
+            id: 'red-newer',
+            wishId: 'wish-book',
+            wishTitle: '买一本漫画书',
+            costStars: 120,
+            status: 'redeemed',
+            requestedAt: '2026-12-16T10:00:00Z',
+            redeemedAt: '2026-12-16T12:00:00Z',
+          },
+        ],
+        updatedAt: '2026-12-17T08:00:00Z',
+      },
+      chinese: {
+        ...createEmptyPortalState(5).chinese,
+        classicalIds: ['sima-guang', 'sima-guang', 'jing-wei'],
+        wordClinicStats: {
+          totalCorrect: 18,
+          totalAnswered: 20,
+          sessions: 4,
+          lastDate: '2026-12-16',
+        },
+      },
+    });
+
+    expect(fullV12State.examSprint).toEqual({
+      enabled: true,
+      examTitle: '四年级期末冲刺',
+      examDate: '2027-01-15',
+      focusSubjects: ['math', 'english'],
+      completedDays: [1, 2, 3],
+      updatedAt: '2026-12-17T08:00:00Z',
+    });
+    expect(fullV12State.wishRewards?.wishes).toEqual([
+      {
+        id: 'wish-icecream',
+        title: '周末冰淇淋',
+        costStars: 30,
+        icon: 'ice-cream',
+        active: true,
+      },
+      {
+        id: 'wish-book',
+        title: '买一本漫画书',
+        costStars: 120,
+        icon: 'gift',
+        active: true,
+      },
+    ]);
+    expect(fullV12State.wishRewards?.redemptions.map((r) => r.id)).toEqual([
+      'red-newer',
+      'red-older',
+    ]);
+    expect(fullV12State.chinese.classicalIds).toEqual([
+      'sima-guang',
+      'jing-wei',
+    ]);
+    expect(fullV12State.chinese.wordClinicStats).toEqual({
+      totalCorrect: 18,
+      totalAnswered: 20,
+      sessions: 4,
+      lastDate: '2026-12-16',
+    });
+
+    const now = new Date('2026-12-17T09:00:00Z');
+    const prismaData = toPrismaData(fullV12State, 1, now);
+    const persistedPrefs = prismaData.preferences as Record<string, unknown>;
+    expect(persistedPrefs._examSprint).toEqual(fullV12State.examSprint);
+    expect(persistedPrefs._wishRewards).toEqual(fullV12State.wishRewards);
+
+    const roundTripped = rowToPortalCloudState(
+      {
+        currentGrade: prismaData.currentGrade,
+        totalStars: prismaData.totalStars,
+        teacherRoundsCompleted: prismaData.teacherRoundsCompleted,
+        completedLevels: JSON.parse(
+          JSON.stringify(prismaData.completedLevels),
+        ) as never,
+        chineseState: JSON.parse(
+          JSON.stringify(prismaData.chineseState),
+        ) as never,
+        dailyPlayDates: prismaData.dailyPlayDates,
+        preferences: JSON.parse(
+          JSON.stringify(prismaData.preferences),
+        ) as never,
+        revision: prismaData.revision,
+        updatedAt: prismaData.updatedAt,
+      },
+      5,
+    );
+    expect(roundTripped).toEqual(fullV12State);
+    expect(Object.keys(roundTripped.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 3. 纯函数合并规则深度验证
+    // 3a. examSprint 同考期：主配置取 updatedAt 较新一方，completedDays 取并集排序
+    const sameExamMerged = mergePortalStates(
+      {
+        ...createEmptyPortalState(4),
+        examSprint: {
+          enabled: true,
+          examTitle: '旧标题',
+          examDate: '2027-01-15',
+          focusSubjects: ['math'],
+          completedDays: [1, 2],
+          updatedAt: '2026-12-17T08:00:00Z',
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        examSprint: {
+          enabled: true,
+          examTitle: '数学+语文冲刺',
+          examDate: '2027-01-15',
+          focusSubjects: ['math', 'chinese'],
+          completedDays: [2, 4, 5],
+          updatedAt: '2026-12-17T09:00:00Z',
+        },
+      },
+    );
+    expect(sameExamMerged.examSprint).toEqual({
+      enabled: true,
+      examTitle: '数学+语文冲刺',
+      examDate: '2027-01-15',
+      focusSubjects: ['math', 'chinese'],
+      completedDays: [1, 2, 4, 5],
+      updatedAt: '2026-12-17T09:00:00Z',
+    });
+
+    // 3b. examSprint 换考期：开启新一轮考试冲刺，completedDays 取较新一方覆盖旧考期
+    const newExamMerged = mergePortalStates(
+      {
+        ...createEmptyPortalState(4),
+        examSprint: {
+          enabled: true,
+          examTitle: '期中冲刺',
+          examDate: '2026-11-10',
+          focusSubjects: ['math', 'chinese', 'english'],
+          completedDays: [1, 2, 3, 4, 5, 6, 7],
+          updatedAt: '2026-11-09T20:00:00Z',
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        examSprint: {
+          enabled: true,
+          examTitle: '期末冲刺',
+          examDate: '2027-01-15',
+          focusSubjects: ['math', 'english'],
+          completedDays: [1],
+          updatedAt: '2026-12-17T09:00:00Z',
+        },
+      },
+    );
+    expect(newExamMerged.examSprint).toEqual({
+      enabled: true,
+      examTitle: '期末冲刺',
+      examDate: '2027-01-15',
+      focusSubjects: ['math', 'english'],
+      completedDays: [1],
+      updatedAt: '2026-12-17T09:00:00Z',
+    });
+
+    // 3c. wishRewards：终态（redeemed/cancelled）优先于 pending，同态取较新时间，且上限 40 条
+    const cloudExtraRedemptions = Array.from({ length: 25 }, (_, i) => ({
+      id: `red-cloud-${String(i).padStart(2, '0')}`,
+      wishId: 'wish-a',
+      wishTitle: '云端心愿',
+      costStars: 20,
+      status: 'redeemed' as const,
+      requestedAt: `2026-11-${String((i % 25) + 1).padStart(2, '0')}T10:00:00Z`,
+      redeemedAt: `2026-11-${String((i % 25) + 1).padStart(2, '0')}T11:00:00Z`,
+    }));
+    const incomingExtraRedemptions = Array.from({ length: 20 }, (_, i) => ({
+      id: `red-local-${String(i).padStart(2, '0')}`,
+      wishId: 'wish-b',
+      wishTitle: '本地心愿',
+      costStars: 25,
+      status: 'pending' as const,
+      requestedAt: `2026-12-${String((i % 20) + 1).padStart(2, '0')}T10:00:00Z`,
+    }));
+
+    const wishMerged = mergePortalStates(
+      {
+        ...createEmptyPortalState(4),
+        wishRewards: {
+          enabled: true,
+          wishes: [
+            {
+              id: 'w-cloud',
+              title: '云端较新心愿列表',
+              costStars: 40,
+              icon: 'star',
+              active: true,
+            },
+          ],
+          redemptions: [
+            // 云端已核销（终态），即使本地是 pending 且 requestedAt 更新，仍须保留云端终态
+            {
+              id: 'red-conflict-1',
+              wishId: 'w-cloud',
+              wishTitle: '周末游乐场',
+              costStars: 100,
+              status: 'redeemed',
+              requestedAt: '2026-12-25T10:00:00Z',
+              redeemedAt: '2026-12-25T11:00:00Z',
+            },
+            // 云端 pending，本地已取消（终态），本地胜出
+            {
+              id: 'red-conflict-2',
+              wishId: 'w-cloud',
+              wishTitle: '看电影',
+              costStars: 60,
+              status: 'pending',
+              requestedAt: '2026-12-24T10:00:00Z',
+            },
+            // 同状态 redeemed，云端 redeemedAt 更新，云端胜出
+            {
+              id: 'red-conflict-3',
+              wishId: 'w-cloud',
+              wishTitle: '买贴纸',
+              costStars: 15,
+              status: 'redeemed',
+              requestedAt: '2026-12-23T10:00:00Z',
+              redeemedAt: '2026-12-23T15:00:00Z',
+            },
+            ...cloudExtraRedemptions,
+          ],
+          updatedAt: '2026-12-26T10:00:00Z',
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        wishRewards: {
+          enabled: false,
+          wishes: [
+            {
+              id: 'w-old',
+              title: '旧本地心愿',
+              costStars: 10,
+              icon: 'gift',
+              active: true,
+            },
+          ],
+          redemptions: [
+            {
+              id: 'red-conflict-1',
+              wishId: 'w-cloud',
+              wishTitle: '周末游乐场',
+              costStars: 100,
+              status: 'pending',
+              requestedAt: '2026-12-25T10:00:00Z',
+            },
+            {
+              id: 'red-conflict-2',
+              wishId: 'w-cloud',
+              wishTitle: '看电影',
+              costStars: 60,
+              status: 'cancelled',
+              requestedAt: '2026-12-24T10:00:00Z',
+              redeemedAt: '2026-12-24T12:00:00Z',
+            },
+            {
+              id: 'red-conflict-3',
+              wishId: 'w-cloud',
+              wishTitle: '买贴纸（旧时间）',
+              costStars: 15,
+              status: 'redeemed',
+              requestedAt: '2026-12-23T10:00:00Z',
+              redeemedAt: '2026-12-23T12:00:00Z',
+            },
+            ...incomingExtraRedemptions,
+          ],
+          updatedAt: '2026-12-26T08:00:00Z',
+        },
+      },
+    );
+
+    expect(wishMerged.wishRewards?.enabled).toBe(true);
+    expect(wishMerged.wishRewards?.wishes).toEqual([
+      {
+        id: 'w-cloud',
+        title: '云端较新心愿列表',
+        costStars: 40,
+        icon: 'star',
+        active: true,
+      },
+    ]);
+    expect(wishMerged.wishRewards?.redemptions).toHaveLength(40);
+    expect(
+      wishMerged.wishRewards?.redemptions.find((r) => r.id === 'red-conflict-1')
+        ?.status,
+    ).toBe('redeemed');
+    expect(
+      wishMerged.wishRewards?.redemptions.find((r) => r.id === 'red-conflict-2')
+        ?.status,
+    ).toBe('cancelled');
+    expect(
+      wishMerged.wishRewards?.redemptions.find((r) => r.id === 'red-conflict-3')
+        ?.redeemedAt,
+    ).toBe('2026-12-23T15:00:00Z');
+    // 第一条应为 requestedAt 最新的记录
+    expect(wishMerged.wishRewards?.redemptions[0]?.id).toBe('red-conflict-1');
+
+    // 3d. chinese.classicalIds 并集上限 32 条 & wordClinicStats 各项取最大值
+    const chineseMerged = mergePortalStates(
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          classicalIds: Array.from({ length: 20 }, (_, i) => `cls-c-${i}`),
+          wordClinicStats: {
+            totalCorrect: 30,
+            totalAnswered: 35,
+            sessions: 5,
+            lastDate: '2026-12-18',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          classicalIds: [
+            'cls-c-0',
+            ...Array.from({ length: 20 }, (_, i) => `cls-i-${i}`),
+          ],
+          wordClinicStats: {
+            totalCorrect: 25,
+            totalAnswered: 42,
+            sessions: 7,
+            lastDate: '2026-12-16',
+          },
+        },
+      },
+    );
+    expect(chineseMerged.chinese.classicalIds).toHaveLength(32);
+    expect(chineseMerged.chinese.classicalIds?.includes('cls-c-0')).toBe(true);
+    expect(chineseMerged.chinese.classicalIds?.includes('cls-i-0')).toBe(true);
+    expect(chineseMerged.chinese.wordClinicStats).toEqual({
+      totalCorrect: 30,
+      totalAnswered: 42,
+      sessions: 7,
+      lastDate: '2026-12-18',
+    });
+
+    // 4. HTTP 全链路测试：老客户端兼容、PUT/GET、POST merge、对外 preferences 干净、非法输入 400
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v12-sync@test.local',
+      '爸爸',
+      'v12云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼五年级',
+        grade: 5,
+      },
+    });
+    const session = await loginAs('dad-v12-sync@test.local', ownerPassword);
+
+    // 4a. 老客户端无 v12 字段 PUT 正常通过
+    const legacyPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: legacyV11Payload,
+    });
+    expect(legacyPut.status).toBe(200);
+    expect(legacyPut.data.revision).toBe(1);
+    expect(legacyPut.data.state.examSprint).toBeUndefined();
+    expect(legacyPut.data.state.wishRewards).toBeUndefined();
+    expect(legacyPut.data.state.chinese.classicalIds).toBeUndefined();
+    expect(legacyPut.data.state.chinese.wordClinicStats).toBeUndefined();
+
+    // 4b. 写入完整 v12 状态，对外 preferences 严禁泄露内部槽位
+    const putV12 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: fullV12State,
+    });
+    expect(putV12.status).toBe(200);
+    expect(putV12.data.revision).toBe(2);
+    expect(putV12.data.state.examSprint).toEqual(fullV12State.examSprint);
+    expect(putV12.data.state.wishRewards).toEqual(fullV12State.wishRewards);
+    expect(putV12.data.state.chinese.classicalIds).toEqual(
+      fullV12State.chinese.classicalIds,
+    );
+    expect(putV12.data.state.chinese.wordClinicStats).toEqual(
+      fullV12State.chinese.wordClinicStats,
+    );
+    expect(Object.keys(putV12.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+    for (const secretSlot of ['_examSprint', '_wishRewards']) {
+      expect(
+        Object.hasOwn(
+          putV12.data.state.preferences as unknown as Record<string, unknown>,
+          secretSlot,
+        ),
+      ).toBe(false);
+    }
+
+    // 4c. POST merge 同考期并集 + wishRewards 终态覆盖 pending + classicalIds 并集 + wordClinicStats 取 max
+    const mergeV12 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(5),
+        examSprint: {
+          enabled: true,
+          examTitle: '期末总复习',
+          examDate: '2027-01-15',
+          focusSubjects: ['math', 'chinese', 'english'],
+          completedDays: [4, 5],
+          updatedAt: '2026-12-17T10:00:00Z',
+        },
+        wishRewards: {
+          enabled: true,
+          wishes: [
+            {
+              id: 'wish-icecream',
+              title: '周末冰淇淋',
+              costStars: 30,
+              icon: 'ice-cream',
+              active: true,
+            },
+          ],
+          redemptions: [
+            {
+              id: 'red-older',
+              wishId: 'wish-icecream',
+              wishTitle: '周末冰淇淋',
+              costStars: 30,
+              status: 'redeemed',
+              requestedAt: '2026-12-15T10:00:00Z',
+              redeemedAt: '2026-12-17T09:30:00Z',
+            },
+          ],
+          updatedAt: '2026-12-17T10:00:00Z',
+        },
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          classicalIds: ['jing-wei', 'wang-rong'],
+          wordClinicStats: {
+            totalCorrect: 22,
+            totalAnswered: 25,
+            sessions: 3,
+            lastDate: '2026-12-17',
+          },
+        },
+      },
+    });
+    expect(mergeV12.status).toBe(200);
+    expect(mergeV12.data.revision).toBe(3);
+    expect(mergeV12.data.state.examSprint).toEqual({
+      enabled: true,
+      examTitle: '期末总复习',
+      examDate: '2027-01-15',
+      focusSubjects: ['math', 'chinese', 'english'],
+      completedDays: [1, 2, 3, 4, 5],
+      updatedAt: '2026-12-17T10:00:00Z',
+    });
+    expect(
+      mergeV12.data.state.wishRewards?.redemptions.find(
+        (r) => r.id === 'red-older',
+      )?.status,
+    ).toBe('redeemed');
+    expect(
+      mergeV12.data.state.wishRewards?.redemptions.find(
+        (r) => r.id === 'red-newer',
+      )?.status,
+    ).toBe('redeemed');
+    expect(mergeV12.data.state.chinese.classicalIds).toEqual([
+      'sima-guang',
+      'jing-wei',
+      'wang-rong',
+    ]);
+    expect(mergeV12.data.state.chinese.wordClinicStats).toEqual({
+      totalCorrect: 22,
+      totalAnswered: 25,
+      sessions: 4,
+      lastDate: '2026-12-17',
+    });
+
+    // 4d. GET 确认落库一致且 preferences 干净
+    const getV12 = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getV12.status).toBe(200);
+    expect(getV12.data.state).toEqual(mergeV12.data.state);
+    expect(Object.keys(getV12.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 4e. 拒绝非法格式、超上限、危险键及外部传入内部槽位（400）
+    const badV12Payloads = [
+      // examSprint 非法学科与非法天数
+      {
+        ...createEmptyPortalState(5),
+        examSprint: {
+          enabled: true,
+          examTitle: '冲刺',
+          examDate: '2027-01-15',
+          focusSubjects: ['pe'],
+          completedDays: [1],
+          updatedAt: '2026-12-17T10:00:00Z',
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        examSprint: {
+          enabled: true,
+          examTitle: '冲刺',
+          examDate: '2027-01-15',
+          focusSubjects: ['math'],
+          completedDays: [8],
+          updatedAt: '2026-12-17T10:00:00Z',
+        },
+      },
+      // wishRewards 星星超范围 / 危险 id / 非法状态
+      {
+        ...createEmptyPortalState(5),
+        wishRewards: {
+          enabled: true,
+          wishes: [
+            {
+              id: 'w-1',
+              title: '太便宜',
+              costStars: 3,
+              icon: 'gift',
+              active: true,
+            },
+          ],
+          redemptions: [],
+          updatedAt: '2026-12-17T10:00:00Z',
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        wishRewards: {
+          enabled: true,
+          wishes: [
+            {
+              id: '__proto__',
+              title: '危险ID',
+              costStars: 20,
+              icon: 'gift',
+              active: true,
+            },
+          ],
+          redemptions: [],
+          updatedAt: '2026-12-17T10:00:00Z',
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        wishRewards: {
+          enabled: true,
+          wishes: [],
+          redemptions: [
+            {
+              id: 'r-1',
+              wishId: 'w-1',
+              wishTitle: '非法状态',
+              costStars: 20,
+              status: 'unknown',
+              requestedAt: '2026-12-17T10:00:00Z',
+            },
+          ],
+          updatedAt: '2026-12-17T10:00:00Z',
+        },
+      },
+      // classicalIds 超过 32 条或危险键
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          classicalIds: ['constructor'],
+        },
+      },
+      // preferences 外部传入内部槽位 _examSprint / _wishRewards 应被 strict schema 拒绝
+      {
+        ...createEmptyPortalState(5),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _examSprint: { enabled: true },
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _wishRewards: { enabled: true },
+        },
+      },
+    ];
+
+    for (const badState of badV12Payloads) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({ baseRevision: 3, state: badState }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+  });
 });

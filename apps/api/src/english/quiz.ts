@@ -36,8 +36,8 @@ export interface QuizAttemptRow {
 
 export const REVIEW_INTERVAL_DAYS = [1, 1, 3, 7, 7] as const;
 
-export const chapterPages: Record<string, [number, number]> =
-  Object.fromEntries(
+export const chapterPages: Record<string, [number, number]> = {
+  ...Object.fromEntries(
     chapters
       .filter((chapter) => chapter.term === '4A')
       .map((chapter, i) => [
@@ -45,20 +45,46 @@ export const chapterPages: Record<string, [number, number]> =
         [
           i < 8 ? 4 + i * 2 : 22 + (i - 8) * 2,
           i < 8 ? 5 + i * 2 : 23 + (i - 8) * 2,
-        ],
+        ] as [number, number],
       ]),
-  );
+  ),
+  // 人教版 PEP 五年级下册（5B）Unit 1–4 对应同步页码
+  '5b-u1-l1': [4, 5],
+  '5b-u1-l2': [6, 7],
+  '5b-u1-l3': [8, 9],
+  '5b-u1-l4': [10, 11],
+  '5b-u2-l1': [14, 15],
+  '5b-u2-l2': [16, 17],
+  '5b-u2-l3': [18, 19],
+  '5b-u2-l4': [20, 21],
+  '5b-u3-l1': [24, 25],
+  '5b-u3-l2': [26, 27],
+  '5b-u3-l3': [28, 29],
+  '5b-u3-l4': [30, 31],
+  '5b-u4-l1': [38, 39],
+  '5b-u4-l2': [40, 41],
+  '5b-u4-l3': [42, 43],
+  '5b-u4-l4': [44, 45],
+};
 
-const comprehension: Record<
-  string,
-  {
-    track: number;
-    page: number;
-    prompt: string;
-    options: string[];
-    reason: string;
-  }
-> = {
+type ComprehensionEntry =
+  | {
+      track: number;
+      page: number;
+      prompt: string;
+      options: string[];
+      reason: string;
+    }
+  | {
+      audioFile: string;
+      source: string;
+      page: number;
+      prompt: string;
+      options: string[];
+      reason: string;
+    };
+
+const comprehension: Record<string, ComprehensionEntry> = {
   '4a-u1-l1': {
     track: 7,
     page: 40,
@@ -192,6 +218,151 @@ const comprehension: Record<
     reason:
       '课文说 They used clay 来制作 bowls；glass 对应 cups，metal 对应 jewelry，stone 对应 homes。',
   },
+  // 人教版 PEP 五年级下册（5B）16 课课文理解题库
+  '5b-u1-l1': {
+    audioFile: '5b-u1-l1-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 4,
+    prompt: '根据本课短文，他们一家通常几点一起吃晚饭？',
+    options: ['傍晚六点半', '早上七点半', '上午九点', '晚上九点半'],
+    reason:
+      '课文最后一句说 My family usually eats dinner together at six thirty in the evening，six thirty 是六点半。',
+  },
+  '5b-u1-l2': {
+    audioFile: '5b-u1-l2-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 7,
+    prompt: '星期六下午，萨拉和最好的朋友一起去做什么？',
+    options: ['上舞蹈课', '打扫房间', '去超市购物', '去公园散步'],
+    reason:
+      '课文说 In the afternoon, I take a dancing class with my best friend，take a dancing class 是上舞蹈课。',
+  },
+  '5b-u1-l3': {
+    audioFile: '5b-u1-l3-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 9,
+    prompt: '在岛上的友谊赛中，谁非常擅长运动并常常获胜？',
+    options: ['Friday', 'Robinson', 'Pedro', 'Zhang Peng'],
+    reason:
+      '课文最后一句说 Friday is very good at sports, so he often wins their friendly games。',
+  },
+  '5b-u1-l4': {
+    audioFile: '5b-u1-l4-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 10,
+    prompt: '短文中同学们总是几点下课？',
+    options: ['四点半', '三点半', '六点半', '九点整'],
+    reason:
+      '课文第二句说 We always finish class at four thirty，four thirty 是四点半。',
+  },
+  '5b-u2-l1': {
+    audioFile: '5b-u2-l1-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 14,
+    prompt: '短文中哪个季节带来金黄的落叶和凉爽的空气？',
+    options: ['秋天', '春天', '夏天', '冬天'],
+    reason:
+      '课文第三句说 while autumn brings golden leaves and cool air，autumn 是秋天。',
+  },
+  '5b-u2-l2': {
+    audioFile: '5b-u2-l2-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 17,
+    prompt: '陈洁最喜欢春天的原因是什么？',
+    options: ['可以和朋友去野餐', '可以在泳池游泳', '可以去果园摘苹果', '可以在雪地堆雪人'],
+    reason:
+      '课文第二句说 Chen Jie likes spring best because she can go on a picnic with friends。',
+  },
+  '5b-u2-l3': {
+    audioFile: '5b-u2-l3-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 19,
+    prompt: '秋天树叶飘落时，罗宾想要做什么？',
+    options: ['画一幅画', '去游泳', '摘苹果', '去购物'],
+    reason:
+      '课文第三句说 In autumn, colorful leaves fall gently, and Robin wants to paint a picture。',
+  },
+  '5b-u2-l4': {
+    audioFile: '5b-u2-l4-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 20,
+    prompt: '暑假期间，一家人通常会去哪里游玩？',
+    options: ['凉爽的山间公园和湖泊', '热带沙漠', '学校教室', '图书馆'],
+    reason:
+      '课文第三句说 During summer vacation, families visit cool mountain parks and clear lakes。',
+  },
+  '5b-u3-l1': {
+    audioFile: '5b-u3-l1-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 24,
+    prompt: '根据本课校园日历，英语联欢会和运动会在哪个月？',
+    options: ['四月', '一月', '三月', '五月'],
+    reason:
+      '课文第三句说 We have an English party and a lively sports meet in April，April 是四月。',
+  },
+  '5b-u3-l2': {
+    audioFile: '5b-u3-l2-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 27,
+    prompt: '十月学校郊游时，同学们计划去哪里？',
+    options: ['长城', '海滩', '动物园', '科学馆'],
+    reason:
+      '课文第三句说 National Day is in October, and we will take our school trip to the Great Wall。',
+  },
+  '5b-u3-l3': {
+    audioFile: '5b-u3-l3-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 29,
+    prompt: '中秋节期间，短文中大家将和家人一起分享什么？',
+    options: ['月饼', '苹果', '三明治', '冰淇淋'],
+    reason:
+      '课文最后一句说 During Mid-Autumn Festival, we will share sweet mooncakes with our family。',
+  },
+  '5b-u3-l4': {
+    audioFile: '5b-u3-l4-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 30,
+    prompt: '同学们用什么在班级日历上标出假日和比赛？',
+    options: ['亮丽的贴纸', '红色粉笔', '绿色树叶', '黑色印章'],
+    reason:
+      '课文第二句说 We mark each holiday, art contest, and outdoor trip with bright stickers。',
+  },
+  '5b-u4-l1': {
+    audioFile: '5b-u4-l1-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 38,
+    prompt: '根据课文，学校的读书节（reading festival）在哪一天？',
+    options: ['五月五日', '五月一日', '四月二日', '四月三日'],
+    reason:
+      '课文第二句说 the reading festival is on May fifth，May fifth 是五月五日。',
+  },
+  '5b-u4-l2': {
+    audioFile: '5b-u4-l2-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 41,
+    prompt: '根据短文，爷爷是在哪一天庆祝生日的？',
+    options: ['十月十二日', '二月二十三日', '八月二十日', '十一月三十日'],
+    reason:
+      '课文第二句说 Grandpa celebrates his birthday on October twelfth，October twelfth 是十月十二日。',
+  },
+  '5b-u4-l3': {
+    audioFile: '5b-u4-l3-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 43,
+    prompt: '两只小猫在哪一天睁开蓝眼睛并开始走路玩耍？',
+    options: ['五月三日', '四月十五日', '四月二十一日', '五月五日'],
+    reason:
+      '课文最后一句说 On May third, their blue eyes are open and they can walk and play together，May third 是五月三日。',
+  },
+  '5b-u4-l4': {
+    audioFile: '5b-u4-l4-comprehension.m4a',
+    source: '人教版 PEP 5B 同步课文 · 同步朗读',
+    page: 44,
+    prompt: '根据短文，学校的大型艺术展在哪一天举行？',
+    options: ['五月二十日', '四月五日', '四月十二日', '五月一日'],
+    reason:
+      '课文最后一句说 Everyone looks forward to the big art show on May twentieth in the hall，May twentieth 是五月二十日。',
+  },
 };
 
 function shuffle<T>(input: T[]): T[] {
@@ -215,7 +386,7 @@ export function questionKey(lessonId: string, q: QuizQuestion): string {
 }
 
 /**
- * Check whether a textbook chapter supports the listening/comprehension quiz bank (4A only).
+ * Check whether a textbook chapter supports the listening/comprehension quiz bank (4A & 5B).
  */
 export function hasQuizForChapter(lessonId: string): boolean {
   return (
@@ -226,7 +397,7 @@ export function hasQuizForChapter(lessonId: string): boolean {
 }
 
 /**
- * Generate the full 19-question bank for a 4A textbook lesson.
+ * Generate the full 19-question bank for a supported textbook lesson (4A or 5B).
  */
 export function buildQuestionBank(lessonId: string): QuizQuestion[] {
   const chapter = chapters.find((entry) => entry.id === lessonId);
@@ -316,8 +487,11 @@ export function buildQuestionBank(lessonId: string): QuizQuestion[] {
     answer: options.find((o) => o.text === c.options[0])!.id,
     explanation: c.reason,
     page: c.page,
-    audio: { kind: 'textbook', track: c.track },
-    source: `课本原录音 · CD ${c.track}`,
+    audio:
+      'track' in c
+        ? { kind: 'textbook', track: c.track }
+        : { kind: 'practice', file: c.audioFile },
+    source: 'track' in c ? `课本原录音 · CD ${c.track}` : c.source,
   });
 
   return questions;

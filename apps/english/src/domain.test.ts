@@ -65,7 +65,7 @@ describe('daily demonstration records', () => {
 });
 
 describe('graded readers catalog (12 books across Level 1-6)', () => {
-  it('exposes 12 original readers covering levels 1 through 6 and combines with 16 4A + 16 4B + 16 5A chapters', () => {
+  it('exposes 12 original readers covering levels 1 through 6 and combines with 16 4A + 16 4B + 16 5A + 16 5B chapters', () => {
     expect(originalReaders).toHaveLength(12);
     expect(originalReaders.map((r) => r.id)).toEqual([
       'garden',
@@ -87,8 +87,8 @@ describe('graded readers catalog (12 books across Level 1-6)', () => {
     for (const id of ['greenhouse', 'bridge', 'lighthouse', 'orchestra']) {
       expect(isOriginalReader(id)).toBe(true);
     }
-    expect(books).toHaveLength(60);
-    expect(gameBooks).toHaveLength(60);
+    expect(books).toHaveLength(76);
+    expect(gameBooks).toHaveLength(76);
   });
 
   it('enforces distinct words/translations, sentence punctuation, and 4-step structure for every reader', () => {
@@ -178,28 +178,33 @@ describe('graded readers catalog (12 books across Level 1-6)', () => {
   });
 });
 
-describe('4A, 4B and 5A school curriculum (48 chapters across 12 units)', () => {
-  it('contains 4A Units 1-4 (16 lessons), 4B Units 5-8 (16 lessons), and 5A Units 1-4 (16 lessons)', () => {
-    expect(units).toHaveLength(12);
+describe('4A, 4B, 5A and 5B school curriculum (64 chapters across 16 units)', () => {
+  it('contains 4A Units 1-4 (16 lessons), 4B Units 5-8 (16 lessons), 5A Units 1-4 (16 lessons), and 5B Units 1-4 (16 lessons)', () => {
+    expect(units).toHaveLength(16);
     expect(units.filter((u) => u.term === '4A').map((u) => u.id)).toEqual([1, 2, 3, 4]);
     expect(units.filter((u) => u.term === '4B').map((u) => u.id)).toEqual([5, 6, 7, 8]);
     expect(units.filter((u) => u.term === '5A').map((u) => u.id)).toEqual([1, 2, 3, 4]);
+    expect(units.filter((u) => u.term === '5B').map((u) => u.id)).toEqual([1, 2, 3, 4]);
 
     const chapters4A = chapters.filter((c) => c.term === '4A');
     const chapters4B = chapters.filter((c) => c.term === '4B');
     const chapters5A = chapters.filter((c) => c.term === '5A');
-    expect(chapters).toHaveLength(48);
+    const chapters5B = chapters.filter((c) => c.term === '5B');
+    expect(chapters).toHaveLength(64);
     expect(chapters4A).toHaveLength(16);
     expect(chapters4B).toHaveLength(16);
     expect(chapters5A).toHaveLength(16);
+    expect(chapters5B).toHaveLength(16);
     expect(isChapter('4a-u1-l1')).toBe(true);
     expect(isChapter('4b-u5-l1')).toBe(true);
     expect(isChapter('4b-u8-l4')).toBe(true);
     expect(isChapter('5a-u1-l1')).toBe(true);
     expect(isChapter('5a-u4-l4')).toBe(true);
+    expect(isChapter('5b-u1-l1')).toBe(true);
+    expect(isChapter('5b-u4-l4')).toBe(true);
   });
 
-  it('keeps 4A, 4B, and 5A follow audio paths intact and supports games for all 4B and 5A lessons', () => {
+  it('keeps 4A, 4B, 5A, and 5B follow audio paths intact and supports games for all 4B, 5A, and 5B lessons', () => {
     for (const chapter of chapters) {
       expect(chapter.words).toHaveLength(6);
       expect(new Set(chapter.words.map((w) => w.en)).size).toBe(6);
@@ -216,7 +221,8 @@ describe('4A, 4B and 5A school curriculum (48 chapters across 12 units)', () => 
       if (chapter.term === '4A') {
         expect(chapter.id).toBe(`4a-u${chapter.unit}-l${chapter.lesson}`);
       } else {
-        const expectedPrefix = chapter.term === '4B' ? '4b' : '5a';
+        const expectedPrefix =
+          chapter.term === '4B' ? '4b' : chapter.term === '5A' ? '5a' : '5b';
         expect(chapter.id).toBe(`${expectedPrefix}-u${chapter.unit}-l${chapter.lesson}`);
         for (const gid of gameIds) {
           expect(gameAnswers(gid, chapter.id, 'easy')?.length).toBeGreaterThan(0);

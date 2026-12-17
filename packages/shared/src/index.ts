@@ -347,9 +347,14 @@ export type {
 export {
   SCREEN_USAGE_KEY_PREFIX,
   SCREEN_UNLOCK_KEY_PREFIX,
+  SCREEN_GUARD_CFG_KEY_PREFIX,
   DEFAULT_SCREEN_GUARD_CONFIG,
   resolveScreenUsageKey,
   resolveScreenUnlockKey,
+  resolveScreenGuardConfigKey,
+  readScreenGuardConfig,
+  writeScreenGuardConfig,
+  subscribeScreenGuardSync,
   clearScreenGuardStorage,
   getBeijingMinutesOfDay,
   normalizeScreenGuardConfig,
@@ -366,3 +371,13 @@ export type {
   ScreenGuardLockReason,
   ScreenGuardStatus,
 } from './screenGuard.js';
+
+export {
+  CROSS_APP_CHECKIN_KEY_PREFIX,
+  resolveCrossAppCheckinKey,
+  readCrossAppTasksDone,
+  markCrossAppTaskDone,
+  clearCrossAppCheckinStorage,
+  subscribeCrossAppCheckinSync,
+} from './crossAppCheckin.js';
+export type { CrossAppTaskCode } from './crossAppCheckin.js';

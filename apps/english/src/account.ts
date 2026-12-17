@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { apiUrl } from './paths';
 import { wipeAllLocalVocabStorage } from './vocabBox';
 import { clearScreenGuardStorage } from '../../../packages/shared/src/screenGuard.ts';
+import { clearCrossAppCheckinStorage } from '../../../packages/shared/src/crossAppCheckin.ts';
 
 export const ACTIVE_CHILD_KEY = 'star-os:active-child';
 export const CACHED_SESSION_KEY = 'star-os:cached-session';
@@ -131,6 +132,7 @@ export function wipeSharedAuthCaches() {
       if (
         key.startsWith('star-os:mental-math:') ||
         key.startsWith('star-os:english-reading-quiz:') ||
+        key.startsWith('star-os:english-writing-drafts:') ||
         key === 'star-os:focus-timer' ||
         key.startsWith('star-os:focus-timer:')
       ) {
@@ -138,6 +140,7 @@ export function wipeSharedAuthCaches() {
       }
     }
     clearScreenGuardStorage(localStorage);
+    clearCrossAppCheckinStorage(localStorage);
   } catch {
     // 忽略隐私模式或存储异常
   }

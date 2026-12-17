@@ -28,6 +28,7 @@ import {
   type RadioPlaybackRate,
   type RadioSleepMinutes
 } from '../listeningRadio';
+import { markCrossAppTaskDone } from '../../../../packages/shared/src/crossAppCheckin.ts';
 
 const props = defineProps<{
   open: boolean;
@@ -71,6 +72,7 @@ const channelCounts = computed<Record<RadioChannel, number>>(() => ({
   '4A': allTracks.filter((t) => t.channel === '4A').length,
   '4B': allTracks.filter((t) => t.channel === '4B').length,
   '5A': allTracks.filter((t) => t.channel === '5A').length,
+  '5B': allTracks.filter((t) => t.channel === '5B').length,
   readers: allTracks.filter((t) => t.channel === 'readers').length
 }));
 
@@ -203,6 +205,7 @@ async function playCurrentTrack(resetPosition = false) {
     await el.play();
     isPlaying.value = true;
     consecutiveErrorCount = 0;
+    markCrossAppTaskDone(props.childId, 'english-radio');
   } catch {
     isPlaying.value = false;
     audioError.value = '浏览器拦截了自动播放或音频暂未就绪，请轻点中间播放键再试一次。';
@@ -328,6 +331,7 @@ function handleSeek(event: Event) {
 
 function handleAudioEnded() {
   isPlaying.value = false;
+  markCrossAppTaskDone(props.childId, 'english-radio');
   handleNextTrack(false);
 }
 

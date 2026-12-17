@@ -9,9 +9,17 @@ import {
   findWeeklyTaskItem,
   getBeijingWeekdayKey
 } from '../data/weeklyPlanTemplates';
-import { DEFAULT_SUBJECT_LINKS, exportStateJson } from '../store/progressStore';
+import {
+  DEFAULT_SUBJECT_LINKS,
+  DEFAULT_WISH_ITEMS,
+  exportStateJson
+} from '../store/progressStore';
+import { computeExamSprintCountdown } from '../engine/examSprintEngine';
 import type {
   GradeLevel,
+  PortalExamSprint,
+  PortalWishItem,
+  PortalWishRewards,
   ScreenGuardConfig,
   StarIslandState,
   SubjectLinks,
@@ -46,8 +54,10 @@ import {
 import {
   DEFAULT_SCREEN_GUARD_CONFIG,
   normalizeScreenGuardConfig,
-  readDailyUsageSeconds
+  readDailyUsageSeconds,
+  writeScreenGuardConfig
 } from '../../../../packages/shared/src/screenGuard';
+import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
 
 const props = defineProps<{
   open: boolean;
@@ -76,6 +86,10 @@ const emit = defineEmits<{
   eyeCareScheduleChanged: [];
   updateWeeklyPlan: [plan: WeeklyPlanConfig];
   updateScreenGuard: [config: ScreenGuardConfig];
+  updateExamSprint: [sprint: PortalExamSprint];
+  updateWishRewards: [rewards: PortalWishRewards];
+  openExamSprint: [];
+  openWishRewards: [];
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
@@ -289,6 +303,7 @@ function saveScreenGuardSettings(noticeText?: string) {
     updatedAt: new Date().toISOString()
   });
   screenGuardDraft.value = normalized;
+  writeScreenGuardConfig(normalized, props.activeChildId || 'guest');
   emit('updateScreenGuard', normalized);
   statusNotice.value = noticeText ?? '已保存每日时长上限与睡前休眠锁设置！';
 }
@@ -299,6 +314,194 @@ function pickDailyLimitPreset(minutes: number) {
     dailyLimitMinutes: minutes
   };
   saveScreenGuardSettings(`已将每日时长上限设为 ${minutes} 分钟。`);
+}
+
+/* ==================== v12 考前 7 天冲刺配置 ==================== */
+const SPRINT_SUBJECT_OPTIONS: readonly { id: 'math' | 'chinese' | 'english'; label: string }[] = [
+  { id: 'math', label: '📘 数学' },
+  { id: 'chinese', label: '📖 语文' },
+  { id: 'english', label: '🎧 英语' }
+];
+
+function defaultSprintExamDate(): string {
+  return getBeijingDateKey(Date.now() + 7 * 86_400_000);
+}
+
+const sprintEnabled = ref(Boolean(props.state.examSprint?.enabled));
+const sprintTitle = ref(props.state.examSprint?.examTitle || '期末冲刺');
+const sprintDate = ref(props.state.examSprint?.examDate || defaultSprintExamDate());
+const sprintSubjects = ref<string[]>(
+  props.state.examSprint?.focusSubjects?.length
+    ? [...props.state.examSprint.focusSubjects]
+    : ['math', 'chinese', 'english']
+);
+
+function syncSprintDraftFromState(nextState: StarIslandState) {
+  const s = nextState.examSprint;
+  sprintEnabled.value = Boolean(s?.enabled);
+  sprintTitle.value = s?.examTitle || '期末冲刺';
+  sprintDate.value = s?.examDate || defaultSprintExamDate();
+  sprintSubjects.value =
+    s?.focusSubjects && s.focusSubjects.length > 0
+      ? [...s.focusSubjects]
+      : ['math', 'chinese', 'english'];
+}
+
+const sprintCountdownPreview = computed(() =>
+  computeExamSprintCountdown(sprintDate.value, sprintTitle.value)
+);
+
+function toggleSprintSubject(subj: 'math' | 'chinese' | 'english') {
+  const has = sprintSubjects.value.includes(subj);
+  if (has && sprintSubjects.value.length <= 1) {
+    errorNotice.value = '至少保留 1 门冲刺学科哦。';
+    return;
+  }
+  errorNotice.value = '';
+  sprintSubjects.value = has
+    ? sprintSubjects.value.filter((item) => item !== subj)
+    : [...sprintSubjects.value, subj];
+}
+
+function saveExamSprintSettings() {
+  const cleanDate = sprintDate.value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    errorNotice.value = '请选择有效的目标考试日期。';
+    return;
+  }
+  errorNotice.value = '';
+  const prev = props.state.examSprint;
+  const completedDays =
+    prev && prev.examDate === cleanDate ? [...prev.completedDays] : [];
+  const nextSprint: PortalExamSprint = {
+    enabled: sprintEnabled.value,
+    examTitle: sprintTitle.value.trim().slice(0, 40) || '期末冲刺',
+    examDate: cleanDate,
+    focusSubjects:
+      sprintSubjects.value.length > 0
+        ? [...sprintSubjects.value]
+        : ['math', 'chinese', 'english'],
+    completedDays,
+    updatedAt: new Date().toISOString()
+  };
+  emit('updateExamSprint', nextSprint);
+  statusNotice.value = nextSprint.enabled
+    ? `已保存「${nextSprint.examTitle}」考前冲刺配置（${sprintCountdownPreview.value.badgeText}）！`
+    : '已保存考前冲刺配置（当前为关闭状态）。';
+}
+
+/* ==================== v12 家庭心愿兑换券管理 ==================== */
+const wishEnabled = ref(Boolean(props.state.wishRewards?.enabled));
+const wishDraftItems = ref<PortalWishItem[]>(
+  props.state.wishRewards?.wishes?.length
+    ? props.state.wishRewards.wishes.map((w) => ({ ...w }))
+    : DEFAULT_WISH_ITEMS.map((w) => ({ ...w }))
+);
+const newWishIcon = ref('🎁');
+const newWishTitle = ref('');
+const newWishStars = ref(20);
+
+const pendingWishCount = computed(
+  () =>
+    (props.state.wishRewards?.redemptions ?? []).filter((r) => r.status === 'pending').length
+);
+
+function syncWishDraftFromState(nextState: StarIslandState) {
+  const wr = nextState.wishRewards;
+  wishEnabled.value = Boolean(wr?.enabled);
+  wishDraftItems.value =
+    wr && wr.wishes.length > 0
+      ? wr.wishes.map((w) => ({ ...w }))
+      : DEFAULT_WISH_ITEMS.map((w) => ({ ...w }));
+}
+
+function emitWishRewardsSave(noticeText?: string) {
+  const cleanedWishes: PortalWishItem[] = wishDraftItems.value
+    .slice(0, 12)
+    .map((item, idx) => ({
+      id: item.id.trim() || `wish-custom-${idx + 1}`,
+      title: item.title.trim().slice(0, 40) || `家庭小奖励 ${idx + 1}`,
+      costStars: Math.min(500, Math.max(5, Math.trunc(Number(item.costStars) || 20))),
+      icon: item.icon.trim().slice(0, 24) || '🎁',
+      active: Boolean(item.active)
+    }));
+  const payload: PortalWishRewards = {
+    enabled: wishEnabled.value,
+    wishes: cleanedWishes,
+    redemptions: props.state.wishRewards?.redemptions ?? [],
+    updatedAt: new Date().toISOString()
+  };
+  emit('updateWishRewards', payload);
+  if (noticeText) {
+    statusNotice.value = noticeText;
+  }
+}
+
+function handleToggleWishEnabled() {
+  if (wishEnabled.value && wishDraftItems.value.length === 0) {
+    wishDraftItems.value = DEFAULT_WISH_ITEMS.map((w) => ({ ...w }));
+  }
+  emitWishRewardsSave(
+    wishEnabled.value
+      ? '已开启家庭心愿兑换券！孩子可以在首页点「心愿兑换券」申请现实小奖励。'
+      : '已暂时关闭家庭心愿兑换券（既有兑换凭证仍会保留）。'
+  );
+}
+
+function handleLoadDefaultWishTemplates() {
+  const existingIds = new Set(wishDraftItems.value.map((w) => w.id));
+  const merged = [...wishDraftItems.value];
+  for (const tpl of DEFAULT_WISH_ITEMS) {
+    if (merged.length >= 12) break;
+    if (!existingIds.has(tpl.id)) {
+      merged.push({ ...tpl });
+    }
+  }
+  wishDraftItems.value = merged;
+  wishEnabled.value = true;
+  emitWishRewardsSave('已加载默认 5 个家庭心愿模板并同步开启！');
+}
+
+function handleAddCustomWish() {
+  const title = newWishTitle.value.trim().slice(0, 40);
+  if (!title) {
+    errorNotice.value = '请先填写心愿奖励名称。';
+    return;
+  }
+  if (wishDraftItems.value.length >= 12) {
+    errorNotice.value = '心愿单最多配置 12 个小奖励，可先删除或修改现有心愿。';
+    return;
+  }
+  errorNotice.value = '';
+  const stars = Math.min(500, Math.max(5, Math.trunc(Number(newWishStars.value) || 20)));
+  wishDraftItems.value = [
+    ...wishDraftItems.value,
+    {
+      id: `wish-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      title,
+      costStars: stars,
+      icon: newWishIcon.value.trim().slice(0, 24) || '🎁',
+      active: true
+    }
+  ];
+  newWishTitle.value = '';
+  newWishStars.value = 20;
+  emitWishRewardsSave(`已添加家庭心愿「${title}」（${stars} ★）！`);
+}
+
+function handleRemoveWishItem(wishId: string) {
+  wishDraftItems.value = wishDraftItems.value.filter((item) => item.id !== wishId);
+  emitWishRewardsSave('已从心愿单移除该心愿项。');
+}
+
+function handleOpenWishModalFromParent() {
+  emit('close');
+  emit('openWishRewards');
+}
+
+function handleOpenSprintModalFromParent() {
+  emit('close');
+  emit('openExamSprint');
 }
 
 const isOffline = computed(() => props.bootMode !== 'authenticated');
@@ -330,6 +533,8 @@ watch(
     mathMistakesUrl.value = next.subjectLinks.mathMistakes;
     syncPlanDraftFromState(next);
     syncScreenGuardDraftFromState(next);
+    syncSprintDraftFromState(next);
+    syncWishDraftFromState(next);
   },
   { deep: true }
 );
@@ -367,6 +572,8 @@ watch(
       syncEyeCareScheduleFromStorage();
       syncPlanDraftFromState(props.state);
       syncScreenGuardDraftFromState(props.state);
+      syncSprintDraftFromState(props.state);
+      syncWishDraftFromState(props.state);
       el.showModal();
     } else if (!isOpen && el.open) {
       el.close();
@@ -1196,6 +1403,213 @@ const potionPercent = computed(() =>
               @click="saveScreenGuardSettings()"
             >
               保存护眼锁设置
+            </button>
+          </div>
+        </section>
+
+        <!-- 3.8 考前 7 天冲刺配置 -->
+        <section class="setting-group fc-v11-card" aria-labelledby="fc-exam-sprint-title">
+          <div class="fc-group-head">
+            <h2 id="fc-exam-sprint-title">🎯 考前 7 天冲刺模式</h2>
+            <span class="pill-badge" :class="{ star: sprintEnabled && sprintCountdownPreview.inSprintWindow }">
+              {{ sprintEnabled ? sprintCountdownPreview.badgeText : '未开启' }}
+            </span>
+          </div>
+          <p style="margin: 0; color: var(--ink-muted); font-size: 0.88rem; line-height: 1.55;">
+            设定目标考试日期后，考前 0–7 天首页会自动亮起温和的「考前冲刺条」，并提供 7 日冲刺日程与可折页打印的 A4 三科精华复习手卡。
+          </p>
+
+          <label class="fc-eyecare-toggle" for="fc-sprint-enabled">
+            <input
+              id="fc-sprint-enabled"
+              v-model="sprintEnabled"
+              type="checkbox"
+              class="fc-eyecare-checkbox"
+            />
+            <span>启用考前 7 天冲刺模式</span>
+          </label>
+
+          <div class="fc-eyecare-times">
+            <div class="field-row fc-eyecare-time-field" style="flex: 1 1 180px;">
+              <label for="fc-sprint-title">冲刺标题（如：四下期末冲刺）</label>
+              <input
+                id="fc-sprint-title"
+                v-model="sprintTitle"
+                class="text-input"
+                type="text"
+                maxlength="40"
+                placeholder="期末冲刺"
+              />
+            </div>
+            <div class="field-row fc-eyecare-time-field" style="flex: 0 1 180px;">
+              <label for="fc-sprint-date">目标考试日期</label>
+              <input
+                id="fc-sprint-date"
+                v-model="sprintDate"
+                class="text-input"
+                type="date"
+              />
+            </div>
+          </div>
+
+          <div class="field-row">
+            <label>重点冲刺学科</label>
+            <div class="v12-subject-checks" role="group" aria-label="选择重点冲刺学科">
+              <button
+                v-for="subj in SPRINT_SUBJECT_OPTIONS"
+                :key="subj.id"
+                type="button"
+                class="v12-subject-chip"
+                :class="{ selected: sprintSubjects.includes(subj.id) }"
+                :aria-pressed="sprintSubjects.includes(subj.id)"
+                @click="toggleSprintSubject(subj.id)"
+              >
+                {{ subj.label }}
+              </button>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-sage" @click="saveExamSprintSettings">
+              保存冲刺配置
+            </button>
+            <button type="button" class="btn btn-soft" @click="handleOpenSprintModalFromParent">
+              查看 7 日冲刺日程与 A4 手卡 →
+            </button>
+          </div>
+        </section>
+
+        <!-- 3.9 家庭心愿兑换券管理 -->
+        <section class="setting-group fc-v11-card" aria-labelledby="fc-wish-rewards-title">
+          <div class="fc-group-head">
+            <h2 id="fc-wish-rewards-title">🎁 家庭心愿兑换券管理</h2>
+            <span class="pill-badge" :class="{ star: pendingWishCount > 0 || wishEnabled }">
+              {{
+                pendingWishCount > 0
+                  ? `待核销 ${pendingWishCount} 条`
+                  : wishEnabled
+                    ? `已开启 · ${wishDraftItems.filter((w) => w.active).length} 项心愿`
+                    : '未开启'
+              }}
+            </span>
+          </div>
+          <p style="margin: 0; color: var(--ink-muted); font-size: 0.88rem; line-height: 1.55;">
+            与羊驼小屋共用可用星余额（绝不扣减终身荣誉星）。孩子申请后需家长验证核销才扣星，防误触。
+          </p>
+
+          <div v-if="pendingWishCount > 0" class="v12-pending-card">
+            <div class="v12-pending-row">
+              <strong>⏳ 孩子有 {{ pendingWishCount }} 条心愿申请正在等待家长核销！</strong>
+              <button type="button" class="btn btn-sage" @click="handleOpenWishModalFromParent">
+                前往核销心愿 →
+              </button>
+            </div>
+          </div>
+
+          <label class="fc-eyecare-toggle" for="fc-wish-enabled">
+            <input
+              id="fc-wish-enabled"
+              v-model="wishEnabled"
+              type="checkbox"
+              class="fc-eyecare-checkbox"
+              @change="handleToggleWishEnabled"
+            />
+            <span>启用家庭心愿兑换券</span>
+          </label>
+
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-soft" @click="handleLoadDefaultWishTemplates">
+              ✨ 一键加载默认 5 个心愿模板
+            </button>
+            <button type="button" class="btn btn-subtle" @click="handleOpenWishModalFromParent">
+              打开心愿兑换券弹窗
+            </button>
+          </div>
+
+          <div class="v12-parent-wish-list">
+            <div
+              v-for="item in wishDraftItems"
+              :key="item.id"
+              class="v12-parent-wish-row"
+            >
+              <div class="v12-parent-wish-fields">
+                <input
+                  v-model="item.icon"
+                  class="text-input v12-parent-wish-icon-input"
+                  type="text"
+                  maxlength="8"
+                  aria-label="心愿图标"
+                />
+                <input
+                  v-model="item.title"
+                  class="text-input v12-parent-wish-title-input"
+                  type="text"
+                  maxlength="40"
+                  aria-label="心愿名称"
+                />
+                <input
+                  v-model.number="item.costStars"
+                  class="text-input v12-parent-wish-stars-input"
+                  type="number"
+                  min="5"
+                  max="500"
+                  aria-label="所需星数"
+                />
+                <span style="font-size: 0.82rem; font-weight: 800; color: var(--ink-muted);">★</span>
+              </div>
+              <div style="display: flex; gap: 6px; align-items: center;">
+                <button
+                  type="button"
+                  class="btn btn-subtle"
+                  @click="item.active = !item.active; emitWishRewardsSave()"
+                >
+                  {{ item.active ? '上架中' : '已停用' }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-subtle"
+                  @click="handleRemoveWishItem(item.id)"
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <form class="fc-inline-form" @submit.prevent="handleAddCustomWish">
+            <input
+              v-model="newWishIcon"
+              class="text-input v12-parent-wish-icon-input"
+              type="text"
+              maxlength="8"
+              aria-label="新增心愿图标"
+            />
+            <input
+              v-model="newWishTitle"
+              class="text-input"
+              style="flex: 1 1 160px;"
+              type="text"
+              maxlength="40"
+              placeholder="新增自定义心愿（如：周末去滑冰）"
+            />
+            <input
+              v-model.number="newWishStars"
+              class="text-input v12-parent-wish-stars-input"
+              type="number"
+              min="5"
+              max="500"
+              aria-label="新增心愿所需星数"
+            />
+            <button type="submit" class="btn btn-soft">➕ 添加心愿</button>
+          </form>
+
+          <div>
+            <button
+              type="button"
+              class="btn btn-sage"
+              @click="emitWishRewardsSave('已保存全部家庭心愿兑换券修改！')"
+            >
+              保存心愿单修改
             </button>
           </div>
         </section>

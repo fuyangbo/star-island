@@ -354,6 +354,51 @@ export interface ScreenGuardConfig {
   updatedAt?: string;
 }
 
+export type ExamSprintSubject = 'math' | 'chinese' | 'english';
+
+export interface PortalExamSprint {
+  enabled: boolean;
+  examTitle: string;
+  examDate: string;
+  focusSubjects: string[];
+  completedDays: number[];
+  updatedAt: string;
+}
+
+export interface PortalWishItem {
+  id: string;
+  title: string;
+  costStars: number;
+  icon: string;
+  active: boolean;
+}
+
+export type PortalWishRedemptionStatus = 'pending' | 'redeemed' | 'cancelled';
+
+export interface PortalWishRedemption {
+  id: string;
+  wishId: string;
+  wishTitle: string;
+  costStars: number;
+  status: PortalWishRedemptionStatus;
+  requestedAt: string;
+  redeemedAt?: string;
+}
+
+export interface PortalWishRewards {
+  enabled: boolean;
+  wishes: PortalWishItem[];
+  redemptions: PortalWishRedemption[];
+  updatedAt: string;
+}
+
+export interface PortalWordClinicStats {
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: number;
+  lastDate: string;
+}
+
 export interface ChineseEssayDraft {
   id: string;
   topicId: string;
@@ -385,6 +430,10 @@ export interface ChineseReadingState {
   languageDrillStats?: ChineseLanguageDrillStats;
   /** 同步作文构思工坊草稿箱（最多 24 篇） */
   essayDrafts?: ChineseEssayDraft[];
+  /** 小古文精读与断句已掌握篇目 ID（最多 32 篇） */
+  classicalIds?: string[];
+  /** 多音形近字诊所累计训练统计 */
+  wordClinicStats?: PortalWordClinicStats;
 }
 
 export interface CurriculumMistakeEntry {
@@ -421,6 +470,10 @@ export interface StarIslandState {
   alpacaRoom?: AlpacaRoomState;
   /** 每日使用时长上限与睡前护眼休眠锁 */
   screenGuard?: ScreenGuardConfig;
+  /** 考前 7 天冲刺模式配置与打卡记录 */
+  examSprint?: PortalExamSprint;
+  /** 家庭心愿兑换券配置与兑换记录 */
+  wishRewards?: PortalWishRewards;
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;

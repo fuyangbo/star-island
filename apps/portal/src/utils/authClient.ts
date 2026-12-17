@@ -1,4 +1,5 @@
 import { clearScreenGuardStorage } from '../../../../packages/shared/src/screenGuard';
+import { clearCrossAppCheckinStorage } from '../../../../packages/shared/src/crossAppCheckin';
 
 export const ACTIVE_CHILD_KEY = 'star-os:active-child';
 export const CACHED_SESSION_KEY = 'star-os:cached-session';
@@ -179,6 +180,49 @@ export interface PortalCloudScreenGuard {
   updatedAt?: string;
 }
 
+export interface PortalCloudExamSprint {
+  enabled: boolean;
+  examTitle: string;
+  examDate: string;
+  focusSubjects: string[];
+  completedDays: number[];
+  updatedAt: string;
+}
+
+export interface PortalCloudWishItem {
+  id: string;
+  title: string;
+  costStars: number;
+  icon: string;
+  active: boolean;
+}
+
+export type PortalCloudWishRedemptionStatus = 'pending' | 'redeemed' | 'cancelled';
+
+export interface PortalCloudWishRedemption {
+  id: string;
+  wishId: string;
+  wishTitle: string;
+  costStars: number;
+  status: PortalCloudWishRedemptionStatus;
+  requestedAt: string;
+  redeemedAt?: string;
+}
+
+export interface PortalCloudWishRewards {
+  enabled: boolean;
+  wishes: PortalCloudWishItem[];
+  redemptions: PortalCloudWishRedemption[];
+  updatedAt: string;
+}
+
+export interface PortalCloudWordClinicStats {
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: number;
+  lastDate: string;
+}
+
 export interface PortalCloudEssayDraft {
   id: string;
   topicId: string;
@@ -202,6 +246,8 @@ export interface PortalCloudChineseState {
   readingCoachIds?: string[];
   languageDrillStats?: PortalCloudLanguageDrillStats;
   essayDrafts?: PortalCloudEssayDraft[];
+  classicalIds?: string[];
+  wordClinicStats?: PortalCloudWordClinicStats;
 }
 
 export interface PortalCloudState {
@@ -217,6 +263,8 @@ export interface PortalCloudState {
   weeklyPlan?: PortalCloudWeeklyPlan;
   alpacaRoom?: PortalCloudAlpacaRoom;
   screenGuard?: PortalCloudScreenGuard;
+  examSprint?: PortalCloudExamSprint;
+  wishRewards?: PortalCloudWishRewards;
   chinese: PortalCloudChineseState;
   dailyPlayDates: string[];
   preferences: {
@@ -428,6 +476,7 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
         key.startsWith('star-os:english-vocab:') ||
         key.startsWith('star-os:english-vocab-dirty:') ||
         key.startsWith('star-os:english-reading-quiz:') ||
+        key.startsWith('star-os:english-writing-drafts:') ||
         key.startsWith('star-os:mental-math:') ||
         key === 'star-os:focus-timer' ||
         key.startsWith('star-os:focus-timer:')
@@ -442,6 +491,11 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
     clearScreenGuardStorage(store);
   } catch {
     // 忽略护眼时长缓存清理异常
+  }
+  try {
+    clearCrossAppCheckinStorage(store);
+  } catch {
+    // 忽略跨端打卡缓存清理异常
   }
   try {
     if (typeof sessionStorage !== 'undefined') {

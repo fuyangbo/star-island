@@ -19,6 +19,12 @@ import type {
   MathMockExamTerm,
   MentalMathDayStat,
   MentalMathStats,
+  PortalExamSprint,
+  PortalWishItem,
+  PortalWishRedemption,
+  PortalWishRedemptionStatus,
+  PortalWishRewards,
+  PortalWordClinicStats,
   ScreenGuardConfig,
   StarIslandState,
   SubjectLinks,
@@ -27,6 +33,7 @@ import type {
 } from '../types/game';
 import type { PortalCloudMathMockExam, PortalCloudState } from '../utils/authClient';
 import { readSharedEyeCare, writeSharedEyeCare } from '../utils/eyeCareSync';
+import { writeScreenGuardConfig } from '../../../../packages/shared/src/screenGuard';
 
 export const STORAGE_KEY = 'star-island:v1';
 
@@ -94,6 +101,74 @@ export const MAX_WEEKLY_PLAN_COMPLETED_DAYS = 30;
 export const MAX_WEEKLY_PLAN_COMPLETED_PER_DAY = 12;
 export const MAX_ALPACA_ROOM_ITEMS = 60;
 export const MAX_CHINESE_ESSAY_DRAFTS = 24;
+export const MAX_CLASSICAL_IDS = 32;
+export const MAX_WISH_ITEMS = 12;
+export const MAX_WISH_REDEMPTIONS = 40;
+
+const EXAM_SPRINT_SUBJECTS = ['math', 'chinese', 'english'] as const;
+const WISH_REDEMPTION_STATUSES: readonly PortalWishRedemptionStatus[] = [
+  'pending',
+  'redeemed',
+  'cancelled'
+];
+
+export const DEFAULT_WISH_ITEMS: readonly PortalWishItem[] = [
+  {
+    id: 'wish-movie',
+    title: '周末挑一部全家电影',
+    costStars: 25,
+    icon: '🎬',
+    active: true
+  },
+  {
+    id: 'wish-book',
+    title: '换一本喜欢的课外书',
+    costStars: 40,
+    icon: '📚',
+    active: true
+  },
+  {
+    id: 'wish-dinner',
+    title: '自选周末晚餐一道菜',
+    costStars: 20,
+    icon: '🍲',
+    active: true
+  },
+  {
+    id: 'wish-chore',
+    title: '免整理一次小任务券',
+    costStars: 15,
+    icon: '🎫',
+    active: true
+  },
+  {
+    id: 'wish-outing',
+    title: '公园/博物馆专属探索半日',
+    costStars: 50,
+    icon: '🏛️',
+    active: true
+  }
+] as const;
+
+export function createDefaultWishRewards(enabled = false): PortalWishRewards {
+  return {
+    enabled,
+    wishes: DEFAULT_WISH_ITEMS.map((item) => ({ ...item })),
+    redemptions: [],
+    updatedAt: new Date().toISOString()
+  };
+}
+
+/**
+ * 统一计算孩子当前可用荣誉星余额（与羊驼小屋、家庭心愿兑换券共用同一份 spentStars，绝不扣减 totalStars）。
+ */
+export function getAvailableHonorStars(state: Pick<StarIslandState, 'totalStars' | 'alpacaRoom'>): number {
+  const total = Number.isFinite(state.totalStars) ? Math.max(0, Math.trunc(state.totalStars)) : 0;
+  const spent = Number.isFinite(state.alpacaRoom?.spentStars)
+    ? Math.max(0, Math.trunc(state.alpacaRoom?.spentStars ?? 0))
+    : 0;
+  return Math.max(0, total - spent);
+}
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WEEKDAY_KEY_RE = /^[1-7]$/;
@@ -212,6 +287,200 @@ export function normalizeScienceCardIds(raw: unknown): string[] | undefined {
 
 export function normalizeReadingCoachIds(raw: unknown): string[] | undefined {
   return normalizeSafeIdArray(raw, MAX_READING_COACH_IDS);
+}
+
+export function normalizeClassicalIds(raw: unknown): string[] | undefined {
+  return normalizeSafeIdArray(raw, MAX_CLASSICAL_IDS);
+}
+
+export function normalizeWordClinicStats(raw: unknown): PortalWordClinicStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const sessions = clampInt(obj.sessions, 0, 100_000);
+  const totalAnswered = clampInt(obj.totalAnswered, 0, 1_000_000);
+  const totalCorrect = Math.min(totalAnswered, clampInt(obj.totalCorrect, 0, 1_000_000));
+  const lastDate = typeof obj.lastDate === 'string' ? obj.lastDate.trim().slice(0, 40) : '';
+  if (sessions === 0 && totalAnswered === 0 && totalCorrect === 0 && !lastDate) {
+    return undefined;
+  }
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions,
+    lastDate
+  };
+}
+
+export function normalizeExamSprint(raw: unknown): PortalExamSprint | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const examDate = typeof obj.examDate === 'string' ? obj.examDate.trim() : '';
+  if (!DATE_RE.test(examDate)) return undefined;
+  const updatedAt =
+    typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+      ? obj.updatedAt.trim().slice(0, 40)
+      : '';
+  if (!updatedAt) return undefined;
+
+  const examTitle =
+    typeof obj.examTitle === 'string' && obj.examTitle.trim()
+      ? obj.examTitle.trim().slice(0, 40)
+      : '期末冲刺';
+
+  const seenSubjects = new Set<string>();
+  const focusSubjects: string[] = [];
+  if (Array.isArray(obj.focusSubjects)) {
+    for (const rawSubj of obj.focusSubjects) {
+      if (typeof rawSubj !== 'string') continue;
+      const cleaned = rawSubj.trim();
+      if (
+        !(EXAM_SPRINT_SUBJECTS as readonly string[]).includes(cleaned) ||
+        seenSubjects.has(cleaned)
+      ) {
+        continue;
+      }
+      seenSubjects.add(cleaned);
+      focusSubjects.push(cleaned);
+    }
+  }
+  const resolvedSubjects =
+    focusSubjects.length > 0 ? focusSubjects : [...EXAM_SPRINT_SUBJECTS];
+
+  const daySet = new Set<number>();
+  if (Array.isArray(obj.completedDays)) {
+    for (const rawDay of obj.completedDays) {
+      if (typeof rawDay !== 'number' || !Number.isFinite(rawDay)) continue;
+      const n = Math.trunc(rawDay);
+      if (n >= 1 && n <= 7) daySet.add(n);
+    }
+  }
+  const completedDays = [...daySet].sort((a, b) => a - b);
+
+  return {
+    enabled: Boolean(obj.enabled),
+    examTitle,
+    examDate,
+    focusSubjects: resolvedSubjects,
+    completedDays,
+    updatedAt
+  };
+}
+
+function normalizeWishItemEntry(raw: unknown): PortalWishItem | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 48) : '';
+  const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 40) : '';
+  if (!id || UNSAFE_IMITATION_KEYS.has(id) || !title) return null;
+  if (typeof obj.costStars !== 'number' || !Number.isFinite(obj.costStars)) return null;
+  const rawIcon = typeof obj.icon === 'string' ? obj.icon.trim().slice(0, 24) : '';
+  return {
+    id,
+    title,
+    costStars: clampInt(obj.costStars, 5, 500),
+    icon: rawIcon || 'gift',
+    active: Boolean(obj.active)
+  };
+}
+
+function normalizeWishRedemptionEntry(raw: unknown): PortalWishRedemption | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = cleanImitationKey(obj.id);
+  const wishId = typeof obj.wishId === 'string' ? obj.wishId.trim().slice(0, 48) : '';
+  const wishTitle = typeof obj.wishTitle === 'string' ? obj.wishTitle.trim().slice(0, 40) : '';
+  const requestedAt =
+    typeof obj.requestedAt === 'string' ? obj.requestedAt.trim().slice(0, 40) : '';
+  if (
+    !id ||
+    !wishId ||
+    UNSAFE_IMITATION_KEYS.has(wishId) ||
+    !wishTitle ||
+    !requestedAt
+  ) {
+    return null;
+  }
+  if (typeof obj.costStars !== 'number' || !Number.isFinite(obj.costStars)) return null;
+  const status = obj.status as PortalWishRedemptionStatus;
+  if (!WISH_REDEMPTION_STATUSES.includes(status)) return null;
+  const redeemedAt =
+    typeof obj.redeemedAt === 'string' && obj.redeemedAt.trim()
+      ? obj.redeemedAt.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    id,
+    wishId,
+    wishTitle,
+    costStars: clampInt(obj.costStars, 5, 500),
+    status,
+    requestedAt,
+    ...(redeemedAt ? { redeemedAt } : {})
+  };
+}
+
+export function normalizeWishRewards(raw: unknown): PortalWishRewards | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const updatedAt =
+    typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+      ? obj.updatedAt.trim().slice(0, 40)
+      : '';
+  if (!updatedAt) return undefined;
+
+  const seenWishIds = new Set<string>();
+  const wishes: PortalWishItem[] = [];
+  if (Array.isArray(obj.wishes)) {
+    for (const rawItem of obj.wishes) {
+      if (wishes.length >= MAX_WISH_ITEMS) break;
+      const clean = normalizeWishItemEntry(rawItem);
+      if (!clean || seenWishIds.has(clean.id)) continue;
+      seenWishIds.add(clean.id);
+      wishes.push(clean);
+    }
+  }
+
+  const byId = new Map<string, PortalWishRedemption>();
+  if (Array.isArray(obj.redemptions)) {
+    for (const rawRed of obj.redemptions) {
+      const clean = normalizeWishRedemptionEntry(rawRed);
+      if (!clean) continue;
+      const existing = byId.get(clean.id);
+      if (!existing) {
+        byId.set(clean.id, clean);
+      } else {
+        const existingTerm = existing.status !== 'pending';
+        const cleanTerm = clean.status !== 'pending';
+        if (cleanTerm && !existingTerm) {
+          byId.set(clean.id, clean);
+        } else if (cleanTerm === existingTerm) {
+          const existingTs = existing.redeemedAt ?? existing.requestedAt;
+          const cleanTs = clean.redeemedAt ?? clean.requestedAt;
+          if (cleanTs >= existingTs) byId.set(clean.id, clean);
+        }
+      }
+    }
+  }
+  const redemptions = [...byId.values()]
+    .sort((a, b) =>
+      a.requestedAt < b.requestedAt
+        ? 1
+        : a.requestedAt > b.requestedAt
+          ? -1
+          : a.id < b.id
+            ? -1
+            : a.id > b.id
+              ? 1
+              : 0
+    )
+    .slice(0, MAX_WISH_REDEMPTIONS);
+
+  return {
+    enabled: Boolean(obj.enabled),
+    wishes,
+    redemptions,
+    updatedAt
+  };
 }
 
 export function normalizeWeeklyPlan(raw: unknown): WeeklyPlanConfig | undefined {
@@ -1840,6 +2109,34 @@ export function toggleWeeklyPlanTaskDone(
 }
 
 /**
+ * 幂等地将某日期下指定陪学任务码标记为已完成（绝不反选；若已完成则返回原 state 引用，零冗余脏写）。
+ */
+export function markWeeklyPlanTaskDoneIdempotent(
+  state: StarIslandState,
+  dateKey: string,
+  taskCode: string
+): StarIslandState {
+  const safeDate =
+    typeof dateKey === 'string' && DATE_RE.test(dateKey.trim())
+      ? dateKey.trim()
+      : getLocalDateKey();
+  const cleanCode = typeof taskCode === 'string' ? taskCode.trim().slice(0, 32) : '';
+  if (!cleanCode || UNSAFE_IMITATION_KEYS.has(cleanCode)) return state;
+
+  const basePlan: WeeklyPlanConfig | undefined = normalizeWeeklyPlan(state.weeklyPlan);
+  if (!basePlan) return state;
+  const prevByDate = basePlan.completedByDate ?? {};
+  const prevList = Object.hasOwn(prevByDate, safeDate) ? prevByDate[safeDate] ?? [] : [];
+  if (prevList.includes(cleanCode)) {
+    return state;
+  }
+  if (prevList.length >= MAX_WEEKLY_PLAN_COMPLETED_PER_DAY) {
+    return state;
+  }
+  return toggleWeeklyPlanTaskDone(state, safeDate, cleanCode);
+}
+
+/**
  * 解锁羊驼装扮小屋物品：仅递增 spentStars，绝不扣减 totalStars！
  * 若可用余额不足或已解锁，安全返回原状态。
  */
@@ -1914,22 +2211,362 @@ export function equipAlpacaRoomItem(
   };
 }
 
+function resolveActiveChildKeyForStorage(explicitChildId?: string | null): string {
+  if (typeof explicitChildId === 'string' && explicitChildId.trim()) {
+    return explicitChildId.trim();
+  }
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const stored = window.localStorage.getItem('star-os:active-child');
+      if (stored && stored.trim()) return stored.trim();
+    } catch {
+      // 忽略存储读取异常
+    }
+  }
+  return 'guest';
+}
+
 /**
- * 更新每日使用时长上限与睡前休眠锁配置。
+ * 将当前孩子的护眼时长与睡前锁配置同步写入三端共享 localStorage，供羊驼英语与错题本实时读取。
+ */
+export function syncScreenGuardToSharedStorage(
+  screenGuard: ScreenGuardConfig | undefined,
+  childId?: string | null
+): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  writeScreenGuardConfig(screenGuard, resolveActiveChildKeyForStorage(childId));
+}
+
+/**
+ * 更新每日使用时长上限与睡前休眠锁配置，并同步写入跨端共享存储。
  */
 export function updateScreenGuardConfig(
   state: StarIslandState,
-  config: ScreenGuardConfig
+  config: ScreenGuardConfig,
+  childId?: string | null
 ): StarIslandState {
   const normalized = normalizeScreenGuard({
     ...config,
     updatedAt: config.updatedAt || new Date().toISOString()
   });
   if (!normalized) return state;
+  syncScreenGuardToSharedStorage(normalized, childId);
   return {
     ...state,
     screenGuard: normalized
   };
+}
+
+/**
+ * 更新考前 7 天冲刺模式配置（换考期时保留显式传入的 completedDays 或自动清零）。
+ */
+export function updateExamSprint(
+  state: StarIslandState,
+  sprint: Omit<PortalExamSprint, 'updatedAt'> & { updatedAt?: string }
+): StarIslandState {
+  const prev = normalizeExamSprint(state.examSprint);
+  const completedDays =
+    sprint.completedDays !== undefined
+      ? sprint.completedDays
+      : prev && prev.examDate === sprint.examDate
+        ? prev.completedDays
+        : [];
+  const normalized = normalizeExamSprint({
+    ...sprint,
+    completedDays,
+    updatedAt: sprint.updatedAt?.trim() || new Date().toISOString()
+  });
+  if (!normalized) return state;
+  return {
+    ...state,
+    examSprint: normalized
+  };
+}
+
+/**
+ * 勾选或取消勾选考前 7 天冲刺中某一天（1..7）的完成状态。
+ */
+export function toggleExamSprintDay(
+  state: StarIslandState,
+  dayIndex: number
+): StarIslandState {
+  const prev = normalizeExamSprint(state.examSprint);
+  if (!prev) return state;
+  const day = Math.trunc(dayIndex);
+  if (!Number.isFinite(day) || day < 1 || day > 7) return state;
+  const exists = prev.completedDays.includes(day);
+  const nextDays = exists
+    ? prev.completedDays.filter((d) => d !== day)
+    : [...prev.completedDays, day].sort((a, b) => a - b);
+  return {
+    ...state,
+    examSprint: {
+      ...prev,
+      completedDays: nextDays,
+      updatedAt: new Date().toISOString()
+    }
+  };
+}
+
+/**
+ * 更新家庭心愿兑换券配置（保留既有兑换记录，支持增删改心愿项与启停）。
+ */
+export function updateWishRewards(
+  state: StarIslandState,
+  patch: {
+    enabled: boolean;
+    wishes: PortalWishItem[];
+    redemptions?: PortalWishRedemption[];
+    updatedAt?: string;
+  }
+): StarIslandState {
+  const prev = normalizeWishRewards(state.wishRewards);
+  const normalized = normalizeWishRewards({
+    enabled: patch.enabled,
+    wishes: patch.wishes,
+    redemptions: patch.redemptions ?? prev?.redemptions ?? [],
+    updatedAt: patch.updatedAt?.trim() || new Date().toISOString()
+  });
+  if (!normalized) return state;
+  return {
+    ...state,
+    wishRewards: normalized
+  };
+}
+
+/**
+ * 孩子发起一条心愿兑换申请：创建 status='pending' 记录，此时绝不扣星！
+ */
+export function requestWishRedemption(
+  state: StarIslandState,
+  wishId: string,
+  nowIso: string = new Date().toISOString()
+): StarIslandState {
+  const prev = normalizeWishRewards(state.wishRewards);
+  if (!prev || !prev.enabled) return state;
+  const cleanWishId = typeof wishId === 'string' ? wishId.trim().slice(0, 48) : '';
+  const targetWish = prev.wishes.find((w) => w.id === cleanWishId && w.active);
+  if (!targetWish) return state;
+
+  // 去重保护：同一心愿已有待核销（pending）申请时，不重复生成新申请
+  if (prev.redemptions.some((r) => r.wishId === targetWish.id && r.status === 'pending')) {
+    return state;
+  }
+
+  const safeNow = nowIso.trim().slice(0, 40) || new Date().toISOString();
+  const redemptionId = `wr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const newEntry: PortalWishRedemption = {
+    id: redemptionId,
+    wishId: targetWish.id,
+    wishTitle: targetWish.title,
+    costStars: targetWish.costStars,
+    status: 'pending',
+    requestedAt: safeNow
+  };
+
+  const nextRewards = normalizeWishRewards({
+    ...prev,
+    redemptions: [newEntry, ...prev.redemptions],
+    updatedAt: safeNow
+  });
+  if (!nextRewards) return state;
+  return {
+    ...state,
+    wishRewards: nextRewards
+  };
+}
+
+/**
+ * 家长验证通过后核销一条待处理心愿：
+ * - 校验该记录为 pending 且当前可用星余额 >= costStars（严防透支）；
+ * - 将状态置为 redeemed、写入 redeemedAt，并同步累加 alpacaRoom.spentStars（绝不扣减终身 totalStars）。
+ */
+export function redeemWishRequest(
+  state: StarIslandState,
+  redemptionId: string,
+  nowIso: string = new Date().toISOString()
+): StarIslandState {
+  const prev = normalizeWishRewards(state.wishRewards);
+  if (!prev) return state;
+  const cleanId = cleanImitationKey(redemptionId);
+  if (!cleanId) return state;
+  const target = prev.redemptions.find((r) => r.id === cleanId);
+  if (!target || target.status !== 'pending') return state;
+
+  const available = getAvailableHonorStars(state);
+  if (available < target.costStars) {
+    return state;
+  }
+
+  const safeNow = nowIso.trim().slice(0, 40) || new Date().toISOString();
+  const prevRoom: AlpacaRoomState = normalizeAlpacaRoom(state.alpacaRoom) ?? {
+    unlockedIds: [DEFAULT_ALPACA_BACKDROP_ID],
+    equipped: { backdrop: DEFAULT_ALPACA_BACKDROP_ID },
+    spentStars: 0
+  };
+  const nextSpent = Math.min(100_000, prevRoom.spentStars + target.costStars);
+
+  const nextRedemptions = prev.redemptions.map((item) =>
+    item.id === cleanId
+      ? { ...item, status: 'redeemed' as const, redeemedAt: safeNow }
+      : item
+  );
+  const nextRewards = normalizeWishRewards({
+    ...prev,
+    redemptions: nextRedemptions,
+    updatedAt: safeNow
+  });
+  if (!nextRewards) return state;
+
+  return {
+    ...state,
+    alpacaRoom: {
+      unlockedIds: [...prevRoom.unlockedIds],
+      equipped: { ...prevRoom.equipped },
+      spentStars: nextSpent
+    },
+    wishRewards: nextRewards
+  };
+}
+
+/**
+ * 取消一条待处理的心愿申请（将 pending 置为 cancelled，不扣星）。
+ */
+export function cancelWishRedemption(
+  state: StarIslandState,
+  redemptionId: string,
+  nowIso: string = new Date().toISOString()
+): StarIslandState {
+  const prev = normalizeWishRewards(state.wishRewards);
+  if (!prev) return state;
+  const cleanId = cleanImitationKey(redemptionId);
+  if (!cleanId) return state;
+  const target = prev.redemptions.find((r) => r.id === cleanId);
+  if (!target || target.status !== 'pending') return state;
+
+  const safeNow = nowIso.trim().slice(0, 40) || new Date().toISOString();
+  const nextRedemptions = prev.redemptions.map((item) =>
+    item.id === cleanId ? { ...item, status: 'cancelled' as const } : item
+  );
+  const nextRewards = normalizeWishRewards({
+    ...prev,
+    redemptions: nextRedemptions,
+    updatedAt: safeNow
+  });
+  if (!nextRewards) return state;
+
+  return {
+    ...state,
+    wishRewards: nextRewards
+  };
+}
+
+/**
+ * 将小古文精读篇目 ID 标记为已掌握（去重最多 32 篇，记录 readingDates 与 dailyPlayDates，首通 +2 星）。
+ */
+export function markChineseClassicalCompleted(
+  state: StarIslandState,
+  classicalId: string,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const key = cleanImitationKey(classicalId);
+  if (!key) return state;
+  const existing = normalizeClassicalIds(state.chinese.classicalIds) ?? [];
+  const safeDate = DATE_RE.test(dateKey.trim()) ? dateKey.trim() : getLocalDateKey();
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  if (existing.includes(key)) {
+    if (hasReadDate && hasDailyDate) return state;
+    return {
+      ...state,
+      dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+      chinese: {
+        ...state.chinese,
+        readingDates: hasReadDate
+          ? state.chinese.readingDates
+          : [...state.chinese.readingDates, safeDate]
+      }
+    };
+  }
+
+  if (existing.length >= MAX_CLASSICAL_IDS) return state;
+
+  return {
+    ...state,
+    totalStars: state.totalStars + 2,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      classicalIds: [...existing, key]
+    }
+  };
+}
+
+/**
+ * 累加一次多音形近字诊所训练战绩：更新 chinese.wordClinicStats，计入活跃日期，奖励 1~2 颗星。
+ */
+export function recordChineseWordClinicSession(
+  state: StarIslandState,
+  payload: {
+    correct: number;
+    total: number;
+    date?: string;
+  }
+): StarIslandState {
+  const safeTotal = clampInt(payload.total, 0, 1000);
+  if (safeTotal <= 0) return state;
+  const safeCorrect = clampInt(payload.correct, 0, safeTotal);
+  const safeDate =
+    typeof payload.date === 'string' && DATE_RE.test(payload.date.trim())
+      ? payload.date.trim()
+      : getLocalDateKey();
+
+  const prev = normalizeWordClinicStats(state.chinese.wordClinicStats);
+  const nextLastDate = prev?.lastDate && prev.lastDate > safeDate ? prev.lastDate : safeDate;
+  const nextStats: PortalWordClinicStats = {
+    totalCorrect: clampInt((prev?.totalCorrect ?? 0) + safeCorrect, 0, 1_000_000),
+    totalAnswered: clampInt((prev?.totalAnswered ?? 0) + safeTotal, 0, 1_000_000),
+    sessions: clampInt((prev?.sessions ?? 0) + 1, 0, 100_000),
+    lastDate: nextLastDate
+  };
+
+  const starsEarned = safeCorrect / safeTotal >= 0.8 ? 2 : 1;
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  return {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      wordClinicStats: nextStats
+    }
+  };
+}
+
+/**
+ * 将字词诊所错词一键并入语文听写易错词池（默认写入 'word-clinic' 桶，自动去重与上限保护）。
+ */
+export function addChineseDictationWrongWords(
+  state: StarIslandState,
+  bucketId: string,
+  words: readonly string[]
+): StarIslandState {
+  const key = cleanImitationKey(bucketId);
+  if (!key || !Array.isArray(words) || words.length === 0) return state;
+  const existingMap = state.chinese.dictationWrongWords ?? {};
+  const existingWords = Object.hasOwn(existingMap, key) ? existingMap[key] ?? [] : [];
+  const combined = cleanDictationWordList([...existingWords, ...words]);
+  if (combined.length === existingWords.length) return state;
+  return setChineseDictationWrongWords(state, key, combined);
 }
 
 /**
@@ -2079,6 +2716,8 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const readingCoachIds = normalizeReadingCoachIds(obj.readingCoachIds);
   const languageDrillStats = normalizeLanguageDrillStats(obj.languageDrillStats);
   const essayDrafts = normalizeChineseEssayDrafts(obj.essayDrafts);
+  const classicalIds = normalizeClassicalIds(obj.classicalIds);
+  const wordClinicStats = normalizeWordClinicStats(obj.wordClinicStats);
   return {
     completedStoryIds,
     storyNotes,
@@ -2091,7 +2730,9 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     ...(poetryMasteredIds ? { poetryMasteredIds } : {}),
     ...(readingCoachIds ? { readingCoachIds } : {}),
     ...(languageDrillStats ? { languageDrillStats } : {}),
-    ...(essayDrafts ? { essayDrafts } : {})
+    ...(essayDrafts ? { essayDrafts } : {}),
+    ...(classicalIds ? { classicalIds } : {}),
+    ...(wordClinicStats ? { wordClinicStats } : {})
   };
 }
 
@@ -2145,6 +2786,8 @@ export function importStateJson(
     const weeklyPlan = normalizeWeeklyPlan(obj.weeklyPlan);
     const alpacaRoom = normalizeAlpacaRoom(obj.alpacaRoom);
     const screenGuard = normalizeScreenGuard(obj.screenGuard);
+    const examSprint = normalizeExamSprint(obj.examSprint);
+    const wishRewards = normalizeWishRewards(obj.wishRewards);
 
     const restored: StarIslandState = {
       version: 1,
@@ -2163,6 +2806,8 @@ export function importStateJson(
       ...(weeklyPlan ? { weeklyPlan } : {}),
       ...(alpacaRoom ? { alpacaRoom } : {}),
       ...(screenGuard ? { screenGuard } : {}),
+      ...(examSprint ? { examSprint } : {}),
+      ...(wishRewards ? { wishRewards } : {}),
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -2193,7 +2838,7 @@ export function importStateJson(
   }
 }
 
-export function loadStateFromBrowser(): StarIslandState {
+export function loadStateFromBrowser(childId?: string | null): StarIslandState {
   if (typeof window === 'undefined' || !window.localStorage) {
     return createDefaultState();
   }
@@ -2206,10 +2851,13 @@ export function loadStateFromBrowser(): StarIslandState {
         })()
       : createDefaultState();
 
-    // 同步跨子模块共享的护眼状态
+    // 同步跨子模块共享的护眼状态与护眼时长锁配置
     const sharedEyeCare = readSharedEyeCare();
     if (sharedEyeCare !== null) {
       base.eyeCareMode = sharedEyeCare;
+    }
+    if (base.screenGuard) {
+      syncScreenGuardToSharedStorage(base.screenGuard, childId);
     }
 
     // 若存在同源旧语文收藏键，平滑并入
@@ -2308,6 +2956,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const readingCoachIds = normalizeReadingCoachIds(state.chinese.readingCoachIds);
   const languageDrillStats = normalizeLanguageDrillStats(state.chinese.languageDrillStats);
   const essayDrafts = normalizeChineseEssayDrafts(state.chinese.essayDrafts);
+  const classicalIds = normalizeClassicalIds(state.chinese.classicalIds);
+  const wordClinicStats = normalizeWordClinicStats(state.chinese.wordClinicStats);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
@@ -2328,6 +2978,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const weeklyPlan = normalizeWeeklyPlan(state.weeklyPlan);
   const alpacaRoom = normalizeAlpacaRoom(state.alpacaRoom);
   const screenGuard = normalizeScreenGuard(state.screenGuard);
+  const examSprint = normalizeExamSprint(state.examSprint);
+  const wishRewards = normalizeWishRewards(state.wishRewards);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -2345,6 +2997,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     ...(weeklyPlan ? { weeklyPlan } : {}),
     ...(alpacaRoom ? { alpacaRoom } : {}),
     ...(screenGuard ? { screenGuard } : {}),
+    ...(examSprint ? { examSprint } : {}),
+    ...(wishRewards ? { wishRewards } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -2357,7 +3011,9 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       ...(poetryMasteredIds ? { poetryMasteredIds } : {}),
       ...(readingCoachIds ? { readingCoachIds } : {}),
       ...(languageDrillStats ? { languageDrillStats } : {}),
-      ...(essayDrafts ? { essayDrafts } : {})
+      ...(essayDrafts ? { essayDrafts } : {}),
+      ...(classicalIds ? { classicalIds } : {}),
+      ...(wordClinicStats ? { wordClinicStats } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -2370,7 +3026,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
 export function applyPortalCloudState(
   base: StarIslandState,
   cloud: PortalCloudState,
-  childNickname?: string
+  childNickname?: string,
+  childId?: string | null
 ): StarIslandState {
   const cleanedName = childNickname ? childNickname.trim().slice(0, 16) : '';
   const cloudImitations = normalizeSentenceImitations(cloud.chinese.sentenceImitations);
@@ -2381,6 +3038,8 @@ export function applyPortalCloudState(
   const cloudReadingCoach = normalizeReadingCoachIds(cloud.chinese.readingCoachIds);
   const cloudLanguageDrill = normalizeLanguageDrillStats(cloud.chinese.languageDrillStats);
   const cloudEssayDrafts = normalizeChineseEssayDrafts(cloud.chinese.essayDrafts);
+  const cloudClassicalIds = normalizeClassicalIds(cloud.chinese.classicalIds);
+  const cloudWordClinicStats = normalizeWordClinicStats(cloud.chinese.wordClinicStats);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
   const cloudMentalMath = normalizeMentalMathStats(cloud.mentalMath);
   const cloudFocusStats = normalizeFocusStats(cloud.focusStats);
@@ -2389,6 +3048,8 @@ export function applyPortalCloudState(
   const cloudWeeklyPlan = normalizeWeeklyPlan(cloud.weeklyPlan);
   const cloudAlpacaRoom = normalizeAlpacaRoom(cloud.alpacaRoom);
   const cloudScreenGuard = normalizeScreenGuard(cloud.screenGuard);
+  const cloudExamSprint = normalizeExamSprint(cloud.examSprint);
+  const cloudWishRewards = normalizeWishRewards(cloud.wishRewards);
   const nextState: StarIslandState = {
     ...base,
     version: 1,
@@ -2409,7 +3070,9 @@ export function applyPortalCloudState(
       ...(cloudPoetryMastered ? { poetryMasteredIds: cloudPoetryMastered } : {}),
       ...(cloudReadingCoach ? { readingCoachIds: cloudReadingCoach } : {}),
       ...(cloudLanguageDrill ? { languageDrillStats: cloudLanguageDrill } : {}),
-      ...(cloudEssayDrafts ? { essayDrafts: cloudEssayDrafts } : {})
+      ...(cloudEssayDrafts ? { essayDrafts: cloudEssayDrafts } : {}),
+      ...(cloudClassicalIds ? { classicalIds: cloudClassicalIds } : {}),
+      ...(cloudWordClinicStats ? { wordClinicStats: cloudWordClinicStats } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
     soundEnabled: cloud.preferences.soundEnabled !== false,
@@ -2455,5 +3118,16 @@ export function applyPortalCloudState(
   } else {
     delete nextState.screenGuard;
   }
+  if (cloudExamSprint) {
+    nextState.examSprint = cloudExamSprint;
+  } else {
+    delete nextState.examSprint;
+  }
+  if (cloudWishRewards) {
+    nextState.wishRewards = cloudWishRewards;
+  } else {
+    delete nextState.wishRewards;
+  }
+  syncScreenGuardToSharedStorage(cloudScreenGuard, childId);
   return nextState;
 }

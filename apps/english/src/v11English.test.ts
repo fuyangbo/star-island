@@ -53,14 +53,15 @@ async function renderComponent(
 }
 
 describe('v11 Listening Radio playlist builder & playback navigation', () => {
-  it('builds 60 real verified audio tracks (16 4A + 16 4B + 16 5A + 12 readers) with valid URLs and existing .m4a files', () => {
+  it('builds 76 real verified audio tracks (16 4A + 16 4B + 16 5A + 16 5B + 12 readers) with valid URLs and existing .m4a files', () => {
     const playlist = buildRadioPlaylist({ baseUrl: '/english/' });
-    expect(playlist).toHaveLength(60);
+    expect(playlist).toHaveLength(76);
 
-    expect(filterRadioTracks(playlist, 'all')).toHaveLength(60);
+    expect(filterRadioTracks(playlist, 'all')).toHaveLength(76);
     expect(filterRadioTracks(playlist, '4A')).toHaveLength(16);
     expect(filterRadioTracks(playlist, '4B')).toHaveLength(16);
     expect(filterRadioTracks(playlist, '5A')).toHaveLength(16);
+    expect(filterRadioTracks(playlist, '5B')).toHaveLength(16);
     expect(filterRadioTracks(playlist, 'readers')).toHaveLength(12);
 
     const ids = new Set<string>();
@@ -78,7 +79,7 @@ describe('v11 Listening Radio playlist builder & playback navigation', () => {
       expect(statSync(absPath).size, `empty audio asset: ${absPath}`).toBeGreaterThan(1000);
     }
 
-    expect(RADIO_CHANNELS.map((c) => c.id)).toEqual(['all', '4A', '4B', '5A', 'readers']);
+    expect(RADIO_CHANNELS.map((c) => c.id)).toEqual(['all', '4A', '4B', '5A', '5B', 'readers']);
     expect(RADIO_RATES.map((r) => r.value)).toEqual([0.75, 0.85, 1.0]);
     expect(RADIO_SLEEP_OPTIONS.map((o) => o.minutes)).toEqual([0, 10, 15, 20, 30]);
   });
@@ -281,7 +282,7 @@ describe('v11 Security, Logout Cache Cleanup & SSR Rendering', () => {
       childId: 'child-1'
     });
     expect(radioHtml).toContain('英语磨耳朵电台');
-    expect(radioHtml).toContain('共 60 首真实原声');
+    expect(radioHtml).toContain('共 76 首真实原声');
     expect(radioHtml).toContain('熄屏省眼模式');
     expect(radioHtml).toContain('顺序连播');
     expect(radioHtml).toContain('10 分钟');

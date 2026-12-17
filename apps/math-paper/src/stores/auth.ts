@@ -6,6 +6,8 @@ import type {
   FamilyView,
   UnifiedChild,
 } from '@math/shared';
+import { clearCrossAppCheckinStorage } from '../../../../packages/shared/src/crossAppCheckin';
+import { clearScreenGuardStorage } from '../../../../packages/shared/src/screenGuard';
 import { request, setCsrfToken } from '../api/client';
 import { resetUnifiedStars } from '../composables/useUnifiedStars';
 
@@ -32,7 +34,7 @@ function writeActiveChildPref(childId: string) {
   }
 }
 
-function wipeSharedAuthCaches() {
+export function wipeSharedAuthCaches() {
   for (const key of [
     CACHED_SESSION_KEY,
     PORTAL_STORAGE_KEY,
@@ -46,10 +48,22 @@ function wipeSharedAuthCaches() {
     }
   }
   try {
-    for (const key of Object.keys(localStorage)) {
+    const localKeys = new Set<string>(Object.keys(localStorage));
+    if (
+      typeof localStorage.length === 'number' &&
+      typeof localStorage.key === 'function'
+    ) {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k) localKeys.add(k);
+      }
+    }
+    for (const key of localKeys) {
       if (
         key.startsWith('star-os:english-vocab:') ||
         key.startsWith('star-os:english-vocab-dirty:') ||
+        key.startsWith('star-os:english-reading-quiz:') ||
+        key.startsWith('star-os:english-writing-drafts:') ||
         key.startsWith('star-os:mental-math:') ||
         key === 'star-os:focus-timer' ||
         key.startsWith('star-os:focus-timer:')
@@ -61,7 +75,24 @@ function wipeSharedAuthCaches() {
     // 忽略存储异常
   }
   try {
-    for (const key of Object.keys(sessionStorage)) {
+    const store = typeof localStorage !== 'undefined' ? localStorage : null;
+    clearScreenGuardStorage(store);
+    clearCrossAppCheckinStorage(store);
+  } catch {
+    // 忽略护眼时长限额与跨端打卡缓存清理异常
+  }
+  try {
+    const sessionKeys = new Set<string>(Object.keys(sessionStorage));
+    if (
+      typeof sessionStorage.length === 'number' &&
+      typeof sessionStorage.key === 'function'
+    ) {
+      for (let i = 0; i < sessionStorage.length; i += 1) {
+        const k = sessionStorage.key(i);
+        if (k) sessionKeys.add(k);
+      }
+    }
+    for (const key of sessionKeys) {
       if (
         key.startsWith('math-child-') ||
         key === 'star-os:mp-pending-print'

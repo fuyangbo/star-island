@@ -65,7 +65,7 @@ onMounted(()=>{void load();window.scrollTo(0,0);});onBeforeUnmount(()=>{closed=t
    </div>
   </div>
   <template v-if="root">
-   <section v-if="!attempt&&!props.attemptId" class="panel quiz-intro"><h2>先听，再选，交卷后看结果</h2><p>每课题库 19 题，每次抽 6 题：2 道听音选词、2 道听音选中文意思、1 道整句听辨、1 道课本原 CD 理解题。每题等分，按答对比例换算为百分制。</p><p>重练会轮换词汇和句子，原 CD 理解题保留。可以重听、返回改答案；选择后自动保存，刷新可继续。全部完成后统一评分，作答中不提示对错。</p><p class="footnote">词汇和自编整句使用独立合成发音；原 CD 理解题使用你提供的课本录音。成绩不等于发音或拼写能力评分，也不会重复增加打卡星星。</p><button class="button" :disabled="busy" @click="start">开始本课测验</button></section>
+   <section v-if="!attempt&&!props.attemptId" class="panel quiz-intro"><h2>先听，再选，交卷后看结果</h2><p>每课题库 19 题，每次抽 6 题：2 道听音选词、2 道听音选中文意思、1 道整句听辨、1 道{{ chapter?.term === '5B' ? '同步课文理解题' : '课本原 CD 理解题' }}。每题等分，按答对比例换算为百分制。</p><p>重练会轮换词汇和句子，课文理解题保留。可以重听、返回改答案；选择后自动保存，刷新可继续。全部完成后统一评分，作答中不提示对错。</p><p class="footnote">{{ chapter?.term === '5B' ? '本课听辨与课文理解题均采用 5B 同步练习录音。' : '词汇和自编整句使用独立合成发音；原 CD 理解题使用你提供的课本录音。' }}成绩不等于发音或拼写能力评分，也不会重复增加打卡星星。</p><button class="button" :disabled="busy" @click="start">开始本课测验</button></section>
    <section v-if="attempt&&!attempt.submittedAt&&current" class="panel quiz-board">
     <div class="section-heading"><strong>第 {{ index+1 }} / {{ attempt.total }} 题 · {{ current.skill }}</strong><span class="muted">已选 {{ answered }} / {{ attempt.total }}</span></div>
     <progress :value="answered" :max="attempt.total" aria-label="测验作答进度" />

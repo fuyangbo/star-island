@@ -8,6 +8,7 @@ import {
   Volume2
 } from 'lucide-vue-next';
 import { triggerStarMoment } from '../../../../packages/shared/src/starMoment.ts';
+import { markCrossAppTaskDone } from '../../../../packages/shared/src/crossAppCheckin.ts';
 import {
   grammarTopics,
   phonicsGroups,
@@ -16,16 +17,20 @@ import {
 } from '../phonicsGrammarData';
 import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
 
-export type LabMode = 'phonics' | 'grammar' | 'reading';
+export type LabMode = 'phonics' | 'grammar' | 'reading' | 'writing';
 
 const EnglishReadingQuizLab = defineAsyncComponent(
   () => import('./EnglishReadingQuizLab.vue')
+);
+const EnglishWritingStudio = defineAsyncComponent(
+  () => import('./EnglishWritingStudio.vue')
 );
 
 const props = defineProps<{
   vocabItems?: EnglishVocabItem[];
   initialMode?: LabMode;
   childId?: string;
+  childName?: string;
 }>();
 
 const emit = defineEmits<{
@@ -170,6 +175,7 @@ function answerPhonicsQuiz(quizId: string, optionIndex: number, answerIndex: num
   };
   if (optionIndex === answerIndex) {
     triggerStarMoment({ tier: 'tap', message: '自然拼读答对啦！' });
+    markCrossAppTaskDone(props.childId, 'english-lab');
   }
 }
 
@@ -308,6 +314,7 @@ function goNextGrammarQuestion() {
     activeQuestionIndex.value += 1;
   } else {
     showTopicSummary.value = true;
+    markCrossAppTaskDone(props.childId, 'english-lab');
   }
 }
 
@@ -358,10 +365,10 @@ const totalGrammarQuestions = computed(() =>
     </button>
 
     <div class="page-heading lab-heading">
-      <span class="game-eyebrow">四五年级专项实验室 · 见词能读 · 句型稳固 · 考场阅读</span>
-      <h1 id="lab-title">自然拼读 · 语法 &amp; 考场阅读</h1>
+      <span class="game-eyebrow">四五年级专项实验室 · 见词能读 · 句型稳固 · 考场阅读 · 情景写话</span>
+      <h1 id="lab-title">自然拼读 · 语法 · 阅读 &amp; 写话工坊</h1>
       <p>
-        12 组高频字母组合拆音跟读 + 6 大核心语法 30 题情景微练 + 8 篇五年级考场阅读理解，边练边收进生词宝盒。
+        12 组高频字母组合拆音跟读 + 6 大核心语法 30 题情景微练 + 8 篇五年级考场阅读理解 + 8 大高频英语看图情景写话，边练边收进生词宝盒。
       </p>
     </div>
 
@@ -399,8 +406,20 @@ const totalGrammarQuestions = computed(() =>
         @click="switchLabMode('reading')"
       >
         <span aria-hidden="true">📖</span>
-        <span>考场阅读理解</span>
+        <span>考场阅读</span>
         <small>8 篇</small>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="lab-mode-tab"
+        :class="{ active: mode === 'writing' }"
+        :aria-selected="mode === 'writing'"
+        @click="switchLabMode('writing')"
+      >
+        <span aria-hidden="true">✍️</span>
+        <span>写话工坊</span>
+        <small>8 题</small>
       </button>
     </div>
 
@@ -778,9 +797,18 @@ const totalGrammarQuestions = computed(() =>
 
     <!-- ==================== 考场阅读理解视图（懒加载） ==================== -->
     <EnglishReadingQuizLab
+      v-else-if="mode === 'reading'"
+      :vocab-items="vocabItems"
+      :child-id="childId"
+      @toggle-vocab="emit('toggle-vocab', $event)"
+    />
+
+    <!-- ==================== 五年级英语写话工坊视图（懒加载） ==================== -->
+    <EnglishWritingStudio
       v-else
       :vocab-items="vocabItems"
       :child-id="childId"
+      :child-name="childName"
       @toggle-vocab="emit('toggle-vocab', $event)"
     />
   </section>
@@ -810,15 +838,16 @@ const totalGrammarQuestions = computed(() =>
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 44px;
-  padding: 8px 18px;
+  padding: 8px 14px;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--star-ink-muted, #4b5f82);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -827,8 +856,10 @@ const totalGrammarQuestions = computed(() =>
   border-radius: 999px;
   background: rgba(228, 244, 255, 0.8);
   color: #075985;
-  font-size: 13px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .lab-mode-tab.active {

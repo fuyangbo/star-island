@@ -19,6 +19,8 @@ export type PortalViewRoute =
   | { name: 'tape-diagram' }
   | { name: 'decimal-vertical' }
   | { name: 'area-cutout' }
+  | { name: 'equation-balance' }
+  | { name: 'smart-calc' }
   | { name: 'math-mock-exam' }
   | { name: 'science' }
   | { name: 'curriculum'; levelId: string }
@@ -151,6 +153,18 @@ export function parsePortalLocationFromHash(
         tab: 'math'
       };
     }
+    if (segments[1] === 'equation') {
+      return {
+        route: { name: 'equation-balance' },
+        tab: 'math'
+      };
+    }
+    if (segments[1] === 'smart-calc') {
+      return {
+        route: { name: 'smart-calc' },
+        tab: 'math'
+      };
+    }
     if (segments[1] === 'mock-exam') {
       return {
         route: { name: 'math-mock-exam' },
@@ -206,6 +220,10 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return '#/math/decimal';
     case 'area-cutout':
       return '#/math/area';
+    case 'equation-balance':
+      return '#/math/equation';
+    case 'smart-calc':
+      return '#/math/smart-calc';
     case 'math-mock-exam':
       return '#/math/mock-exam';
     case 'science':

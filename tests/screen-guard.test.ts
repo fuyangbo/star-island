@@ -1,15 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  CROSS_APP_CHECKIN_KEY_PREFIX,
   DEFAULT_SCREEN_GUARD_CONFIG,
+  SCREEN_GUARD_CFG_KEY_PREFIX,
   addDailyUsageSeconds,
+  clearCrossAppCheckinStorage,
   clearScreenGuardStorage,
   evaluateScreenGuard,
   grantTemporaryUnlock,
   isWithinBedtimeWindow,
+  markCrossAppTaskDone,
+  readCrossAppTasksDone,
   readDailyUsageSeconds,
+  readScreenGuardConfig,
   readTemporaryUnlockUntil,
+  resolveCrossAppCheckinKey,
+  resolveScreenGuardConfigKey,
   resolveScreenUnlockKey,
   resolveScreenUsageKey,
+  subscribeCrossAppCheckinSync,
+  subscribeScreenGuardSync,
+  writeScreenGuardConfig,
   type ScreenGuardConfig,
 } from '../packages/shared/src/index';
 
@@ -269,5 +280,242 @@ describe('screenGuard (@math/shared)', () => {
       limitMinutes: 40,
       unlockedTemporarily: true,
     });
+  });
+
+  it('reads, writes, normalizes, syncs, and clears cross-app screenGuard config cache', () => {
+    const storage = createMemoryStorage();
+    expect(SCREEN_GUARD_CFG_KEY_PREFIX).toBe('star-os:screen-guard-cfg');
+    expect(resolveScreenGuardConfigKey()).toBe('star-os:screen-guard-cfg:guest');
+    expect(resolveScreenGuardConfigKey('  ')).toBe(
+      'star-os:screen-guard-cfg:guest',
+    );
+    expect(resolveScreenGuardConfigKey('child-a')).toBe(
+      'star-os:screen-guard-cfg:child-a',
+    );
+
+    // 缺失或损坏 JSON 时返回默认配置独立副本
+    const missingCfg = readScreenGuardConfig('child-a', storage);
+    expect(missingCfg).toEqual(DEFAULT_SCREEN_GUARD_CONFIG);
+    expect(missingCfg).not.toBe(DEFAULT_SCREEN_GUARD_CONFIG);
+
+    storage.setItem(resolveScreenGuardConfigKey('child-a'), '{broken-json');
+    expect(readScreenGuardConfig('child-a', storage)).toEqual(
+      DEFAULT_SCREEN_GUARD_CONFIG,
+    );
+
+    // 写入时自动归一化并按 childId 隔离
+    const written = writeScreenGuardConfig(
+      {
+        enabled: true,
+        dailyLimitMinutes: 500, // 应钳制到 240
+        bedtimeEnabled: true,
+        bedtimeStart: '21:15',
+        bedtimeEnd: '99:99', // 非法时间回退默认 06:30
+        unlockPin: '1234',
+        updatedAt: '2026-12-17T08:00:00Z',
+      },
+      'child-a',
+      storage,
+    );
+    expect(written).toEqual({
+      enabled: true,
+      dailyLimitMinutes: 240,
+      bedtimeEnabled: true,
+      bedtimeStart: '21:15',
+      bedtimeEnd: '06:30',
+      unlockPin: '1234',
+      updatedAt: '2026-12-17T08:00:00Z',
+    });
+    expect(readScreenGuardConfig('child-a', storage)).toEqual(written);
+    expect(readScreenGuardConfig('child-b', storage)).toEqual(
+      DEFAULT_SCREEN_GUARD_CONFIG,
+    );
+
+    // 退出清理应同时删除 screen-guard-cfg:*、screen-usage:*、screen-unlock:*，保留无关 key
+    storage.setItem('star-os:eyecare', '1');
+    addDailyUsageSeconds('child-a', 300, '2026-12-17', storage);
+    grantTemporaryUnlock('child-a', 15, Date.now(), storage);
+    clearScreenGuardStorage(storage);
+    expect(storage.getItem(resolveScreenGuardConfigKey('child-a'))).toBeNull();
+    expect(readScreenGuardConfig('child-a', storage)).toEqual(
+      DEFAULT_SCREEN_GUARD_CONFIG,
+    );
+    expect(readDailyUsageSeconds('child-a', '2026-12-17', storage)).toBe(0);
+    expect(readTemporaryUnlockUntil('child-a', storage)).toBe(0);
+    expect(storage.getItem('star-os:eyecare')).toBe('1');
+
+    // SSR 无 window 时 subscribeScreenGuardSync 安全返回空函数
+    const unsubNoWin = subscribeScreenGuardSync('child-a', () => {});
+    expect(() => unsubNoWin()).not.toThrow();
+
+    // 模拟 window storage 事件监听
+    const listeners = new Map<string, Set<(e: { key?: string | null }) => void>>();
+    const mockWindow = {
+      addEventListener(type: string, fn: (e: { key?: string | null }) => void) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener(
+        type: string,
+        fn: (e: { key?: string | null }) => void,
+      ) {
+        listeners.get(type)?.delete(fn);
+      },
+    };
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = mockWindow;
+    try {
+      const onChange = vi.fn();
+      const unsub = subscribeScreenGuardSync('child-a', onChange);
+      const emit = (key: string | null) => {
+        for (const fn of listeners.get('storage') ?? []) {
+          fn({ key });
+        }
+      };
+
+      emit(resolveScreenGuardConfigKey('child-a'));
+      emit(resolveScreenUsageKey('child-a'));
+      emit(resolveScreenUnlockKey('child-a'));
+      emit(null);
+      expect(onChange).toHaveBeenCalledTimes(4);
+
+      // 其他孩子或无关 key 不应触发
+      emit(resolveScreenGuardConfigKey('child-b'));
+      emit('star-os:eyecare');
+      expect(onChange).toHaveBeenCalledTimes(4);
+
+      // 取消订阅后不再触发
+      unsub();
+      emit(resolveScreenGuardConfigKey('child-a'));
+      expect(onChange).toHaveBeenCalledTimes(4);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
+});
+
+describe('crossAppCheckin (@math/shared)', () => {
+  it('reads, deduplicates, caps, prunes expired keys (>14d), syncs, and clears on logout', () => {
+    const storage = createMemoryStorage();
+    expect(CROSS_APP_CHECKIN_KEY_PREFIX).toBe('star-os:weekly-auto-done');
+    expect(resolveCrossAppCheckinKey(undefined, '2026-12-17')).toBe(
+      'star-os:weekly-auto-done:guest:2026-12-17',
+    );
+    expect(resolveCrossAppCheckinKey('  ', '2026-12-17')).toBe(
+      'star-os:weekly-auto-done:guest:2026-12-17',
+    );
+    expect(resolveCrossAppCheckinKey('child-1', '2026-12-17')).toBe(
+      'star-os:weekly-auto-done:child-1:2026-12-17',
+    );
+
+    // 缺失或损坏数据返回空数组
+    expect(readCrossAppTasksDone('child-1', '2026-12-17', storage)).toEqual([]);
+    storage.setItem(
+      resolveCrossAppCheckinKey('child-1', '2026-12-17'),
+      'not-json',
+    );
+    expect(readCrossAppTasksDone('child-1', '2026-12-17', storage)).toEqual([]);
+
+    // 写入与去重，忽略空白字符串
+    expect(
+      markCrossAppTaskDone('child-1', '  english-read  ', '2026-12-17', storage),
+    ).toEqual(['english-read']);
+    expect(
+      markCrossAppTaskDone('child-1', 'english-read', '2026-12-17', storage),
+    ).toEqual(['english-read']);
+    expect(
+      markCrossAppTaskDone('child-1', '   ', '2026-12-17', storage),
+    ).toEqual(['english-read']);
+    expect(
+      markCrossAppTaskDone('child-1', 'math-paper', '2026-12-17', storage),
+    ).toEqual(['english-read', 'math-paper']);
+    expect(readCrossAppTasksDone('child-1', '2026-12-17', storage)).toEqual([
+      'english-read',
+      'math-paper',
+    ]);
+    // 不同孩子隔离
+    expect(readCrossAppTasksDone('child-2', '2026-12-17', storage)).toEqual([]);
+
+    // 上限 16 个任务码
+    for (let i = 1; i <= 20; i += 1) {
+      markCrossAppTaskDone('child-cap', `task-${i}`, '2026-12-17', storage);
+    }
+    expect(
+      readCrossAppTasksDone('child-cap', '2026-12-17', storage),
+    ).toHaveLength(16);
+
+    // 超过 14 天前的旧日期 key 在写入时自动清理，14 天内保留
+    const expiredKey = resolveCrossAppCheckinKey('child-1', '2026-12-02'); // 15 天前
+    const boundaryKey = resolveCrossAppCheckinKey('child-1', '2026-12-03'); // 恰好 14 天前
+    storage.setItem(expiredKey, JSON.stringify(['old-task']));
+    storage.setItem(boundaryKey, JSON.stringify(['keep-task']));
+    storage.setItem('star-os:eyecare', '1');
+
+    markCrossAppTaskDone('child-1', 'english-vocab', '2026-12-17', storage);
+    expect(storage.getItem(expiredKey)).toBeNull();
+    expect(readCrossAppTasksDone('child-1', '2026-12-03', storage)).toEqual([
+      'keep-task',
+    ]);
+    expect(storage.getItem('star-os:eyecare')).toBe('1');
+
+    // 退出登录清理所有 star-os:weekly-auto-done* key，保留无关 key
+    clearCrossAppCheckinStorage(storage);
+    expect(readCrossAppTasksDone('child-1', '2026-12-17', storage)).toEqual([]);
+    expect(readCrossAppTasksDone('child-1', '2026-12-03', storage)).toEqual([]);
+    expect(readCrossAppTasksDone('child-cap', '2026-12-17', storage)).toEqual([]);
+    expect(storage.getItem('star-os:eyecare')).toBe('1');
+
+    // 跨标签页订阅监听（含 SSR 安全回退）
+    expect(() =>
+      subscribeCrossAppCheckinSync('child-1', () => {})(),
+    ).not.toThrow();
+
+    const listeners = new Map<string, Set<(e: { key?: string | null }) => void>>();
+    const mockWindow = {
+      addEventListener(type: string, fn: (e: { key?: string | null }) => void) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener(
+        type: string,
+        fn: (e: { key?: string | null }) => void,
+      ) {
+        listeners.get(type)?.delete(fn);
+      },
+    };
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = mockWindow;
+    try {
+      const onChange = vi.fn();
+      const unsub = subscribeCrossAppCheckinSync('child-1', onChange);
+      const emit = (key: string | null) => {
+        for (const fn of listeners.get('storage') ?? []) {
+          fn({ key });
+        }
+      };
+
+      emit(resolveCrossAppCheckinKey('child-1', '2026-12-17'));
+      emit(resolveCrossAppCheckinKey('child-1', '2026-12-18'));
+      emit(null);
+      expect(onChange).toHaveBeenCalledTimes(3);
+
+      emit(resolveCrossAppCheckinKey('child-2', '2026-12-17'));
+      emit('star-os:eyecare');
+      expect(onChange).toHaveBeenCalledTimes(3);
+
+      unsub();
+      emit(resolveCrossAppCheckinKey('child-1', '2026-12-17'));
+      expect(onChange).toHaveBeenCalledTimes(3);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
   });
 });

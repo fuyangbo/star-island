@@ -2138,7 +2138,7 @@ body.eye-care .os2-metric-tile.violet {
 }
 
 @media (min-width: 1024px) {
-  .os1-teacher-sublink-row .os1-teacher-sublink:not(.is-alpaca-room) {
+  .os1-teacher-sublink-row .os1-teacher-sublink:not(.is-alpaca-room):not(.is-wish-rewards) {
     display: none;
   }
 }

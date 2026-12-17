@@ -37,6 +37,18 @@ import {
   type ReadSizePreset
 } from '../../../packages/shared/src/readSize.ts';
 import { triggerStarMoment } from '../../../packages/shared/src/starMoment.ts';
+import {
+  addDailyUsageSeconds,
+  evaluateScreenGuard,
+  grantTemporaryUnlock,
+  readDailyUsageSeconds,
+  readScreenGuardConfig,
+  readTemporaryUnlockUntil,
+  subscribeScreenGuardSync,
+  type ScreenGuardConfig,
+  type ScreenGuardStatus
+} from '../../../packages/shared/src/screenGuard.ts';
+import { markCrossAppTaskDone } from '../../../packages/shared/src/crossAppCheckin.ts';
 import TaskList from './components/TaskList.vue';
 import BookFeature from './components/BookFeature.vue';
 import FocusTimerWidget from './components/FocusTimerWidget.vue';
@@ -51,9 +63,11 @@ import type { QuizHistory } from './quiz';
 import {
   books,
   filterReadersByBand,
+  isLessonQuizSupported,
   lessonDoneForDate,
   localDate,
   readerHistoryKinds,
+  resolveBookTerm,
   type ShelfLevelFilter,
   type TaskKind
 } from './domain';
@@ -125,7 +139,7 @@ const ListeningRadioModal = defineAsyncComponent({
 
 type Page = 'today' | 'reading' | 'vocab' | 'growth' | 'parent' | 'games' | 'curriculum' | 'review' | 'lab';
 const page = ref<Page>('today');
-const labInitialMode = ref<'phonics' | 'grammar' | 'reading'>('phonics');
+const labInitialMode = ref<'phonics' | 'grammar' | 'reading' | 'writing'>('phonics');
 const radioLoaded = ref(false);
 const radioOpen = ref(false);
 const radioChannel = ref<RadioChannel>('all');
@@ -140,7 +154,7 @@ function closeListeningRadio() {
   radioOpen.value = false;
 }
 
-function openLabTab(tab: 'phonics' | 'grammar' | 'reading') {
+function openLabTab(tab: 'phonics' | 'grammar' | 'reading' | 'writing') {
   window.location.hash = '/lab?tab=' + tab;
   applyRoute();
   window.scrollTo(0, 0);
@@ -232,14 +246,10 @@ const featuredBook = computed(
   () => books.find((book) => book.id === profile.value.schoolLesson) ?? books[0]!
 );
 function bookTermLabel(book: { id: string; term?: string }): string {
-  if (book.term) return book.term;
-  if (book.id.startsWith('5a-')) return '5A';
-  if (book.id.startsWith('4b-')) return '4B';
-  return '4A';
+  return resolveBookTerm(book);
 }
 function isQuizSupported(book: { id: string; term?: string } | undefined): boolean {
-  if (!book) return false;
-  return book.term === '4A' || book.id.startsWith('4a-');
+  return isLessonQuizSupported(book);
 }
 const dailyLabel = computed(() =>
   lessonDone(featuredBook.value.id).length ? '继续今天的学习' : '开始今天的学习'
@@ -409,6 +419,8 @@ async function completeTask(kind: TaskKind, expressions: string) {
   const sourceHash = window.location.hash;
   try {
     await finish(kind, expressions, selectedBook.value.id);
+    markCrossAppTaskDone(account.child.value?.id, 'english-read');
+    markCrossAppTaskDone(account.child.value?.id, 'english-lesson');
     if (window.location.hash !== sourceHash) return;
     const gained = Math.max(0, totalStars.value - prevEnglishStars) || (alreadyDone ? 0 : 10);
     await refreshUnifiedStars();
@@ -437,6 +449,8 @@ async function handleFinishGame(game: GameId, submission: GameSubmission) {
   const prevEnglishStars = totalStars.value;
   const alreadyRewarded = todayGames.value.length > 0;
   await finishGame(game, submission);
+  markCrossAppTaskDone(account.child.value?.id, 'english-lesson');
+  markCrossAppTaskDone(account.child.value?.id, 'english-read');
   const gained = Math.max(0, totalStars.value - prevEnglishStars) || (alreadyRewarded ? 0 : 10);
   await refreshUnifiedStars();
   triggerStarMoment({
@@ -449,6 +463,8 @@ async function handleFinishGame(game: GameId, submission: GameSubmission) {
 }
 
 async function handleQuizSubmitted(payload: { score: number; passed: boolean }) {
+  markCrossAppTaskDone(account.child.value?.id, 'english-lesson');
+  markCrossAppTaskDone(account.child.value?.id, 'english-read');
   await refreshUnifiedStars();
   if (payload.passed) {
     triggerStarMoment({
@@ -493,6 +509,7 @@ async function handleAddCustomVocab(payload: { en: string; zh: string; source?: 
 
 async function handleToggleVocabMastered(id: string) {
   const res = await toggleVocabItemMastered(id);
+  markCrossAppTaskDone(account.child.value?.id, 'english-vocab');
   const item = vocabBox.value.find((entry) => entry.id === id);
   if (res.error) {
     showToast('掌握状态已在本机更新', '');
@@ -506,6 +523,7 @@ async function handleToggleVocabMastered(id: string) {
 
 async function handleVocabReviewResult(payload: { id: string; remembered: boolean }) {
   const res = await recordVocabReview(payload.id, payload.remembered);
+  markCrossAppTaskDone(account.child.value?.id, 'english-vocab');
   const item = res.item ?? vocabBox.value.find((entry) => entry.id === payload.id);
   if (res.error) {
     showToast('复习进度已在本机保存（联网后自动同步）', '');
@@ -758,7 +776,13 @@ function applyRoute() {
     if (path === '/lab') {
       const tab = params.get('tab');
       labInitialMode.value =
-        tab === 'grammar' ? 'grammar' : tab === 'reading' ? 'reading' : 'phonics';
+        tab === 'grammar'
+          ? 'grammar'
+          : tab === 'reading'
+            ? 'reading'
+            : tab === 'writing'
+              ? 'writing'
+              : 'phonics';
     }
     page.value = ['today', 'reading', 'vocab', 'growth', 'parent', 'games', 'curriculum', 'review', 'lab'].includes(path?.slice(1) ?? '')
       ? (path!.slice(1) as Page)
@@ -766,10 +790,129 @@ function applyRoute() {
   }
 }
 
+/* ==================== v12 三端共享护眼时长限额与睡前休眠锁 ==================== */
+const screenGuardChildKey = computed(() => account.child.value?.id || 'guest');
+const screenGuardConfig = ref<ScreenGuardConfig>(readScreenGuardConfig(screenGuardChildKey.value));
+const screenGuardStatus = ref<ScreenGuardStatus>(
+  evaluateScreenGuard(
+    screenGuardConfig.value,
+    readDailyUsageSeconds(screenGuardChildKey.value),
+    new Date(),
+    readTemporaryUnlockUntil(screenGuardChildKey.value)
+  )
+);
+const guardUnlockExpanded = ref(false);
+const guardUnlockInput = ref('');
+const guardUnlockError = ref('');
+const guardQuizA = ref(14);
+const guardQuizB = ref(6);
+
+const hasGuardPin = computed(() => /^\d{4}$/.test((screenGuardConfig.value.unlockPin ?? '').trim()));
+
+function rollGuardQuiz() {
+  guardQuizA.value = 12 + Math.floor(Math.random() * 17);
+  guardQuizB.value = 3 + Math.floor(Math.random() * 6);
+}
+
+function refreshScreenGuardState() {
+  const childKey = screenGuardChildKey.value;
+  const latestCfg = readScreenGuardConfig(childKey);
+  screenGuardConfig.value = latestCfg;
+  const usedSec = readDailyUsageSeconds(childKey);
+  const unlockUntil = readTemporaryUnlockUntil(childKey);
+  screenGuardStatus.value = evaluateScreenGuard(latestCfg, usedSec, new Date(), unlockUntil);
+}
+
+function toggleGuardUnlockForm() {
+  guardUnlockExpanded.value = !guardUnlockExpanded.value;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
+  if (guardUnlockExpanded.value && !hasGuardPin.value) {
+    rollGuardQuiz();
+  }
+}
+
+function submitGuardUnlock() {
+  const pin = (screenGuardConfig.value.unlockPin ?? '').trim();
+  const answer = guardUnlockInput.value.trim();
+  if (hasGuardPin.value) {
+    if (answer !== pin) {
+      guardUnlockError.value = '解锁口令不正确，请再检查一下 4 位数字。';
+      return;
+    }
+  } else {
+    const expected = guardQuizA.value * guardQuizB.value;
+    if (Number(answer) !== expected) {
+      guardUnlockError.value = '结果不太对哦，请家长重新核对一下乘积。';
+      return;
+    }
+  }
+  grantTemporaryUnlock(screenGuardChildKey.value, 15);
+  guardUnlockExpanded.value = false;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
+  refreshScreenGuardState();
+  showToast('家长已验证解锁，本次将临时放行 15 分钟。', 'success');
+}
+
+const showScreenGuardOverlay = computed(
+  () => account.authenticated.value && screenGuardStatus.value.locked
+);
+
+function pauseAllPlayingAudio() {
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('audio').forEach((el) => {
+      try {
+        el.pause();
+      } catch {
+        // 忽略音频暂停异常
+      }
+    });
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // 忽略语音清理异常
+    }
+  }
+}
+
+function handleGuardVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    refreshScreenGuardState();
+  }
+}
+
 let crossPageSyncTimer: ReturnType<typeof setTimeout> | undefined;
 let eyeCareScheduleTimer: ReturnType<typeof setInterval> | undefined;
+let screenGuardInterval: ReturnType<typeof setInterval> | undefined;
 let unsubscribeEyeCare: (() => void) | undefined;
 let unsubscribeReadSize: (() => void) | undefined;
+let unsubscribeScreenGuard: (() => void) | undefined;
+
+function setupScreenGuardSync() {
+  unsubscribeScreenGuard?.();
+  unsubscribeScreenGuard = subscribeScreenGuardSync(
+    screenGuardChildKey.value,
+    refreshScreenGuardState
+  );
+}
+
+watch(screenGuardChildKey, () => {
+  guardUnlockExpanded.value = false;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
+  setupScreenGuardSync();
+  refreshScreenGuardState();
+});
+
+watch(showScreenGuardOverlay, (locked) => {
+  if (locked) {
+    radioOpen.value = false;
+    pauseAllPlayingAudio();
+  }
+});
 
 async function syncCrossPageSession() {
   try {
@@ -801,6 +944,7 @@ function handlePageShow(event: PageTransitionEvent) {
       syncEyeCare(latestEyeCare, false);
     }
     syncReadSize(readSharedReadSize());
+    refreshScreenGuardState();
     scheduleCrossPageSync();
   }
 }
@@ -857,8 +1001,25 @@ onMounted(() => {
     eyeCareScheduleTimer = setInterval(checkAutoEyeCareSchedule, 60_000);
   }
   unsubscribeReadSize = subscribeReadSizeSync((preset) => syncReadSize(preset));
+  setupScreenGuardSync();
+  refreshScreenGuardState();
+  if (typeof window !== 'undefined') {
+    screenGuardInterval = setInterval(() => {
+      const visible =
+        typeof document === 'undefined' || document.visibilityState === 'visible';
+      const childKey = screenGuardChildKey.value;
+      const latestCfg = readScreenGuardConfig(childKey);
+      screenGuardConfig.value = latestCfg;
+      const anyGuardOn = Boolean(latestCfg.enabled || latestCfg.bedtimeEnabled);
+      if (account.authenticated.value && visible && anyGuardOn && !screenGuardStatus.value.locked) {
+        addDailyUsageSeconds(childKey, 15);
+      }
+      refreshScreenGuardState();
+    }, 15_000);
+  }
   window.addEventListener('pageshow', handlePageShow);
   window.addEventListener('storage', handleStorageChange);
+  document.addEventListener('visibilitychange', handleGuardVisibilityChange);
   document.addEventListener('click', handleDocumentClick);
   document.addEventListener('keydown', handleDocumentKeydown);
 });
@@ -867,11 +1028,14 @@ onBeforeUnmount(() => {
   clearTimeout(toastTimer);
   clearTimeout(crossPageSyncTimer);
   if (eyeCareScheduleTimer) clearInterval(eyeCareScheduleTimer);
+  if (screenGuardInterval) clearInterval(screenGuardInterval);
   unsubscribeEyeCare?.();
   unsubscribeReadSize?.();
+  unsubscribeScreenGuard?.();
   window.removeEventListener('hashchange', applyRoute);
   window.removeEventListener('pageshow', handlePageShow);
   window.removeEventListener('storage', handleStorageChange);
+  document.removeEventListener('visibilitychange', handleGuardVisibilityChange);
   document.removeEventListener('click', handleDocumentClick);
   document.removeEventListener('keydown', handleDocumentKeydown);
 });
@@ -880,6 +1044,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="app-shell"
+    :inert="showScreenGuardOverlay"
     :style="trailArtStyle"
     :class="{
       'home-view': page === 'today' && !activeTask,
@@ -1190,6 +1355,7 @@ onBeforeUnmount(() => {
         :vocab-items="vocabBox"
         :initial-mode="labInitialMode"
         :child-id="account.child.value?.id || ''"
+        :child-name="account.child.value?.name || ''"
         @toggle-vocab="handleToggleVocab"
         @back="navigate('today')"
       />
@@ -1355,15 +1521,18 @@ onBeforeUnmount(() => {
           <section class="panel home-extend-card is-lab">
             <span class="home-game-icon" aria-hidden="true">🔤</span>
             <div>
-              <h2>拼读 · 语法 &amp; 考场阅读</h2>
-              <p>12 组自然拼读 + 6 大语法微练 + 8 篇五年级考场阅读理解，轻松进阶。</p>
+              <h2>拼读 · 语法 · 阅读 &amp; 写话</h2>
+              <p>12 组自然拼读 + 6 大语法微练 + 8 篇考场阅读 + 8 大高频英语看图情景写话。</p>
             </div>
-            <div class="home-extend-actions">
+            <div class="home-extend-actions is-triple">
               <button type="button" class="button secondary" @click="openLabTab('phonics')">
                 拼读语法 →
               </button>
               <button type="button" class="button secondary" @click="openLabTab('reading')">
                 📖 考场阅读 →
+              </button>
+              <button type="button" class="button secondary" @click="openLabTab('writing')">
+                ✍️ 写话工坊 →
               </button>
             </div>
           </section>
@@ -1372,7 +1541,7 @@ onBeforeUnmount(() => {
             <span class="home-game-icon" aria-hidden="true">🎧</span>
             <div>
               <h2>磨耳朵连播电台</h2>
-              <p>60 首 4A/4B/5A 与绘本真实原声连播，支持熄屏省眼与睡眠定时。</p>
+              <p>76 首 4A/4B/5A/5B 与绘本真实原声连播，支持熄屏省眼与睡眠定时。</p>
             </div>
             <button type="button" class="button secondary" @click="openListeningRadio('all')">
               打开磨耳朵电台 →
@@ -1406,9 +1575,9 @@ onBeforeUnmount(() => {
           </article>
           <article class="panel reading-v11-card is-radio">
             <div>
-              <span class="focus-card-eyebrow">免看屏护眼 · 60 首真音频</span>
+              <span class="focus-card-eyebrow">免看屏护眼 · 76 首真音频</span>
               <h2>🎧 绘本 &amp; 课本磨耳朵电台</h2>
-              <p>支持 4A / 4B / 5A / 12 本绘本顺序连播、慢速倍速、熄屏省眼与睡眠定时自动停。</p>
+              <p>支持 4A / 4B / 5A / 5B / 12 本绘本顺序连播、慢速倍速、熄屏省眼与睡眠定时自动停。</p>
             </div>
             <button type="button" class="button secondary" @click="openListeningRadio('readers')">
               打开磨耳朵电台 →
@@ -1577,6 +1746,70 @@ onBeforeUnmount(() => {
       aria-live="polite"
     >
       {{ toast }}
+    </div>
+  </div>
+
+  <!-- v12 三端共享护眼休眠锁遮罩（与主学习机视觉及解锁体验一致） -->
+  <div
+    v-if="showScreenGuardOverlay"
+    class="v11-guard-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="v12-en-guard-title"
+  >
+    <div class="v11-guard-card">
+      <div class="v11-guard-moon" aria-hidden="true">🌙</div>
+      <h2 id="v12-en-guard-title">小羊驼提醒：先让眼睛休息一下吧</h2>
+      <p class="v11-guard-reason">
+        <template v-if="screenGuardStatus.reason === 'bedtime'">
+          已进入睡前护眼时段（{{ screenGuardConfig.bedtimeStart || '21:30' }}–{{ screenGuardConfig.bedtimeEnd || '06:30' }}）
+        </template>
+        <template v-else>
+          今日已累计学习满 {{ screenGuardStatus.limitMinutes }} 分钟（已用 {{ screenGuardStatus.usedMinutes }} 分钟）
+        </template>
+      </p>
+      <p class="v11-guard-tip">
+        英语学习进度已经稳稳存好啦！去喝口水、眺望一下远方的绿植，让眼睛和小脑袋充充电，明天再继续闯关吧～
+      </p>
+
+      <button
+        type="button"
+        class="button secondary v11-guard-toggle-btn"
+        :aria-expanded="guardUnlockExpanded"
+        @click="toggleGuardUnlockForm"
+      >
+        {{ guardUnlockExpanded ? '收起家长解锁 ▲' : '🔑 家长解锁 +15 分钟 ▼' }}
+      </button>
+
+      <form
+        v-if="guardUnlockExpanded"
+        class="v11-guard-unlock-box"
+        @submit.prevent="submitGuardUnlock"
+      >
+        <label for="v12-en-guard-unlock-input">
+          <template v-if="hasGuardPin">
+            请输入 4 位家长解锁口令：
+          </template>
+          <template v-else>
+            家长验证心算：<strong>{{ guardQuizA }} × {{ guardQuizB }} = ?</strong>
+          </template>
+        </label>
+        <div class="v11-guard-unlock-row">
+          <input
+            id="v12-en-guard-unlock-input"
+            v-model="guardUnlockInput"
+            class="v11-guard-input"
+            :type="hasGuardPin ? 'password' : 'text'"
+            inputmode="numeric"
+            autocomplete="off"
+            :placeholder="hasGuardPin ? '输入 4 位口令' : '输入乘积结果'"
+          />
+          <button type="submit" class="button v11-guard-submit-btn">临时延长 15 分钟</button>
+        </div>
+        <p v-if="guardUnlockError" class="v11-guard-error" role="alert">
+          {{ guardUnlockError }}
+        </p>
+      </form>
     </div>
   </div>
 </template>
