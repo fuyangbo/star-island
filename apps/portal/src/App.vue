@@ -14,8 +14,11 @@ import TabletIcons from './components/TabletIcons.vue';
 import TabletTopBar from './components/TabletTopBar.vue';
 
 // 非首屏重量级视图按需异步分包加载，降低首屏 JS 解析与下载体积
+const AlpacaRoomModal = defineAsyncComponent(() => import('./components/AlpacaRoomModal.vue'));
+const AreaCutoutLab = defineAsyncComponent(() => import('./components/AreaCutoutLab.vue'));
 const BalanceWorkshop = defineAsyncComponent(() => import('./components/BalanceWorkshop.vue'));
 const CurriculumChallenge = defineAsyncComponent(() => import('./components/CurriculumChallenge.vue'));
+const DecimalVerticalCoach = defineAsyncComponent(() => import('./components/DecimalVerticalCoach.vue'));
 const GeometryWorkshop = defineAsyncComponent(() => import('./components/GeometryWorkshop.vue'));
 const GrowthReportView = defineAsyncComponent(() => import('./components/GrowthReportView.vue'));
 const LogicWorkshop = defineAsyncComponent(() => import('./components/LogicWorkshop.vue'));
@@ -37,7 +40,9 @@ import {
   applyPortalCloudState,
   clampPortalGrade,
   createDefaultState,
+  deleteChineseEssayDraft,
   deleteCustomDictationList,
+  equipAlpacaRoomItem,
   getLocalDateKey,
   importStateJson,
   loadStateFromBrowser,
@@ -55,6 +60,7 @@ import {
   recordTeacherRound,
   removeSentenceImitation,
   sanitizeSubjectUrl,
+  saveChineseEssayDraft,
   saveCustomDictationList,
   saveSentenceImitation,
   saveStateToBrowser,
@@ -63,20 +69,37 @@ import {
   toggleEyeCareMode,
   toggleFavoriteSentence,
   toggleSoundEnabled,
+  toggleWeeklyPlanTaskDone,
   toPortalCloudState,
+  unlockAlpacaRoomItem,
   updateChildProfile,
-  updateSubjectLinks
+  updateScreenGuardConfig,
+  updateSubjectLinks,
+  updateWeeklyPlan
 } from './store/progressStore';
 import { getBeijingDateKey, type FocusDailySnapshot } from '../../../packages/shared/src/focusTimer';
+import {
+  addDailyUsageSeconds,
+  evaluateScreenGuard,
+  grantTemporaryUnlock,
+  readDailyUsageSeconds,
+  readTemporaryUnlockUntil,
+  type ScreenGuardStatus
+} from '../../../packages/shared/src/screenGuard';
 import { buildRecentActivityDays } from './engine/portalInsights';
 import { triggerStarMoment } from '../../../packages/shared/src/starMoment';
 import { playCelebrationSound } from './utils/soundEngine';
 import type {
+  AlpacaRoomEquipped,
+  AlpacaRoomState,
+  ChineseEssayDraft,
   CurriculumLevel,
   GradeLevel,
   MathMockExamEntry,
+  ScreenGuardConfig,
   StarIslandState,
   SubjectLinks,
+  WeeklyPlanConfig,
   WorkshopId
 } from './types/game';
 import {
@@ -197,12 +220,92 @@ const swUpdating = ref(false);
 let swReloadTriggered = false;
 
 const parentDialogOpen = ref(false);
+const alpacaRoomMounted = ref(false);
+const alpacaRoomOpen = ref(false);
 const englishSummary = ref<EnglishLiveSummary>({ status: 'guest' });
 const mathSummary = ref<MathLiveSummary>({ status: 'guest' });
 const unifiedStars = ref<UnifiedStarsSummary>({ status: 'guest' });
 const dayCelebratedDateKey = ref<string>('');
 
 const resolvedStars = computed(() => resolveUnifiedStars(unifiedStars.value, state.value));
+const resolvedAlpacaRoom = computed<AlpacaRoomState>(() => ({
+  unlockedIds: state.value.alpacaRoom?.unlockedIds ?? ['backdrop-mint-study'],
+  equipped: state.value.alpacaRoom?.equipped ?? { backdrop: 'backdrop-mint-study' },
+  spentStars: state.value.alpacaRoom?.spentStars ?? 0
+}));
+
+/* ==================== v11 每日时长上限与睡前休眠锁 ==================== */
+const screenGuardChildKey = computed(() => activeChildId.value || 'guest');
+const screenGuardStatus = ref<ScreenGuardStatus>(
+  evaluateScreenGuard(state.value.screenGuard, 0)
+);
+const guardUnlockExpanded = ref(false);
+const guardUnlockInput = ref('');
+const guardUnlockError = ref('');
+const guardQuizA = ref(14);
+const guardQuizB = ref(6);
+
+function rollGuardQuiz() {
+  guardQuizA.value = 12 + Math.floor(Math.random() * 17);
+  guardQuizB.value = 3 + Math.floor(Math.random() * 6);
+}
+
+function refreshScreenGuardStatus() {
+  const childKey = screenGuardChildKey.value;
+  const usedSec = readDailyUsageSeconds(childKey);
+  const unlockUntil = readTemporaryUnlockUntil(childKey);
+  screenGuardStatus.value = evaluateScreenGuard(
+    state.value.screenGuard,
+    usedSec,
+    new Date(),
+    unlockUntil
+  );
+}
+
+function toggleGuardUnlockForm() {
+  guardUnlockExpanded.value = !guardUnlockExpanded.value;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
+  if (guardUnlockExpanded.value && !state.value.screenGuard?.unlockPin) {
+    rollGuardQuiz();
+  }
+}
+
+function submitGuardUnlock() {
+  const pin = (state.value.screenGuard?.unlockPin ?? '').trim();
+  const answer = guardUnlockInput.value.trim();
+  if (pin && /^\d{4}$/.test(pin)) {
+    if (answer !== pin) {
+      guardUnlockError.value = '解锁口令不正确，请再检查一下 4 位数字。';
+      return;
+    }
+  } else {
+    const expected = guardQuizA.value * guardQuizB.value;
+    if (Number(answer) !== expected) {
+      guardUnlockError.value = '结果不太对哦，请家长重新核对一下乘积。';
+      return;
+    }
+  }
+  grantTemporaryUnlock(screenGuardChildKey.value, 15);
+  guardUnlockExpanded.value = false;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
+  refreshScreenGuardStatus();
+  showEyeCareToast('家长已验证解锁，本次将临时放行 15 分钟。');
+}
+
+const showScreenGuardOverlay = computed(
+  () =>
+    (bootState.value === 'authenticated' || bootState.value === 'offline-cached') &&
+    screenGuardStatus.value.locked &&
+    !parentDialogOpen.value
+);
+
+function handleVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    refreshScreenGuardStatus();
+  }
+}
 
 let suppressNextCloudSync = false;
 let unsubscribeEyeCareSync: (() => void) | null = null;
@@ -210,6 +313,7 @@ let syncDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 let offlineNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 let eyeCareToastTimer: ReturnType<typeof setTimeout> | undefined;
 let autoEyeCareInterval: ReturnType<typeof setInterval> | undefined;
+let screenGuardInterval: ReturnType<typeof setInterval> | undefined;
 let crossTabSyncTimer: ReturnType<typeof setTimeout> | undefined;
 let mutationVersion = 0;
 let syncedMutationVersion = 0;
@@ -846,6 +950,10 @@ async function handleLogout() {
   clearTimeout(syncDebounceTimer);
   syncDebounceTimer = undefined;
   parentDialogOpen.value = false;
+  alpacaRoomOpen.value = false;
+  guardUnlockExpanded.value = false;
+  guardUnlockInput.value = '';
+  guardUnlockError.value = '';
   bootState.value = 'loading';
   await logoutAndWipe();
   authUser.value = null;
@@ -1001,11 +1109,27 @@ onMounted(() => {
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('star-sw-update-ready', handleSwUpdateReady);
   }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
   unsubscribeEyeCareSync = subscribeEyeCareSync(handleSharedEyeCareChange);
   evaluateAutoEyeCare();
+  refreshScreenGuardStatus();
   autoEyeCareInterval = setInterval(() => {
     evaluateAutoEyeCare();
   }, 60_000);
+  screenGuardInterval = setInterval(() => {
+    const modeActive =
+      bootState.value === 'authenticated' || bootState.value === 'offline-cached';
+    const visible =
+      typeof document === 'undefined' || document.visibilityState === 'visible';
+    const guardCfg = state.value.screenGuard;
+    const anyGuardOn = Boolean(guardCfg?.enabled || guardCfg?.bedtimeEnabled);
+    if (modeActive && visible && anyGuardOn && !screenGuardStatus.value.locked) {
+      addDailyUsageSeconds(screenGuardChildKey.value, 15);
+    }
+    refreshScreenGuardStatus();
+  }, 15_000);
   void runBootCheck();
 });
 
@@ -1014,9 +1138,13 @@ onBeforeUnmount(() => {
   clearTimeout(offlineNoticeTimer);
   clearTimeout(eyeCareToastTimer);
   clearInterval(autoEyeCareInterval);
+  clearInterval(screenGuardInterval);
   clearTimeout(crossTabSyncTimer);
   unsubscribeEyeCareSync?.();
   unsubscribeEyeCareSync = null;
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }
   if (typeof window !== 'undefined') {
     window.removeEventListener('hashchange', syncLocationFromBrowser);
     window.removeEventListener('popstate', syncLocationFromBrowser);
@@ -1095,10 +1223,26 @@ watch(
   { immediate: true }
 );
 
+watch(
+  () => [activeChildId.value, bootState.value, state.value.screenGuard] as const,
+  ([nextChildId], [prevChildId]) => {
+    if (prevChildId !== undefined && nextChildId !== prevChildId) {
+      alpacaRoomOpen.value = false;
+      guardUnlockExpanded.value = false;
+      guardUnlockInput.value = '';
+      guardUnlockError.value = '';
+    }
+    refreshScreenGuardStatus();
+  },
+  { deep: true }
+);
+
 const isGameStage = computed(
   () =>
     route.value.name === 'mental-math' ||
     route.value.name === 'tape-diagram' ||
+    route.value.name === 'decimal-vertical' ||
+    route.value.name === 'area-cutout' ||
     route.value.name === 'math-mock-exam' ||
     route.value.name === 'science' ||
     route.value.name === 'curriculum' ||
@@ -1112,6 +1256,8 @@ const isGameStage = computed(
 const stageTitle = computed(() => {
   if (route.value.name === 'mental-math') return '每日口算热身营';
   if (route.value.name === 'tape-diagram') return '线段图应用题工坊';
+  if (route.value.name === 'decimal-vertical') return '小数竖式对位小教练';
+  if (route.value.name === 'area-cutout') return '多边形割补面积实验室';
   if (route.value.name === 'math-mock-exam') return '20 分钟模拟小测';
   if (route.value.name === 'science') return '小学科学百科馆';
   if (route.value.name === 'curriculum') return '人教同步';
@@ -1124,6 +1270,12 @@ const stageTitle = computed(() => {
 
 const tapeCompletedIds = computed(() =>
   Object.keys(state.value.completedLevels).filter((id) => id.startsWith('tape-'))
+);
+const decimalCompletedIds = computed(() =>
+  Object.keys(state.value.completedLevels).filter((id) => id.startsWith('dec-'))
+);
+const areaCompletedIds = computed(() =>
+  Object.keys(state.value.completedLevels).filter((id) => id.startsWith('area-'))
 );
 
 // 首屏只依赖轻量目录（id/年级/标题）；完整题库在进入具体工坊时才异步加载
@@ -1465,6 +1617,125 @@ function handleCompleteTapeLevel(payload: {
     });
   }
   maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleCompleteDecimalLevel(payload: {
+  levelId: string;
+  title: string;
+  stars: number;
+  grade: GradeLevel;
+}) {
+  const prev = state.value;
+  const next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: `小数竖式「${payload.title}」对位通关！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleCompleteAreaLevel(payload: {
+  levelId: string;
+  title: string;
+  stars: number;
+  grade: GradeLevel;
+}) {
+  const prev = state.value;
+  const next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: `割补面积「${payload.title}」推导成功！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleOpenAlpacaRoom() {
+  alpacaRoomMounted.value = true;
+  alpacaRoomOpen.value = true;
+}
+
+function handleUnlockAlpacaItem(payload: { itemId: string; cost: number }) {
+  state.value = unlockAlpacaRoomItem(state.value, payload.itemId, payload.cost);
+}
+
+function handleEquipAlpacaItem(payload: { slot: keyof AlpacaRoomEquipped; itemId: string }) {
+  state.value = equipAlpacaRoomItem(state.value, payload.slot, payload.itemId);
+}
+
+function handleUpdateWeeklyPlan(plan: WeeklyPlanConfig) {
+  state.value = updateWeeklyPlan(state.value, plan);
+}
+
+function handleToggleWeeklyTaskDone(payload: { dateKey: string; taskCode: string }) {
+  state.value = toggleWeeklyPlanTaskDone(state.value, payload.dateKey, payload.taskCode);
+}
+
+function handleUpdateScreenGuard(config: ScreenGuardConfig) {
+  state.value = updateScreenGuardConfig(state.value, config);
+  refreshScreenGuardStatus();
+}
+
+function handleSaveEssayDraft(draft: ChineseEssayDraft) {
+  const prev = state.value;
+  const next = saveChineseEssayDraft(prev, draft);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: `同步作文《${draft.title}》完成初稿，收获小星星！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleDeleteEssayDraft(draftId: string) {
+  state.value = deleteChineseEssayDraft(state.value, draftId);
+}
+
+function handleNavigateDiagnosisTarget(rawTarget: string) {
+  const target = (rawTarget || '').trim();
+  if (!target) return;
+  if (target.startsWith('/math-paper')) {
+    void handleOpenSubmodule(target, '数学整卷错题本');
+    return;
+  }
+  if (target.startsWith('/english')) {
+    void handleOpenSubmodule(target, '羊驼英语');
+    return;
+  }
+  if (target.startsWith('/?tab=')) {
+    const tab = target.slice('/?tab='.length);
+    if (tab === 'chinese' || tab === 'math' || tab === 'english' || tab === 'report' || tab === 'ai') {
+      navigatePortal({ name: 'portal' }, { tab });
+      return;
+    }
+  }
+  if (target.startsWith('#/')) {
+    const parsed = parsePortalLocationFromHash(target, desktopTab.value);
+    if (parsed) {
+      navigatePortal(parsed.route, { tab: parsed.tab });
+      return;
+    }
+  }
+  navigatePortal({ name: 'portal' }, { tab: 'ai' });
 }
 
 function handleCompleteMathMockExam(payload: {
@@ -1859,7 +2130,12 @@ async function handleResyncFromCloud() {
   />
 
   <!-- 状态 3：已登录 或 离线伴学模式 -->
-  <div v-else class="app-shell" :class="{ 'is-study': route.name !== 'portal' }">
+  <div
+    v-else
+    class="app-shell"
+    :class="{ 'is-study': route.name !== 'portal' }"
+    :inert="showScreenGuardOverlay"
+  >
     <TabletTopBar
       v-if="isGameStage"
       :state="state"
@@ -1868,7 +2144,7 @@ async function handleResyncFromCloud() {
       :total-stars="resolvedStars.total"
       :child-id="activeChildId"
       :hide-back-math="route.name === 'science'"
-      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
+      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'decimal-vertical' || route.name === 'area-cutout' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
       @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -1897,13 +2173,18 @@ async function handleResyncFromCloud() {
       @open-potion-quick="openQuickPotion"
       @open-geometry-quick="openQuickGeometry"
       @open-logic-quick="openQuickLogic"
+      @open-mental-math="navigatePortal({ name: 'mental-math' }, { tab: 'math' })"
       @open-tape-diagram="navigatePortal({ name: 'tape-diagram' }, { tab: 'math' })"
+      @open-decimal-vertical="navigatePortal({ name: 'decimal-vertical' }, { tab: 'math' })"
+      @open-area-cutout="navigatePortal({ name: 'area-cutout' }, { tab: 'math' })"
       @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-science="navigatePortal({ name: 'science' }, { tab: 'ai' })"
+      @open-alpaca-room="handleOpenAlpacaRoom"
       @open-teacher-mode="navigatePortal({ name: 'teacher' })"
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
+      @toggle-weekly-task-done="handleToggleWeeklyTaskDone"
       @save-chinese-note="handleSaveChineseNote"
       @toggle-chinese-favorite="handleToggleChineseFavorite"
       @save-sentence-imitation="handleSaveSentenceImitation"
@@ -1915,10 +2196,13 @@ async function handleResyncFromCloud() {
       @complete-poetry-quiz="handleCompletePoetryQuiz"
       @complete-reading-coach="handleCompleteReadingCoach"
       @record-language-drill-session="handleRecordLanguageDrillSession"
+      @save-essay-draft="handleSaveEssayDraft"
+      @delete-essay-draft="handleDeleteEssayDraft"
       @record-focus-snapshot="handleRecordFocusSnapshot"
       @retry-online="runBootCheck"
       @retry-sync="handleRetrySync"
       @open-submodule="handleOpenSubmodule"
+      @navigate-target="handleNavigateDiagnosisTarget"
     />
 
     <MathWorkshopHub
@@ -1933,6 +2217,8 @@ async function handleResyncFromCloud() {
       @change-track="(track) => navigatePortal({ name: 'math-hub', track }, { replace: true })"
       @open-mental-math="navigatePortal({ name: 'mental-math' })"
       @open-tape-diagram="navigatePortal({ name: 'tape-diagram' }, { tab: 'math' })"
+      @open-decimal-vertical="navigatePortal({ name: 'decimal-vertical' }, { tab: 'math' })"
+      @open-area-cutout="navigatePortal({ name: 'area-cutout' }, { tab: 'math' })"
       @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
@@ -1961,6 +2247,7 @@ async function handleResyncFromCloud() {
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
       @open-submodule="handleOpenSubmodule"
+      @navigate-target="handleNavigateDiagnosisTarget"
     />
 
     <MentalMathCamp
@@ -1982,6 +2269,26 @@ async function handleResyncFromCloud() {
       :child-name="state.childName"
       @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
       @complete-level="handleCompleteTapeLevel"
+    />
+
+    <DecimalVerticalCoach
+      v-else-if="route.name === 'decimal-vertical'"
+      :key="activeChildId || 'guest'"
+      :initial-grade="activeGrade"
+      :completed-ids="decimalCompletedIds"
+      :child-name="state.childName"
+      @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
+      @complete-level="handleCompleteDecimalLevel"
+    />
+
+    <AreaCutoutLab
+      v-else-if="route.name === 'area-cutout'"
+      :key="activeChildId || 'guest'"
+      :initial-grade="activeGrade"
+      :completed-ids="areaCompletedIds"
+      :child-name="state.childName"
+      @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
+      @complete-level="handleCompleteAreaLevel"
     />
 
     <MathMockExam
@@ -2164,7 +2471,85 @@ async function handleResyncFromCloud() {
       @logout="handleLogout"
       @open-submodule="handleOpenSubmodule"
       @eye-care-schedule-changed="evaluateAutoEyeCare"
+      @update-weekly-plan="handleUpdateWeeklyPlan"
+      @update-screen-guard="handleUpdateScreenGuard"
     />
+
+    <AlpacaRoomModal
+      v-if="alpacaRoomMounted"
+      :key="activeChildId || 'guest'"
+      :open="alpacaRoomOpen"
+      :total-stars="state.totalStars"
+      :room="resolvedAlpacaRoom"
+      :child-name="state.childName"
+      @close="alpacaRoomOpen = false"
+      @unlock="handleUnlockAlpacaItem"
+      @equip="handleEquipAlpacaItem"
+    />
+  </div>
+
+  <!-- v11 全屏护眼休眠锁遮罩（绝不用 window.prompt） -->
+  <div
+    v-if="showScreenGuardOverlay"
+    class="v11-guard-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="v11-guard-title"
+  >
+    <div class="v11-guard-card">
+      <div class="v11-guard-moon" aria-hidden="true">🌙</div>
+      <h2 id="v11-guard-title">小羊驼提醒：先让眼睛休息一下吧</h2>
+      <p class="v11-guard-reason">
+        <template v-if="screenGuardStatus.reason === 'bedtime'">
+          已进入睡前护眼时段（{{ state.screenGuard?.bedtimeStart || '21:30' }}–{{ state.screenGuard?.bedtimeEnd || '06:30' }}）
+        </template>
+        <template v-else>
+          今日已累计学习满 {{ screenGuardStatus.limitMinutes }} 分钟（已用 {{ screenGuardStatus.usedMinutes }} 分钟）
+        </template>
+      </p>
+      <p class="v11-guard-tip">
+        学习进度已经稳稳存好啦！去喝口水、眺望一下远方的绿植，让眼睛和小脑袋充充电，明天再继续闯关吧～
+      </p>
+
+      <button
+        type="button"
+        class="btn btn-soft"
+        :aria-expanded="guardUnlockExpanded"
+        @click="toggleGuardUnlockForm"
+      >
+        {{ guardUnlockExpanded ? '收起家长解锁 ▲' : '🔑 家长解锁 +15 分钟 ▼' }}
+      </button>
+
+      <form
+        v-if="guardUnlockExpanded"
+        class="v11-guard-unlock-box"
+        @submit.prevent="submitGuardUnlock"
+      >
+        <label for="v11-guard-unlock-input">
+          <template v-if="state.screenGuard?.unlockPin && /^\d{4}$/.test(state.screenGuard.unlockPin)">
+            请输入 4 位家长解锁口令：
+          </template>
+          <template v-else>
+            家长验证心算：<strong>{{ guardQuizA }} × {{ guardQuizB }} = ?</strong>
+          </template>
+        </label>
+        <div class="v11-guard-unlock-row">
+          <input
+            id="v11-guard-unlock-input"
+            v-model="guardUnlockInput"
+            class="text-input"
+            :type="state.screenGuard?.unlockPin && /^\d{4}$/.test(state.screenGuard.unlockPin) ? 'password' : 'text'"
+            inputmode="numeric"
+            autocomplete="off"
+            :placeholder="state.screenGuard?.unlockPin && /^\d{4}$/.test(state.screenGuard.unlockPin) ? '输入 4 位口令' : '输入乘积结果'"
+          />
+          <button type="submit" class="btn btn-sage">确认放行 15 分钟</button>
+        </div>
+        <p v-if="guardUnlockError" class="v11-guard-error" role="alert">
+          {{ guardUnlockError }}
+        </p>
+      </form>
+    </div>
   </div>
 
   <div v-if="eyeCareToast" class="star-toast" role="status" aria-live="polite">

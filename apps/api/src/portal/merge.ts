@@ -74,6 +74,54 @@ export interface PortalLanguageDrillStats {
   lastDate: string;
 }
 
+export type PortalWeeklyPlanTemplateId =
+  | 'g4-sprint'
+  | 'exam-review'
+  | 'g5-bridge'
+  | 'custom';
+
+export interface PortalWeeklyPlan {
+  enabled: boolean;
+  templateId: PortalWeeklyPlanTemplateId;
+  days: Record<string, string[]>;
+  completedByDate?: Record<string, string[]>;
+  updatedAt?: string;
+}
+
+export interface PortalAlpacaRoomEquipped {
+  hat?: string;
+  scarf?: string;
+  glasses?: string;
+  desk?: string;
+  backdrop?: string;
+}
+
+export interface PortalAlpacaRoom {
+  unlockedIds: string[];
+  equipped: PortalAlpacaRoomEquipped;
+  spentStars: number;
+}
+
+export interface PortalScreenGuard {
+  enabled: boolean;
+  dailyLimitMinutes: number;
+  bedtimeEnabled: boolean;
+  bedtimeStart: string;
+  bedtimeEnd: string;
+  unlockPin?: string;
+  updatedAt?: string;
+}
+
+export interface PortalEssayDraft {
+  id: string;
+  topicId: string;
+  title: string;
+  outline: string[];
+  draftText: string;
+  quotedSentences?: string[];
+  updatedAt: string;
+}
+
 export interface PortalChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -86,6 +134,7 @@ export interface PortalChineseState {
   poetryMasteredIds?: string[];
   readingCoachIds?: string[];
   languageDrillStats?: PortalLanguageDrillStats;
+  essayDrafts?: PortalEssayDraft[];
 }
 
 export interface PortalPreferences {
@@ -103,6 +152,9 @@ export interface PortalCloudState {
   focusStats?: PortalFocusStats;
   mathMockExams?: PortalMathMockExam[];
   scienceCardIds?: string[];
+  weeklyPlan?: PortalWeeklyPlan;
+  alpacaRoom?: PortalAlpacaRoom;
+  screenGuard?: PortalScreenGuard;
   chinese: PortalChineseState;
   dailyPlayDates: string[];
   preferences: PortalPreferences;
@@ -143,6 +195,120 @@ const safeKeySchema = z
 
 const DATE_STRING_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const dateStringSchema = z.string().regex(DATE_STRING_PATTERN);
+const WEEKDAY_KEY_PATTERN = /^[1-7]$/;
+const HHMM_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UNLOCK_PIN_PATTERN = /^(\d{4})?$/;
+
+const WEEKLY_PLAN_TEMPLATES: readonly PortalWeeklyPlanTemplateId[] = [
+  'g4-sprint',
+  'exam-review',
+  'g5-bridge',
+  'custom',
+];
+
+const ALPACA_ROOM_SLOTS: readonly (keyof PortalAlpacaRoomEquipped)[] = [
+  'hat',
+  'scarf',
+  'glasses',
+  'desk',
+  'backdrop',
+];
+
+const weekdayKeySchema = z
+  .string()
+  .regex(WEEKDAY_KEY_PATTERN, '无效星期键')
+  .refine(isSafeKey, '无效键名');
+
+const weeklyPlanTaskCodeSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(32)
+  .refine(isSafeKey, '无效任务码');
+
+const weeklyPlanSchema = z
+  .object({
+    enabled: z.boolean(),
+    templateId: z.enum(['g4-sprint', 'exam-review', 'g5-bridge', 'custom']),
+    days: z
+      .record(weekdayKeySchema, z.array(weeklyPlanTaskCodeSchema).max(6))
+      .refine((days) => Object.keys(days).length <= 7, '周计划天数超出上限'),
+    completedByDate: z
+      .record(dateStringSchema, z.array(weeklyPlanTaskCodeSchema).max(12))
+      .refine(
+        (days) => Object.keys(days).length <= 30,
+        '周计划打卡记录超出上限',
+      )
+      .optional(),
+    updatedAt: z.string().trim().max(40).optional(),
+  })
+  .strict();
+
+const alpacaRoomItemIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .refine(isSafeKey, '无效键名');
+
+const alpacaRoomSlotSchema = z
+  .string()
+  .trim()
+  .max(40)
+  .refine(isSafeKey, '无效键名');
+
+const alpacaRoomSchema = z
+  .object({
+    unlockedIds: z.array(alpacaRoomItemIdSchema).max(60),
+    equipped: z
+      .object({
+        hat: alpacaRoomSlotSchema.optional(),
+        scarf: alpacaRoomSlotSchema.optional(),
+        glasses: alpacaRoomSlotSchema.optional(),
+        desk: alpacaRoomSlotSchema.optional(),
+        backdrop: alpacaRoomSlotSchema.optional(),
+      })
+      .strict(),
+    spentStars: z.number().int().min(0).max(100_000),
+  })
+  .strict();
+
+const screenGuardSchema = z
+  .object({
+    enabled: z.boolean(),
+    dailyLimitMinutes: z.number().int().min(10).max(240),
+    bedtimeEnabled: z.boolean(),
+    bedtimeStart: z.string().regex(HHMM_TIME_PATTERN, '睡前开始时间格式无效'),
+    bedtimeEnd: z.string().regex(HHMM_TIME_PATTERN, '睡前结束时间格式无效'),
+    unlockPin: z
+      .string()
+      .regex(UNLOCK_PIN_PATTERN, '解锁口令格式无效')
+      .optional(),
+    updatedAt: z.string().trim().max(40).optional(),
+  })
+  .strict();
+
+const essayDraftIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48)
+  .refine(isSafeKey, '无效键名');
+
+const essayDraftSchema = z
+  .object({
+    id: essayDraftIdSchema,
+    topicId: essayDraftIdSchema,
+    title: z.string().trim().min(1).max(80),
+    outline: z.array(z.string().trim().max(200)).max(8),
+    draftText: z.string().max(2000),
+    quotedSentences: z
+      .array(z.string().trim().min(1).max(200))
+      .max(6)
+      .optional(),
+    updatedAt: z.string().trim().min(1).max(40),
+  })
+  .strict();
 
 const customDictationIdSchema = z
   .string()
@@ -300,6 +466,7 @@ const chineseStateSchema = z
     poetryMasteredIds: z.array(safeKeySchema).max(100).optional(),
     readingCoachIds: z.array(safeKeySchema).max(120).optional(),
     languageDrillStats: languageDrillStatsSchema.optional(),
+    essayDrafts: z.array(essayDraftSchema).max(24).optional(),
   })
   .strict();
 
@@ -332,6 +499,9 @@ export const portalCloudStateSchema = z
     focusStats: focusStatsSchema.optional(),
     mathMockExams: z.array(mathMockExamSchema).max(40).optional(),
     scienceCardIds: z.array(safeKeySchema).max(120).optional(),
+    weeklyPlan: weeklyPlanSchema.optional(),
+    alpacaRoom: alpacaRoomSchema.optional(),
+    screenGuard: screenGuardSchema.optional(),
     chinese: chineseStateSchema,
     dailyPlayDates: z.array(dateStringSchema).max(2000),
     preferences: preferencesSchema,
@@ -929,6 +1099,328 @@ function mergeFocusStats(
   };
 }
 
+function normalizeSafeShortCodes(
+  items: readonly string[] | undefined,
+  maxCount: number,
+  maxLength: number,
+): string[] {
+  if (!items || items.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    if (out.length >= maxCount) break;
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.trim().slice(0, maxLength);
+    if (!cleaned || !isSafeKey(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+function normalizeWeeklyPlan(
+  plan: PortalWeeklyPlan | undefined,
+): PortalWeeklyPlan | undefined {
+  if (!plan) return undefined;
+  const templateId: PortalWeeklyPlanTemplateId = WEEKLY_PLAN_TEMPLATES.includes(
+    plan.templateId,
+  )
+    ? plan.templateId
+    : 'custom';
+
+  const days: Record<string, string[]> = {};
+  if (plan.days && typeof plan.days === 'object') {
+    for (const [dayKey, tasks] of Object.entries(plan.days)) {
+      if (
+        !WEEKDAY_KEY_PATTERN.test(dayKey) ||
+        !isSafeKey(dayKey) ||
+        !Array.isArray(tasks)
+      ) {
+        continue;
+      }
+      setSafeOwnProperty(days, dayKey, normalizeSafeShortCodes(tasks, 6, 32));
+    }
+  }
+
+  const completedByDate: Record<string, string[]> = {};
+  if (plan.completedByDate && typeof plan.completedByDate === 'object') {
+    const validDates = Object.keys(plan.completedByDate)
+      .filter((date) => DATE_STRING_PATTERN.test(date) && isSafeKey(date))
+      .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+      .slice(0, 30);
+    for (const date of validDates) {
+      const rawCodes = getOwnRecordValue(plan.completedByDate, date);
+      if (!Array.isArray(rawCodes)) continue;
+      const cleanCodes = normalizeSafeShortCodes(rawCodes, 12, 32);
+      if (cleanCodes.length > 0) {
+        setSafeOwnProperty(completedByDate, date, cleanCodes);
+      }
+    }
+  }
+
+  const updatedAt =
+    typeof plan.updatedAt === 'string' && plan.updatedAt.trim()
+      ? plan.updatedAt.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    enabled: Boolean(plan.enabled),
+    templateId,
+    days,
+    ...(Object.keys(completedByDate).length > 0 ? { completedByDate } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  };
+}
+
+function mergeWeeklyPlan(
+  cloud: PortalWeeklyPlan | undefined,
+  incoming: PortalWeeklyPlan | undefined,
+): PortalWeeklyPlan | undefined {
+  const c = normalizeWeeklyPlan(cloud);
+  const i = normalizeWeeklyPlan(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  // 较新 updatedAt 的配置胜出，同时间或缺失时本地（incoming）优先
+  const cUpdated = c.updatedAt ?? '';
+  const iUpdated = i.updatedAt ?? '';
+  const incomingWins =
+    cUpdated && iUpdated
+      ? iUpdated >= cUpdated
+      : iUpdated
+        ? true
+        : cUpdated
+          ? false
+          : true;
+  const winner = incomingWins ? i : c;
+
+  const clonedDays: Record<string, string[]> = {};
+  for (const [dayKey, tasks] of Object.entries(winner.days)) {
+    if (!WEEKDAY_KEY_PATTERN.test(dayKey) || !isSafeKey(dayKey)) continue;
+    setSafeOwnProperty(clonedDays, dayKey, [...tasks]);
+  }
+
+  // completedByDate 始终按日期取并集，最多保留最近 30 天，不丢任何设备打卡
+  const allDates = [
+    ...new Set([
+      ...Object.keys(c.completedByDate ?? {}),
+      ...Object.keys(i.completedByDate ?? {}),
+    ]),
+  ]
+    .filter((date) => DATE_STRING_PATTERN.test(date) && isSafeKey(date))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 30);
+
+  const completedByDate: Record<string, string[]> = {};
+  for (const date of allDates) {
+    const cCodes = getOwnRecordValue(c.completedByDate ?? {}, date) ?? [];
+    const iCodes = getOwnRecordValue(i.completedByDate ?? {}, date) ?? [];
+    const union = normalizeSafeShortCodes([...cCodes, ...iCodes], 12, 32);
+    if (union.length > 0) {
+      setSafeOwnProperty(completedByDate, date, union);
+    }
+  }
+
+  return {
+    enabled: winner.enabled,
+    templateId: winner.templateId,
+    days: clonedDays,
+    ...(Object.keys(completedByDate).length > 0 ? { completedByDate } : {}),
+    ...(winner.updatedAt ? { updatedAt: winner.updatedAt } : {}),
+  };
+}
+
+function normalizeAlpacaRoom(
+  room: PortalAlpacaRoom | undefined,
+): PortalAlpacaRoom | undefined {
+  if (!room) return undefined;
+  const unlockedIds = normalizeSafeShortCodes(room.unlockedIds, 60, 40);
+  const equipped: PortalAlpacaRoomEquipped = {};
+  if (room.equipped && typeof room.equipped === 'object') {
+    for (const slot of ALPACA_ROOM_SLOTS) {
+      const rawVal = room.equipped[slot];
+      if (typeof rawVal !== 'string') continue;
+      const cleaned = rawVal.trim().slice(0, 40);
+      if (cleaned && isSafeKey(cleaned)) {
+        equipped[slot] = cleaned;
+      }
+    }
+  }
+  const spentStars = clampInt(room.spentStars, 0, 100_000);
+  return {
+    unlockedIds,
+    equipped,
+    spentStars,
+  };
+}
+
+function mergeAlpacaRoom(
+  cloud: PortalAlpacaRoom | undefined,
+  incoming: PortalAlpacaRoom | undefined,
+): PortalAlpacaRoom | undefined {
+  const c = normalizeAlpacaRoom(cloud);
+  const i = normalizeAlpacaRoom(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const unlockedIds = normalizeSafeShortCodes(
+    [...c.unlockedIds, ...i.unlockedIds],
+    60,
+    40,
+  );
+  const equipped: PortalAlpacaRoomEquipped = {};
+  for (const slot of ALPACA_ROOM_SLOTS) {
+    const localVal = i.equipped[slot];
+    const remoteVal = c.equipped[slot];
+    const chosen = localVal || remoteVal;
+    if (chosen) {
+      equipped[slot] = chosen;
+    }
+  }
+
+  return {
+    unlockedIds,
+    equipped,
+    spentStars: clampInt(Math.max(c.spentStars, i.spentStars), 0, 100_000),
+  };
+}
+
+function normalizeScreenGuard(
+  guard: PortalScreenGuard | undefined,
+): PortalScreenGuard | undefined {
+  if (!guard) return undefined;
+  const bedtimeStart =
+    typeof guard.bedtimeStart === 'string' &&
+    HHMM_TIME_PATTERN.test(guard.bedtimeStart)
+      ? guard.bedtimeStart
+      : '21:30';
+  const bedtimeEnd =
+    typeof guard.bedtimeEnd === 'string' &&
+    HHMM_TIME_PATTERN.test(guard.bedtimeEnd)
+      ? guard.bedtimeEnd
+      : '06:30';
+  const unlockPin =
+    typeof guard.unlockPin === 'string' &&
+    UNLOCK_PIN_PATTERN.test(guard.unlockPin.trim())
+      ? guard.unlockPin.trim()
+      : undefined;
+  const updatedAt =
+    typeof guard.updatedAt === 'string' && guard.updatedAt.trim()
+      ? guard.updatedAt.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    enabled: Boolean(guard.enabled),
+    dailyLimitMinutes: clampInt(guard.dailyLimitMinutes, 10, 240),
+    bedtimeEnabled: Boolean(guard.bedtimeEnabled),
+    bedtimeStart,
+    bedtimeEnd,
+    ...(unlockPin !== undefined ? { unlockPin } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  };
+}
+
+function mergeScreenGuard(
+  cloud: PortalScreenGuard | undefined,
+  incoming: PortalScreenGuard | undefined,
+): PortalScreenGuard | undefined {
+  const c = normalizeScreenGuard(cloud);
+  const i = normalizeScreenGuard(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const cUpdated = c.updatedAt ?? '';
+  const iUpdated = i.updatedAt ?? '';
+  const incomingWins =
+    cUpdated && iUpdated
+      ? iUpdated >= cUpdated
+      : iUpdated
+        ? true
+        : cUpdated
+          ? false
+          : true;
+  return incomingWins ? { ...i } : { ...c };
+}
+
+function normalizeEssayDraft(
+  item: PortalEssayDraft,
+): PortalEssayDraft | null {
+  const cleanId = item.id.trim().slice(0, 48);
+  const topicId = item.topicId.trim().slice(0, 48);
+  const title = item.title.trim().slice(0, 80);
+  const updatedAt = item.updatedAt.trim().slice(0, 40);
+  if (
+    !cleanId ||
+    !isSafeKey(cleanId) ||
+    !topicId ||
+    !isSafeKey(topicId) ||
+    !title ||
+    !updatedAt
+  ) {
+    return null;
+  }
+
+  const outline: string[] = [];
+  if (Array.isArray(item.outline)) {
+    for (const rawLine of item.outline) {
+      if (outline.length >= 8) break;
+      if (typeof rawLine !== 'string') continue;
+      outline.push(rawLine.trim().slice(0, 200));
+    }
+  }
+
+  const draftText =
+    typeof item.draftText === 'string' ? item.draftText.slice(0, 2000) : '';
+
+  const quotedSentences: string[] = [];
+  if (Array.isArray(item.quotedSentences)) {
+    const seenQuotes = new Set<string>();
+    for (const rawQuote of item.quotedSentences) {
+      if (quotedSentences.length >= 6) break;
+      if (typeof rawQuote !== 'string') continue;
+      const cleaned = rawQuote.trim().slice(0, 200);
+      if (!cleaned || seenQuotes.has(cleaned)) continue;
+      seenQuotes.add(cleaned);
+      quotedSentences.push(cleaned);
+    }
+  }
+
+  return {
+    id: cleanId,
+    topicId,
+    title,
+    outline,
+    draftText,
+    ...(quotedSentences.length > 0 ? { quotedSentences } : {}),
+    updatedAt,
+  };
+}
+
+function normalizeEssayDrafts(
+  drafts: readonly PortalEssayDraft[] | undefined,
+): PortalEssayDraft[] {
+  if (!drafts || drafts.length === 0) return [];
+  const byId = new Map<string, PortalEssayDraft>();
+  for (const item of drafts) {
+    if (!item) continue;
+    const clean = normalizeEssayDraft(item);
+    if (!clean) continue;
+    const existing = byId.get(clean.id);
+    // 同 id 取 updatedAt 较新者；同时间保留先出现者（合并时 incoming 在前，即本地优先）
+    if (!existing || clean.updatedAt > existing.updatedAt) {
+      byId.set(clean.id, clean);
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) =>
+      a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0,
+    )
+    .slice(0, 24);
+}
+
 /**
  * Normalize a validated portal cloud state for consistent storage and comparison.
  */
@@ -1015,10 +1507,14 @@ export function normalizePortalCloudState(
   const languageDrillStats = normalizeLanguageDrillStats(
     state.chinese.languageDrillStats,
   );
+  const essayDrafts = normalizeEssayDrafts(state.chinese.essayDrafts);
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
   const mathMockExams = normalizeMathMockExams(state.mathMockExams);
   const scienceCardIds = normalizeSafeIdList(state.scienceCardIds, 120);
+  const weeklyPlan = normalizeWeeklyPlan(state.weeklyPlan);
+  const alpacaRoom = normalizeAlpacaRoom(state.alpacaRoom);
+  const screenGuard = normalizeScreenGuard(state.screenGuard);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -1032,6 +1528,9 @@ export function normalizePortalCloudState(
     ...(focusStats ? { focusStats } : {}),
     ...(mathMockExams.length > 0 ? { mathMockExams } : {}),
     ...(scienceCardIds.length > 0 ? { scienceCardIds } : {}),
+    ...(weeklyPlan ? { weeklyPlan } : {}),
+    ...(alpacaRoom ? { alpacaRoom } : {}),
+    ...(screenGuard ? { screenGuard } : {}),
     chinese: {
       completedStoryIds: dedupeStrings(state.chinese.completedStoryIds),
       storyNotes,
@@ -1048,6 +1547,7 @@ export function normalizePortalCloudState(
       ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
       ...(readingCoachIds.length > 0 ? { readingCoachIds } : {}),
       ...(languageDrillStats ? { languageDrillStats } : {}),
+      ...(essayDrafts.length > 0 ? { essayDrafts } : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -1291,6 +1791,21 @@ export function mergePortalStates(
     120,
   );
 
+  // 周计划：配置按 updatedAt 较新胜出（同时间本地优先），completedByDate 始终按日取并集（近 30 天）
+  const weeklyPlan = mergeWeeklyPlan(cloud.weeklyPlan, incoming.weeklyPlan);
+
+  // 羊驼小屋：unlockedIds 取并集，spentStars 取 max，equipped 本地非空优先回退远端
+  const alpacaRoom = mergeAlpacaRoom(cloud.alpacaRoom, incoming.alpacaRoom);
+
+  // 时长与睡前守护：按 updatedAt 较新胜出（同时间本地优先）
+  const screenGuard = mergeScreenGuard(cloud.screenGuard, incoming.screenGuard);
+
+  // 语文作文草稿：按 id 去重（同 id 取 updatedAt 较新者，同时间本地优先），倒序保留最近 24 篇
+  const essayDrafts = normalizeEssayDrafts([
+    ...(incoming.chinese.essayDrafts ?? []),
+    ...(cloud.chinese.essayDrafts ?? []),
+  ]);
+
   return {
     currentGrade: incoming.currentGrade,
     totalStars,
@@ -1303,6 +1818,9 @@ export function mergePortalStates(
     ...(focusStats ? { focusStats } : {}),
     ...(mathMockExams.length > 0 ? { mathMockExams } : {}),
     ...(scienceCardIds.length > 0 ? { scienceCardIds } : {}),
+    ...(weeklyPlan ? { weeklyPlan } : {}),
+    ...(alpacaRoom ? { alpacaRoom } : {}),
+    ...(screenGuard ? { screenGuard } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -1319,6 +1837,7 @@ export function mergePortalStates(
       ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
       ...(readingCoachIds.length > 0 ? { readingCoachIds } : {}),
       ...(languageDrillStats ? { languageDrillStats } : {}),
+      ...(essayDrafts.length > 0 ? { essayDrafts } : {}),
     },
     dailyPlayDates,
     preferences: {

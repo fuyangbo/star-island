@@ -343,3 +343,26 @@ export type {
   FocusTimerState,
   FocusDailySnapshot,
 } from './focusTimer.js';
+
+export {
+  SCREEN_USAGE_KEY_PREFIX,
+  SCREEN_UNLOCK_KEY_PREFIX,
+  DEFAULT_SCREEN_GUARD_CONFIG,
+  resolveScreenUsageKey,
+  resolveScreenUnlockKey,
+  clearScreenGuardStorage,
+  getBeijingMinutesOfDay,
+  normalizeScreenGuardConfig,
+  readDailyUsageSeconds,
+  addDailyUsageSeconds,
+  isWithinBedtimeWindow,
+  grantTemporaryUnlock,
+  readTemporaryUnlockUntil,
+  evaluateScreenGuard,
+} from './screenGuard.js';
+export type {
+  ScreenGuardConfig,
+  ScreenUsageSnapshot,
+  ScreenGuardLockReason,
+  ScreenGuardStatus,
+} from './screenGuard.js';

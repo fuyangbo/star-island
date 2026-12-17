@@ -15,6 +15,7 @@ import {
   ChartNoAxesColumnIncreasing,
   Gamepad2,
   GraduationCap,
+  Headphones,
   Home,
   Leaf,
   Sparkles,
@@ -59,6 +60,7 @@ import {
 import { assetUrl } from './paths';
 import { useLearning } from './useLearning';
 import { summarizeVocabBox, type VocabFilter } from './vocabBox';
+import type { RadioChannel } from './listeningRadio';
 
 const AsyncViewSkeleton = defineComponent({
   name: 'AsyncViewSkeleton',
@@ -117,10 +119,32 @@ const PhonicsGrammarLab = defineAsyncComponent({
   loader: () => import('./components/PhonicsGrammarLab.vue'),
   ...asyncViewOpts
 });
+const ListeningRadioModal = defineAsyncComponent({
+  loader: () => import('./components/ListeningRadioModal.vue')
+});
 
 type Page = 'today' | 'reading' | 'vocab' | 'growth' | 'parent' | 'games' | 'curriculum' | 'review' | 'lab';
 const page = ref<Page>('today');
-const labInitialMode = ref<'phonics' | 'grammar'>('phonics');
+const labInitialMode = ref<'phonics' | 'grammar' | 'reading'>('phonics');
+const radioLoaded = ref(false);
+const radioOpen = ref(false);
+const radioChannel = ref<RadioChannel>('all');
+
+function openListeningRadio(channel: RadioChannel = 'all') {
+  radioChannel.value = channel;
+  radioLoaded.value = true;
+  radioOpen.value = true;
+}
+
+function closeListeningRadio() {
+  radioOpen.value = false;
+}
+
+function openLabTab(tab: 'phonics' | 'grammar' | 'reading') {
+  window.location.hash = '/lab?tab=' + tab;
+  applyRoute();
+  window.scrollTo(0, 0);
+}
 const nav = [
   { id: 'today' as const, label: '今日任务', short: '今日', icon: Home },
   { id: 'curriculum' as const, label: '校内课程', short: '课程', icon: BookOpen },
@@ -567,6 +591,7 @@ watch(
     if (authed && childId) {
       void loadHomeOverviewSummary();
     } else {
+      radioOpen.value = false;
       homeOverview.value = {
         due: 0,
         pendingCount: 0,
@@ -731,7 +756,9 @@ function applyRoute() {
   } else {
     activeTask.value = null;
     if (path === '/lab') {
-      labInitialMode.value = params.get('tab') === 'grammar' ? 'grammar' : 'phonics';
+      const tab = params.get('tab');
+      labInitialMode.value =
+        tab === 'grammar' ? 'grammar' : tab === 'reading' ? 'reading' : 'phonics';
     }
     page.value = ['today', 'reading', 'vocab', 'growth', 'parent', 'games', 'curriculum', 'review', 'lab'].includes(path?.slice(1) ?? '')
       ? (path!.slice(1) as Page)
@@ -937,6 +964,15 @@ onBeforeUnmount(() => {
         <FocusTimerWidget :child-id="account.child.value?.id || ''" />
         <button
           type="button"
+          class="os-radio-btn"
+          aria-label="打开免看屏磨耳朵连播电台"
+          @click="openListeningRadio('all')"
+        >
+          <Headphones :size="16" aria-hidden="true" />
+          <span>磨耳朵</span>
+        </button>
+        <button
+          type="button"
           class="os-eye-btn"
           :class="{ active: eyeCare }"
           :aria-pressed="eyeCare"
@@ -1094,6 +1130,7 @@ onBeforeUnmount(() => {
         @quiz="openQuiz"
         @review="navigate('review')"
         @toggle-vocab="handleToggleVocab"
+        @open-radio="openListeningRadio"
       />
 
       <GamePage
@@ -1152,6 +1189,7 @@ onBeforeUnmount(() => {
         v-else-if="page === 'lab'"
         :vocab-items="vocabBox"
         :initial-mode="labInitialMode"
+        :child-id="account.child.value?.id || ''"
         @toggle-vocab="handleToggleVocab"
         @back="navigate('today')"
       />
@@ -1317,11 +1355,27 @@ onBeforeUnmount(() => {
           <section class="panel home-extend-card is-lab">
             <span class="home-game-icon" aria-hidden="true">🔤</span>
             <div>
-              <h2>拼读 &amp; 语法实验室</h2>
-              <p>12 组自然拼读拆音跟读 + 6 大高频语法 30 题情景微练，轻松衔接五年级。</p>
+              <h2>拼读 · 语法 &amp; 考场阅读</h2>
+              <p>12 组自然拼读 + 6 大语法微练 + 8 篇五年级考场阅读理解，轻松进阶。</p>
             </div>
-            <button type="button" class="button secondary" @click="navigate('lab')">
-              去实验室 →
+            <div class="home-extend-actions">
+              <button type="button" class="button secondary" @click="openLabTab('phonics')">
+                拼读语法 →
+              </button>
+              <button type="button" class="button secondary" @click="openLabTab('reading')">
+                📖 考场阅读 →
+              </button>
+            </div>
+          </section>
+
+          <section class="panel home-extend-card is-radio">
+            <span class="home-game-icon" aria-hidden="true">🎧</span>
+            <div>
+              <h2>磨耳朵连播电台</h2>
+              <p>60 首 4A/4B/5A 与绘本真实原声连播，支持熄屏省眼与睡眠定时。</p>
+            </div>
+            <button type="button" class="button secondary" @click="openListeningRadio('all')">
+              打开磨耳朵电台 →
             </button>
           </section>
         </div>
@@ -1339,6 +1393,28 @@ onBeforeUnmount(() => {
             <p>下方为 {{ originalReaderBooks.length }} 本逐词高亮分级绘本（Level 1 – Level 6）；牛津阅读树书目可从官方书库选择。</p>
           </div>
         </div>
+        <section class="reading-v11-strip" aria-label="阅读专项与磨耳朵电台入口">
+          <article class="panel reading-v11-card is-exam">
+            <div>
+              <span class="focus-card-eyebrow">五年级考场专项 · 8 篇 32 题</span>
+              <h2>📖 考场英语阅读理解微练</h2>
+              <p>四下冲刺到五上衔接真题风短文，2 道判断 + 2 道细节选择，提交后高亮原文定位依据。</p>
+            </div>
+            <button type="button" class="button" @click="openLabTab('reading')">
+              进入考场阅读微练 →
+            </button>
+          </article>
+          <article class="panel reading-v11-card is-radio">
+            <div>
+              <span class="focus-card-eyebrow">免看屏护眼 · 60 首真音频</span>
+              <h2>🎧 绘本 &amp; 课本磨耳朵电台</h2>
+              <p>支持 4A / 4B / 5A / 12 本绘本顺序连播、慢速倍速、熄屏省眼与睡眠定时自动停。</p>
+            </div>
+            <button type="button" class="button secondary" @click="openListeningRadio('readers')">
+              打开磨耳朵电台 →
+            </button>
+          </article>
+        </section>
         <section class="panel">
           <h2>牛津阅读树 · 官方书库</h2>
           <p>Oxford Owl 提供部分牛津阅读树电子书，需要在官方平台注册或登录。</p>
@@ -1473,6 +1549,25 @@ onBeforeUnmount(() => {
         <span>{{ item.short }}</span>
       </button>
     </nav>
+
+    <button
+      v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review'"
+      type="button"
+      class="mobile-radio-fab"
+      aria-label="打开免看屏磨耳朵连播电台"
+      @click="openListeningRadio('all')"
+    >
+      <Headphones :size="18" aria-hidden="true" />
+      <span>磨耳朵</span>
+    </button>
+
+    <ListeningRadioModal
+      v-if="radioLoaded"
+      :open="radioOpen"
+      :initial-channel="radioChannel"
+      :child-id="account.child.value?.id || ''"
+      @close="closeListeningRadio"
+    />
 
     <div
       v-if="toast"

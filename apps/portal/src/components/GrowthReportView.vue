@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { CHINESE_STORY_CATALOG } from '../data/chineseCatalog';
 import {
   GRADE_META,
@@ -10,6 +10,11 @@ import {
   CURRICULUM_LEVEL_COUNT,
   getCurriculumCatalogForGrade
 } from '../data/curriculumCatalog';
+import {
+  buildCrossSubjectDiagnosis,
+  type DiagnosisSeverity,
+  type DiagnosisSubject
+} from '../engine/crossSubjectDiagnosis';
 import {
   ACTIVITY_SUBJECT_LABELS,
   buildChineseGradeSummaries,
@@ -46,12 +51,13 @@ const emit = defineEmits<{
   toggleEyeCare: [];
   toggleSound: [];
   openSubmodule: [href: string, label: string];
+  navigateTarget: [target: string];
 }>();
 
 const totalLevels = TOTAL_LEVEL_COUNT + CURRICULUM_LEVEL_COUNT;
 const totalChineseStories = CHINESE_STORY_CATALOG.length;
 
-/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（排除线段图 tape-* 与口算等独立拓展关） */
+/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（排除 tape-*、dec-*、area-* 与口算等独立拓展关） */
 const CORE_MATH_LEVEL_ID_SET = new Set<string>(
   ([4, 5, 6] as const).flatMap((g) => [
     ...getCurriculumCatalogForGrade(g).map((l) => l.id),
@@ -65,9 +71,50 @@ const CORE_MATH_LEVEL_ID_SET = new Set<string>(
 const totalDone = computed(
   () =>
     Object.keys(props.state.completedLevels).filter(
-      (id) => !id.startsWith('tape-') && CORE_MATH_LEVEL_ID_SET.has(id)
+      (id) =>
+        !id.startsWith('tape-') &&
+        !id.startsWith('dec-') &&
+        !id.startsWith('area-') &&
+        CORE_MATH_LEVEL_ID_SET.has(id)
     ).length
 );
+
+const DECIMAL_VERTICAL_TOTAL = 15;
+const AREA_CUTOUT_TOTAL = 12;
+const decimalDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('dec-')).length
+);
+const areaDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('area-')).length
+);
+const essayDraftCount = computed(() => props.state.chinese.essayDrafts?.length ?? 0);
+
+const diagnosis = computed(() =>
+  buildCrossSubjectDiagnosis({
+    state: props.state,
+    mathSummary: props.mathSummary,
+    englishSummary: props.englishSummary
+  })
+);
+
+function diagnosisSubjectLabel(subject: DiagnosisSubject): string {
+  switch (subject) {
+    case 'math':
+      return '数学';
+    case 'chinese':
+      return '语文';
+    case 'english':
+      return '英语';
+    case 'science':
+      return '科学';
+  }
+}
+
+function diagnosisSeverityLabel(severity: DiagnosisSeverity): string {
+  if (severity === 'high') return '优先攻克';
+  if (severity === 'medium') return '建议巩固';
+  return '冲刺衔接';
+}
 
 const englishDates = computed(() =>
   props.englishSummary?.status === 'connected' ? props.englishSummary.activityDates : []
@@ -275,11 +322,74 @@ const keepsakeV10Line = computed(() => {
   return `${mockPart}；${coachPart}；${drillPart}；${sciPart}`;
 });
 
+const parentReportPrinting = ref(false);
+let isUnmounted = false;
+let cleanupParentPrintListeners: (() => void) | null = null;
+
+function cleanupParentReportPrintMode() {
+  if (cleanupParentPrintListeners) {
+    cleanupParentPrintListeners();
+    cleanupParentPrintListeners = null;
+  }
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('is-v11-parent-report-printing');
+  }
+  parentReportPrinting.value = false;
+}
+
+async function printParentWeeklyReport() {
+  if (typeof window === 'undefined' || typeof window.print !== 'function') return;
+  cleanupParentReportPrintMode();
+  parentReportPrinting.value = true;
+  await nextTick();
+  if (isUnmounted) {
+    cleanupParentReportPrintMode();
+    return;
+  }
+  if (typeof document !== 'undefined') {
+    document.body.classList.add('is-v11-parent-report-printing');
+  }
+
+  const onAfterPrint = () => cleanupParentReportPrintMode();
+  const onFocusFallback = () => cleanupParentReportPrintMode();
+  const printMql =
+    typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
+  const onMediaChange = (event: MediaQueryListEvent) => {
+    if (!event.matches) cleanupParentReportPrintMode();
+  };
+
+  window.addEventListener('afterprint', onAfterPrint, { once: true });
+  window.addEventListener('focus', onFocusFallback, { once: true });
+  printMql?.addEventListener?.('change', onMediaChange);
+  const fallbackTimer = window.setTimeout(() => {
+    cleanupParentReportPrintMode();
+  }, 60_000);
+
+  cleanupParentPrintListeners = () => {
+    window.clearTimeout(fallbackTimer);
+    window.removeEventListener('afterprint', onAfterPrint);
+    window.removeEventListener('focus', onFocusFallback);
+    printMql?.removeEventListener?.('change', onMediaChange);
+  };
+
+  try {
+    window.print();
+  } catch {
+    cleanupParentReportPrintMode();
+  }
+}
+
 function printKeepsake() {
+  cleanupParentReportPrintMode();
   if (typeof window !== 'undefined' && typeof window.print === 'function') {
     window.print();
   }
 }
+
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  cleanupParentReportPrintMode();
+});
 </script>
 
 <template>
@@ -396,6 +506,65 @@ function printKeepsake() {
         </button>
       </section>
 
+      <!-- 🩺 v11 本周跨科薄弱点 Top 3 诊断处方 + 家长夸夸语 + 下周 3 条建议 + A4 家长周报打印 -->
+      <section class="v11-diagnosis-panel" aria-labelledby="v11-diagnosis-heading">
+        <div class="v11-diagnosis-head">
+          <div class="v11-diagnosis-head-copy">
+            <h2 id="v11-diagnosis-heading">🩺 本周跨科薄弱点 Top 3 诊断处方</h2>
+            <p>{{ diagnosis.overallSummary }}</p>
+          </div>
+          <button
+            type="button"
+            class="v11-parent-report-btn"
+            @click="printParentWeeklyReport"
+          >
+            <span aria-hidden="true">🖨️</span> 一键打印 A4 家长周报
+          </button>
+        </div>
+
+        <div class="v11-rx-grid" role="list" aria-label="跨科薄弱点优先处方">
+          <article
+            v-for="(rx, idx) in diagnosis.prescriptions"
+            :key="rx.id"
+            role="listitem"
+            class="v11-rx-card"
+            :class="[`is-${rx.severity}`, `subj-${rx.subject}`]"
+          >
+            <div class="v11-rx-badges">
+              <span class="v11-rx-rank">Top {{ idx + 1 }}</span>
+              <span class="v11-rx-subject">{{ diagnosisSubjectLabel(rx.subject) }}</span>
+              <span class="v11-rx-severity" :class="`is-${rx.severity}`">
+                {{ diagnosisSeverityLabel(rx.severity) }}
+              </span>
+            </div>
+            <h3 class="v11-rx-title">{{ rx.title }}</h3>
+            <p class="v11-rx-reason">{{ rx.reason }}</p>
+            <button
+              type="button"
+              class="v11-rx-cta"
+              @click="emit('navigateTarget', rx.actionTarget)"
+            >
+              {{ rx.actionLabel }} <span aria-hidden="true">→</span>
+            </button>
+          </article>
+        </div>
+
+        <div class="v11-praise-and-next">
+          <article class="v11-praise-box">
+            <h3>💬 家长暖心夸夸语</h3>
+            <p>{{ diagnosis.parentPraise }}</p>
+          </article>
+          <article class="v11-nextweek-box">
+            <h3>📋 下周 3 条陪学建议</h3>
+            <ol>
+              <li v-for="(tip, idx) in diagnosis.nextWeekSuggestion" :key="idx">
+                {{ tip }}
+              </li>
+            </ol>
+          </article>
+        </div>
+      </section>
+
       <section class="report-metrics" aria-label="学习总览">
         <div class="os2-metric-tile amber">
           <small><span aria-hidden="true">⭐</span> 累计收获星星</small>
@@ -503,21 +672,21 @@ function printKeepsake() {
               </span>
               <span v-else>期中/期末限时 10 题实战诊断，薄弱题自动回流错题本</span>
               <span>线段图工坊 <b>{{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }}</b> 关</span>
+              <span>小数竖式教练 <b>{{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }}</b> 关</span>
+              <span>图形割补面积 <b>{{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }}</b> 关</span>
             </div>
           </article>
 
           <article class="report-sync-card is-mint">
             <div class="report-sync-card-head">
-              <strong>🎯 语文阅读理解 6 大支架</strong>
+              <strong>🎯 语文阅读支架与作文工坊</strong>
               <span class="report-sync-badge">
-                已掌握 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇
+                支架 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇 · 作文 {{ essayDraftCount }} 篇
               </span>
             </div>
             <div class="report-sync-metrics">
-              <span v-if="v10Summary.readingCoachMasteredCount > 0">
-                已点亮 <b>{{ v10Summary.readingCoachMasteredCount }}</b> 篇真题答题模板
-              </span>
-              <span v-else>涵盖概括、赏析、人物、标题、词句与感悟 6 大高频题型</span>
+              <span>阅读理解 6 大支架 <b>{{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }}</b> 篇</span>
+              <span>同步作文草稿 <b>{{ essayDraftCount }}</b> 篇</span>
             </div>
           </article>
 
@@ -851,6 +1020,63 @@ function printKeepsake() {
         </section>
 
         <footer class="keepsake-foot">生成于 {{ keepsakeDateLabel }} · 每一步进步，都看得见</footer>
+      </article>
+    </Teleport>
+
+    <!-- v11 A4 家长周报纯文字打印排版（仅 body.is-v11-parent-report-printing 时显示，零 v-html） -->
+    <Teleport to="body">
+      <article
+        v-if="parentReportPrinting"
+        class="v11-parent-report-print-sheet"
+        aria-hidden="true"
+      >
+        <header class="v11-pr-head">
+          <p class="v11-pr-kicker">羊驼学习机 · A4 家长周报与跨科诊断处方</p>
+          <h1>{{ state.childName }}（{{ GRADE_META[state.currentGrade].label }}）本周学习周报</h1>
+          <p class="v11-pr-meta">
+            统计周期：{{ weekRangeLabel }} · 生成日期：{{ keepsakeDateLabel }} · 累计星星：{{ totalStars ?? state.totalStars }} 颗
+          </p>
+        </header>
+
+        <section class="v11-pr-section">
+          <h2>一、全科学习画像与核心指标</h2>
+          <p class="v11-pr-summary">{{ diagnosis.overallSummary }}</p>
+          <ul class="v11-pr-stats">
+            <li>本周活跃天数：{{ weekly.activeDays }} 天（近 14 天累计 {{ recentActivity.activeDaysCount }} 天，连续 {{ recentActivity.currentStreak }} 天）</li>
+            <li>数学常规通关：{{ totalDone }}/{{ totalLevels }} 关 · 小数竖式 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }} 关 · 割补面积 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }} 关 · 线段图 {{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }} 关</li>
+            <li>语文读写积累：精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇 · 阅读支架 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇 · 作文草稿 {{ essayDraftCount }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条</li>
+            <li>羊驼英语与错题本：{{ keepsakeEnglishLine }}；{{ keepsakeReviewLine }}</li>
+            <li>口算与专注习惯：{{ keepsakeMentalFocusLine }}</li>
+          </ul>
+        </section>
+
+        <section class="v11-pr-section">
+          <h2>二、本周跨科薄弱点 Top 3 诊断处方</h2>
+          <ol class="v11-pr-rx-list">
+            <li v-for="(rx, idx) in diagnosis.prescriptions" :key="rx.id">
+              <strong>{{ idx + 1 }}. [{{ diagnosisSubjectLabel(rx.subject) }} · {{ diagnosisSeverityLabel(rx.severity) }}] {{ rx.title }}</strong>
+              <p>{{ rx.reason }}</p>
+              <small>建议行动：{{ rx.actionLabel }}</small>
+            </li>
+          </ol>
+        </section>
+
+        <section class="v11-pr-section">
+          <h2>三、给孩子的家长暖心夸夸语</h2>
+          <blockquote class="v11-pr-praise">{{ diagnosis.parentPraise }}</blockquote>
+        </section>
+
+        <section class="v11-pr-section">
+          <h2>四、下周 3 条具体陪学建议</h2>
+          <ol class="v11-pr-next-list">
+            <li v-for="(tip, idx) in diagnosis.nextWeekSuggestion" :key="idx">{{ tip }}</li>
+          </ol>
+        </section>
+
+        <footer class="v11-pr-foot">
+          <span>家长陪伴寄语 / 签名：__________________________</span>
+          <span>羊驼学习机 · 温和陪伴每一步成长</span>
+        </footer>
       </article>
     </Teleport>
   </div>

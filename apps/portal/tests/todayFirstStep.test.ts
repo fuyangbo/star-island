@@ -6,8 +6,10 @@ import {
   getLocalWeekRange,
   mapErrorReasonToWorkshop,
   recommendWorkshopByErrorReasons,
+  resolveTodayWeeklyPlanChecklist,
   type TodayFirstStepInput
 } from '../src/engine/portalInsights';
+import { createWeeklyPlanFromTemplate, findWeeklyTaskItem } from '../src/data/weeklyPlanTemplates';
 import { getCatalogStoriesForGrade } from '../src/data/chineseCatalog';
 import { BALANCE_CATALOG, POTION_CATALOG } from '../src/data/levelsCatalog';
 
@@ -170,6 +172,76 @@ describe('「今日第一步」唯一主行动优先级', () => {
   it('非法 / 负数到期题数不会误触发错题复习或英语优先', () => {
     expect(buildTodayFirstStep({ ...baseInput, dueMathReviews: -2, dueEnglishReviews: -9 }).kind).not.toBe('math-review');
     expect(buildTodayFirstStep({ ...baseInput, dueMathReviews: Number.NaN, dueEnglishReviews: Number.NaN }).kind).toBe('chinese-reading');
+  });
+
+  it('⓪ 家长每周陪学任务单开启且今日有未完成任务时优先驱动今日第一步，全完成后回退智能推荐', () => {
+    // 2026-12-08 为周二（weekdayKey = '2'）
+    const plan = createWeeklyPlanFromTemplate('g4-sprint', true);
+    plan.days['2'] = ['math-decimal', 'chinese-essay'];
+
+    const step1 = buildTodayFirstStep({
+      ...baseInput,
+      dueMathReviews: 3,
+      weeklyPlan: plan,
+      todayKey: '2026-12-08'
+    });
+    expect(step1.kind).toBe('weekly-plan');
+    expect(step1.kicker).toBe('家长今日陪学第 1 步');
+    expect(step1.weeklyTaskCode).toBe('math-decimal');
+    expect(step1.target).toEqual({ type: 'portal-route', route: 'decimal-vertical' });
+
+    // 完成第 1 项后自动推进到第 2 项
+    const step2 = buildTodayFirstStep({
+      ...baseInput,
+      dueMathReviews: 3,
+      weeklyPlan: {
+        ...plan,
+        completedByDate: { '2026-12-08': ['math-decimal'] }
+      },
+      todayKey: '2026-12-08'
+    });
+    expect(step2.kind).toBe('weekly-plan');
+    expect(step2.weeklyTaskCode).toBe('chinese-essay');
+    expect(step2.target).toEqual({ type: 'chinese-tool', tool: 'essay' });
+
+    // 今日任务全部完成后，无缝回退到原有智能推荐（数学到期错题优先）
+    const fallback = buildTodayFirstStep({
+      ...baseInput,
+      dueMathReviews: 3,
+      weeklyPlan: {
+        ...plan,
+        completedByDate: { '2026-12-08': ['math-decimal', 'chinese-essay'] }
+      },
+      todayKey: '2026-12-08'
+    });
+    expect(fallback.kind).toBe('math-review');
+
+    // 任务单关闭时也不影响原有智能推荐
+    const disabled = buildTodayFirstStep({
+      ...baseInput,
+      dueMathReviews: 3,
+      weeklyPlan: { ...plan, enabled: false },
+      todayKey: '2026-12-08'
+    });
+    expect(disabled.kind).toBe('math-review');
+
+    const checklist = resolveTodayWeeklyPlanChecklist(
+      {
+        ...plan,
+        completedByDate: { '2026-12-08': ['math-decimal'] }
+      },
+      { todayKey: '2026-12-08' }
+    );
+    expect(checklist.doneCount).toBe(1);
+    expect(checklist.totalCount).toBe(2);
+    expect(checklist.items.map((i) => i.code)).toEqual(['math-decimal', 'chinese-essay']);
+
+    // M2 回归：英语拼读语法与阅读直达 /english/#/lab
+    expect(findWeeklyTaskItem('english-lab')?.target).toEqual({
+      type: 'submodule',
+      href: '/english/#/lab',
+      label: '英语拼读语法与阅读'
+    });
   });
 
   it('「今天还可以」清单自动排除与「今日第一步」相同目标（dedupeKey）并最多返回 3 项', () => {

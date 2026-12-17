@@ -3,6 +3,9 @@ import {
   findCurriculumCatalogEntry
 } from '../data/curriculumCatalog';
 import type {
+  AlpacaRoomEquipped,
+  AlpacaRoomState,
+  ChineseEssayDraft,
   ChineseLanguageDrillStats,
   ChineseReadingState,
   ChineseReciteProgress,
@@ -16,8 +19,11 @@ import type {
   MathMockExamTerm,
   MentalMathDayStat,
   MentalMathStats,
+  ScreenGuardConfig,
   StarIslandState,
-  SubjectLinks
+  SubjectLinks,
+  WeeklyPlanConfig,
+  WeeklyPlanTemplateId
 } from '../types/game';
 import type { PortalCloudMathMockExam, PortalCloudState } from '../utils/authClient';
 import { readSharedEyeCare, writeSharedEyeCare } from '../utils/eyeCareSync';
@@ -83,8 +89,30 @@ export const MAX_READING_COACH_IDS = 120;
 export const MAX_SCIENCE_CARD_IDS = 120;
 export const MAX_MATH_MOCK_EXAMS = 40;
 export const MAX_DAILY_STATS_DAYS = 60;
+export const MAX_WEEKLY_PLAN_TASKS_PER_DAY = 6;
+export const MAX_WEEKLY_PLAN_COMPLETED_DAYS = 30;
+export const MAX_WEEKLY_PLAN_COMPLETED_PER_DAY = 12;
+export const MAX_ALPACA_ROOM_ITEMS = 60;
+export const MAX_CHINESE_ESSAY_DRAFTS = 24;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const WEEKDAY_KEY_RE = /^[1-7]$/;
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UNLOCK_PIN_RE = /^(\d{4})?$/;
+const VALID_WEEKLY_TEMPLATE_IDS = new Set<WeeklyPlanTemplateId>([
+  'g4-sprint',
+  'exam-review',
+  'g5-bridge',
+  'custom'
+]);
+const VALID_ALPACA_SLOTS: readonly (keyof AlpacaRoomEquipped)[] = [
+  'hat',
+  'scarf',
+  'glasses',
+  'desk',
+  'backdrop'
+];
+const DEFAULT_ALPACA_BACKDROP_ID = 'backdrop-mint-study';
 
 function clampInt(value: unknown, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return min;
@@ -184,6 +212,229 @@ export function normalizeScienceCardIds(raw: unknown): string[] | undefined {
 
 export function normalizeReadingCoachIds(raw: unknown): string[] | undefined {
   return normalizeSafeIdArray(raw, MAX_READING_COACH_IDS);
+}
+
+export function normalizeWeeklyPlan(raw: unknown): WeeklyPlanConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const enabled = obj.enabled === true;
+  const rawTpl = typeof obj.templateId === 'string' ? obj.templateId.trim() : '';
+  const templateId: WeeklyPlanTemplateId = VALID_WEEKLY_TEMPLATE_IDS.has(
+    rawTpl as WeeklyPlanTemplateId
+  )
+    ? (rawTpl as WeeklyPlanTemplateId)
+    : 'custom';
+
+  const days: Record<string, string[]> = {};
+  if (obj.days && typeof obj.days === 'object' && !Array.isArray(obj.days)) {
+    for (const [rawDay, rawList] of Object.entries(obj.days as Record<string, unknown>)) {
+      if (!WEEKDAY_KEY_RE.test(rawDay) || UNSAFE_IMITATION_KEYS.has(rawDay)) continue;
+      if (!Array.isArray(rawList)) continue;
+      const seen = new Set<string>();
+      const codes: string[] = [];
+      for (const item of rawList) {
+        if (codes.length >= MAX_WEEKLY_PLAN_TASKS_PER_DAY) break;
+        if (typeof item !== 'string') continue;
+        const clean = item.trim().slice(0, 32);
+        if (!clean || UNSAFE_IMITATION_KEYS.has(clean) || seen.has(clean)) continue;
+        seen.add(clean);
+        codes.push(clean);
+      }
+      days[rawDay] = codes;
+    }
+  }
+
+  let completedByDate: Record<string, string[]> | undefined;
+  if (
+    obj.completedByDate &&
+    typeof obj.completedByDate === 'object' &&
+    !Array.isArray(obj.completedByDate)
+  ) {
+    const rawCompleted = obj.completedByDate as Record<string, unknown>;
+    const validDates = Object.keys(rawCompleted)
+      .filter((d) => DATE_RE.test(d) && !UNSAFE_IMITATION_KEYS.has(d))
+      .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+      .slice(0, MAX_WEEKLY_PLAN_COMPLETED_DAYS);
+    const outCompleted: Record<string, string[]> = {};
+    for (const dateKey of validDates) {
+      const rawList = Object.hasOwn(rawCompleted, dateKey) ? rawCompleted[dateKey] : undefined;
+      if (!Array.isArray(rawList)) continue;
+      const seen = new Set<string>();
+      const codes: string[] = [];
+      for (const item of rawList) {
+        if (codes.length >= MAX_WEEKLY_PLAN_COMPLETED_PER_DAY) break;
+        if (typeof item !== 'string') continue;
+        const clean = item.trim().slice(0, 32);
+        if (!clean || UNSAFE_IMITATION_KEYS.has(clean) || seen.has(clean)) continue;
+        seen.add(clean);
+        codes.push(clean);
+      }
+      if (codes.length > 0) {
+        outCompleted[dateKey] = codes;
+      }
+    }
+    if (Object.keys(outCompleted).length > 0) {
+      completedByDate = outCompleted;
+    }
+  }
+
+  const updatedAt =
+    typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+      ? obj.updatedAt.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    enabled,
+    templateId,
+    days,
+    ...(completedByDate ? { completedByDate } : {}),
+    ...(updatedAt ? { updatedAt } : {})
+  };
+}
+
+export function normalizeAlpacaRoom(raw: unknown): AlpacaRoomState | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const seen = new Set<string>();
+  const unlockedIds: string[] = [];
+  if (Array.isArray(obj.unlockedIds)) {
+    for (const item of obj.unlockedIds) {
+      if (unlockedIds.length >= MAX_ALPACA_ROOM_ITEMS) break;
+      if (typeof item !== 'string') continue;
+      const clean = item.trim().slice(0, 40);
+      if (!clean || UNSAFE_IMITATION_KEYS.has(clean) || seen.has(clean)) continue;
+      seen.add(clean);
+      unlockedIds.push(clean);
+    }
+  }
+
+  const equipped: AlpacaRoomEquipped = {};
+  if (obj.equipped && typeof obj.equipped === 'object' && !Array.isArray(obj.equipped)) {
+    const rawEq = obj.equipped as Record<string, unknown>;
+    for (const slot of VALID_ALPACA_SLOTS) {
+      const val = Object.hasOwn(rawEq, slot) ? rawEq[slot] : undefined;
+      if (typeof val !== 'string') continue;
+      const clean = val.trim().slice(0, 40);
+      if (!clean || UNSAFE_IMITATION_KEYS.has(clean)) continue;
+      equipped[slot] = clean;
+    }
+  }
+
+  const spentStars = clampInt(obj.spentStars, 0, 100_000);
+  if (unlockedIds.length === 0 && Object.keys(equipped).length === 0 && spentStars === 0) {
+    return undefined;
+  }
+
+  return {
+    unlockedIds,
+    equipped,
+    spentStars
+  };
+}
+
+export function normalizeScreenGuard(raw: unknown): ScreenGuardConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const enabled = obj.enabled === true;
+  const dailyLimitMinutes = clampInt(
+    typeof obj.dailyLimitMinutes === 'number' ? obj.dailyLimitMinutes : 40,
+    10,
+    240
+  );
+  const bedtimeEnabled = obj.bedtimeEnabled === true;
+  const bedtimeStart =
+    typeof obj.bedtimeStart === 'string' && HHMM_RE.test(obj.bedtimeStart.trim())
+      ? obj.bedtimeStart.trim()
+      : '21:30';
+  const bedtimeEnd =
+    typeof obj.bedtimeEnd === 'string' && HHMM_RE.test(obj.bedtimeEnd.trim())
+      ? obj.bedtimeEnd.trim()
+      : '06:30';
+  const rawPin = typeof obj.unlockPin === 'string' ? obj.unlockPin.trim() : '';
+  const unlockPin = UNLOCK_PIN_RE.test(rawPin) ? rawPin : '';
+  const updatedAt =
+    typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+      ? obj.updatedAt.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    enabled,
+    dailyLimitMinutes,
+    bedtimeEnabled,
+    bedtimeStart,
+    bedtimeEnd,
+    ...(unlockPin ? { unlockPin } : {}),
+    ...(updatedAt ? { updatedAt } : {})
+  };
+}
+
+export function normalizeChineseEssayDrafts(raw: unknown): ChineseEssayDraft[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const byId = new Map<string, ChineseEssayDraft>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 48) : '';
+    const rawTopicId = typeof obj.topicId === 'string' ? obj.topicId.trim().slice(0, 48) : '';
+    const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 80) : '';
+    const updatedAt =
+      typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+        ? obj.updatedAt.trim().slice(0, 40)
+        : '';
+    if (
+      !rawId ||
+      UNSAFE_IMITATION_KEYS.has(rawId) ||
+      !rawTopicId ||
+      UNSAFE_IMITATION_KEYS.has(rawTopicId) ||
+      !title ||
+      !updatedAt
+    ) {
+      continue;
+    }
+
+    const outline: string[] = [];
+    if (Array.isArray(obj.outline)) {
+      for (const item of obj.outline) {
+        if (outline.length >= 8) break;
+        if (typeof item !== 'string') continue;
+        outline.push(item.trim().slice(0, 200));
+      }
+    }
+
+    const draftText = typeof obj.draftText === 'string' ? obj.draftText.slice(0, 2000) : '';
+
+    const quotedSentences: string[] = [];
+    if (Array.isArray(obj.quotedSentences)) {
+      const seenQ = new Set<string>();
+      for (const item of obj.quotedSentences) {
+        if (quotedSentences.length >= 6) break;
+        if (typeof item !== 'string') continue;
+        const cleanQ = item.trim().slice(0, 200);
+        if (!cleanQ || seenQ.has(cleanQ)) continue;
+        seenQ.add(cleanQ);
+        quotedSentences.push(cleanQ);
+      }
+    }
+
+    const cleanDraft: ChineseEssayDraft = {
+      id: rawId,
+      topicId: rawTopicId,
+      title,
+      outline,
+      draftText,
+      ...(quotedSentences.length > 0 ? { quotedSentences } : {}),
+      updatedAt
+    };
+
+    const existing = byId.get(rawId);
+    if (!existing || cleanDraft.updatedAt >= existing.updatedAt) {
+      byId.set(rawId, cleanDraft);
+    }
+  }
+  if (byId.size === 0) return undefined;
+  return [...byId.values()]
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+    .slice(0, MAX_CHINESE_ESSAY_DRAFTS);
 }
 
 function parseMockExamGrade(raw: unknown): GradeLevel | null {
@@ -1519,6 +1770,243 @@ export function recordChineseLanguageDrillSession(
   };
 }
 
+/**
+ * 更新家长每周陪学任务单配置（自动归一化并与云端 schema 对齐）。
+ */
+export function updateWeeklyPlan(
+  state: StarIslandState,
+  plan: WeeklyPlanConfig
+): StarIslandState {
+  const merged = normalizeWeeklyPlan({
+    ...plan,
+    completedByDate: plan.completedByDate ?? state.weeklyPlan?.completedByDate,
+    updatedAt: plan.updatedAt || new Date().toISOString()
+  });
+  if (!merged) return state;
+  return {
+    ...state,
+    weeklyPlan: merged
+  };
+}
+
+/**
+ * 切换某日期下指定陪学任务码的打卡完成状态。
+ */
+export function toggleWeeklyPlanTaskDone(
+  state: StarIslandState,
+  dateKey: string,
+  taskCode: string
+): StarIslandState {
+  const safeDate =
+    typeof dateKey === 'string' && DATE_RE.test(dateKey.trim())
+      ? dateKey.trim()
+      : getLocalDateKey();
+  const cleanCode = typeof taskCode === 'string' ? taskCode.trim().slice(0, 32) : '';
+  if (!cleanCode || UNSAFE_IMITATION_KEYS.has(cleanCode)) return state;
+
+  const basePlan: WeeklyPlanConfig = normalizeWeeklyPlan(state.weeklyPlan) ?? {
+    enabled: false,
+    templateId: 'custom',
+    days: {}
+  };
+  const prevByDate = basePlan.completedByDate ?? {};
+  const prevList = Object.hasOwn(prevByDate, safeDate) ? prevByDate[safeDate] ?? [] : [];
+  const exists = prevList.includes(cleanCode);
+  const nextList = exists
+    ? prevList.filter((item) => item !== cleanCode)
+    : [...prevList, cleanCode].slice(0, MAX_WEEKLY_PLAN_COMPLETED_PER_DAY);
+
+  const nextByDate: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(prevByDate)) {
+    if (k !== safeDate && v.length > 0) {
+      nextByDate[k] = [...v];
+    }
+  }
+  if (nextList.length > 0) {
+    nextByDate[safeDate] = nextList;
+  }
+
+  const normalized = normalizeWeeklyPlan({
+    ...basePlan,
+    completedByDate: nextByDate,
+    updatedAt: new Date().toISOString()
+  });
+  if (!normalized) return state;
+
+  return {
+    ...state,
+    weeklyPlan: normalized
+  };
+}
+
+/**
+ * 解锁羊驼装扮小屋物品：仅递增 spentStars，绝不扣减 totalStars！
+ * 若可用余额不足或已解锁，安全返回原状态。
+ */
+export function unlockAlpacaRoomItem(
+  state: StarIslandState,
+  itemId: string,
+  cost: number
+): StarIslandState {
+  const cleanId = typeof itemId === 'string' ? itemId.trim().slice(0, 40) : '';
+  if (!cleanId || UNSAFE_IMITATION_KEYS.has(cleanId)) return state;
+  const safeCost = clampInt(cost, 0, 100_000);
+
+  const prevRoom: AlpacaRoomState = normalizeAlpacaRoom(state.alpacaRoom) ?? {
+    unlockedIds: [DEFAULT_ALPACA_BACKDROP_ID],
+    equipped: { backdrop: DEFAULT_ALPACA_BACKDROP_ID },
+    spentStars: 0
+  };
+  if (prevRoom.unlockedIds.includes(cleanId)) return state;
+  if (prevRoom.unlockedIds.length >= MAX_ALPACA_ROOM_ITEMS) return state;
+
+  const available = Math.max(0, Math.trunc(state.totalStars || 0) - prevRoom.spentStars);
+  if (safeCost > 0 && available < safeCost) {
+    return state;
+  }
+
+  const nextSpent = Math.min(100_000, prevRoom.spentStars + safeCost);
+  const nextUnlocked = [...prevRoom.unlockedIds, cleanId];
+
+  return {
+    ...state,
+    alpacaRoom: {
+      unlockedIds: nextUnlocked,
+      equipped: { ...prevRoom.equipped },
+      spentStars: nextSpent
+    }
+  };
+}
+
+/**
+ * 穿戴或卸下羊驼装扮小屋物品（itemId 为空字符串表示卸下，背景槽位卸下时回退默认薄荷书房）。
+ */
+export function equipAlpacaRoomItem(
+  state: StarIslandState,
+  slot: keyof AlpacaRoomEquipped,
+  itemId: string
+): StarIslandState {
+  if (!VALID_ALPACA_SLOTS.includes(slot)) return state;
+  const cleanId = typeof itemId === 'string' ? itemId.trim().slice(0, 40) : '';
+  if (cleanId && UNSAFE_IMITATION_KEYS.has(cleanId)) return state;
+
+  const prevRoom: AlpacaRoomState = normalizeAlpacaRoom(state.alpacaRoom) ?? {
+    unlockedIds: [DEFAULT_ALPACA_BACKDROP_ID],
+    equipped: { backdrop: DEFAULT_ALPACA_BACKDROP_ID },
+    spentStars: 0
+  };
+  const nextEquipped: AlpacaRoomEquipped = { ...prevRoom.equipped };
+  if (cleanId) {
+    nextEquipped[slot] = cleanId;
+  } else if (slot === 'backdrop') {
+    nextEquipped.backdrop = DEFAULT_ALPACA_BACKDROP_ID;
+  } else {
+    delete nextEquipped[slot];
+  }
+
+  return {
+    ...state,
+    alpacaRoom: {
+      unlockedIds: [...prevRoom.unlockedIds],
+      equipped: nextEquipped,
+      spentStars: prevRoom.spentStars
+    }
+  };
+}
+
+/**
+ * 更新每日使用时长上限与睡前休眠锁配置。
+ */
+export function updateScreenGuardConfig(
+  state: StarIslandState,
+  config: ScreenGuardConfig
+): StarIslandState {
+  const normalized = normalizeScreenGuard({
+    ...config,
+    updatedAt: config.updatedAt || new Date().toISOString()
+  });
+  if (!normalized) return state;
+  return {
+    ...state,
+    screenGuard: normalized
+  };
+}
+
+/**
+ * 保存语文同步作文草稿（最多 24 篇）：
+ * - 草稿首次达到正文去空白 >= 80 字时奖励 +2 星（先存提纲/短草稿，后续补写达标也能拿到，已达标后再修改不重复发星）；
+ * - 计入 chinese.readingDates 与 dailyPlayDates。
+ */
+export function saveChineseEssayDraft(
+  state: StarIslandState,
+  draft: ChineseEssayDraft,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const normalizedSingle = normalizeChineseEssayDrafts([
+    {
+      ...draft,
+      updatedAt: draft.updatedAt?.trim() || new Date().toISOString()
+    }
+  ]);
+  const cleanDraft = normalizedSingle?.[0];
+  if (!cleanDraft) return state;
+
+  const existingDrafts = normalizeChineseEssayDrafts(state.chinese.essayDrafts) ?? [];
+  const prevDraft = existingDrafts.find((item) => item.id === cleanDraft.id);
+  const prevQualified = prevDraft
+    ? prevDraft.draftText.replace(/\s+/g, '').length >= 80
+    : false;
+  const bodyCharCount = cleanDraft.draftText.replace(/\s+/g, '').length;
+  const starsEarned = !prevQualified && bodyCharCount >= 80 ? 2 : 0;
+
+  const mergedDrafts = normalizeChineseEssayDrafts([
+    cleanDraft,
+    ...existingDrafts.filter((item) => item.id !== cleanDraft.id)
+  ]);
+
+  const safeDate = DATE_RE.test(dateKey.trim()) ? dateKey.trim() : getLocalDateKey();
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  return {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      ...(mergedDrafts ? { essayDrafts: mergedDrafts } : {})
+    }
+  };
+}
+
+/**
+ * 删除指定 ID 的语文同步作文草稿；清空后不留空数组字段。
+ */
+export function deleteChineseEssayDraft(
+  state: StarIslandState,
+  draftId: string
+): StarIslandState {
+  const cleanId = typeof draftId === 'string' ? draftId.trim() : '';
+  const existing = state.chinese.essayDrafts;
+  if (!cleanId || !existing || existing.length === 0) return state;
+  const remaining = existing.filter((item) => item.id !== cleanId);
+  if (remaining.length === existing.length) return state;
+
+  const nextChinese: ChineseReadingState = { ...state.chinese };
+  if (remaining.length > 0) {
+    nextChinese.essayDrafts = remaining;
+  } else {
+    delete nextChinese.essayDrafts;
+  }
+  return {
+    ...state,
+    chinese: nextChinese
+  };
+}
+
 export function updateSubjectLinks(
   state: StarIslandState,
   links: Partial<SubjectLinks>
@@ -1590,6 +2078,7 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const poetryMasteredIds = normalizePoetryMasteredIds(obj.poetryMasteredIds);
   const readingCoachIds = normalizeReadingCoachIds(obj.readingCoachIds);
   const languageDrillStats = normalizeLanguageDrillStats(obj.languageDrillStats);
+  const essayDrafts = normalizeChineseEssayDrafts(obj.essayDrafts);
   return {
     completedStoryIds,
     storyNotes,
@@ -1601,7 +2090,8 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     ...(customDictationLists ? { customDictationLists } : {}),
     ...(poetryMasteredIds ? { poetryMasteredIds } : {}),
     ...(readingCoachIds ? { readingCoachIds } : {}),
-    ...(languageDrillStats ? { languageDrillStats } : {})
+    ...(languageDrillStats ? { languageDrillStats } : {}),
+    ...(essayDrafts ? { essayDrafts } : {})
   };
 }
 
@@ -1652,6 +2142,9 @@ export function importStateJson(
     const focusStats = normalizeFocusStats(obj.focusStats);
     const mathMockExams = normalizeMathMockExams(obj.mathMockExams);
     const scienceCardIds = normalizeScienceCardIds(obj.scienceCardIds);
+    const weeklyPlan = normalizeWeeklyPlan(obj.weeklyPlan);
+    const alpacaRoom = normalizeAlpacaRoom(obj.alpacaRoom);
+    const screenGuard = normalizeScreenGuard(obj.screenGuard);
 
     const restored: StarIslandState = {
       version: 1,
@@ -1667,6 +2160,9 @@ export function importStateJson(
       ...(focusStats ? { focusStats } : {}),
       ...(mathMockExams ? { mathMockExams } : {}),
       ...(scienceCardIds ? { scienceCardIds } : {}),
+      ...(weeklyPlan ? { weeklyPlan } : {}),
+      ...(alpacaRoom ? { alpacaRoom } : {}),
+      ...(screenGuard ? { screenGuard } : {}),
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -1811,6 +2307,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const poetryMasteredIds = normalizePoetryMasteredIds(state.chinese.poetryMasteredIds);
   const readingCoachIds = normalizeReadingCoachIds(state.chinese.readingCoachIds);
   const languageDrillStats = normalizeLanguageDrillStats(state.chinese.languageDrillStats);
+  const essayDrafts = normalizeChineseEssayDrafts(state.chinese.essayDrafts);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
@@ -1828,6 +2325,9 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       }))
     : undefined;
   const scienceCardIds = normalizeScienceCardIds(state.scienceCardIds);
+  const weeklyPlan = normalizeWeeklyPlan(state.weeklyPlan);
+  const alpacaRoom = normalizeAlpacaRoom(state.alpacaRoom);
+  const screenGuard = normalizeScreenGuard(state.screenGuard);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -1842,6 +2342,9 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     ...(focusStats ? { focusStats } : {}),
     ...(mathMockExams ? { mathMockExams } : {}),
     ...(scienceCardIds ? { scienceCardIds } : {}),
+    ...(weeklyPlan ? { weeklyPlan } : {}),
+    ...(alpacaRoom ? { alpacaRoom } : {}),
+    ...(screenGuard ? { screenGuard } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -1853,7 +2356,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       ...(customDictationLists ? { customDictationLists } : {}),
       ...(poetryMasteredIds ? { poetryMasteredIds } : {}),
       ...(readingCoachIds ? { readingCoachIds } : {}),
-      ...(languageDrillStats ? { languageDrillStats } : {})
+      ...(languageDrillStats ? { languageDrillStats } : {}),
+      ...(essayDrafts ? { essayDrafts } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -1876,11 +2380,15 @@ export function applyPortalCloudState(
   const cloudPoetryMastered = normalizePoetryMasteredIds(cloud.chinese.poetryMasteredIds);
   const cloudReadingCoach = normalizeReadingCoachIds(cloud.chinese.readingCoachIds);
   const cloudLanguageDrill = normalizeLanguageDrillStats(cloud.chinese.languageDrillStats);
+  const cloudEssayDrafts = normalizeChineseEssayDrafts(cloud.chinese.essayDrafts);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
   const cloudMentalMath = normalizeMentalMathStats(cloud.mentalMath);
   const cloudFocusStats = normalizeFocusStats(cloud.focusStats);
   const cloudMockExams = normalizeMathMockExams(cloud.mathMockExams);
   const cloudScienceCards = normalizeScienceCardIds(cloud.scienceCardIds);
+  const cloudWeeklyPlan = normalizeWeeklyPlan(cloud.weeklyPlan);
+  const cloudAlpacaRoom = normalizeAlpacaRoom(cloud.alpacaRoom);
+  const cloudScreenGuard = normalizeScreenGuard(cloud.screenGuard);
   const nextState: StarIslandState = {
     ...base,
     version: 1,
@@ -1900,7 +2408,8 @@ export function applyPortalCloudState(
       ...(cloudCustomDictation ? { customDictationLists: cloudCustomDictation } : {}),
       ...(cloudPoetryMastered ? { poetryMasteredIds: cloudPoetryMastered } : {}),
       ...(cloudReadingCoach ? { readingCoachIds: cloudReadingCoach } : {}),
-      ...(cloudLanguageDrill ? { languageDrillStats: cloudLanguageDrill } : {})
+      ...(cloudLanguageDrill ? { languageDrillStats: cloudLanguageDrill } : {}),
+      ...(cloudEssayDrafts ? { essayDrafts: cloudEssayDrafts } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
     soundEnabled: cloud.preferences.soundEnabled !== false,
@@ -1930,6 +2439,21 @@ export function applyPortalCloudState(
     nextState.scienceCardIds = cloudScienceCards;
   } else {
     delete nextState.scienceCardIds;
+  }
+  if (cloudWeeklyPlan) {
+    nextState.weeklyPlan = cloudWeeklyPlan;
+  } else {
+    delete nextState.weeklyPlan;
+  }
+  if (cloudAlpacaRoom) {
+    nextState.alpacaRoom = cloudAlpacaRoom;
+  } else {
+    delete nextState.alpacaRoom;
+  }
+  if (cloudScreenGuard) {
+    nextState.screenGuard = cloudScreenGuard;
+  } else {
+    delete nextState.screenGuard;
   }
   return nextState;
 }

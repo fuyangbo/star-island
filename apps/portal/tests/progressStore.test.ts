@@ -2,16 +2,22 @@ import { describe, expect, it } from 'vitest';
 import {
   applyPortalCloudState,
   createDefaultState,
+  deleteChineseEssayDraft,
   deleteCustomDictationList,
+  equipAlpacaRoomItem,
   exportStateJson,
   importStateJson,
   markChineseReadingCoachCompleted,
   markPoetryMastered,
   markScienceCardMastered,
+  normalizeAlpacaRoom,
+  normalizeChineseEssayDrafts,
   normalizeLanguageDrillStats,
   normalizeMathMockExams,
   normalizeReadingCoachIds,
   normalizeScienceCardIds,
+  normalizeScreenGuard,
+  normalizeWeeklyPlan,
   parseCustomDictationWords,
   recordChineseLanguageDrillSession,
   recordChineseReciteBlank,
@@ -22,13 +28,19 @@ import {
   recordMentalMathRound,
   recordTeacherRound,
   sanitizeSubjectUrl,
+  saveChineseEssayDraft,
   saveCustomDictationList,
   toggleEyeCareMode,
   toggleFavoriteSentence,
   toggleSoundEnabled,
+  toggleWeeklyPlanTaskDone,
   toPortalCloudState,
-  updateSubjectLinks
+  unlockAlpacaRoomItem,
+  updateScreenGuardConfig,
+  updateSubjectLinks,
+  updateWeeklyPlan
 } from '../src/store/progressStore';
+import { createWeeklyPlanFromTemplate } from '../src/data/weeklyPlanTemplates';
 import {
   readSharedEyeCare,
   SHARED_EYECARE_KEY,
@@ -671,5 +683,222 @@ describe('progressStore', () => {
       bestStreak: 6,
       lastDate: '2026-12-16'
     });
+  });
+
+  it('persists v11 weeklyPlan, alpacaRoom (never deducts totalStars), screenGuard, and chinese essayDrafts with cloud round-trip and child isolation', () => {
+    const s0 = { ...createDefaultState(), totalStars: 20 };
+
+    // 1. 每周陪学任务单配置 + 打卡切换
+    const plan = createWeeklyPlanFromTemplate('g4-sprint', true);
+    const s1 = updateWeeklyPlan(s0, plan);
+    expect(s1.weeklyPlan?.enabled).toBe(true);
+    expect(s1.weeklyPlan?.templateId).toBe('g4-sprint');
+    const s2 = toggleWeeklyPlanTaskDone(s1, '2026-12-16', 'math-decimal');
+    expect(s2.weeklyPlan?.completedByDate?.['2026-12-16']).toEqual(['math-decimal']);
+    const s2Uncheck = toggleWeeklyPlanTaskDone(s2, '2026-12-16', 'math-decimal');
+    expect(s2Uncheck.weeklyPlan?.completedByDate).toBeUndefined();
+
+    // 2. 羊驼装扮小屋：正常兑换仅增 spentStars、绝不扣减 totalStars；余额不足或重复解锁安全拦截
+    const s3 = unlockAlpacaRoomItem(s2, 'hat-scholar', 12);
+    expect(s3.totalStars).toBe(20);
+    expect(s3.alpacaRoom?.spentStars).toBe(12);
+    expect(s3.alpacaRoom?.unlockedIds).toContain('hat-scholar');
+
+    // 重复解锁同一物品幂等不重复扣费
+    const s3Dup = unlockAlpacaRoomItem(s3, 'hat-scholar', 12);
+    expect(s3Dup).toBe(s3);
+
+    // 可用余额 20 - 12 = 8 < 18，防超额扣星直接返回原状态
+    const s3Over = unlockAlpacaRoomItem(s3, 'hat-wizard', 18);
+    expect(s3Over).toBe(s3);
+    expect(s3Over.alpacaRoom?.spentStars).toBe(12);
+
+    // 穿戴与卸下
+    const s4 = equipAlpacaRoomItem(s3, 'hat', 'hat-scholar');
+    expect(s4.alpacaRoom?.equipped.hat).toBe('hat-scholar');
+    const s4Unequip = equipAlpacaRoomItem(s4, 'hat', '');
+    expect(s4Unequip.alpacaRoom?.equipped.hat).toBeUndefined();
+
+    // 3. 每日时长上限与睡前休眠锁
+    const s5 = updateScreenGuardConfig(s4, {
+      enabled: true,
+      dailyLimitMinutes: 30,
+      bedtimeEnabled: true,
+      bedtimeStart: '21:30',
+      bedtimeEnd: '06:30',
+      unlockPin: '2468'
+    });
+    expect(s5.screenGuard).toMatchObject({
+      enabled: true,
+      dailyLimitMinutes: 30,
+      bedtimeEnabled: true,
+      bedtimeStart: '21:30',
+      bedtimeEnd: '06:30',
+      unlockPin: '2468'
+    });
+
+    // 4. 语文同步作文草稿：新草稿正文 >= 80 字首奖 +2 星并记录阅读/活跃日期；二次编辑不重复发星
+    const longBody = '今天清晨走进校园，微风轻轻吹过操场边的大榕树，阳光穿过绿叶洒在跑道上，像一片片闪亮的金色小鱼鳞。同学们背着书包迎着朝阳跑进教室，琅琅书声很快响彻整栋教学楼，连窗台上的小绿植都精神抖擞。';
+    expect(longBody.length).toBeGreaterThanOrEqual(80);
+    const s6 = saveChineseEssayDraft(
+      s5,
+      {
+        id: 'essay-1',
+        topicId: 'topic-campus',
+        title: '清晨的校园',
+        outline: ['走进校门', '操场光影', '课堂书声'],
+        draftText: longBody,
+        quotedSentences: ['阳光穿过绿叶洒在跑道上'],
+        updatedAt: '2026-12-16T08:00:00Z'
+      },
+      '2026-12-16'
+    );
+    expect(s6.totalStars).toBe(22);
+    expect(s6.chinese.readingDates).toContain('2026-12-16');
+    expect(s6.dailyPlayDates).toContain('2026-12-16');
+    expect(s6.chinese.essayDrafts).toHaveLength(1);
+
+    const s6Edit = saveChineseEssayDraft(
+      s6,
+      {
+        id: 'essay-1',
+        topicId: 'topic-campus',
+        title: '清晨的校园（修改版）',
+        outline: ['走进校门', '操场光影', '课堂书声'],
+        draftText: `${longBody}我真喜欢充满活力的校园。`,
+        updatedAt: '2026-12-16T08:10:00Z'
+      },
+      '2026-12-16'
+    );
+    expect(s6Edit.totalStars).toBe(22);
+    expect(s6Edit.chinese.essayDrafts?.[0]?.title).toBe('清晨的校园（修改版）');
+
+    // 4b. 回归（M3）：先存 0 字提纲（0 星），补写 >= 80 字正文（+2 星），第三次修改不重复发星；且提纲空槽位不错位
+    const sOutlineOnly = saveChineseEssayDraft(
+      s6Edit,
+      {
+        id: 'essay-outline-first',
+        topicId: 'topic-spring',
+        title: '春天的发现',
+        outline: ['', '第二段经过', ''],
+        draftText: '',
+        updatedAt: '2026-12-16T08:20:00Z'
+      },
+      '2026-12-16'
+    );
+    expect(sOutlineOnly.totalStars).toBe(22);
+    expect(
+      sOutlineOnly.chinese.essayDrafts?.find((d) => d.id === 'essay-outline-first')?.outline
+    ).toEqual(['', '第二段经过', '']);
+
+    const sCompletedBody = saveChineseEssayDraft(
+      sOutlineOnly,
+      {
+        id: 'essay-outline-first',
+        topicId: 'topic-spring',
+        title: '春天的发现',
+        outline: ['', '第二段经过', ''],
+        draftText: longBody,
+        updatedAt: '2026-12-16T08:25:00Z'
+      },
+      '2026-12-16'
+    );
+    expect(sCompletedBody.totalStars).toBe(24);
+
+    const sThirdEdit = saveChineseEssayDraft(
+      sCompletedBody,
+      {
+        id: 'essay-outline-first',
+        topicId: 'topic-spring',
+        title: '春天的发现（润色版）',
+        outline: ['开头总起', '第二段经过', '结尾抒情'],
+        draftText: `${longBody}春天的脚步越来越近了。`,
+        updatedAt: '2026-12-16T08:30:00Z'
+      },
+      '2026-12-16'
+    );
+    expect(sThirdEdit.totalStars).toBe(24);
+
+    // 5. 云同步往返 + JSON 备份往返
+    const cloud = toPortalCloudState(s6Edit);
+    expect(cloud.weeklyPlan?.completedByDate?.['2026-12-16']).toEqual(['math-decimal']);
+    expect(cloud.alpacaRoom?.spentStars).toBe(12);
+    expect(cloud.screenGuard?.unlockPin).toBe('2468');
+    expect(cloud.chinese.essayDrafts?.[0]?.id).toBe('essay-1');
+
+    const restored = applyPortalCloudState(createDefaultState(), cloud, '小羊驼');
+    expect(restored.weeklyPlan).toEqual(cloud.weeklyPlan);
+    expect(restored.alpacaRoom).toEqual(cloud.alpacaRoom);
+    expect(restored.screenGuard).toEqual(cloud.screenGuard);
+    expect(restored.chinese.essayDrafts).toEqual(cloud.chinese.essayDrafts);
+
+    const backupRes = importStateJson(exportStateJson(s6Edit));
+    expect(backupRes.ok).toBe(true);
+    if (backupRes.ok) {
+      expect(backupRes.state.weeklyPlan).toEqual(s6Edit.weeklyPlan);
+      expect(backupRes.state.alpacaRoom).toEqual(s6Edit.alpacaRoom);
+      expect(backupRes.state.screenGuard).toEqual(s6Edit.screenGuard);
+      expect(backupRes.state.chinese.essayDrafts).toEqual(s6Edit.chinese.essayDrafts);
+    }
+
+    // 6. 切孩子隔离：云端返回无 v11 可选字段的空档案时，必须清理旧孩子的 v11 字段防串档
+    const emptyCloud = toPortalCloudState(createDefaultState());
+    const switchedChild = applyPortalCloudState(s6Edit, emptyCloud, '二宝');
+    expect(switchedChild.weeklyPlan).toBeUndefined();
+    expect(switchedChild.alpacaRoom).toBeUndefined();
+    expect(switchedChild.screenGuard).toBeUndefined();
+    expect(switchedChild.chinese.essayDrafts).toBeUndefined();
+
+    // 7. 删除草稿后清空字段不留空数组
+    const deletedDraft = deleteChineseEssayDraft(s6Edit, 'essay-1');
+    expect(deletedDraft.chinese.essayDrafts).toBeUndefined();
+
+    // 8. 归一化危险键防护与截断
+    expect(
+      normalizeWeeklyPlan({
+        enabled: true,
+        templateId: 'unknown',
+        days: { '1': ['__proto__', 'a', 'b', 'c', 'd', 'e', 'f', 'g'], '9': ['bad'] }
+      })?.days
+    ).toEqual({ '1': ['a', 'b', 'c', 'd', 'e', 'f'] });
+    expect(
+      normalizeAlpacaRoom({
+        unlockedIds: ['__proto__', 'hat-scholar'],
+        equipped: { hat: 'hat-scholar', constructor: 'evil' },
+        spentStars: -5
+      })
+    ).toEqual({
+      unlockedIds: ['hat-scholar'],
+      equipped: { hat: 'hat-scholar' },
+      spentStars: 0
+    });
+    expect(
+      normalizeScreenGuard({
+        enabled: true,
+        dailyLimitMinutes: 999,
+        bedtimeEnabled: true,
+        bedtimeStart: '99:99',
+        bedtimeEnd: '06:30',
+        unlockPin: 'abcd'
+      })
+    ).toEqual({
+      enabled: true,
+      dailyLimitMinutes: 240,
+      bedtimeEnabled: true,
+      bedtimeStart: '21:30',
+      bedtimeEnd: '06:30'
+    });
+    expect(
+      normalizeChineseEssayDrafts([
+        {
+          id: '__proto__',
+          topicId: 't1',
+          title: '非法',
+          outline: [],
+          draftText: '',
+          updatedAt: '2026-12-16'
+        }
+      ])
+    ).toBeUndefined();
   });
 });

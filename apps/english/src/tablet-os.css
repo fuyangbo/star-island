@@ -670,7 +670,7 @@ main > .star-back-btn {
 
 .home-extend-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin-top: 20px;
 }
@@ -2184,5 +2184,169 @@ body.eye-care .vocab-due-banner-cta {
   }
   .vocab-shortcut-hint {
     display: none;
+  }
+}
+
+/* ==================== v11 磨耳朵电台入口 & 考场阅读专项条 ==================== */
+.os-radio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: var(--star-target-min, 44px);
+  padding: 0 13px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--en-card-mint, linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%));
+  border: 1.5px solid rgba(4, 120, 87, 0.24);
+  box-shadow: var(--star-shadow-sm);
+  color: #065f46;
+  font-size: var(--star-text-xs, 0.875rem);
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.os-radio-btn:hover {
+  background: linear-gradient(135deg, #d2f6e8 0%, #eafcf5 100%);
+}
+
+.mobile-radio-fab {
+  display: none;
+}
+
+.home-extend-card.is-radio {
+  background: var(--en-card-apricot, linear-gradient(135deg, #fff1e2 0%, #fffaf4 100%));
+  border-color: rgba(180, 83, 9, 0.22);
+}
+
+.home-extend-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: auto;
+}
+
+.home-extend-actions .button {
+  width: 100%;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+
+.term-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 4px 0 18px;
+}
+
+.term-switch-row .term-switch-bar {
+  margin: 0;
+}
+
+.curriculum-radio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--star-target-min, 44px);
+  white-space: nowrap;
+}
+
+.reading-v11-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0 18px;
+}
+
+.reading-v11-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.reading-v11-card.is-exam {
+  background: var(--en-card-sky, linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%));
+  border-color: rgba(2, 132, 199, 0.24);
+}
+
+.reading-v11-card.is-radio {
+  background: var(--en-card-apricot, linear-gradient(135deg, #fff1e2 0%, #fffaf4 100%));
+  border-color: rgba(180, 83, 9, 0.24);
+}
+
+.reading-v11-card h2 {
+  margin: 8px 0 4px;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.reading-v11-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.reading-v11-card .button {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+body.eye-care .os-radio-btn {
+  background: #e7efde;
+  border-color: rgba(54, 87, 59, 0.3);
+  color: #27442b;
+}
+
+body.eye-care .home-extend-card.is-radio,
+body.eye-care .reading-v11-card.is-radio {
+  background: linear-gradient(135deg, #f6ead4 0%, #faf3e4 100%);
+  border-color: rgba(122, 92, 50, 0.26);
+}
+
+body.eye-care .reading-v11-card.is-exam {
+  background: linear-gradient(135deg, #e9f0e1 0%, #f5f2e4 100%);
+  border-color: rgba(54, 87, 59, 0.26);
+}
+
+@media (max-width: 719px) {
+  .os-radio-btn {
+    display: none;
+  }
+  .mobile-radio-fab {
+    position: fixed;
+    right: 14px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    z-index: 35;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(4, 120, 87, 0.3);
+    background: linear-gradient(135deg, #e2fbf1 0%, #e7f6ff 100%);
+    color: #065f46;
+    font-size: 13px;
+    font-weight: 800;
+    box-shadow: 0 8px 20px rgba(30, 58, 95, 0.16);
+    cursor: pointer;
+  }
+  body.eye-care .mobile-radio-fab {
+    background: #e7efde;
+    border-color: rgba(54, 87, 59, 0.36);
+    color: #27442b;
+  }
+  .reading-v11-strip {
+    grid-template-columns: 1fr;
+  }
+  .curriculum-radio-btn {
+    width: 100%;
+    justify-content: center;
   }
 }

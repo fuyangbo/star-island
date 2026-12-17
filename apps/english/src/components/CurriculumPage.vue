@@ -13,7 +13,7 @@ import {
 import type { TaskKind, LessonRecord } from '../domain';
 import { hasVocabItem, resolveWordAudioPath, type EnglishVocabItem } from '../vocabBox';
 const props = defineProps<{ nextAction?: 'listen' | 'read' | 'quiz' | 'daily'; selected: string; lessonRecords: LessonRecord[]; saving: boolean; selectChapter: (id: string) => Promise<void>; vocabItems?: EnglishVocabItem[] }>();
-const emit = defineEmits<{ study: [kind: TaskKind, bookId: string]; games: [bookId: string]; quiz: [bookId: string]; review: []; daily: [id:string]; 'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }] }>();
+const emit = defineEmits<{ study: [kind: TaskKind, bookId: string]; games: [bookId: string]; quiz: [bookId: string]; review: []; daily: [id:string]; 'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }]; 'open-radio': [channel: CurriculumTerm] }>();
 const error = ref(''); const choosing = ref('');
 const current = computed(() => chapters.find(chapter => chapter.id === props.selected));
 const initialChapter = chapters.find(chapter => chapter.id === props.selected);
@@ -77,18 +77,28 @@ async function choose(id: string) {
 <template>
   <section class="curriculum-page">
     <div class="page-heading"><span class="game-eyebrow">校内同步 · 四年级上下册 · 五年级上册（4A / 4B / 5A）</span><h1>{{ textbook.title }}</h1><p>先选学期（4A / 4B / 5A）、单元和课次，再按本课内容听、读、说、练。</p></div>
-    <div class="term-switch-bar" role="group" aria-label="选择学期">
+    <div class="term-switch-row">
+      <div class="term-switch-bar" role="group" aria-label="选择学期">
+        <button
+          v-for="item in termOptions"
+          :key="item.id"
+          type="button"
+          class="term-pill"
+          :class="{ active: activeTerm === item.id }"
+          :aria-pressed="activeTerm === item.id"
+          @click="selectTerm(item.id)"
+        >
+          <strong>{{ item.label }}</strong>
+          <span>{{ item.meta }}</span>
+        </button>
+      </div>
       <button
-        v-for="item in termOptions"
-        :key="item.id"
         type="button"
-        class="term-pill"
-        :class="{ active: activeTerm === item.id }"
-        :aria-pressed="activeTerm === item.id"
-        @click="selectTerm(item.id)"
+        class="button secondary curriculum-radio-btn"
+        @click="emit('open-radio', activeTerm)"
       >
-        <strong>{{ item.label }}</strong>
-        <span>{{ item.meta }}</span>
+        <span aria-hidden="true">🎧</span>
+        <span>磨耳朵电台（{{ activeTerm }} 连播）</span>
       </button>
     </div>
     <p v-if="!selected || nextAction==='daily' || nextAction==='read' || nextAction==='quiz'" class="account-notice" role="status">请选择一课，接着{{ nextAction==='daily'?'按听、读、测验和复习的顺序学习':nextAction==='read'?'阅读本课':nextAction==='quiz'?'进入本课测验':'收听本课' }}。</p>

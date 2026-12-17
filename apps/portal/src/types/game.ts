@@ -320,6 +320,50 @@ export interface ChineseLanguageDrillStats {
   lastDate: string;
 }
 
+export type WeeklyPlanTemplateId = 'g4-sprint' | 'exam-review' | 'g5-bridge' | 'custom';
+
+export interface WeeklyPlanConfig {
+  enabled: boolean;
+  templateId: WeeklyPlanTemplateId;
+  days: Record<string, string[]>;
+  completedByDate?: Record<string, string[]>;
+  updatedAt?: string;
+}
+
+export interface AlpacaRoomEquipped {
+  hat?: string;
+  scarf?: string;
+  glasses?: string;
+  desk?: string;
+  backdrop?: string;
+}
+
+export interface AlpacaRoomState {
+  unlockedIds: string[];
+  equipped: AlpacaRoomEquipped;
+  spentStars: number;
+}
+
+export interface ScreenGuardConfig {
+  enabled: boolean;
+  dailyLimitMinutes: number;
+  bedtimeEnabled: boolean;
+  bedtimeStart: string;
+  bedtimeEnd: string;
+  unlockPin?: string;
+  updatedAt?: string;
+}
+
+export interface ChineseEssayDraft {
+  id: string;
+  topicId: string;
+  title: string;
+  outline: string[];
+  draftText: string;
+  quotedSentences?: string[];
+  updatedAt: string;
+}
+
 export interface ChineseReadingState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -339,6 +383,8 @@ export interface ChineseReadingState {
   readingCoachIds?: string[];
   /** 语文基础（成语/病句/关联词/标点）3 分钟快练累计统计 */
   languageDrillStats?: ChineseLanguageDrillStats;
+  /** 同步作文构思工坊草稿箱（最多 24 篇） */
+  essayDrafts?: ChineseEssayDraft[];
 }
 
 export interface CurriculumMistakeEntry {
@@ -369,6 +415,12 @@ export interface StarIslandState {
   mathMockExams?: MathMockExamEntry[];
   /** 小学科学百科馆已探索解锁图卡 ID（最多 120 个） */
   scienceCardIds?: string[];
+  /** 家长自定义每周陪学任务单（驱动首页今日第一步） */
+  weeklyPlan?: WeeklyPlanConfig;
+  /** 星星兑换羊驼装扮小屋（仅记录 spentStars，绝不扣减 totalStars） */
+  alpacaRoom?: AlpacaRoomState;
+  /** 每日使用时长上限与睡前护眼休眠锁 */
+  screenGuard?: ScreenGuardConfig;
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;

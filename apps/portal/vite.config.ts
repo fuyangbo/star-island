@@ -43,6 +43,21 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/scienceCards.ts')) {
             return 'science-cards-data';
           }
+          if (normalized.endsWith('/src/data/decimalVerticalLevels.ts')) {
+            return 'decimal-vertical-data';
+          }
+          if (normalized.endsWith('/src/data/areaCutoutLevels.ts')) {
+            return 'area-cutout-data';
+          }
+          if (normalized.endsWith('/src/data/chineseEssayTopics.ts')) {
+            return 'chinese-essay-data';
+          }
+          if (normalized.endsWith('/src/data/alpacaRoomCatalog.ts')) {
+            return 'alpaca-room-data';
+          }
+          if (normalized.endsWith('/src/engine/crossSubjectDiagnosis.ts')) {
+            return 'cross-subject-diagnosis';
+          }
           return undefined;
         }
       }

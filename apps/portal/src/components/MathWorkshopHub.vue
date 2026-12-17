@@ -44,6 +44,8 @@ const emit = defineEmits<{
   changeTrack: [track: MathHubTrack];
   openMentalMath: [];
   openTapeDiagram: [];
+  openDecimalVertical: [];
+  openAreaCutout: [];
   openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
@@ -341,8 +343,16 @@ const mentalMathHighlight = computed(() => {
 });
 
 const TAPE_DIAGRAM_TOTAL = 18;
+const DECIMAL_VERTICAL_TOTAL = 15;
+const AREA_CUTOUT_TOTAL = 12;
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
+);
+const decimalDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('dec-')).length
+);
+const areaDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('area-')).length
 );
 const mockExamCount = computed(() => props.state.mathMockExams?.length ?? 0);
 const mockExamBestScore = computed<number | null>(() => {
@@ -556,6 +566,46 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
               @click="emit('openMathMockExam')"
             >
               开始模拟小测 →
+            </button>
+          </article>
+
+          <article class="m10-hub-tool-card is-amber">
+            <div class="m10-hub-tool-main">
+              <div class="m10-hub-tool-head">
+                <span class="m10-hub-tool-badge is-amber">🔢 小数竖式教练</span>
+                <span class="mm-hub-stat">已过 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }} 关</span>
+              </div>
+              <h3 class="m10-hub-tool-title">方格纸对位补 0 · 攻克小数加减与乘法</h3>
+              <p class="m10-hub-tool-desc">
+                四下加减小数点对齐与末尾补 0，平滑衔接五上小数乘法末位对齐数小数位。
+              </p>
+            </div>
+            <button
+              type="button"
+              class="m10-hub-tool-cta is-amber"
+              @click="emit('openDecimalVertical')"
+            >
+              进入小数竖式教练 →
+            </button>
+          </article>
+
+          <article class="m10-hub-tool-card is-violet">
+            <div class="m10-hub-tool-main">
+              <div class="m10-hub-tool-head">
+                <span class="m10-hub-tool-badge is-violet">🧩 图形割补面积实验室</span>
+                <span class="mm-hub-stat">已过 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }} 关</span>
+              </div>
+              <h3 class="m10-hub-tool-title">动手剪拼旋转 180° · 看懂多边形面积推导</h3>
+              <p class="m10-hub-tool-desc">
+                亲手割补平行四边形、三角形与梯形，一眼识别干扰斜边，告别死记公式。
+              </p>
+            </div>
+            <button
+              type="button"
+              class="m10-hub-tool-cta is-violet"
+              @click="emit('openAreaCutout')"
+            >
+              进入割补面积实验 →
             </button>
           </article>
         </section>

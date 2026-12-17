@@ -9,9 +9,12 @@ import {
   normalizePortalCloudState,
   portalCloudStateSchema,
   setSafeOwnProperty,
+  type PortalAlpacaRoom,
+  type PortalAlpacaRoomEquipped,
   type PortalCloudState,
   type PortalCurriculumMistakeEntry,
   type PortalCustomDictationList,
+  type PortalEssayDraft,
   type PortalFocusDayStat,
   type PortalFocusStats,
   type PortalLanguageDrillStats,
@@ -20,6 +23,9 @@ import {
   type PortalMentalMathDayStat,
   type PortalMentalMathStats,
   type PortalReciteProgress,
+  type PortalScreenGuard,
+  type PortalWeeklyPlan,
+  type PortalWeeklyPlanTemplateId,
 } from '../portal/merge.js';
 import {
   id,
@@ -65,6 +71,22 @@ function toStringArray(value: unknown): string[] {
 }
 
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const WEEKDAY_KEY_PATTERN = /^[1-7]$/;
+const HHMM_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UNLOCK_PIN_PATTERN = /^(\d{4})?$/;
+const WEEKLY_PLAN_TEMPLATES: readonly PortalWeeklyPlanTemplateId[] = [
+  'g4-sprint',
+  'exam-review',
+  'g5-bridge',
+  'custom',
+];
+const ALPACA_ROOM_SLOTS: readonly (keyof PortalAlpacaRoomEquipped)[] = [
+  'hat',
+  'scarf',
+  'glasses',
+  'desk',
+  'backdrop',
+];
 
 function toFiniteNonNegativeInt(value: unknown, fallback = 0): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
@@ -210,6 +232,194 @@ function parseRawLanguageDrillStats(
     bestStreak: toFiniteNonNegativeInt(raw.bestStreak),
     lastDate,
   };
+}
+
+function parseRawSafeShortCodeList(
+  raw: unknown,
+  maxCount: number,
+  maxLength: number,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of toStringArray(raw)) {
+    if (out.length >= maxCount) break;
+    const cleaned = item.trim().slice(0, maxLength);
+    if (!cleaned || !isSafeKey(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+function parseRawWeeklyPlan(raw: unknown): PortalWeeklyPlan | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const templateId: PortalWeeklyPlanTemplateId =
+    typeof raw.templateId === 'string' &&
+    WEEKLY_PLAN_TEMPLATES.includes(raw.templateId as PortalWeeklyPlanTemplateId)
+      ? (raw.templateId as PortalWeeklyPlanTemplateId)
+      : 'custom';
+
+  const days: Record<string, string[]> = {};
+  if (isPlainObject(raw.days)) {
+    for (const [dayKey, tasks] of Object.entries(raw.days)) {
+      if (
+        !WEEKDAY_KEY_PATTERN.test(dayKey) ||
+        !isSafeKey(dayKey) ||
+        !Array.isArray(tasks)
+      ) {
+        continue;
+      }
+      setSafeOwnProperty(days, dayKey, parseRawSafeShortCodeList(tasks, 6, 32));
+    }
+  }
+
+  const completedByDate: Record<string, string[]> = {};
+  if (isPlainObject(raw.completedByDate)) {
+    const validDates = Object.keys(raw.completedByDate)
+      .filter((date) => DATE_KEY_PATTERN.test(date) && isSafeKey(date))
+      .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+      .slice(0, 30);
+    for (const date of validDates) {
+      const val = raw.completedByDate[date];
+      if (!Array.isArray(val)) continue;
+      const codes = parseRawSafeShortCodeList(val, 12, 32);
+      if (codes.length > 0) {
+        setSafeOwnProperty(completedByDate, date, codes);
+      }
+    }
+  }
+
+  const updatedAt =
+    typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+      ? raw.updatedAt.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    enabled: raw.enabled === true,
+    templateId,
+    days,
+    ...(Object.keys(completedByDate).length > 0 ? { completedByDate } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  };
+}
+
+function parseRawAlpacaRoom(raw: unknown): PortalAlpacaRoom | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const unlockedIds = parseRawSafeShortCodeList(raw.unlockedIds, 60, 40);
+  const equipped: PortalAlpacaRoomEquipped = {};
+  if (isPlainObject(raw.equipped)) {
+    for (const slot of ALPACA_ROOM_SLOTS) {
+      const val = raw.equipped[slot];
+      if (typeof val !== 'string') continue;
+      const cleaned = val.trim().slice(0, 40);
+      if (cleaned && isSafeKey(cleaned)) {
+        equipped[slot] = cleaned;
+      }
+    }
+  }
+  const spentStars = Math.min(100_000, toFiniteNonNegativeInt(raw.spentStars));
+  return {
+    unlockedIds,
+    equipped,
+    spentStars,
+  };
+}
+
+function parseRawScreenGuard(raw: unknown): PortalScreenGuard | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const dailyLimitMinutes =
+    typeof raw.dailyLimitMinutes === 'number' &&
+    Number.isFinite(raw.dailyLimitMinutes)
+      ? Math.min(240, Math.max(10, Math.trunc(raw.dailyLimitMinutes)))
+      : 40;
+  const bedtimeStart =
+    typeof raw.bedtimeStart === 'string' &&
+    HHMM_TIME_PATTERN.test(raw.bedtimeStart)
+      ? raw.bedtimeStart
+      : '21:30';
+  const bedtimeEnd =
+    typeof raw.bedtimeEnd === 'string' && HHMM_TIME_PATTERN.test(raw.bedtimeEnd)
+      ? raw.bedtimeEnd
+      : '06:30';
+  const unlockPin =
+    typeof raw.unlockPin === 'string' &&
+    UNLOCK_PIN_PATTERN.test(raw.unlockPin.trim())
+      ? raw.unlockPin.trim()
+      : undefined;
+  const updatedAt =
+    typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+      ? raw.updatedAt.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    enabled: raw.enabled === true,
+    dailyLimitMinutes,
+    bedtimeEnabled: raw.bedtimeEnabled === true,
+    bedtimeStart,
+    bedtimeEnd,
+    ...(unlockPin !== undefined ? { unlockPin } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  };
+}
+
+function parseRawEssayDrafts(raw: unknown): PortalEssayDraft[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PortalEssayDraft[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    if (
+      typeof item.id !== 'string' ||
+      typeof item.topicId !== 'string' ||
+      typeof item.title !== 'string' ||
+      typeof item.draftText !== 'string' ||
+      typeof item.updatedAt !== 'string' ||
+      !Array.isArray(item.outline)
+    ) {
+      continue;
+    }
+    const cleanId = item.id.trim().slice(0, 48);
+    const topicId = item.topicId.trim().slice(0, 48);
+    const title = item.title.trim().slice(0, 80);
+    const updatedAt = item.updatedAt.trim().slice(0, 40);
+    if (
+      !cleanId ||
+      !isSafeKey(cleanId) ||
+      !topicId ||
+      !isSafeKey(topicId) ||
+      !title ||
+      !updatedAt
+    ) {
+      continue;
+    }
+    const outline: string[] = [];
+    for (const rawLine of item.outline) {
+      if (outline.length >= 8) break;
+      if (typeof rawLine !== 'string') continue;
+      outline.push(rawLine.trim().slice(0, 200));
+    }
+    const quotedSentences: string[] = [];
+    if (Array.isArray(item.quotedSentences)) {
+      const seenQuotes = new Set<string>();
+      for (const rawQuote of item.quotedSentences) {
+        if (quotedSentences.length >= 6) break;
+        if (typeof rawQuote !== 'string') continue;
+        const cleaned = rawQuote.trim().slice(0, 200);
+        if (!cleaned || seenQuotes.has(cleaned)) continue;
+        seenQuotes.add(cleaned);
+        quotedSentences.push(cleaned);
+      }
+    }
+    out.push({
+      id: cleanId,
+      topicId,
+      title,
+      outline,
+      draftText: item.draftText.slice(0, 2000),
+      ...(quotedSentences.length > 0 ? { quotedSentences } : {}),
+      updatedAt,
+    });
+  }
+  return out;
 }
 
 export function rowToPortalCloudState(
@@ -361,6 +571,7 @@ export function rowToPortalCloudState(
   const languageDrillStats = parseRawLanguageDrillStats(
     rawChinese.languageDrillStats,
   );
+  const essayDrafts = parseRawEssayDrafts(rawChinese.essayDrafts);
 
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
 
@@ -409,6 +620,16 @@ export function rowToPortalCloudState(
     rawPrefs._scienceCardIds ?? rawPrefs.scienceCardIds,
     120,
   );
+  // 零 Prisma 迁移方案：weeklyPlan / alpacaRoom / screenGuard 持久化在 preferences JSONB 内部槽位
+  const weeklyPlan = parseRawWeeklyPlan(
+    rawPrefs._weeklyPlan ?? rawPrefs.weeklyPlan,
+  );
+  const alpacaRoom = parseRawAlpacaRoom(
+    rawPrefs._alpacaRoom ?? rawPrefs.alpacaRoom,
+  );
+  const screenGuard = parseRawScreenGuard(
+    rawPrefs._screenGuard ?? rawPrefs.screenGuard,
+  );
 
   return normalizePortalCloudState({
     currentGrade: clampPortalGrade(row.currentGrade ?? empty.currentGrade),
@@ -422,6 +643,9 @@ export function rowToPortalCloudState(
     ...(focusStats ? { focusStats } : {}),
     ...(mathMockExams.length > 0 ? { mathMockExams } : {}),
     ...(scienceCardIds.length > 0 ? { scienceCardIds } : {}),
+    ...(weeklyPlan ? { weeklyPlan } : {}),
+    ...(alpacaRoom ? { alpacaRoom } : {}),
+    ...(screenGuard ? { screenGuard } : {}),
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -438,6 +662,7 @@ export function rowToPortalCloudState(
       ...(poetryMasteredIds.length > 0 ? { poetryMasteredIds } : {}),
       ...(readingCoachIds.length > 0 ? { readingCoachIds } : {}),
       ...(languageDrillStats ? { languageDrillStats } : {}),
+      ...(essayDrafts.length > 0 ? { essayDrafts } : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
     preferences: {
@@ -467,6 +692,9 @@ export function toPrismaData(
     ...(state.scienceCardIds && state.scienceCardIds.length > 0
       ? { _scienceCardIds: state.scienceCardIds }
       : {}),
+    ...(state.weeklyPlan ? { _weeklyPlan: state.weeklyPlan } : {}),
+    ...(state.alpacaRoom ? { _alpacaRoom: state.alpacaRoom } : {}),
+    ...(state.screenGuard ? { _screenGuard: state.screenGuard } : {}),
   };
   return {
     currentGrade: state.currentGrade,

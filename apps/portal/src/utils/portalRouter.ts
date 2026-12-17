@@ -17,6 +17,8 @@ export type PortalViewRoute =
   | { name: 'math-hub'; track?: 'sync' | 'workshops' }
   | { name: 'mental-math' }
   | { name: 'tape-diagram' }
+  | { name: 'decimal-vertical' }
+  | { name: 'area-cutout' }
   | { name: 'math-mock-exam' }
   | { name: 'science' }
   | { name: 'curriculum'; levelId: string }
@@ -137,6 +139,18 @@ export function parsePortalLocationFromHash(
         tab: 'math'
       };
     }
+    if (segments[1] === 'decimal') {
+      return {
+        route: { name: 'decimal-vertical' },
+        tab: 'math'
+      };
+    }
+    if (segments[1] === 'area') {
+      return {
+        route: { name: 'area-cutout' },
+        tab: 'math'
+      };
+    }
     if (segments[1] === 'mock-exam') {
       return {
         route: { name: 'math-mock-exam' },
@@ -188,6 +202,10 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return '#/math/mental';
     case 'tape-diagram':
       return '#/math/tape';
+    case 'decimal-vertical':
+      return '#/math/decimal';
+    case 'area-cutout':
+      return '#/math/area';
     case 'math-mock-exam':
       return '#/math/mock-exam';
     case 'science':

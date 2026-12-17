@@ -13,11 +13,12 @@ import {
   buildRecentActivityDays,
   buildTodayFirstStep,
   buildTodayOptionalTasks,
+  resolveTodayWeeklyPlanChecklist,
   type TodayFirstStepTarget
 } from '../engine/portalInsights';
-import type { FocusDailySnapshot } from '../../../../packages/shared/src/focusTimer';
+import { getBeijingDateKey, type FocusDailySnapshot } from '../../../../packages/shared/src/focusTimer';
 import { getLocalDateKey } from '../store/progressStore';
-import type { GradeLevel, StarIslandState, WorkshopId } from '../types/game';
+import type { ChineseEssayDraft, GradeLevel, StarIslandState, WorkshopId } from '../types/game';
 import type { BootMode } from '../utils/authClient';
 import {
   computeLocalStarsBreakdown,
@@ -88,13 +89,18 @@ const emit = defineEmits<{
   openPotionQuick: [];
   openGeometryQuick: [];
   openLogicQuick: [];
+  openMentalMath: [];
   openTapeDiagram: [];
+  openDecimalVertical: [];
+  openAreaCutout: [];
   openMathMockExam: [];
   openScience: [];
+  openAlpacaRoom: [];
   openTeacherMode: [];
   openParentCorner: [];
   toggleEyeCare: [];
   toggleSound: [];
+  toggleWeeklyTaskDone: [payload: { dateKey: string; taskCode: string }];
   saveChineseNote: [payload: { storyId: string; note: string }];
   toggleChineseFavorite: [title: string];
   saveSentenceImitation: [payload: { title: string; text: string }];
@@ -106,15 +112,19 @@ const emit = defineEmits<{
   completePoetryQuiz: [payload: { masteredIds: string[]; score: number; total: number }];
   completeReadingCoach: [passageId: string];
   recordLanguageDrillSession: [payload: { total: number; correct: number; bestStreak: number; date: string }];
+  saveEssayDraft: [draft: ChineseEssayDraft];
+  deleteEssayDraft: [draftId: string];
   recordFocusSnapshot: [snapshot: FocusDailySnapshot & { childId?: string }];
   retryOnline: [];
   retrySync: [];
   openSubmodule: [href: string, label: string];
+  navigateTarget: [target: string];
 }>();
 
 const quoteIdx = ref(0);
 const quoteExpanded = ref(false);
 const autoOpenChineseStory = ref<string | null>(null);
+const autoOpenChineseTool = ref<'coach' | 'drill' | 'essay' | null>(null);
 const starPopoverOpen = ref(false);
 const starPopoverWrapRef = ref<HTMLElement | null>(null);
 const shortcutDialogRef = ref<HTMLDialogElement | null>(null);
@@ -310,11 +320,32 @@ const gradeTotalCount = computed(
 const gradeDoneCount = computed(() => balDone.value + potDone.value + geoDone.value + logDone.value);
 
 const TAPE_DIAGRAM_TOTAL = 18;
+const DECIMAL_VERTICAL_TOTAL = 15;
+const AREA_CUTOUT_TOTAL = 12;
 const SCIENCE_CARD_TOTAL = 24;
 
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
 );
+const decimalDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('dec-')).length
+);
+const areaDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('area-')).length
+);
+const availableAlpacaStars = computed(() => {
+  const total = Number.isFinite(props.state.totalStars) ? Math.max(0, Math.floor(props.state.totalStars)) : 0;
+  const spent = Number.isFinite(props.state.alpacaRoom?.spentStars)
+    ? Math.max(0, Math.floor(props.state.alpacaRoom?.spentStars ?? 0))
+    : 0;
+  return Math.max(0, total - spent);
+});
+const alpacaThemeBadge = computed(() => {
+  const backdrop = props.state.alpacaRoom?.equipped?.backdrop;
+  if (backdrop === 'backdrop-sun-garden') return '🌻 暖阳花园';
+  if (backdrop === 'backdrop-star-library') return '🌌 星光图书馆';
+  return '🍃 薄荷书房';
+});
 const scienceMasteredCount = computed(() => props.state.scienceCardIds?.length ?? 0);
 const mathMockExamCount = computed(() => props.state.mathMockExams?.length ?? 0);
 const mathMockExamBestScore = computed<number | null>(() => {
@@ -352,7 +383,17 @@ const dueEnglishReviews = computed(() =>
   props.englishSummary.status === 'connected' ? props.englishSummary.dueReviews : 0
 );
 
-/** 今日第一步：数学到期错题 > 英语待巩固 >= 5 > 错因靶向工坊 > 语文未读 > 数学推荐关 */
+const beijingTodayKey = computed(() => getBeijingDateKey());
+
+const todayWeeklyPlan = computed(() =>
+  resolveTodayWeeklyPlanChecklist(props.state.weeklyPlan, {
+    todayKey: beijingTodayKey.value,
+    mathMistakesHref: props.state.subjectLinks.mathMistakes,
+    englishHref: props.state.subjectLinks.english
+  })
+);
+
+/** 今日第一步：家长今日陪学任务单 > 数学到期错题 > 英语待巩固 >= 5 > 错因靶向工坊 > 语文未读 > 数学推荐关 */
 const firstStep = computed(() =>
   buildTodayFirstStep({
     grade: props.activeGrade,
@@ -364,7 +405,9 @@ const firstStep = computed(() =>
     englishHref: props.state.subjectLinks.english,
     topErrorReasons:
       props.mathSummary.status === 'connected' ? props.mathSummary.topErrorReasons : [],
-    mathMistakesHref: props.state.subjectLinks.mathMistakes
+    mathMistakesHref: props.state.subjectLinks.mathMistakes,
+    weeklyPlan: props.state.weeklyPlan,
+    todayKey: beijingTodayKey.value
   })
 );
 
@@ -405,6 +448,38 @@ function openTaskTarget(target: TodayFirstStepTarget) {
   }
   if (target.type === 'math-level') {
     emit('openMathLevel', target.workshopId, target.levelId);
+    return;
+  }
+  if (target.type === 'portal-route') {
+    switch (target.route) {
+      case 'mental-math':
+        emit('openMentalMath');
+        return;
+      case 'math-sync':
+        emit('enterMathFull', 'sync');
+        return;
+      case 'tape-diagram':
+        emit('openTapeDiagram');
+        return;
+      case 'decimal-vertical':
+        emit('openDecimalVertical');
+        return;
+      case 'area-cutout':
+        emit('openAreaCutout');
+        return;
+      case 'math-mock-exam':
+        emit('openMathMockExam');
+        return;
+      case 'science':
+        emit('openScience');
+        return;
+    }
+  }
+  if (target.type === 'chinese-tool') {
+    if (target.tool === 'coach' || target.tool === 'drill' || target.tool === 'essay') {
+      autoOpenChineseTool.value = target.tool;
+    }
+    setRail('chinese');
     return;
   }
   autoOpenChineseStory.value = target.storyId;
@@ -599,7 +674,9 @@ function getStarsLit(done: number, total: number): number {
     >
       <span class="os1-first-step-emblem" aria-hidden="true">{{ firstStep.emoji }}</span>
       <div class="os1-first-step-copy">
-        <p class="os1-first-step-kicker">今日第一步 · 约 {{ firstStep.estimateLabel }}</p>
+        <p class="os1-first-step-kicker">
+          {{ firstStep.kicker || '今日第一步' }} · 约 {{ firstStep.estimateLabel }}
+        </p>
         <h2 id="portal-first-step-title" class="os1-first-step-title">{{ firstStep.title }}</h2>
         <p class="os1-first-step-detail">{{ firstStep.detail }}</p>
       </div>
@@ -608,7 +685,57 @@ function getStarsLit(done: number, total: number): number {
       </button>
     </section>
 
+    <!-- 家长今日陪学任务清单横向胶囊条 -->
+    <section
+      v-if="railTab === 'ai' && todayWeeklyPlan.enabled && todayWeeklyPlan.totalCount > 0"
+      class="os1-weekly-plan-strip"
+      aria-label="今日陪学清单"
+    >
+      <div class="os1-weekly-plan-head">
+        <strong>📋 今日陪学清单（已完成 {{ todayWeeklyPlan.doneCount }}/{{ todayWeeklyPlan.totalCount }}）</strong>
+        <button
+          type="button"
+          class="os1-weekly-plan-edit"
+          @click="emit('openParentCorner')"
+        >
+          调整任务单 ›
+        </button>
+      </div>
+      <div class="os1-weekly-plan-pills" role="list">
+        <div
+          v-for="item in todayWeeklyPlan.items"
+          :key="item.code"
+          role="listitem"
+          class="os1-weekly-plan-pill"
+          :class="{ 'is-done': item.done }"
+        >
+          <button
+            type="button"
+            class="os1-weekly-plan-check"
+            :aria-pressed="item.done"
+            :aria-label="item.done ? `取消勾选 ${item.label}` : `标记完成 ${item.label}`"
+            @click="emit('toggleWeeklyTaskDone', { dateKey: todayWeeklyPlan.dateKey, taskCode: item.code })"
+          >
+            {{ item.done ? '✓' : '' }}
+          </button>
+          <button
+            type="button"
+            class="os1-weekly-plan-go"
+            @click="openTaskTarget(item.resolvedTarget)"
+          >
+            <span aria-hidden="true">{{ item.emoji }}</span>
+            <span>{{ item.label }}</span>
+            <small>{{ item.estimateMinutes }}分</small>
+          </button>
+        </div>
+      </div>
+    </section>
+
     <div v-if="railTab === 'ai'" class="os1-teacher-sublink-row">
+      <button type="button" class="os1-teacher-sublink is-alpaca-room" @click="emit('openAlpacaRoom')">
+        <span aria-hidden="true">🦙</span>
+        <span>羊驼小屋（可用 {{ availableAlpacaStars }}★）· {{ alpacaThemeBadge }} ›</span>
+      </button>
       <button type="button" class="os1-teacher-sublink" @click="emit('openTeacherMode')">
         <span aria-hidden="true">👩‍🏫</span>
         <span>女儿当小老师 · 考考爸妈 ›</span>
@@ -788,6 +915,7 @@ function getStarsLit(done: number, total: number): number {
         :language-drill-stats="state.chinese.languageDrillStats"
         :total-stars="resolvedStars.total"
         :auto-open-story-id="autoOpenChineseStory"
+        :auto-open-tool="autoOpenChineseTool"
         @save-story-note="(payload) => emit('saveChineseNote', payload)"
         @toggle-favorite="(title) => emit('toggleChineseFavorite', title)"
         @save-sentence-imitation="(payload) => emit('saveSentenceImitation', payload)"
@@ -799,7 +927,10 @@ function getStarsLit(done: number, total: number): number {
         @complete-poetry-quiz="(payload) => emit('completePoetryQuiz', payload)"
         @complete-reading-coach="(id) => emit('completeReadingCoach', id)"
         @record-language-drill-session="(payload) => emit('recordLanguageDrillSession', payload)"
+        @save-essay-draft="(draft) => emit('saveEssayDraft', draft)"
+        @delete-essay-draft="(id) => emit('deleteEssayDraft', id)"
         @consumed-auto-open="autoOpenChineseStory = null"
+        @consumed-auto-open-tool="autoOpenChineseTool = null"
       />
 
       <!-- TAB 3：数学（页内切换！顶部家长条直达数学错题本，确保手机端无须滚动即可找到） -->
@@ -888,6 +1019,30 @@ function getStarsLit(done: number, total: number): number {
               </span>
             </div>
             <p>限时 10 题实战诊断，错题自动回流同步错题本 →</p>
+          </button>
+
+          <button
+            type="button"
+            class="os1-math-v10-card is-amber"
+            @click="emit('openDecimalVertical')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">🔢</span> 小数竖式教练（{{ DECIMAL_VERTICAL_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }}</span>
+            </div>
+            <p>小数点对齐、末尾补 0 与小数乘法数小数位专项训练 →</p>
+          </button>
+
+          <button
+            type="button"
+            class="os1-math-v10-card is-violet"
+            @click="emit('openAreaCutout')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">🧩</span> 图形割补面积（{{ AREA_CUTOUT_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }}</span>
+            </div>
+            <p>动手平移旋转拼合平行四边形、三角形与梯形推导面积 →</p>
           </button>
         </div>
 
@@ -1084,6 +1239,7 @@ function getStarsLit(done: number, total: number): number {
         @toggle-eye-care="emit('toggleEyeCare')"
         @toggle-sound="emit('toggleSound')"
         @open-submodule="(href, label) => emit('openSubmodule', href, label)"
+        @navigate-target="(target) => emit('navigateTarget', target)"
       />
     </main>
 

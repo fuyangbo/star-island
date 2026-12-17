@@ -2127,12 +2127,20 @@ body.eye-care .os2-metric-tile.violet {
   --first-step-accent: var(--star-subject-chinese);
 }
 
-/* 竖屏与手机端「女儿当小老师」次级文字入口（桌面端留在思维工坊卡片内） */
+/* 桌面端展示「羊驼小屋」轻入口；竖屏与手机端额外展示「女儿当小老师」次级文字入口 */
 .os1-teacher-sublink-row {
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: flex-end;
-  margin-top: -8px;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: -4px;
+}
+
+@media (min-width: 1024px) {
+  .os1-teacher-sublink-row .os1-teacher-sublink:not(.is-alpaca-room) {
+    display: none;
+  }
 }
 
 .os1-teacher-sublink {
@@ -3163,6 +3171,156 @@ body.eye-care .os1-badge-mini.is-unlocked {
   border-color: var(--pt-pill-sky-border, rgba(122, 184, 240, 0.48));
 }
 
+.os1-math-v10-card.is-amber {
+  background: linear-gradient(135deg, rgba(255, 247, 232, 0.95) 0%, rgba(255, 252, 244, 0.97) 100%);
+  border-color: var(--pt-pill-apricot-border, rgba(245, 179, 86, 0.48));
+}
+
+.os1-math-v10-card.is-violet {
+  background: linear-gradient(135deg, rgba(244, 240, 255, 0.95) 0%, rgba(250, 248, 255, 0.97) 100%);
+  border-color: var(--pt-pill-lavender-border, rgba(167, 146, 232, 0.46));
+}
+
+/* v11 首页：家长今日陪学任务清单横向胶囊条 & 羊驼小屋轻按钮 */
+.os1-weekly-plan-strip {
+  padding: 12px 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid var(--pt-pill-mint-border, rgba(16, 185, 129, 0.28));
+  box-shadow: var(--pt-shadow-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.os1-weekly-plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.os1-weekly-plan-head strong {
+  font-size: 0.92rem;
+  font-weight: 900;
+  color: var(--star-ink);
+}
+
+.os1-weekly-plan-edit {
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--pt-subcard-border);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--star-ink-muted);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.os1-weekly-plan-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.os1-weekly-plan-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #eefbf5 0%, #f1f8ff 100%);
+  border: 1.5px solid rgba(15, 118, 110, 0.24);
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.os1-weekly-plan-pill.is-done {
+  background: rgba(235, 245, 240, 0.72);
+  border-color: rgba(15, 118, 110, 0.16);
+  opacity: 0.78;
+}
+
+.os1-weekly-plan-check {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #0f766e;
+  background: #ffffff;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.os1-weekly-plan-pill.is-done .os1-weekly-plan-check {
+  background: #0f766e;
+}
+
+.os1-weekly-plan-go {
+  min-height: 34px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--star-ink);
+  cursor: pointer;
+}
+
+.os1-weekly-plan-pill.is-done .os1-weekly-plan-go span:nth-child(2) {
+  text-decoration: line-through;
+}
+
+.os1-weekly-plan-go small {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--star-ink-muted);
+}
+
+.os1-teacher-sublink-row {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.os1-teacher-sublink.is-alpaca-room {
+  background: linear-gradient(135deg, rgba(255, 248, 232, 0.95) 0%, rgba(234, 250, 244, 0.96) 100%);
+  border-color: rgba(217, 119, 6, 0.34);
+  color: #78350f;
+}
+
+body.eye-care .os1-weekly-plan-strip {
+  background: rgba(250, 244, 229, 0.94);
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+body.eye-care .os1-weekly-plan-pill {
+  background: #f3ead4;
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+body.eye-care .os1-weekly-plan-check {
+  border-color: #2f5b37;
+  background: #fcf7eb;
+}
+
+body.eye-care .os1-weekly-plan-pill.is-done .os1-weekly-plan-check {
+  background: #2f5b37;
+}
+
+body.eye-care .os1-teacher-sublink.is-alpaca-room {
+  background: #f4e8cd;
+  border-color: rgba(145, 93, 28, 0.34);
+  color: #4a3518;
+}
+
 .os1-math-v10-head {
   display: flex;
   align-items: center;
@@ -3195,7 +3353,9 @@ body.eye-care .os1-science-cta {
 }
 
 body.eye-care .os1-math-v10-card.is-mint,
-body.eye-care .os1-math-v10-card.is-sky {
+body.eye-care .os1-math-v10-card.is-sky,
+body.eye-care .os1-math-v10-card.is-amber,
+body.eye-care .os1-math-v10-card.is-violet {
   background: rgba(250, 244, 229, 0.92);
   border-color: rgba(122, 92, 50, 0.28);
 }

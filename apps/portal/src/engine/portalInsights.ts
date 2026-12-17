@@ -10,8 +10,19 @@ import {
   WORKSHOP_ORDER,
   getCatalogForGrade
 } from '../data/levelsCatalog';
+import {
+  findWeeklyTaskItem,
+  getBeijingWeekdayKey,
+  type WeeklyPlanTaskItem,
+  type WeeklyPlanTaskTarget
+} from '../data/weeklyPlanTemplates';
 import { getLocalDateKey } from '../store/progressStore';
-import type { GradeLevel, LevelCompletionRecord, WorkshopId } from '../types/game';
+import type {
+  GradeLevel,
+  LevelCompletionRecord,
+  WeeklyPlanConfig,
+  WorkshopId
+} from '../types/game';
 import { joinSubjectHash, type MathErrorReasonCount } from '../utils/crossSubjectApi';
 
 export const WORKSHOP_LABELS: Record<WorkshopId, string> = {
@@ -391,6 +402,7 @@ export function recommendWorkshopByErrorReasons(
 }
 
 export type TodayFirstStepKind =
+  | 'weekly-plan'
   | 'math-review'
   | 'english-review'
   | 'error-reason-workshop'
@@ -400,10 +412,15 @@ export type TodayFirstStepKind =
 export type TodayFirstStepTarget =
   | { type: 'submodule'; href: string; label: string }
   | { type: 'math-level'; workshopId: WorkshopId; levelId: string }
-  | { type: 'chinese-story'; storyId: string };
+  | { type: 'chinese-story'; storyId: string }
+  | WeeklyPlanTaskTarget;
 
 export interface TodayFirstStep {
   kind: TodayFirstStepKind;
+  /** 可选覆盖标题眉标（例如家长任务单优先时为「家长今日陪学第 1 步」） */
+  kicker?: string;
+  /** 若由每周陪学任务单驱动，携带对应任务码 */
+  weeklyTaskCode?: string;
   /** 与「今天还可以」清单去重用的稳定目标键，如 math-review / english-review / chinese:<storyId> / math:<levelId> */
   dedupeKey: string;
   emoji: string;
@@ -414,6 +431,20 @@ export interface TodayFirstStep {
   target: TodayFirstStepTarget;
   /** 次要的错因靶向提示（今日第一步是错题复习时，也会在副标题里带上） */
   errorReason: ErrorReasonRecommendation | null;
+}
+
+export interface TodayWeeklyChecklistItem extends WeeklyPlanTaskItem {
+  done: boolean;
+  resolvedTarget: TodayFirstStepTarget;
+}
+
+export interface TodayWeeklyPlanSummary {
+  enabled: boolean;
+  dateKey: string;
+  weekdayKey: '1' | '2' | '3' | '4' | '5' | '6' | '7';
+  items: TodayWeeklyChecklistItem[];
+  doneCount: number;
+  totalCount: number;
 }
 
 export interface TodayFirstStepInput {
@@ -432,6 +463,10 @@ export interface TodayFirstStepInput {
   topErrorReasons?: readonly MathErrorReasonCount[];
   /** 数学错题本入口（通常来自 state.subjectLinks.mathMistakes） */
   mathMistakesHref: string;
+  /** 家长每周陪学任务单（启用且今日有未完成任务时优先驱动今日第一步） */
+  weeklyPlan?: WeeklyPlanConfig;
+  /** 注入星期键 '1'..'7'，便于单测；缺省时由 todayKey 自动推导 */
+  todayWeekdayKey?: string;
   /** 注入当前日期键，便于单测；默认今天 */
   todayKey?: string;
 }
@@ -484,13 +519,133 @@ function pickWorkshopLevel(
   return { levelId: picked.id, levelTitle: picked.title, allDone: !next };
 }
 
+function resolveWeeklyTaskTarget(
+  item: WeeklyPlanTaskItem,
+  mathMistakesHref: string,
+  englishHref: string
+): TodayFirstStepTarget {
+  if (item.target.type !== 'submodule') {
+    return item.target;
+  }
+  if (item.code === 'math-mistakes') {
+    return {
+      type: 'submodule',
+      href: joinSubjectHash(mathMistakesHref || '/math-paper/', '#/reviews/today?mode=child'),
+      label: item.target.label
+    };
+  }
+  if (item.subject === 'english') {
+    const hashIdx = item.target.href.indexOf('#');
+    const hashPart = hashIdx >= 0 ? item.target.href.slice(hashIdx) : '';
+    const base = englishHref.trim() || '/english/';
+    return {
+      type: 'submodule',
+      href: hashPart ? joinSubjectHash(base, hashPart) : base,
+      label: item.target.label
+    };
+  }
+  return item.target;
+}
+
+/**
+ * 解析今日（北京时间周一..周日）的家长陪学任务清单与完成进度。
+ */
+export function resolveTodayWeeklyPlanChecklist(
+  weeklyPlan: WeeklyPlanConfig | undefined,
+  options: {
+    todayKey?: string;
+    todayWeekdayKey?: string;
+    mathMistakesHref?: string;
+    englishHref?: string;
+  } = {}
+): TodayWeeklyPlanSummary {
+  const dateKey = options.todayKey ?? getLocalDateKey();
+  const weekdayKey =
+    options.todayWeekdayKey && /^[1-7]$/.test(options.todayWeekdayKey)
+      ? (options.todayWeekdayKey as '1' | '2' | '3' | '4' | '5' | '6' | '7')
+      : getBeijingWeekdayKey(dateKey);
+
+  if (!weeklyPlan || !weeklyPlan.enabled) {
+    return {
+      enabled: false,
+      dateKey,
+      weekdayKey,
+      items: [],
+      doneCount: 0,
+      totalCount: 0
+    };
+  }
+
+  const rawCodes = Object.hasOwn(weeklyPlan.days, weekdayKey)
+    ? weeklyPlan.days[weekdayKey] ?? []
+    : [];
+  const completedSet = new Set(
+    weeklyPlan.completedByDate && Object.hasOwn(weeklyPlan.completedByDate, dateKey)
+      ? weeklyPlan.completedByDate[dateKey] ?? []
+      : []
+  );
+
+  const items: TodayWeeklyChecklistItem[] = [];
+  const seen = new Set<string>();
+  for (const rawCode of rawCodes) {
+    const item = findWeeklyTaskItem(rawCode);
+    if (!item || seen.has(item.code)) continue;
+    seen.add(item.code);
+    items.push({
+      ...item,
+      done: completedSet.has(item.code),
+      resolvedTarget: resolveWeeklyTaskTarget(
+        item,
+        options.mathMistakesHref ?? '/math-paper/',
+        options.englishHref ?? '/english/'
+      )
+    });
+  }
+
+  const doneCount = items.filter((item) => item.done).length;
+  return {
+    enabled: true,
+    dateKey,
+    weekdayKey,
+    items,
+    doneCount,
+    totalCount: items.length
+  };
+}
+
 /**
  * 计算「今日第一步」唯一主行动，优先级：
- * 数学到期错题（孩子模式） > 英语待巩固 >= 5 > 高频错因靶向工坊 > 未完成语文精读 > 推荐数学关卡。
+ * 家长今日陪学任务单（启用且今日存在未完成任务） > 数学到期错题（孩子模式） > 英语待巩固 >= 5 > 高频错因靶向工坊 > 未完成语文精读 > 推荐数学关卡。
  */
 export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep {
   const todayKey = input.todayKey ?? getLocalDateKey();
   const errorReason = recommendWorkshopByErrorReasons(input.topErrorReasons);
+
+  if (input.weeklyPlan?.enabled) {
+    const planSummary = resolveTodayWeeklyPlanChecklist(input.weeklyPlan, {
+      todayKey,
+      todayWeekdayKey: input.todayWeekdayKey,
+      mathMistakesHref: input.mathMistakesHref,
+      englishHref: input.englishHref
+    });
+    const nextTask = planSummary.items.find((item) => !item.done);
+    if (nextTask) {
+      return {
+        kind: 'weekly-plan',
+        kicker: '家长今日陪学第 1 步',
+        weeklyTaskCode: nextTask.code,
+        dedupeKey: `weekly:${nextTask.code}`,
+        emoji: nextTask.emoji,
+        estimateLabel: `${nextTask.estimateMinutes} 分钟`,
+        title: `今日陪学：${nextTask.label}`,
+        detail: `今日任务单已完成 ${planSummary.doneCount}/${planSummary.totalCount} 项，按节奏一步步打卡！`,
+        actionLabel: `去完成${nextTask.label}`,
+        target: nextTask.resolvedTarget,
+        errorReason: null
+      };
+    }
+  }
+
   const dueMathCount = Number.isFinite(input.dueMathReviews)
     ? Math.max(0, Math.trunc(input.dueMathReviews))
     : 0;
@@ -598,6 +753,8 @@ export function buildTodayFirstStep(input: TodayFirstStepInput): TodayFirstStep 
     errorReason: null
   };
 }
+
+export const pickTodayFirstStep = buildTodayFirstStep;
 
 const OPTIONAL_WORKSHOP_ICONS: Record<WorkshopId, string> = {
   balance: '⚖️',

@@ -21,6 +21,8 @@ describe('portalRouter hash history sync', () => {
       { hash: '#/math/workshops', expected: { route: { name: 'math-hub', track: 'workshops' }, tab: 'math' } },
       { hash: '#/math/mental', expected: { route: { name: 'mental-math' }, tab: 'math' } },
       { hash: '#/math/tape', expected: { route: { name: 'tape-diagram' }, tab: 'math' } },
+      { hash: '#/math/decimal', expected: { route: { name: 'decimal-vertical' }, tab: 'math' } },
+      { hash: '#/math/area', expected: { route: { name: 'area-cutout' }, tab: 'math' } },
       { hash: '#/math/mock-exam', expected: { route: { name: 'math-mock-exam' }, tab: 'math' } },
       { hash: '#/science', expected: { route: { name: 'science' }, tab: 'ai' } },
       {

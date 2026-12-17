@@ -1302,8 +1302,8 @@ body.eye-care .alpaca-badge-card.is-unlocked .alpaca-badge-state {
     color: #1e2d48 !important;
   }
 
-  /* 仅当成长档案已挂载纪念卡时，打印只输出纪念卡；其他页面的打印行为不受影响 */
-  body:has(> .growth-keepsake) > *:not(.growth-keepsake) {
+  /* 仅当成长档案已挂载纪念卡且未开启 A4 家长周报打印时，打印只输出纪念卡 */
+  body:not(.is-v11-parent-report-printing):has(> .growth-keepsake) > *:not(.growth-keepsake) {
     display: none !important;
   }
 
@@ -1464,5 +1464,650 @@ body.eye-care .alpaca-badge-card.is-unlocked .alpaca-badge-state {
     font-size: 9pt;
     text-align: center;
     color: #5a6d8a;
+  }
+}
+
+/* ==========================================================================
+   v11 家长角：每周陪学任务单 & 每日时长上限与睡前休眠锁
+   ========================================================================== */
+.fc-v11-template-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fc-v11-tpl-btn {
+  min-height: 54px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.28));
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.fc-v11-tpl-btn strong {
+  font-size: 0.85rem;
+  font-weight: 900;
+}
+
+.fc-v11-tpl-btn small {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.fc-v11-tpl-btn.active {
+  background: linear-gradient(135deg, #dff7ec 0%, #e7f6ff 100%);
+  border-color: #0f766e;
+  color: #065f46;
+}
+
+.fc-v11-day-tabs {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.fc-v11-day-tab {
+  min-height: 46px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  border: 1.5px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.24));
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.fc-v11-day-tab small {
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+.fc-v11-day-tab.active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.fc-v11-day-tab.active small {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.fc-v11-day-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.fc-v11-day-summary strong {
+  color: var(--ink);
+}
+
+.fc-v11-task-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fc-v11-task-chip {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.28));
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.fc-v11-task-chip small {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.fc-v11-task-chip.selected {
+  background: linear-gradient(135deg, #dff7ec 0%, #e5f5ff 100%);
+  border-color: #0f766e;
+  color: #065f46;
+}
+
+.fc-v11-limit-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+body.eye-care .fc-v11-tpl-btn,
+body.eye-care .fc-v11-day-tab,
+body.eye-care .fc-v11-task-chip {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #3b2e1f;
+}
+
+body.eye-care .fc-v11-tpl-btn.active,
+body.eye-care .fc-v11-task-chip.selected {
+  background: #e3ecd6;
+  border-color: #2f5b37;
+  color: #1f4024;
+}
+
+body.eye-care .fc-v11-day-tab.active {
+  background: #2f5b37;
+  border-color: #2f5b37;
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   v11 成长档案：本周跨科薄弱点 Top 3 诊断处方 + A4 家长周报打印
+   ========================================================================== */
+.v11-diagnosis-panel {
+  padding: 16px 18px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(240, 251, 247, 0.96) 0%, rgba(240, 248, 255, 0.96) 100%);
+  border: 1.5px solid var(--pt-pill-mint-border, rgba(16, 185, 129, 0.28));
+  box-shadow: var(--pt-shadow-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.v11-diagnosis-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.v11-diagnosis-head-copy {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.v11-diagnosis-head-copy h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.v11-diagnosis-head-copy p {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+.v11-parent-report-btn {
+  min-height: 44px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1.5px solid #0f766e;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.v11-parent-report-btn:hover {
+  background: #0d5e58;
+}
+
+.v11-rx-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.v11-rx-card {
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1.5px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.26));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.v11-rx-card.is-high {
+  border-color: rgba(220, 38, 38, 0.34);
+  background: linear-gradient(160deg, #fff9f9 0%, #ffffff 100%);
+}
+
+.v11-rx-card.is-medium {
+  border-color: rgba(217, 119, 6, 0.32);
+  background: linear-gradient(160deg, #fffcf2 0%, #ffffff 100%);
+}
+
+.v11-rx-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.v11-rx-rank,
+.v11-rx-subject,
+.v11-rx-severity {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.v11-rx-rank {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.v11-rx-subject {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.v11-rx-severity.is-high {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.v11-rx-severity.is-medium {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.v11-rx-severity.is-tip {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.v11-rx-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 900;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.v11-rx-reason {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+.v11-rx-cta {
+  margin-top: auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(2, 132, 199, 0.28);
+  background: #e8f5ff;
+  color: #075985;
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.v11-rx-cta:hover {
+  background: #d7eeff;
+}
+
+.v11-praise-and-next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 12px;
+}
+
+.v11-praise-box,
+.v11-nextweek-box {
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.24));
+}
+
+.v11-praise-box h3,
+.v11-nextweek-box h3 {
+  margin: 0 0 6px;
+  font-size: 0.92rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.v11-praise-box p {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.65;
+  color: #78350f;
+}
+
+.v11-nextweek-box ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+body.eye-care .v11-diagnosis-panel {
+  background: #f5ebd5;
+  border-color: rgba(122, 92, 50, 0.3);
+}
+
+body.eye-care .v11-parent-report-btn {
+  background: #2f5b37;
+  border-color: #2f5b37;
+}
+
+body.eye-care .v11-rx-card,
+body.eye-care .v11-praise-box,
+body.eye-care .v11-nextweek-box {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+body.eye-care .v11-rx-cta {
+  background: #ece3cc;
+  border-color: rgba(122, 92, 50, 0.32);
+  color: #3b2e1f;
+}
+
+/* ==========================================================================
+   v11 全屏护眼休眠锁遮罩（温和清新，绝不用 window.prompt）
+   ========================================================================== */
+.v11-guard-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  padding: 20px;
+  background: linear-gradient(155deg, rgba(226, 248, 240, 0.96) 0%, rgba(228, 243, 255, 0.96) 100%);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+}
+
+body.eye-care .v11-guard-backdrop {
+  background: linear-gradient(155deg, rgba(244, 235, 212, 0.97) 0%, rgba(237, 232, 206, 0.97) 100%);
+}
+
+.v11-guard-card {
+  width: min(460px, 100%);
+  padding: 28px 24px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid rgba(15, 118, 110, 0.24);
+  box-shadow: 0 24px 52px rgba(30, 58, 95, 0.16);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink, #1d2f52);
+}
+
+body.eye-care .v11-guard-card {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.32);
+  color: #3b2e1f;
+}
+
+.v11-guard-moon {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #dcfce7 0%, #e0f2fe 100%);
+  display: grid;
+  place-items: center;
+  font-size: 2.3rem;
+}
+
+.v11-guard-card h2 {
+  margin: 0;
+  font-size: 1.24rem;
+  font-weight: 900;
+}
+
+.v11-guard-reason {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: #eefaf4;
+  color: #065f46;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+body.eye-care .v11-guard-reason {
+  background: #e6edd7;
+  color: #1f4024;
+}
+
+.v11-guard-tip {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--ink-muted, #4b5f82);
+}
+
+.v11-guard-unlock-box {
+  width: 100%;
+  margin-top: 6px;
+  padding: 14px;
+  border-radius: 18px;
+  background: #f6fbff;
+  border: 1.5px solid rgba(116, 174, 222, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+body.eye-care .v11-guard-unlock-box {
+  background: #f4ecd8;
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+.v11-guard-unlock-box label {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.v11-guard-unlock-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v11-guard-unlock-row .text-input {
+  flex: 1 1 140px;
+  min-height: 44px;
+}
+
+.v11-guard-error {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+/* ==========================================================================
+   v11 A4 家长周报打印排版（屏幕隐藏，仅 body.is-v11-parent-report-printing 打印）
+   ========================================================================== */
+.v11-parent-report-print-sheet {
+  display: none;
+}
+
+@media print {
+  body.is-v11-parent-report-printing > *:not(.v11-parent-report-print-sheet) {
+    display: none !important;
+  }
+
+  body.is-v11-parent-report-printing .v11-parent-report-print-sheet {
+    display: block;
+    width: 184mm;
+    margin: 0 auto;
+    padding: 4mm 2mm;
+    background: #ffffff;
+    color: #111827;
+    font-size: 10.5pt;
+    line-height: 1.6;
+  }
+
+  .v11-pr-head {
+    padding-bottom: 4mm;
+    border-bottom: 1.5px solid #0f766e;
+  }
+
+  .v11-pr-kicker {
+    margin: 0;
+    font-size: 9pt;
+    font-weight: 700;
+    color: #0f766e;
+  }
+
+  .v11-pr-head h1 {
+    margin: 1mm 0;
+    font-size: 16pt;
+    font-weight: 900;
+    color: #111827;
+  }
+
+  .v11-pr-meta {
+    margin: 0;
+    font-size: 9pt;
+    color: #4b5563;
+  }
+
+  .v11-pr-section {
+    margin-top: 5mm;
+    break-inside: avoid;
+  }
+
+  .v11-pr-section h2 {
+    margin: 0 0 2mm;
+    font-size: 12pt;
+    font-weight: 900;
+    color: #0f766e;
+    border-left: 3px solid #0f766e;
+    padding-left: 2.5mm;
+  }
+
+  .v11-pr-summary {
+    margin: 0 0 2mm;
+    font-weight: 700;
+  }
+
+  .v11-pr-stats,
+  .v11-pr-rx-list,
+  .v11-pr-next-list {
+    margin: 0;
+    padding-left: 5mm;
+  }
+
+  .v11-pr-stats li,
+  .v11-pr-next-list li {
+    margin-bottom: 1.5mm;
+  }
+
+  .v11-pr-rx-list li {
+    margin-bottom: 3mm;
+    padding: 2mm 3mm;
+    border: 1px solid #d1d5db;
+    border-radius: 2mm;
+    list-style: none;
+    margin-left: -5mm;
+  }
+
+  .v11-pr-rx-list li p {
+    margin: 1mm 0;
+  }
+
+  .v11-pr-rx-list li small {
+    color: #374151;
+    font-weight: 700;
+  }
+
+  .v11-pr-praise {
+    margin: 0;
+    padding: 3mm 4mm;
+    border-left: 3px solid #d97706;
+    background: #fffbeb;
+    font-weight: 700;
+  }
+
+  .v11-pr-foot {
+    margin-top: 8mm;
+    padding-top: 3mm;
+    border-top: 1px dashed #9ca3af;
+    display: flex;
+    justify-content: space-between;
+    font-size: 9pt;
+    color: #4b5563;
+  }
+}
+
+@media (max-width: 960px) {
+  .v11-rx-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .v11-praise-and-next {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .fc-v11-template-row {
+    grid-template-columns: 1fr;
+  }
+
+  .fc-v11-day-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .v11-parent-report-btn {
+    width: 100%;
+    justify-content: center;
   }
 }

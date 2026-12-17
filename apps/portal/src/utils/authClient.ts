@@ -1,3 +1,5 @@
+import { clearScreenGuardStorage } from '../../../../packages/shared/src/screenGuard';
+
 export const ACTIVE_CHILD_KEY = 'star-os:active-child';
 export const CACHED_SESSION_KEY = 'star-os:cached-session';
 export const DIRTY_SYNC_KEY = 'star-os:dirty-sync';
@@ -139,6 +141,54 @@ export interface PortalCloudLanguageDrillStats {
   lastDate: string;
 }
 
+export type PortalCloudWeeklyPlanTemplateId =
+  | 'g4-sprint'
+  | 'exam-review'
+  | 'g5-bridge'
+  | 'custom';
+
+export interface PortalCloudWeeklyPlan {
+  enabled: boolean;
+  templateId: PortalCloudWeeklyPlanTemplateId;
+  days: Record<string, string[]>;
+  completedByDate?: Record<string, string[]>;
+  updatedAt?: string;
+}
+
+export interface PortalCloudAlpacaRoomEquipped {
+  hat?: string;
+  scarf?: string;
+  glasses?: string;
+  desk?: string;
+  backdrop?: string;
+}
+
+export interface PortalCloudAlpacaRoom {
+  unlockedIds: string[];
+  equipped: PortalCloudAlpacaRoomEquipped;
+  spentStars: number;
+}
+
+export interface PortalCloudScreenGuard {
+  enabled: boolean;
+  dailyLimitMinutes: number;
+  bedtimeEnabled: boolean;
+  bedtimeStart: string;
+  bedtimeEnd: string;
+  unlockPin?: string;
+  updatedAt?: string;
+}
+
+export interface PortalCloudEssayDraft {
+  id: string;
+  topicId: string;
+  title: string;
+  outline: string[];
+  draftText: string;
+  quotedSentences?: string[];
+  updatedAt: string;
+}
+
 export interface PortalCloudChineseState {
   completedStoryIds: string[];
   storyNotes: Record<string, string>;
@@ -151,6 +201,7 @@ export interface PortalCloudChineseState {
   poetryMasteredIds?: string[];
   readingCoachIds?: string[];
   languageDrillStats?: PortalCloudLanguageDrillStats;
+  essayDrafts?: PortalCloudEssayDraft[];
 }
 
 export interface PortalCloudState {
@@ -163,6 +214,9 @@ export interface PortalCloudState {
   focusStats?: PortalCloudFocusStats;
   mathMockExams?: PortalCloudMathMockExam[];
   scienceCardIds?: string[];
+  weeklyPlan?: PortalCloudWeeklyPlan;
+  alpacaRoom?: PortalCloudAlpacaRoom;
+  screenGuard?: PortalCloudScreenGuard;
   chinese: PortalCloudChineseState;
   dailyPlayDates: string[];
   preferences: {
@@ -373,6 +427,7 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
       if (
         key.startsWith('star-os:english-vocab:') ||
         key.startsWith('star-os:english-vocab-dirty:') ||
+        key.startsWith('star-os:english-reading-quiz:') ||
         key.startsWith('star-os:mental-math:') ||
         key === 'star-os:focus-timer' ||
         key.startsWith('star-os:focus-timer:')
@@ -382,6 +437,11 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
     }
   } catch {
     // 忽略枚举存储键失败
+  }
+  try {
+    clearScreenGuardStorage(store);
+  } catch {
+    // 忽略护眼时长缓存清理异常
   }
   try {
     if (typeof sessionStorage !== 'undefined') {

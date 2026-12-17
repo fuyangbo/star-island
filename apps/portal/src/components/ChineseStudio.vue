@@ -37,6 +37,7 @@ import {
   type ReciteSegment
 } from '../engine/chineseProgress';
 import type {
+  ChineseEssayDraft,
   ChineseLanguageDrillStats,
   ChineseReadingState,
   CustomDictationList,
@@ -79,12 +80,15 @@ import {
 } from '../../../../packages/shared/src/starMoment';
 import TabletIcons from './TabletIcons.vue';
 
-// v10 阅读理解 6 大支架与 3 分钟基础快练弹窗按需异步分包加载（绝不打入首屏或语文主包）
+// v10 阅读理解 6 大支架、3 分钟基础快练与 v11 同步作文工坊弹窗按需异步分包加载
 const ChineseReadingCoachModal = defineAsyncComponent(
   () => import('./ChineseReadingCoachModal.vue')
 );
 const ChineseLanguageDrillModal = defineAsyncComponent(
   () => import('./ChineseLanguageDrillModal.vue')
+);
+const ChineseEssayWorkshopModal = defineAsyncComponent(
+  () => import('./ChineseEssayWorkshopModal.vue')
 );
 
 const props = defineProps<{
@@ -96,6 +100,7 @@ const props = defineProps<{
   languageDrillStats?: ChineseLanguageDrillStats;
   totalStars?: number;
   autoOpenStoryId?: string | null;
+  autoOpenTool?: 'coach' | 'drill' | 'essay' | null;
 }>();
 
 const emit = defineEmits<{
@@ -110,7 +115,10 @@ const emit = defineEmits<{
   completePoetryQuiz: [payload: { masteredIds: string[]; score: number; total: number }];
   completeReadingCoach: [passageId: string];
   recordLanguageDrillSession: [payload: { total: number; correct: number; bestStreak: number; date: string }];
+  saveEssayDraft: [draft: ChineseEssayDraft];
+  deleteEssayDraft: [draftId: string];
   consumedAutoOpen: [];
+  consumedAutoOpenTool: [];
 }>();
 
 const READING_COACH_TOTAL = 12;
@@ -118,6 +126,8 @@ const readingCoachMounted = ref(false);
 const readingCoachOpen = ref(false);
 const languageDrillMounted = ref(false);
 const languageDrillOpen = ref(false);
+const essayWorkshopMounted = ref(false);
+const essayWorkshopOpen = ref(false);
 const activeChildKey = computed(() => (props.activeChildId ?? '').trim() || 'guest');
 
 watch(
@@ -125,6 +135,7 @@ watch(
   () => {
     readingCoachOpen.value = false;
     languageDrillOpen.value = false;
+    essayWorkshopOpen.value = false;
   }
 );
 
@@ -133,6 +144,9 @@ const resolvedReadingCoachIds = computed(
 );
 const resolvedLanguageDrillStats = computed(
   () => props.languageDrillStats ?? props.chineseState.languageDrillStats
+);
+const resolvedEssayDrafts = computed<ChineseEssayDraft[]>(
+  () => props.chineseState.essayDrafts ?? []
 );
 const languageDrillBadgeText = computed(() => {
   const stats = resolvedLanguageDrillStats.value;
@@ -154,6 +168,12 @@ function openLanguageDrillModal() {
   playTapSound();
   languageDrillMounted.value = true;
   languageDrillOpen.value = true;
+}
+
+function openEssayWorkshopModal() {
+  playTapSound();
+  essayWorkshopMounted.value = true;
+  essayWorkshopOpen.value = true;
 }
 
 const sentenceScope = ref<'grade' | 'all'>('grade');
@@ -1947,6 +1967,18 @@ function consumeAutoOpen(storyId: string | null | undefined) {
   emit('consumedAutoOpen');
 }
 
+function consumeAutoOpenTool(tool: 'coach' | 'drill' | 'essay' | null | undefined) {
+  if (!tool) return;
+  if (tool === 'coach') {
+    openReadingCoachModal();
+  } else if (tool === 'drill') {
+    openLanguageDrillModal();
+  } else if (tool === 'essay') {
+    openEssayWorkshopModal();
+  }
+  emit('consumedAutoOpenTool');
+}
+
 watch(recommendedStory, (nextStory) => {
   if (!lessonDialogRef.value?.open) {
     activeStory.value = nextStory;
@@ -1975,6 +2007,13 @@ watch(
   () => props.autoOpenStoryId,
   (storyId) => {
     consumeAutoOpen(storyId);
+  }
+);
+
+watch(
+  () => props.autoOpenTool,
+  (tool) => {
+    consumeAutoOpenTool(tool);
   }
 );
 
@@ -2300,6 +2339,7 @@ onMounted(() => {
   }
   void refreshSavedRecordingMeta();
   consumeAutoOpen(props.autoOpenStoryId);
+  consumeAutoOpenTool(props.autoOpenTool);
 });
 
 onBeforeUnmount(() => {
@@ -2330,6 +2370,15 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <div class="cn-head-actions">
+        <button
+          type="button"
+          class="cn-portfolio-entry-btn"
+          @click="openEssayWorkshopModal"
+        >
+          <span aria-hidden="true">✍️</span>
+          <span>同步作文工坊</span>
+          <span class="cn-portfolio-entry-badge">{{ resolvedEssayDrafts.length }} 篇草稿</span>
+        </button>
         <button
           type="button"
           class="cn-portfolio-entry-btn"
@@ -4541,6 +4590,20 @@ onBeforeUnmount(() => {
       :stats="resolvedLanguageDrillStats"
       @close="languageDrillOpen = false"
       @record-session="(payload) => emit('recordLanguageDrillSession', payload)"
+    />
+
+    <!-- 弹窗 8：同步作文构思工坊（12 题审题选材 + 五感提纲 + 金句引用 + A4 稿纸打印，按需异步分包） -->
+    <ChineseEssayWorkshopModal
+      v-if="essayWorkshopMounted"
+      :key="activeChildKey"
+      :open="essayWorkshopOpen"
+      :drafts="resolvedEssayDrafts"
+      :favorite-sentences="chineseState.favoriteSentences"
+      :imitations="chineseState.sentenceImitations ?? {}"
+      :child-name="childName"
+      @close="essayWorkshopOpen = false"
+      @save-draft="(draft) => emit('saveEssayDraft', draft)"
+      @delete-draft="(draftId) => emit('deleteEssayDraft', draftId)"
     />
   </section>
 </template>

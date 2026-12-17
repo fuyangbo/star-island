@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import { apiUrl } from './paths';
 import { wipeAllLocalVocabStorage } from './vocabBox';
+import { clearScreenGuardStorage } from '../../../packages/shared/src/screenGuard.ts';
 
 export const ACTIVE_CHILD_KEY = 'star-os:active-child';
 export const CACHED_SESSION_KEY = 'star-os:cached-session';
@@ -119,15 +120,24 @@ export function wipeSharedAuthCaches() {
       localStorage.removeItem(key);
     }
     wipeAllLocalVocabStorage(localStorage);
-    for (const key of Object.keys(localStorage)) {
+    const localKeys = new Set<string>(Object.keys(localStorage));
+    if (typeof localStorage.length === 'number' && typeof localStorage.key === 'function') {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k) localKeys.add(k);
+      }
+    }
+    for (const key of localKeys) {
       if (
         key.startsWith('star-os:mental-math:') ||
+        key.startsWith('star-os:english-reading-quiz:') ||
         key === 'star-os:focus-timer' ||
         key.startsWith('star-os:focus-timer:')
       ) {
         localStorage.removeItem(key);
       }
     }
+    clearScreenGuardStorage(localStorage);
   } catch {
     // 忽略隐私模式或存储异常
   }

@@ -2243,4 +2243,610 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       mathReview: 0,
     });
   });
+
+  it('test_v11_weeklyPlan_alpacaRoom_screenGuard_essayDrafts_roundtrip_merge_compat_and_safety', async () => {
+    // 1. 纯单元测试：老客户端 payload（不含 v11 字段）完全向后兼容
+    const legacyPayload = createEmptyPortalState(4);
+    const parsedLegacy = portalCloudStateSchema.parse(legacyPayload);
+    const normalizedLegacy = normalizePortalCloudState(parsedLegacy);
+    expect(normalizedLegacy.weeklyPlan).toBeUndefined();
+    expect(normalizedLegacy.alpacaRoom).toBeUndefined();
+    expect(normalizedLegacy.screenGuard).toBeUndefined();
+    expect(normalizedLegacy.chinese.essayDrafts).toBeUndefined();
+
+    // 2. 纯单元测试：toPrismaData 与 rowToPortalCloudState 往返一致，且对外 preferences 不泄露内部槽位
+    const fullV11State: PortalCloudState = normalizePortalCloudState({
+      ...createEmptyPortalState(4),
+      weeklyPlan: {
+        enabled: true,
+        templateId: 'g4-sprint',
+        days: {
+          '1': ['math-mental', 'chinese-recite', 'math-mental'],
+          '2': ['english-words', 'math-level'],
+          '7': [],
+        },
+        completedByDate: {
+          '2026-12-15': ['math-mental'],
+          '2026-12-16': ['chinese-recite', 'chinese-recite'],
+        },
+        updatedAt: '2026-12-16T08:00:00Z',
+      },
+      alpacaRoom: {
+        unlockedIds: ['hat-star', 'scarf-cloud', 'hat-star'],
+        equipped: {
+          hat: 'hat-star',
+          scarf: 'scarf-cloud',
+          glasses: '',
+        },
+        spentStars: 45,
+      },
+      screenGuard: {
+        enabled: true,
+        dailyLimitMinutes: 45,
+        bedtimeEnabled: true,
+        bedtimeStart: '21:30',
+        bedtimeEnd: '06:30',
+        unlockPin: '2468',
+        updatedAt: '2026-12-16T08:00:00Z',
+      },
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        essayDrafts: [
+          {
+            id: 'draft-older',
+            topicId: 'topic-spring',
+            title: '春天的校园',
+            outline: ['', '第二段经过', ''],
+            draftText: '  春风轻轻吹过校园，玉兰花开了。',
+            quotedSentences: ['好雨知时节', '好雨知时节'],
+            updatedAt: '2026-12-14T09:00:00Z',
+          },
+          {
+            id: 'draft-newer',
+            topicId: 'topic-alpaca',
+            title: '我的学习伙伴小羊驼',
+            outline: ['认识小羊驼', '一起攻克应用题', '收获自信'],
+            draftText: '每天放学后，我都会和小羊驼一起完成闯关任务。',
+            updatedAt: '2026-12-16T07:30:00Z',
+          },
+        ],
+      },
+    });
+
+    // normalize 应去重并按 updatedAt 倒序排列作文草稿
+    expect(fullV11State.weeklyPlan?.days['1']).toEqual([
+      'math-mental',
+      'chinese-recite',
+    ]);
+    expect(fullV11State.alpacaRoom?.unlockedIds).toEqual([
+      'hat-star',
+      'scarf-cloud',
+    ]);
+    expect(fullV11State.alpacaRoom?.equipped).toEqual({
+      hat: 'hat-star',
+      scarf: 'scarf-cloud',
+    });
+    expect(fullV11State.chinese.essayDrafts?.map((d) => d.id)).toEqual([
+      'draft-newer',
+      'draft-older',
+    ]);
+    expect(fullV11State.chinese.essayDrafts?.[1]?.outline).toEqual([
+      '',
+      '第二段经过',
+      '',
+    ]);
+    expect(fullV11State.chinese.essayDrafts?.[1]?.quotedSentences).toEqual([
+      '好雨知时节',
+    ]);
+
+    const now = new Date('2026-12-16T09:00:00Z');
+    const prismaData = toPrismaData(fullV11State, 1, now);
+    const persistedPrefs = prismaData.preferences as Record<string, unknown>;
+    expect(persistedPrefs._weeklyPlan).toEqual(fullV11State.weeklyPlan);
+    expect(persistedPrefs._alpacaRoom).toEqual(fullV11State.alpacaRoom);
+    expect(persistedPrefs._screenGuard).toEqual(fullV11State.screenGuard);
+
+    const roundTripped = rowToPortalCloudState(
+      {
+        currentGrade: prismaData.currentGrade,
+        totalStars: prismaData.totalStars,
+        teacherRoundsCompleted: prismaData.teacherRoundsCompleted,
+        completedLevels: JSON.parse(
+          JSON.stringify(prismaData.completedLevels),
+        ) as never,
+        chineseState: JSON.parse(
+          JSON.stringify(prismaData.chineseState),
+        ) as never,
+        dailyPlayDates: prismaData.dailyPlayDates,
+        preferences: JSON.parse(
+          JSON.stringify(prismaData.preferences),
+        ) as never,
+        revision: prismaData.revision,
+        updatedAt: prismaData.updatedAt,
+      },
+      4,
+    );
+    expect(roundTripped).toEqual(fullV11State);
+    expect(Object.keys(roundTripped.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 3. HTTP 全链路测试：老客户端兼容、PUT/GET、POST merge、上限截断、危险键拦截
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v11-sync@test.local',
+      '爸爸',
+      'v11云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼四年级',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-v11-sync@test.local', ownerPassword);
+
+    // 3a. 老客户端无新字段 PUT 正常通过
+    const legacyPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: legacyPayload,
+    });
+    expect(legacyPut.status).toBe(200);
+    expect(legacyPut.data.revision).toBe(1);
+
+    // 3b. 写入完整 v11 状态，验证对外 preferences 严禁泄露内部槽位
+    const putV11 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: fullV11State,
+    });
+    expect(putV11.status).toBe(200);
+    expect(putV11.data.revision).toBe(2);
+    expect(putV11.data.state.weeklyPlan).toEqual(fullV11State.weeklyPlan);
+    expect(putV11.data.state.alpacaRoom).toEqual(fullV11State.alpacaRoom);
+    expect(putV11.data.state.screenGuard).toEqual(fullV11State.screenGuard);
+    expect(putV11.data.state.chinese.essayDrafts).toEqual(
+      fullV11State.chinese.essayDrafts,
+    );
+    expect(Object.keys(putV11.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+    for (const secretSlot of ['_weeklyPlan', '_alpacaRoom', '_screenGuard']) {
+      expect(
+        Object.hasOwn(
+          putV11.data.state.preferences as unknown as Record<string, unknown>,
+          secretSlot,
+        ),
+      ).toBe(false);
+    }
+
+    // 3c. 跨设备 merge：
+    // - weeklyPlan：远端 updatedAt(08:00) 更新于本地(07:00)，配置取远端，但 completedByDate 按日期取并集不丢打卡
+    // - alpacaRoom：unlockedIds 并集，spentStars 取 max，equipped 本地非空优先回退远端（且宽容未在 unlockedIds 里的穿戴）
+    // - screenGuard：本地 updatedAt(09:30) 更新于远端(08:00)，本地胜出
+    // - essayDrafts：同 id 取 updatedAt 较新者，新草稿合并并按 updatedAt 倒序
+    const mergeRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(4),
+        weeklyPlan: {
+          enabled: false,
+          templateId: 'exam-review',
+          days: { '1': ['old-task'] },
+          completedByDate: {
+            '2026-12-16': ['math-mental', 'english-words'],
+            '2026-12-14': ['science-card'],
+          },
+          updatedAt: '2026-12-16T07:00:00Z',
+        },
+        alpacaRoom: {
+          unlockedIds: ['scarf-cloud', 'desk-wood'],
+          equipped: {
+            hat: '',
+            desk: 'desk-wood',
+            backdrop: 'backdrop-starry-special',
+          },
+          spentStars: 60,
+        },
+        screenGuard: {
+          enabled: true,
+          dailyLimitMinutes: 35,
+          bedtimeEnabled: true,
+          bedtimeStart: '21:00',
+          bedtimeEnd: '07:00',
+          unlockPin: '9999',
+          updatedAt: '2026-12-16T09:30:00Z',
+        },
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          essayDrafts: [
+            {
+              id: 'draft-older',
+              topicId: 'topic-spring',
+              title: '春天的校园（修订版）',
+              outline: ['玉兰初开', '风筝满天', '春天的希望'],
+              draftText: '修订后的完整正文内容。',
+              updatedAt: '2026-12-16T10:00:00Z',
+            },
+            {
+              id: 'draft-device-b',
+              topicId: 'topic-reading',
+              title: '读《昆虫记》有感',
+              outline: ['', '第二段经过', ''],
+              draftText: '法布尔观察昆虫真耐心。',
+              updatedAt: '2026-12-15T12:00:00Z',
+            },
+          ],
+        },
+      },
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.data.revision).toBe(3);
+
+    // weeklyPlan 校验：云端配置胜出，但打卡并集完整保留
+    expect(mergeRes.data.state.weeklyPlan?.enabled).toBe(true);
+    expect(mergeRes.data.state.weeklyPlan?.templateId).toBe('g4-sprint');
+    expect(mergeRes.data.state.weeklyPlan?.days['1']).toEqual([
+      'math-mental',
+      'chinese-recite',
+    ]);
+    expect(mergeRes.data.state.weeklyPlan?.completedByDate).toEqual({
+      '2026-12-16': ['chinese-recite', 'math-mental', 'english-words'],
+      '2026-12-15': ['math-mental'],
+      '2026-12-14': ['science-card'],
+    });
+
+    // alpacaRoom 校验
+    expect(mergeRes.data.state.alpacaRoom).toEqual({
+      unlockedIds: ['hat-star', 'scarf-cloud', 'desk-wood'],
+      equipped: {
+        hat: 'hat-star',
+        scarf: 'scarf-cloud',
+        desk: 'desk-wood',
+        backdrop: 'backdrop-starry-special',
+      },
+      spentStars: 60,
+    });
+
+    // screenGuard 校验：本地较新胜出
+    expect(mergeRes.data.state.screenGuard).toEqual({
+      enabled: true,
+      dailyLimitMinutes: 35,
+      bedtimeEnabled: true,
+      bedtimeStart: '21:00',
+      bedtimeEnd: '07:00',
+      unlockPin: '9999',
+      updatedAt: '2026-12-16T09:30:00Z',
+    });
+
+    // essayDrafts 校验：按 id 去重取新 + 倒序
+    expect(mergeRes.data.state.chinese.essayDrafts?.map((d) => d.id)).toEqual([
+      'draft-older',
+      'draft-newer',
+      'draft-device-b',
+    ]);
+    expect(mergeRes.data.state.chinese.essayDrafts?.[0]?.title).toBe(
+      '春天的校园（修订版）',
+    );
+    expect(mergeRes.data.state.chinese.essayDrafts?.[2]?.outline).toEqual([
+      '',
+      '第二段经过',
+      '',
+    ]);
+
+    // 3d. GET 确认落库一致且 preferences 干净
+    const getAfterMerge = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getAfterMerge.status).toBe(200);
+    expect(getAfterMerge.data.state).toEqual(mergeRes.data.state);
+    expect(Object.keys(getAfterMerge.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 3e. 同时间戳本地优先 + 上限截断（completedByDate 30天 / unlockedIds 60个 / essayDrafts 24篇）
+    const cloud35Dates: Record<string, string[]> = {};
+    const incoming10Dates: Record<string, string[]> = {};
+    for (let i = 1; i <= 25; i++) {
+      cloud35Dates[`2026-11-${String(i).padStart(2, '0')}`] = ['c-task'];
+    }
+    for (let i = 1; i <= 15; i++) {
+      incoming10Dates[`2026-12-${String(i).padStart(2, '0')}`] = ['i-task'];
+    }
+    const cloudDrafts = Array.from({ length: 18 }, (_, i) => ({
+      id: `draft-c-${i}`,
+      topicId: 't-1',
+      title: `云端草稿 ${i}`,
+      outline: ['提纲'],
+      draftText: '云端正文',
+      updatedAt: `2026-11-${String(i + 1).padStart(2, '0')}T10:00:00Z`,
+    }));
+    const incomingDrafts = [
+      ...Array.from({ length: 14 }, (_, i) => ({
+        id: `draft-i-${i}`,
+        topicId: 't-2',
+        title: `本地草稿 ${i}`,
+        outline: ['提纲'],
+        draftText: '本地正文',
+        updatedAt: `2026-12-${String(i + 1).padStart(2, '0')}T10:00:00Z`,
+      })),
+      // 同 id 同时间戳：本地优先
+      {
+        id: 'draft-c-17',
+        topicId: 't-1',
+        title: '本地同时间戳胜出',
+        outline: ['提纲'],
+        draftText: '本地正文',
+        updatedAt: '2026-11-18T10:00:00Z',
+      },
+    ];
+    const tieAndCapMerged = mergePortalStates(
+      {
+        ...createEmptyPortalState(4),
+        weeklyPlan: {
+          enabled: false,
+          templateId: 'g4-sprint',
+          days: { '1': ['cloud-code'] },
+          completedByDate: cloud35Dates,
+          updatedAt: '2026-12-16T12:00:00Z',
+        },
+        alpacaRoom: {
+          unlockedIds: Array.from({ length: 45 }, (_, i) => `item-c-${i}`),
+          equipped: { hat: 'hat-cloud' },
+          spentStars: 20,
+        },
+        screenGuard: {
+          enabled: false,
+          dailyLimitMinutes: 60,
+          bedtimeEnabled: false,
+          bedtimeStart: '22:00',
+          bedtimeEnd: '06:00',
+          updatedAt: '2026-12-16T12:00:00Z',
+        },
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          essayDrafts: cloudDrafts,
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        weeklyPlan: {
+          enabled: true,
+          templateId: 'g5-bridge',
+          days: { '1': ['local-code'] },
+          completedByDate: incoming10Dates,
+          updatedAt: '2026-12-16T12:00:00Z',
+        },
+        alpacaRoom: {
+          unlockedIds: Array.from({ length: 40 }, (_, i) => `item-i-${i}`),
+          equipped: { hat: 'hat-local' },
+          spentStars: 15,
+        },
+        screenGuard: {
+          enabled: true,
+          dailyLimitMinutes: 30,
+          bedtimeEnabled: true,
+          bedtimeStart: '21:30',
+          bedtimeEnd: '06:30',
+          updatedAt: '2026-12-16T12:00:00Z',
+        },
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          essayDrafts: incomingDrafts,
+        },
+      },
+    );
+
+    expect(tieAndCapMerged.weeklyPlan?.templateId).toBe('g5-bridge');
+    expect(tieAndCapMerged.weeklyPlan?.enabled).toBe(true);
+    expect(
+      Object.keys(tieAndCapMerged.weeklyPlan?.completedByDate ?? {}),
+    ).toHaveLength(30);
+    expect(
+      Object.keys(tieAndCapMerged.weeklyPlan?.completedByDate ?? {})[0],
+    ).toBe('2026-12-15');
+    expect(tieAndCapMerged.alpacaRoom?.unlockedIds).toHaveLength(60);
+    expect(tieAndCapMerged.alpacaRoom?.spentStars).toBe(20);
+    expect(tieAndCapMerged.alpacaRoom?.equipped.hat).toBe('hat-local');
+    expect(tieAndCapMerged.screenGuard?.dailyLimitMinutes).toBe(30);
+    expect(tieAndCapMerged.chinese.essayDrafts).toHaveLength(24);
+    expect(tieAndCapMerged.chinese.essayDrafts?.[0]?.id).toBe('draft-i-13');
+    expect(
+      tieAndCapMerged.chinese.essayDrafts?.find((d) => d.id === 'draft-c-17')
+        ?.title,
+    ).toBe('本地同时间戳胜出');
+
+    // 3f. 拒绝非法格式与危险键写入（400）
+    const badV11Payloads = [
+      // 非法星期键 '8'
+      {
+        ...createEmptyPortalState(4),
+        weeklyPlan: {
+          enabled: true,
+          templateId: 'custom',
+          days: { '8': ['math-mental'] },
+        },
+      },
+      // 危险任务码 '__proto__'
+      {
+        ...createEmptyPortalState(4),
+        weeklyPlan: {
+          enabled: true,
+          templateId: 'custom',
+          days: { '1': ['__proto__'] },
+        },
+      },
+      // 每天超过 6 个任务码
+      {
+        ...createEmptyPortalState(4),
+        weeklyPlan: {
+          enabled: true,
+          templateId: 'custom',
+          days: { '1': ['a', 'b', 'c', 'd', 'e', 'f', 'g'] },
+        },
+      },
+      // alpacaRoom 危险键与非法槽位
+      {
+        ...createEmptyPortalState(4),
+        alpacaRoom: {
+          unlockedIds: ['constructor'],
+          equipped: {},
+          spentStars: 0,
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        alpacaRoom: {
+          unlockedIds: ['hat-1'],
+          equipped: { hat: 'prototype' },
+          spentStars: 0,
+        },
+      },
+      // screenGuard 非法时长/时间/PIN
+      {
+        ...createEmptyPortalState(4),
+        screenGuard: {
+          enabled: true,
+          dailyLimitMinutes: 5,
+          bedtimeEnabled: false,
+          bedtimeStart: '21:30',
+          bedtimeEnd: '06:30',
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        screenGuard: {
+          enabled: true,
+          dailyLimitMinutes: 40,
+          bedtimeEnabled: true,
+          bedtimeStart: '25:00',
+          bedtimeEnd: '06:30',
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        screenGuard: {
+          enabled: true,
+          dailyLimitMinutes: 40,
+          bedtimeEnabled: true,
+          bedtimeStart: '21:30',
+          bedtimeEnd: '06:30',
+          unlockPin: '12ab',
+        },
+      },
+      // essayDrafts 危险 id 与超长正文
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          essayDrafts: [
+            {
+              id: 'constructor',
+              topicId: 'topic-1',
+              title: '非法草稿',
+              outline: ['提纲'],
+              draftText: '正文',
+              updatedAt: '2026-12-16',
+            },
+          ],
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          essayDrafts: [
+            {
+              id: 'draft-too-long',
+              topicId: 'topic-1',
+              title: '超长作文',
+              outline: ['提纲'],
+              draftText: '字'.repeat(2001),
+              updatedAt: '2026-12-16',
+            },
+          ],
+        },
+      },
+      // preferences 外部传入内部槽位应被 strict schema 拒绝
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _weeklyPlan: { enabled: true, templateId: 'custom', days: {} },
+        },
+      },
+    ];
+
+    for (const badState of badV11Payloads) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({ baseRevision: 3, state: badState }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+
+    // 3g. 底层 DB JSONB 即使存在污染键，GET 仍安全过滤
+    await env.db.$executeRawUnsafe(
+      `UPDATE portal_states
+       SET preferences = preferences || jsonb_build_object(
+             '_weeklyPlan',
+             '{"enabled":true,"templateId":"g4-sprint","days":{"1":["__proto__","math-ok"],"9":["bad"],"constructor":["bad"]},"completedByDate":{"2026-12-16":["prototype","done-ok"],"__proto__":["bad"]}}'::jsonb,
+             '_alpacaRoom',
+             '{"unlockedIds":["__proto__","constructor","hat-safe"],"equipped":{"hat":"prototype","scarf":"scarf-safe"},"spentStars":12}'::jsonb
+           ),
+           chinese_state = chinese_state || jsonb_build_object(
+             'essayDrafts',
+             '[{"id":"__proto__","topicId":"t1","title":"bad","outline":[],"draftText":"","updatedAt":"2026-12-16"},{"id":"draft-safe","topicId":"t1","title":"安全草稿","outline":["一"],"draftText":"内容","updatedAt":"2026-12-16"}]'::jsonb
+           )
+       WHERE child_id = $1::uuid`,
+      child.id,
+    );
+
+    const sanitizedGet = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(sanitizedGet.status).toBe(200);
+    expect(sanitizedGet.data.state.weeklyPlan?.days).toEqual({
+      '1': ['math-ok'],
+    });
+    expect(sanitizedGet.data.state.weeklyPlan?.completedByDate).toEqual({
+      '2026-12-16': ['done-ok'],
+    });
+    expect(sanitizedGet.data.state.alpacaRoom).toEqual({
+      unlockedIds: ['hat-safe'],
+      equipped: { scarf: 'scarf-safe' },
+      spentStars: 12,
+    });
+    expect(sanitizedGet.data.state.chinese.essayDrafts?.map((d) => d.id)).toEqual(
+      ['draft-safe'],
+    );
+    expect(Object.keys(sanitizedGet.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+  });
 });

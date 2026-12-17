@@ -1,8 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BALANCE_CATALOG, GRADE_META, POTION_CATALOG } from '../data/levelsCatalog';
+import {
+  WEEKLY_DAY_OPTIONS,
+  WEEKLY_PLAN_TEMPLATES,
+  WEEKLY_TASK_CATALOG,
+  createWeeklyPlanFromTemplate,
+  findWeeklyTaskItem,
+  getBeijingWeekdayKey
+} from '../data/weeklyPlanTemplates';
 import { DEFAULT_SUBJECT_LINKS, exportStateJson } from '../store/progressStore';
-import type { GradeLevel, StarIslandState, SubjectLinks } from '../types/game';
+import type {
+  GradeLevel,
+  ScreenGuardConfig,
+  StarIslandState,
+  SubjectLinks,
+  WeeklyPlanConfig,
+  WeeklyPlanTemplateId
+} from '../types/game';
 import {
   changePassword,
   createChild,
@@ -28,6 +43,11 @@ import {
   writeEyeCareSchedule,
   type EyeCareSchedule
 } from '../../../../packages/shared/src/eyeCare';
+import {
+  DEFAULT_SCREEN_GUARD_CONFIG,
+  normalizeScreenGuardConfig,
+  readDailyUsageSeconds
+} from '../../../../packages/shared/src/screenGuard';
 
 const props = defineProps<{
   open: boolean;
@@ -54,6 +74,8 @@ const emit = defineEmits<{
   logout: [];
   openSubmodule: [href: string, label: string];
   eyeCareScheduleChanged: [];
+  updateWeeklyPlan: [plan: WeeklyPlanConfig];
+  updateScreenGuard: [config: ScreenGuardConfig];
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
@@ -142,6 +164,143 @@ function handleEyeCareScheduleChange() {
   emit('eyeCareScheduleChanged');
 }
 
+/* ==================== v11 每周陪学任务单配置 ==================== */
+const selectedPlanDay = ref<'1' | '2' | '3' | '4' | '5' | '6' | '7'>(getBeijingWeekdayKey());
+const planDraft = ref<WeeklyPlanConfig>(
+  props.state.weeklyPlan
+    ? {
+        enabled: props.state.weeklyPlan.enabled,
+        templateId: props.state.weeklyPlan.templateId,
+        days: Object.fromEntries(
+          Object.entries(props.state.weeklyPlan.days).map(([k, v]) => [k, [...v]])
+        ),
+        completedByDate: props.state.weeklyPlan.completedByDate
+      }
+    : createWeeklyPlanFromTemplate('g4-sprint', false)
+);
+
+function syncPlanDraftFromState(nextState: StarIslandState) {
+  if (nextState.weeklyPlan) {
+    planDraft.value = {
+      enabled: nextState.weeklyPlan.enabled,
+      templateId: nextState.weeklyPlan.templateId,
+      days: Object.fromEntries(
+        Object.entries(nextState.weeklyPlan.days).map(([k, v]) => [k, [...v]])
+      ),
+      completedByDate: nextState.weeklyPlan.completedByDate
+    };
+  } else {
+    planDraft.value = createWeeklyPlanFromTemplate('g4-sprint', false);
+  }
+}
+
+const currentDayTaskCodes = computed<string[]>(
+  () => planDraft.value.days[selectedPlanDay.value] ?? []
+);
+
+const currentDayEstimateMinutes = computed(() =>
+  currentDayTaskCodes.value.reduce(
+    (sum, code) => sum + (findWeeklyTaskItem(code)?.estimateMinutes ?? 0),
+    0
+  )
+);
+
+function emitWeeklyPlanUpdate(nextPlan: WeeklyPlanConfig, noticeText?: string) {
+  planDraft.value = nextPlan;
+  emit('updateWeeklyPlan', {
+    ...nextPlan,
+    updatedAt: new Date().toISOString()
+  });
+  if (noticeText) {
+    statusNotice.value = noticeText;
+  }
+}
+
+function handleToggleWeeklyPlanEnabled() {
+  const nextEnabled = !planDraft.value.enabled;
+  const nextPlan: WeeklyPlanConfig = {
+    ...planDraft.value,
+    enabled: nextEnabled
+  };
+  emitWeeklyPlanUpdate(
+    nextPlan,
+    nextEnabled
+      ? '已开启每周陪学任务单，首页「今日第一步」将优先引导今日安排！'
+      : '已关闭每周陪学任务单，首页恢复自动智能推荐。'
+  );
+}
+
+function handleApplyWeeklyTemplate(templateId: Exclude<WeeklyPlanTemplateId, 'custom'>) {
+  const tplPlan = createWeeklyPlanFromTemplate(templateId, true);
+  tplPlan.completedByDate = planDraft.value.completedByDate;
+  const tplName = WEEKLY_PLAN_TEMPLATES.find((t) => t.id === templateId)?.name ?? '模板';
+  emitWeeklyPlanUpdate(tplPlan, `已套用「${tplName}」并同步开启每周陪学任务单！`);
+}
+
+function handleToggleDayTask(taskCode: string) {
+  const dayKey = selectedPlanDay.value;
+  const current = planDraft.value.days[dayKey] ?? [];
+  const exists = current.includes(taskCode);
+  if (!exists && current.length >= 6) {
+    errorNotice.value = '每天最多安排 6 项陪学任务，给孩子留出轻松玩耍和护眼时间哦。';
+    return;
+  }
+  errorNotice.value = '';
+  const nextList = exists
+    ? current.filter((c) => c !== taskCode)
+    : [...current, taskCode];
+  const nextDays: Record<string, string[]> = {
+    ...planDraft.value.days,
+    [dayKey]: nextList
+  };
+  emitWeeklyPlanUpdate({
+    ...planDraft.value,
+    templateId: 'custom',
+    days: nextDays
+  });
+}
+
+/* ==================== v11 每日时长上限与睡前休眠锁 ==================== */
+const SCREEN_LIMIT_PRESETS = [20, 30, 40, 60] as const;
+const screenGuardDraft = ref<ScreenGuardConfig>(
+  normalizeScreenGuardConfig(props.state.screenGuard)
+);
+const screenGuardPinInput = ref(screenGuardDraft.value.unlockPin ?? '');
+const todayUsedMinutes = ref(0);
+
+function syncScreenGuardDraftFromState(nextState: StarIslandState) {
+  const norm = normalizeScreenGuardConfig(nextState.screenGuard ?? DEFAULT_SCREEN_GUARD_CONFIG);
+  screenGuardDraft.value = norm;
+  screenGuardPinInput.value = norm.unlockPin ?? '';
+  const usedSec = readDailyUsageSeconds(props.activeChildId || 'guest');
+  todayUsedMinutes.value = Math.floor(usedSec / 60);
+}
+
+function saveScreenGuardSettings(noticeText?: string) {
+  const cleanedPin = screenGuardPinInput.value.trim();
+  if (cleanedPin && !/^\d{4}$/.test(cleanedPin)) {
+    errorNotice.value = '家长解锁口令需为 4 位纯数字，或留空使用心算题验证。';
+    return;
+  }
+  errorNotice.value = '';
+  const normalized = normalizeScreenGuardConfig({
+    ...screenGuardDraft.value,
+    unlockPin: cleanedPin,
+    updatedAt: new Date().toISOString()
+  });
+  screenGuardDraft.value = normalized;
+  emit('updateScreenGuard', normalized);
+  statusNotice.value = noticeText ?? '已保存每日时长上限与睡前休眠锁设置！';
+}
+
+function pickDailyLimitPreset(minutes: number) {
+  screenGuardDraft.value = {
+    ...screenGuardDraft.value,
+    dailyLimitMinutes: minutes
+  };
+  saveScreenGuardSettings(`已将每日时长上限设为 ${minutes} 分钟。`);
+}
+
 const isOffline = computed(() => props.bootMode !== 'authenticated');
 
 const activeChild = computed(
@@ -169,8 +328,19 @@ watch(
     chineseUrl.value = next.subjectLinks.chinese;
     englishUrl.value = next.subjectLinks.english;
     mathMistakesUrl.value = next.subjectLinks.mathMistakes;
+    syncPlanDraftFromState(next);
+    syncScreenGuardDraftFromState(next);
   },
   { deep: true }
+);
+
+watch(
+  () => props.activeChildId,
+  () => {
+    const usedSec = readDailyUsageSeconds(props.activeChildId || 'guest');
+    todayUsedMinutes.value = Math.floor(usedSec / 60);
+  },
+  { immediate: true }
 );
 
 watch(
@@ -195,6 +365,8 @@ watch(
       deleteChildPassword.value = '';
       deleteChildConfirm.value = '';
       syncEyeCareScheduleFromStorage();
+      syncPlanDraftFromState(props.state);
+      syncScreenGuardDraftFromState(props.state);
       el.showModal();
     } else if (!isOpen && el.open) {
       el.close();
@@ -853,6 +1025,178 @@ const potionPercent = computed(() =>
                 @change="handleEyeCareScheduleChange"
               />
             </div>
+          </div>
+        </section>
+
+        <!-- 3.6 每周陪学任务单（驱动首页今日第一步） -->
+        <section class="setting-group fc-v11-card" aria-labelledby="fc-weekly-plan-title">
+          <div class="fc-group-head">
+            <h2 id="fc-weekly-plan-title">📅 每周陪学任务单（驱动首页今日第一步）</h2>
+            <span class="pill-badge" :class="{ star: planDraft.enabled }">
+              {{ planDraft.enabled ? '已开启' : '未开启' }}
+            </span>
+          </div>
+          <p style="margin: 0; color: var(--ink-muted); font-size: 0.88rem; line-height: 1.55;">
+            开启后，首页「今日第一步」与横向陪学清单会按下方周一到周日安排优先引导孩子打卡；今日任务全部完成后自动切回智能推荐。
+          </p>
+
+          <label class="fc-eyecare-toggle" for="fc-weekly-plan-enabled">
+            <input
+              id="fc-weekly-plan-enabled"
+              :checked="planDraft.enabled"
+              type="checkbox"
+              class="fc-eyecare-checkbox"
+              @change="handleToggleWeeklyPlanEnabled"
+            />
+            <span>启用每周陪学任务单</span>
+          </label>
+
+          <div class="fc-v11-template-row" role="group" aria-label="一键套用陪学模板">
+            <button
+              v-for="tpl in WEEKLY_PLAN_TEMPLATES"
+              :key="tpl.id"
+              type="button"
+              class="fc-v11-tpl-btn"
+              :class="{ active: planDraft.templateId === tpl.id }"
+              @click="handleApplyWeeklyTemplate(tpl.id)"
+            >
+              <strong>{{ tpl.name }}</strong>
+              <small>{{ tpl.badge }}</small>
+            </button>
+          </div>
+
+          <div class="fc-v11-day-tabs" role="tablist" aria-label="选择星期一至星期日">
+            <button
+              v-for="d in WEEKLY_DAY_OPTIONS"
+              :key="d.key"
+              type="button"
+              role="tab"
+              class="fc-v11-day-tab"
+              :class="{ active: selectedPlanDay === d.key }"
+              :aria-selected="selectedPlanDay === d.key"
+              @click="selectedPlanDay = d.key"
+            >
+              <span>{{ d.shortLabel }}</span>
+              <small>{{ (planDraft.days[d.key] ?? []).length }}项</small>
+            </button>
+          </div>
+
+          <div class="fc-v11-day-summary">
+            <span>
+              {{ WEEKLY_DAY_OPTIONS.find((d) => d.key === selectedPlanDay)?.label }}已选
+              <strong>{{ currentDayTaskCodes.length }}/6</strong> 项
+            </span>
+            <span>预估总时长约 <strong>{{ currentDayEstimateMinutes }}</strong> 分钟</span>
+          </div>
+
+          <div class="fc-v11-task-chips" role="group" aria-label="勾选当天学习任务">
+            <button
+              v-for="task in WEEKLY_TASK_CATALOG"
+              :key="task.code"
+              type="button"
+              class="fc-v11-task-chip"
+              :class="{ selected: currentDayTaskCodes.includes(task.code) }"
+              :aria-pressed="currentDayTaskCodes.includes(task.code)"
+              @click="handleToggleDayTask(task.code)"
+            >
+              <span aria-hidden="true">{{ task.emoji }}</span>
+              <span>{{ task.label }}</span>
+              <small>{{ task.estimateMinutes }}m</small>
+            </button>
+          </div>
+        </section>
+
+        <!-- 3.7 每日时长上限与睡前休眠锁 -->
+        <section class="setting-group fc-v11-card" aria-labelledby="fc-screen-guard-title">
+          <div class="fc-group-head">
+            <h2 id="fc-screen-guard-title">🛡️ 每日时长上限与睡前休眠锁</h2>
+            <span class="pill-badge" :class="{ star: screenGuardDraft.enabled || screenGuardDraft.bedtimeEnabled }">
+              今日已学 {{ todayUsedMinutes }} 分钟
+            </span>
+          </div>
+          <p style="margin: 0; color: var(--ink-muted); font-size: 0.88rem; line-height: 1.55;">
+            温和守护孩子用眼与作息：达到每日时长上限或进入睡前护眼时段后，小羊驼会弹出全屏休息提醒；家长可随时验证放行 +15 分钟。
+          </p>
+
+          <label class="fc-eyecare-toggle" for="fc-guard-daily-enabled">
+            <input
+              id="fc-guard-daily-enabled"
+              v-model="screenGuardDraft.enabled"
+              type="checkbox"
+              class="fc-eyecare-checkbox"
+              @change="saveScreenGuardSettings()"
+            />
+            <span>启用每日使用时长上限（当前上限 {{ screenGuardDraft.dailyLimitMinutes }} 分钟）</span>
+          </label>
+
+          <div class="fc-v11-limit-presets" role="group" aria-label="快选每日时长上限档位">
+            <button
+              v-for="mins in SCREEN_LIMIT_PRESETS"
+              :key="mins"
+              type="button"
+              class="choice-btn"
+              :class="{ active: screenGuardDraft.dailyLimitMinutes === mins }"
+              @click="pickDailyLimitPreset(mins)"
+            >
+              {{ mins }} 分钟
+            </button>
+          </div>
+
+          <label class="fc-eyecare-toggle" for="fc-guard-bedtime-enabled">
+            <input
+              id="fc-guard-bedtime-enabled"
+              v-model="screenGuardDraft.bedtimeEnabled"
+              type="checkbox"
+              class="fc-eyecare-checkbox"
+              @change="saveScreenGuardSettings()"
+            />
+            <span>启用睡前休眠锁（支持跨午夜时段）</span>
+          </label>
+
+          <div class="fc-eyecare-times">
+            <div class="field-row fc-eyecare-time-field">
+              <label for="fc-guard-bed-start">睡前开始时间</label>
+              <input
+                id="fc-guard-bed-start"
+                v-model="screenGuardDraft.bedtimeStart"
+                class="text-input"
+                type="time"
+                @change="saveScreenGuardSettings()"
+              />
+            </div>
+            <div class="field-row fc-eyecare-time-field">
+              <label for="fc-guard-bed-end">次日结束时间</label>
+              <input
+                id="fc-guard-bed-end"
+                v-model="screenGuardDraft.bedtimeEnd"
+                class="text-input"
+                type="time"
+                @change="saveScreenGuardSettings()"
+              />
+            </div>
+          </div>
+
+          <div class="fc-inline-form">
+            <div class="field-row" style="flex: 1; min-width: 180px;">
+              <label for="fc-guard-pin">家长 4 位解锁口令（可选，留空则用心算题验证）</label>
+              <input
+                id="fc-guard-pin"
+                v-model="screenGuardPinInput"
+                class="text-input"
+                type="password"
+                inputmode="numeric"
+                maxlength="4"
+                autocomplete="off"
+                placeholder="4 位数字（可留空）"
+              />
+            </div>
+            <button
+              type="button"
+              class="btn btn-sage"
+              @click="saveScreenGuardSettings()"
+            >
+              保存护眼锁设置
+            </button>
           </div>
         </section>
 

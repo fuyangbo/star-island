@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   BookmarkPlus,
   Check,
@@ -16,11 +16,16 @@ import {
 } from '../phonicsGrammarData';
 import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
 
-export type LabMode = 'phonics' | 'grammar';
+export type LabMode = 'phonics' | 'grammar' | 'reading';
+
+const EnglishReadingQuizLab = defineAsyncComponent(
+  () => import('./EnglishReadingQuizLab.vue')
+);
 
 const props = defineProps<{
   vocabItems?: EnglishVocabItem[];
   initialMode?: LabMode;
+  childId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -353,10 +358,10 @@ const totalGrammarQuestions = computed(() =>
     </button>
 
     <div class="page-heading lab-heading">
-      <span class="game-eyebrow">四五年级专项实验室 · 见词能读 · 句型稳固</span>
-      <h1 id="lab-title">自然拼读 &amp; 语法情景微练</h1>
+      <span class="game-eyebrow">四五年级专项实验室 · 见词能读 · 句型稳固 · 考场阅读</span>
+      <h1 id="lab-title">自然拼读 · 语法 &amp; 考场阅读</h1>
       <p>
-        12 组高频字母组合拆音跟读 + 6 大核心语法 30 道情景选择题，边练边收进生词宝盒。
+        12 组高频字母组合拆音跟读 + 6 大核心语法 30 题情景微练 + 8 篇五年级考场阅读理解，边练边收进生词宝盒。
       </p>
     </div>
 
@@ -384,6 +389,18 @@ const totalGrammarQuestions = computed(() =>
         <span aria-hidden="true">🧩</span>
         <span>语法情景微练</span>
         <small>{{ totalGrammarCorrect }}/{{ totalGrammarQuestions }}</small>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="lab-mode-tab"
+        :class="{ active: mode === 'reading' }"
+        :aria-selected="mode === 'reading'"
+        @click="switchLabMode('reading')"
+      >
+        <span aria-hidden="true">📖</span>
+        <span>考场阅读理解</span>
+        <small>8 篇</small>
       </button>
     </div>
 
@@ -555,7 +572,7 @@ const totalGrammarQuestions = computed(() =>
     </template>
 
     <!-- ==================== 语法情景微练视图 ==================== -->
-    <template v-else>
+    <template v-else-if="mode === 'grammar'">
       <section class="grammar-topic-grid" aria-label="小学四五年级六大高频语法专题">
         <button
           v-for="topic in grammarTopics"
@@ -758,6 +775,14 @@ const totalGrammarQuestions = computed(() =>
         </article>
       </section>
     </template>
+
+    <!-- ==================== 考场阅读理解视图（懒加载） ==================== -->
+    <EnglishReadingQuizLab
+      v-else
+      :vocab-items="vocabItems"
+      :child-id="childId"
+      @toggle-vocab="emit('toggle-vocab', $event)"
+    />
   </section>
 </template>
 
