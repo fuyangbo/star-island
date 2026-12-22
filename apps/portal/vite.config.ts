@@ -94,6 +94,12 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/chineseCharAnnotation.ts')) {
             return 'chinese-char-annotation-data';
           }
+          if (normalized.endsWith('/src/data/spatialStrategyLevels.ts')) {
+            return 'math-spatial-strategy-data';
+          }
+          if (normalized.endsWith('/src/data/chineseGardenCloze.ts')) {
+            return 'chinese-garden-cloze-data';
+          }
           return undefined;
         }
       }

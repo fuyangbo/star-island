@@ -23,11 +23,20 @@ const ChineseCharAnnotationPage = defineAsyncComponent(
 const ChineseClassicalModal = defineAsyncComponent(
   () => import('./components/ChineseClassicalModal.vue')
 );
+const ChineseCustomDictationPage = defineAsyncComponent(
+  () => import('./components/ChineseCustomDictationPage.vue')
+);
 const ChineseEssayWorkshopModal = defineAsyncComponent(
   () => import('./components/ChineseEssayWorkshopModal.vue')
 );
+const ChineseGardenClozePage = defineAsyncComponent(
+  () => import('./components/ChineseGardenClozePage.vue')
+);
 const ChineseLanguageDrillModal = defineAsyncComponent(
   () => import('./components/ChineseLanguageDrillModal.vue')
+);
+const ChinesePoetryQuizPage = defineAsyncComponent(
+  () => import('./components/ChinesePoetryQuizPage.vue')
 );
 const ChinesePortfolioPage = defineAsyncComponent(
   () => import('./components/ChinesePortfolioPage.vue')
@@ -55,6 +64,9 @@ const FractionDecimalLab = defineAsyncComponent(() => import('./components/Fract
 const GeometrySpaceLab = defineAsyncComponent(() => import('./components/GeometrySpaceLab.vue'));
 const GeometryWorkshop = defineAsyncComponent(() => import('./components/GeometryWorkshop.vue'));
 const GrowthReportView = defineAsyncComponent(() => import('./components/GrowthReportView.vue'));
+const GuidedCompanionPage = defineAsyncComponent(
+  () => import('./components/GuidedCompanionPage.vue')
+);
 const LogicWorkshop = defineAsyncComponent(() => import('./components/LogicWorkshop.vue'));
 const MathMockExam = defineAsyncComponent(() => import('./components/MathMockExam.vue'));
 const MathWorkshopHub = defineAsyncComponent(() => import('./components/MathWorkshopHub.vue'));
@@ -65,9 +77,11 @@ const ParentCornerDialog = defineAsyncComponent(() => import('./components/Paren
 const PotionWorkshop = defineAsyncComponent(() => import('./components/PotionWorkshop.vue'));
 const ScienceDiscovery = defineAsyncComponent(() => import('./components/ScienceDiscovery.vue'));
 const SmartCalcCoach = defineAsyncComponent(() => import('./components/SmartCalcCoach.vue'));
+const SpatialStrategyLab = defineAsyncComponent(() => import('./components/SpatialStrategyLab.vue'));
 const TapeDiagramWorkshop = defineAsyncComponent(() => import('./components/TapeDiagramWorkshop.vue'));
 const TeacherMode = defineAsyncComponent(() => import('./components/TeacherMode.vue'));
 const ThinkingModelLab = defineAsyncComponent(() => import('./components/ThinkingModelLab.vue'));
+const WeekendPackPage = defineAsyncComponent(() => import('./components/WeekendPackPage.vue'));
 const WishRewardsModal = defineAsyncComponent(() => import('./components/WishRewardsModal.vue'));
 import { getCatalogForGrade } from './data/levelsCatalog';
 import { getCurriculumCatalogForGrade } from './data/curriculumCatalog';
@@ -104,6 +118,8 @@ import {
   recordChineseWordClinicSession,
   recordCurriculumMistake,
   recordFocusDailySnapshot,
+  recordGardenClozeSession,
+  recordGuidedSessionComplete,
   recordLevelCompletion,
   recordMathMockExam,
   recordMentalMathRound,
@@ -466,6 +482,15 @@ function trackRecentForRoute(nextRoute: ViewRoute) {
         routeOrAction: '#/math/thinking-models'
       });
       return;
+    case 'spatial-strategy':
+      recordPortalRecentActivity({
+        id: 'math-spatial-strategy',
+        title: '空间与策略实验室',
+        subject: 'math',
+        icon: '🧊',
+        routeOrAction: '#/math/spatial-strategy'
+      });
+      return;
     case 'decimal-vertical':
       recordPortalRecentActivity({
         id: 'math-decimal',
@@ -619,6 +644,33 @@ function trackRecentForRoute(nextRoute: ViewRoute) {
         routeOrAction: '#/chinese/portfolio'
       });
       return;
+    case 'chinese-garden-cloze':
+      recordPortalRecentActivity({
+        id: 'chinese-garden-cloze',
+        title: '日积月累与课文填空',
+        subject: 'chinese',
+        icon: '🏮',
+        routeOrAction: '#/chinese/garden-cloze'
+      });
+      return;
+    case 'chinese-custom-dictation':
+      recordPortalRecentActivity({
+        id: 'chinese-custom-dictation',
+        title: '自定义语音听写',
+        subject: 'chinese',
+        icon: '📝',
+        routeOrAction: '#/chinese/custom-dictation'
+      });
+      return;
+    case 'chinese-poetry-quiz':
+      recordPortalRecentActivity({
+        id: 'chinese-poetry-quiz',
+        title: '古诗名句接龙',
+        subject: 'chinese',
+        icon: '🏮',
+        routeOrAction: '#/chinese/poetry-quiz'
+      });
+      return;
     case 'mistake-sprint':
       recordPortalRecentActivity({
         id: 'mistake-sprint',
@@ -626,6 +678,24 @@ function trackRecentForRoute(nextRoute: ViewRoute) {
         subject: 'explore',
         icon: '⚡',
         routeOrAction: '#/mistake-sprint'
+      });
+      return;
+    case 'guided-companion':
+      recordPortalRecentActivity({
+        id: 'guided-companion',
+        title: '15分钟一键陪学',
+        subject: 'explore',
+        icon: '🚀',
+        routeOrAction: '#/guided-companion'
+      });
+      return;
+    case 'weekend-pack':
+      recordPortalRecentActivity({
+        id: 'weekend-pack',
+        title: '周末三科复习卷',
+        subject: 'explore',
+        icon: '🖨️',
+        routeOrAction: '#/weekend-pack'
       });
       return;
     default:
@@ -1653,6 +1723,7 @@ const isGameStage = computed(
     route.value.name === 'geometry-space' ||
     route.value.name === 'number-division' ||
     route.value.name === 'thinking-models' ||
+    route.value.name === 'spatial-strategy' ||
     route.value.name === 'math-mock-exam' ||
     route.value.name === 'science' ||
     route.value.name === 'curriculum' ||
@@ -1674,6 +1745,7 @@ const stageTitle = computed(() => {
   if (route.value.name === 'geometry-space') return '四年级图形与空间观察';
   if (route.value.name === 'number-division') return '四上大数与除数试商实验室';
   if (route.value.name === 'thinking-models') return '四年级思维模型与统计实验室';
+  if (route.value.name === 'spatial-strategy') return '四下空间与策略双实验室';
   if (route.value.name === 'math-mock-exam') return '20 分钟模拟小测';
   if (route.value.name === 'science') return '小学科学百科馆';
   if (route.value.name === 'curriculum') return '人教同步';
@@ -1710,6 +1782,9 @@ const numberDivisionCompletedIds = computed(() =>
 );
 const thinkingModelsCompletedIds = computed(() =>
   Object.keys(state.value.completedLevels).filter((id) => id.startsWith('think-'))
+);
+const spatialStrategyCompletedIds = computed(() =>
+  Object.keys(state.value.completedLevels).filter((id) => id.startsWith('spatial-'))
 );
 
 // 首屏只依赖轻量目录（id/年级/标题）；完整题库在进入具体工坊时才异步加载
@@ -2241,6 +2316,27 @@ function handleCompleteThinkingModelLevel(payload: {
   maybeCelebrateDayComplete(prev, next, earned);
 }
 
+function handleCompleteSpatialStrategyLevel(payload: {
+  levelId: string;
+  stars: number;
+  firstTry: boolean;
+}) {
+  const prev = state.value;
+  const next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: payload.firstTry ? '空间与策略实验室一次通关！' : '攻克一道空间投影与省钱策略关卡！'
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
 function mapLabMistakeToCurriculumId(levelId: string): string | null {
   if (levelId.startsWith('numdiv-big-')) return 'pep-g4u-u1-1';
   if (levelId.startsWith('numdiv-ha-')) return 'pep-g4u-u2-1';
@@ -2248,6 +2344,9 @@ function mapLabMistakeToCurriculumId(levelId: string): string | null {
   if (levelId.startsWith('think-cr-')) return 'pep-g4d-u9-1';
   if (levelId.startsWith('think-avg-')) return 'pep-g4d-u8-1';
   if (levelId.startsWith('think-opt-')) return 'pep-g4u-u8-1';
+  if (levelId.startsWith('spatial-view-')) return 'pep-g4d-u2-1';
+  if (levelId.startsWith('spatial-sym-')) return 'pep-g4d-u7-1';
+  if (levelId.startsWith('spatial-opt-')) return 'pep-g4d-u1-1';
   return null;
 }
 
@@ -2330,6 +2429,100 @@ function handleMistakeSprintComplete(payload: {
     });
   }
   maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
+}
+
+function handleCompleteGardenClozeSession(payload: {
+  correct: number;
+  total: number;
+  masteredIds: string[];
+}) {
+  const prev = state.value;
+  const todayKey = getBeijingDateKey();
+  const outcome = recordGardenClozeSession(prev, {
+    correct: payload.correct,
+    total: payload.total,
+    masteredIds: payload.masteredIds,
+    dateStr: todayKey
+  });
+  state.value = outcome.state;
+  const earned = outcome.starsEarned;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, outcome.state).total,
+      message: `语文园地日积月累答对 ${payload.correct}/${payload.total} 题！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, outcome.state, outcome.state.totalStars - prev.totalStars);
+}
+
+function handleCompleteGuidedCompanion(payload: {
+  totalCorrect: number;
+  totalQuestions: number;
+  resolvedMistakeKeys: string[];
+  masteredGardenIds: string[];
+  durationSec: number;
+}) {
+  const prev = state.value;
+  const todayKey = getBeijingDateKey();
+  const guidedOutcome = recordGuidedSessionComplete(prev, todayKey);
+  let next = guidedOutcome.state;
+
+  for (const mistakeKey of payload.resolvedMistakeKeys) {
+    next = markCurriculumMistakeMastered(next, mistakeKey);
+  }
+
+  if (payload.masteredGardenIds.length > 0) {
+    const prevGarden = next.chinese.gardenClozeStats;
+    const mergedIds = Array.from(
+      new Set([
+        ...(prevGarden?.masteredIds ?? []),
+        ...payload.masteredGardenIds.map((id) => id.trim()).filter(Boolean)
+      ])
+    ).slice(0, 120);
+    const nextLastDate =
+      prevGarden?.lastDate && prevGarden.lastDate > todayKey ? prevGarden.lastDate : todayKey;
+    next = {
+      ...next,
+      chinese: {
+        ...next.chinese,
+        gardenClozeStats: {
+          totalCorrect: prevGarden?.totalCorrect ?? 0,
+          totalAnswered: prevGarden?.totalAnswered ?? 0,
+          sessions: prevGarden?.sessions ?? 0,
+          masteredIds: mergedIds,
+          lastDate: nextLastDate
+        }
+      }
+    };
+  }
+
+  state.value = next;
+  const earned = guidedOutcome.starsEarned;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: `今日 15 分钟一键托管陪学通关（答对 ${payload.totalCorrect}/${payload.totalQuestions} 题）！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
+}
+
+function handleOpenGuidedRoute(routeName: 'weekend-pack' | 'mistake-sprint' | 'report') {
+  if (routeName === 'weekend-pack') {
+    navigatePortal({ name: 'weekend-pack' }, { tab: 'report' });
+    return;
+  }
+  if (routeName === 'mistake-sprint') {
+    navigatePortal({ name: 'mistake-sprint' }, { tab: 'ai' });
+    return;
+  }
+  navigatePortal({ name: 'report' }, { tab: 'report' });
 }
 
 function handleOpenCultureDiscovery() {
@@ -2598,6 +2791,9 @@ function handleNavigateHeatmapTarget(targetAction: string) {
       case 'thinking-models':
         navigatePortal({ name: 'thinking-models' }, { tab: 'math' });
         return;
+      case 'spatial-strategy':
+        navigatePortal({ name: 'spatial-strategy' }, { tab: 'math' });
+        return;
       case 'decimal-vertical':
         navigatePortal({ name: 'decimal-vertical' }, { tab: 'math' });
         return;
@@ -2631,8 +2827,23 @@ function handleNavigateHeatmapTarget(targetAction: string) {
       case 'chinese-portfolio':
         navigatePortal({ name: 'chinese-portfolio' }, { tab: 'chinese' });
         return;
+      case 'chinese-garden-cloze':
+        navigatePortal({ name: 'chinese-garden-cloze' }, { tab: 'chinese' });
+        return;
+      case 'chinese-custom-dictation':
+        navigatePortal({ name: 'chinese-custom-dictation' }, { tab: 'chinese' });
+        return;
+      case 'chinese-poetry-quiz':
+        navigatePortal({ name: 'chinese-poetry-quiz' }, { tab: 'chinese' });
+        return;
       case 'mistake-sprint':
         navigatePortal({ name: 'mistake-sprint' }, { tab: 'ai' });
+        return;
+      case 'guided-companion':
+        navigatePortal({ name: 'guided-companion' }, { tab: 'ai' });
+        return;
+      case 'weekend-pack':
+        navigatePortal({ name: 'weekend-pack' }, { tab: 'report' });
         return;
     }
   }
@@ -2675,7 +2886,10 @@ function handleNavigateDiagnosisTarget(rawTarget: string) {
       tool === 'sentence-craft' ||
       tool === 'recite-calendar' ||
       tool === 'char-annotation' ||
-      tool === 'portfolio'
+      tool === 'portfolio' ||
+      tool === 'garden-cloze' ||
+      tool === 'custom-dictation' ||
+      tool === 'poetry-quiz'
     ) {
       handleOpenChineseTool(tool);
       return;
@@ -2919,49 +3133,47 @@ function handleDeleteCustomDictationList(id: string) {
   state.value = deleteCustomDictationList(state.value, id);
 }
 
-function handleCompletePoetryQuiz(payload: {
-  masteredIds: string[];
-  score: number;
+function handleCompletePoetryQuizPage(payload: {
+  correct: number;
   total: number;
+  starsEarned: number;
+  masteredIds?: string[];
 }) {
   const prev = state.value;
   const todayKey = getBeijingDateKey();
-  const prevMastered = new Set(prev.chinese.poetryMasteredIds ?? []);
-  const newlyMasteredIds = payload.masteredIds.filter((id) => !prevMastered.has(id));
-  const roundStars =
-    newlyMasteredIds.length > 0 && payload.score >= 3
-      ? payload.score === payload.total
-        ? 3
-        : 2
-      : 0;
+  const safeStars = Math.max(0, Math.min(3, Math.trunc(payload.starsEarned || 0)));
+  let updated = prev;
+  for (const id of payload.masteredIds ?? []) {
+    updated = markPoetryMastered(updated, id, todayKey, 0);
+  }
+  const hasReadDate = updated.chinese.readingDates.includes(todayKey);
+  const hasDailyDate = updated.dailyPlayDates.includes(todayKey);
 
-  let next = prev;
-  let starsAwarded = false;
-  for (const id of payload.masteredIds) {
-    const isNew = !prevMastered.has(id);
-    const giveNow = isNew && !starsAwarded ? roundStars : 0;
-    if (giveNow > 0) starsAwarded = true;
-    next = markPoetryMastered(next, id, todayKey, giveNow);
-  }
-  if (payload.masteredIds.length === 0) {
-    // 即使本轮 0 题答对，也记录一次当日语文阅读学习足迹
-    const hasReadDate = next.chinese.readingDates.includes(todayKey);
-    const hasDailyDate = next.dailyPlayDates.includes(todayKey);
-    if (!hasReadDate || !hasDailyDate) {
-      next = {
-        ...next,
-        dailyPlayDates: hasDailyDate ? next.dailyPlayDates : [...next.dailyPlayDates, todayKey],
-        chinese: {
-          ...next.chinese,
-          readingDates: hasReadDate
-            ? next.chinese.readingDates
-            : [...next.chinese.readingDates, todayKey]
-        }
-      };
+  const next: StarIslandState = {
+    ...updated,
+    totalStars: updated.totalStars + safeStars,
+    dailyPlayDates: hasDailyDate ? updated.dailyPlayDates : [...updated.dailyPlayDates, todayKey],
+    chinese: {
+      ...updated.chinese,
+      readingDates: hasReadDate
+        ? updated.chinese.readingDates
+        : [...updated.chinese.readingDates, todayKey]
     }
-  }
+  };
   state.value = next;
-  maybeCelebrateDayComplete(prev, next, next.totalStars - prev.totalStars);
+  if (safeStars > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: safeStars,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message:
+        payload.correct === payload.total && payload.total > 0
+          ? `古诗与小古文闯关 ${payload.correct}/${payload.total} 满分通关！`
+          : `古诗与小古文闯关答对 ${payload.correct}/${payload.total} 题！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, safeStars);
 }
 
 function handleRecordCurriculumMistake(levelId: string) {
@@ -3106,7 +3318,7 @@ async function handleResyncFromCloud() {
       :total-stars="resolvedStars.total"
       :child-id="activeChildId"
       :hide-back-math="route.name === 'science'"
-      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'decimal-vertical' || route.name === 'area-cutout' || route.name === 'equation-balance' || route.name === 'smart-calc' || route.name === 'fraction-decimal' || route.name === 'geometry-space' || route.name === 'number-division' || route.name === 'thinking-models' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
+      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'decimal-vertical' || route.name === 'area-cutout' || route.name === 'equation-balance' || route.name === 'smart-calc' || route.name === 'fraction-decimal' || route.name === 'geometry-space' || route.name === 'number-division' || route.name === 'thinking-models' || route.name === 'spatial-strategy' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
       @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -3147,7 +3359,10 @@ async function handleResyncFromCloud() {
       @open-geometry-space="navigatePortal({ name: 'geometry-space' }, { tab: 'math' })"
       @open-number-division="navigatePortal({ name: 'number-division' }, { tab: 'math' })"
       @open-thinking-models="navigatePortal({ name: 'thinking-models' }, { tab: 'math' })"
+      @open-spatial-strategy="navigatePortal({ name: 'spatial-strategy' }, { tab: 'math' })"
       @open-mistake-sprint="navigatePortal({ name: 'mistake-sprint' }, { tab: 'ai' })"
+      @open-guided-companion="navigatePortal({ name: 'guided-companion' }, { tab: 'ai' })"
+      @open-weekend-pack="navigatePortal({ name: 'weekend-pack' }, { tab: 'report' })"
       @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-science="navigatePortal({ name: 'science' }, { tab: 'ai' })"
       @open-culture-discovery="handleOpenCultureDiscovery"
@@ -3167,9 +3382,6 @@ async function handleResyncFromCloud() {
       @remove-sentence-imitation="handleRemoveSentenceImitation"
       @record-chinese-recite-blank="handleRecordChineseReciteBlank"
       @toggle-dictation-wrong-word="handleToggleChineseDictationWrongWord"
-      @save-custom-dictation-list="handleSaveCustomDictationList"
-      @delete-custom-dictation-list="handleDeleteCustomDictationList"
-      @complete-poetry-quiz="handleCompletePoetryQuiz"
       @record-focus-snapshot="handleRecordFocusSnapshot"
       @retry-online="runBootCheck"
       @retry-sync="handleRetrySync"
@@ -3199,6 +3411,7 @@ async function handleResyncFromCloud() {
       @open-geometry-space="navigatePortal({ name: 'geometry-space' }, { tab: 'math' })"
       @open-number-division="navigatePortal({ name: 'number-division' }, { tab: 'math' })"
       @open-thinking-models="navigatePortal({ name: 'thinking-models' }, { tab: 'math' })"
+      @open-spatial-strategy="navigatePortal({ name: 'spatial-strategy' }, { tab: 'math' })"
       @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
@@ -3335,6 +3548,17 @@ async function handleResyncFromCloud() {
       @exit="navigatePortal({ name: 'math-hub', track: 'sync' })"
     />
 
+    <SpatialStrategyLab
+      v-else-if="route.name === 'spatial-strategy'"
+      :key="activeChildId || 'guest'"
+      :completed-ids="spatialStrategyCompletedIds"
+      :sound-enabled="state.soundEnabled"
+      :active-child-name="state.childName"
+      @complete="handleCompleteSpatialStrategyLevel"
+      @mistake="handleMathLabMistake"
+      @exit="navigatePortal({ name: 'math-hub', track: 'sync' })"
+    />
+
     <MathMockExam
       v-else-if="route.name === 'math-mock-exam'"
       :key="activeChildId || 'guest'"
@@ -3453,6 +3677,38 @@ async function handleResyncFromCloud() {
       @exit="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
     />
 
+    <ChineseGardenClozePage
+      v-else-if="route.name === 'chinese-garden-cloze'"
+      :key="activeChildId || 'guest'"
+      :child-name="state.childName"
+      :sound-enabled="state.soundEnabled"
+      :stats="state.chinese.gardenClozeStats"
+      @complete-session="handleCompleteGardenClozeSession"
+      @exit="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
+    />
+
+    <ChineseCustomDictationPage
+      v-else-if="route.name === 'chinese-custom-dictation'"
+      :key="activeChildId || 'guest'"
+      :child-name="state.childName"
+      :sound-enabled="state.soundEnabled"
+      :lists="state.chinese.customDictationLists ?? []"
+      @add-list="handleSaveCustomDictationList"
+      @remove-list="handleDeleteCustomDictationList"
+      @exit="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
+    />
+
+    <ChinesePoetryQuizPage
+      v-else-if="route.name === 'chinese-poetry-quiz'"
+      :key="activeChildId || 'guest'"
+      :grade="activeGrade"
+      :child-name="state.childName"
+      :sound-enabled="state.soundEnabled"
+      :mastered-ids="state.chinese.poetryMasteredIds"
+      @complete-quiz="handleCompletePoetryQuizPage"
+      @exit="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
+    />
+
     <MistakeSprintPage
       v-else-if="route.name === 'mistake-sprint'"
       :key="activeChildId || 'guest'"
@@ -3463,6 +3719,27 @@ async function handleResyncFromCloud() {
       @sprint-complete="handleMistakeSprintComplete"
       @open-target="handleNavigateHeatmapTarget"
       @exit="navigatePortal({ name: 'portal' }, { tab: 'ai' })"
+    />
+
+    <GuidedCompanionPage
+      v-else-if="route.name === 'guided-companion'"
+      :key="activeChildId || 'guest'"
+      :state="state"
+      :cross-subject="crossSubjectOverview"
+      :child-name="state.childName"
+      :sound-enabled="state.soundEnabled"
+      @complete-guided="handleCompleteGuidedCompanion"
+      @open-route="handleOpenGuidedRoute"
+      @exit="navigatePortal({ name: 'portal' }, { tab: 'ai' })"
+    />
+
+    <WeekendPackPage
+      v-else-if="route.name === 'weekend-pack'"
+      :key="activeChildId || 'guest'"
+      :state="state"
+      :cross-subject="crossSubjectOverview"
+      :child-name="state.childName"
+      @exit="navigatePortal({ name: 'portal' }, { tab: 'report' })"
     />
 
     <CurriculumChallenge

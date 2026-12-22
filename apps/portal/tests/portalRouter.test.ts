@@ -42,13 +42,31 @@ describe('portalRouter hash history sync', () => {
         hash: '#/math/thinking-models',
         expected: { route: { name: 'thinking-models' }, tab: 'math' }
       },
+      {
+        hash: '#/math/spatial-strategy',
+        expected: { route: { name: 'spatial-strategy' }, tab: 'math' }
+      },
       { hash: '#/math/mock-exam', expected: { route: { name: 'math-mock-exam' }, tab: 'math' } },
       { hash: '#/science', expected: { route: { name: 'science' }, tab: 'ai' } },
       { hash: '#/culture', expected: { route: { name: 'culture' }, tab: 'ai' } },
       { hash: '#/mistake-sprint', expected: { route: { name: 'mistake-sprint' }, tab: 'ai' } },
+      { hash: '#/guided-companion', expected: { route: { name: 'guided-companion' }, tab: 'ai' } },
+      { hash: '#/weekend-pack', expected: { route: { name: 'weekend-pack' }, tab: 'report' } },
       {
         hash: '#/chinese/char-annotation',
         expected: { route: { name: 'chinese-char-annotation' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/garden-cloze',
+        expected: { route: { name: 'chinese-garden-cloze' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/custom-dictation',
+        expected: { route: { name: 'chinese-custom-dictation' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/poetry-quiz',
+        expected: { route: { name: 'chinese-poetry-quiz' }, tab: 'chinese' }
       },
       {
         hash: '#/chinese/portfolio',
@@ -171,9 +189,12 @@ describe('portalRouter hash history sync', () => {
     expect(findGradeForCurriculumLevel('pep-g6d-u3-3')).toBe(6);
     expect(findGradeForCurriculumLevel('non-existent')).toBeNull();
 
-    // v14 语文工具映射与 portfolio 子 Tab 比较
+    // v14 / v15 语文工具映射与 portfolio 子 Tab 比较
     expect(chineseToolToRouteName('char-annotation')).toBe('chinese-char-annotation');
     expect(chineseToolToRouteName('portfolio')).toBe('chinese-portfolio');
+    expect(chineseToolToRouteName('garden-cloze')).toBe('chinese-garden-cloze');
+    expect(chineseToolToRouteName('custom-dictation')).toBe('chinese-custom-dictation');
+    expect(chineseToolToRouteName('poetry-quiz')).toBe('chinese-poetry-quiz');
     expect(
       isSamePortalLocation(
         { route: { name: 'chinese-portfolio' }, tab: 'chinese' },

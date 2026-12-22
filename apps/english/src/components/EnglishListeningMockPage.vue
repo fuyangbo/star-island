@@ -27,12 +27,16 @@ import {
 } from '../englishListeningMock';
 import { localDate } from '../domain';
 import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
+import EnglishFinalMockLab from './EnglishFinalMockLab.vue';
+
+export type MockPageMode = 'listening' | 'final-exam';
 
 const props = defineProps<{
   childId?: string;
   childName?: string;
   schoolLesson?: string;
   initialScope?: ListeningMockScope;
+  initialMockMode?: MockPageMode;
   vocabItems?: EnglishVocabItem[];
 }>();
 
@@ -40,6 +44,25 @@ const emit = defineEmits<{
   back: [];
   'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }];
 }>();
+
+const mockPageMode = ref<MockPageMode>(props.initialMockMode ?? 'listening');
+
+watch(
+  () => props.initialMockMode,
+  (nextMode) => {
+    if (nextMode && nextMode !== mockPageMode.value) {
+      stopAudioPlayback();
+      mockPageMode.value = nextMode;
+    }
+  }
+);
+
+function switchMockPageMode(nextMode: MockPageMode) {
+  if (mockPageMode.value === nextMode) return;
+  stopAudioPlayback();
+  audioNotice.value = '';
+  mockPageMode.value = nextMode;
+}
 
 const activeScope = ref<ListeningMockScope>(
   props.initialScope ?? resolveDefaultListeningScope(props.schoolLesson)
@@ -447,6 +470,32 @@ const defaultScopeLabel = DEFAULT_LISTENING_MOCK_SCOPE;
       <span>返回上一页</span>
     </button>
 
+    <div class="lm-top-switch" role="tablist" aria-label="模考中心模式切换">
+      <button
+        type="button"
+        role="tab"
+        class="lm-top-tab"
+        :class="{ active: mockPageMode === 'listening' }"
+        :aria-selected="mockPageMode === 'listening'"
+        @click="switchMockPageMode('listening')"
+      >
+        <strong>🎧 跨单元听力小测</strong>
+        <small>10 题真原声 · 考场连播 2 遍</small>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="lm-top-tab"
+        :class="{ active: mockPageMode === 'final-exam' }"
+        :aria-selected="mockPageMode === 'final-exam'"
+        @click="switchMockPageMode('final-exam')"
+      >
+        <strong>📝 20 分钟 4A/4B 期末全真综合小测</strong>
+        <small>20 题五大题型 · 限时模考 + A4 打印</small>
+      </button>
+    </div>
+
+    <template v-if="mockPageMode === 'listening'">
     <header class="page-heading lm-heading">
       <span class="game-eyebrow">小学英语期中期末真题节奏 · 复用 64 课真实原声 · 零流量负担</span>
       <h1 id="lm-page-title">跨单元综合听力模拟小测</h1>
@@ -814,6 +863,16 @@ const defaultScopeLabel = DEFAULT_LISTENING_MOCK_SCOPE;
         </li>
       </ul>
     </section>
+    </template>
+
+    <EnglishFinalMockLab
+      v-else
+      :child-id="childId"
+      :child-name="childName"
+      :school-lesson="schoolLesson"
+      :vocab-items="vocabItems"
+      @toggle-vocab="emit('toggle-vocab', $event)"
+    />
   </section>
 </template>
 
@@ -823,6 +882,45 @@ const defaultScopeLabel = DEFAULT_LISTENING_MOCK_SCOPE;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+
+.lm-top-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lm-top-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 56px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(116, 174, 222, 0.3);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--star-ink, #1e2d48);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.lm-top-tab strong {
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.lm-top-tab small {
+  font-size: 12px;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.lm-top-tab.active {
+  background: linear-gradient(135deg, #e2fbf1 0%, #e7f6ff 100%);
+  border-color: #0d9488;
+  color: #065f46;
+  box-shadow: 0 6px 14px rgba(13, 148, 136, 0.14);
 }
 
 .lm-config-card,
@@ -1436,6 +1534,7 @@ const defaultScopeLabel = DEFAULT_LISTENING_MOCK_SCOPE;
 }
 
 /* ==================== 暖纸护眼模式适配 ==================== */
+:global(body.eye-care) .lm-top-tab,
 :global(body.eye-care) .lm-scope-btn,
 :global(body.eye-care) .lm-mode-btn,
 :global(body.eye-care) .lm-dot,
@@ -1447,6 +1546,7 @@ const defaultScopeLabel = DEFAULT_LISTENING_MOCK_SCOPE;
   color: #34291d;
 }
 
+:global(body.eye-care) .lm-top-tab.active,
 :global(body.eye-care) .lm-scope-btn.active,
 :global(body.eye-care) .lm-mode-btn.active,
 :global(body.eye-care) .lm-option-btn.selected,
@@ -1491,6 +1591,9 @@ const defaultScopeLabel = DEFAULT_LISTENING_MOCK_SCOPE;
 
 /* ==================== 响应式断点：768px / 599px ==================== */
 @media (max-width: 767px) {
+  .lm-top-switch {
+    grid-template-columns: 1fr;
+  }
   .lm-scope-divider {
     display: none;
   }

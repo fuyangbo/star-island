@@ -1,0 +1,185 @@
+/* ==========================================================================
+   羊驼学习机 v15 · Stage 2E：手机端（<= 767px）剩余重弹窗 100vw × 100dvh 贴边全屏收口
+   覆盖范围（严格仅作用于 [open] 态，绝不破坏未打开 dialog 的原生隐藏行为）：
+   - ExamSprintModal.vue / WishRewardsModal.vue: dialog.v12-dialog[open]
+   - AlpacaRoomModal.vue: dialog.v11-dialog[open]
+   - ChineseStudio.vue: dialog.cn-lesson-dialog[open]
+   - GrowthReportView.vue: dialog.v13-poster-dialog[open]
+   桌面端（>= 768px）完全保持原有优雅居中卡片体验不变。
+   ========================================================================== */
+
+@media (max-width: 767px) {
+  dialog.v12-dialog[open],
+  dialog.v11-dialog[open],
+  dialog.cn-lesson-dialog[open],
+  dialog.v13-poster-dialog[open] {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    border: none;
+    background: var(--pt-card-glass, #ffffff);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+
+  body.eye-care dialog.v12-dialog[open],
+  body.eye-care dialog.v11-dialog[open],
+  body.eye-care dialog.cn-lesson-dialog[open],
+  body.eye-care dialog.v13-poster-dialog[open] {
+    background: #fbf5e6;
+  }
+
+  dialog.v12-dialog[open]::backdrop,
+  dialog.v11-dialog[open]::backdrop,
+  dialog.cn-lesson-dialog[open]::backdrop,
+  dialog.v13-poster-dialog[open]::backdrop {
+    background: transparent;
+    backdrop-filter: none;
+  }
+
+  /* 内层面板铺满整个 100vw × 100dvh 视口，消除四周圆角边框与留白 */
+  dialog.v12-dialog[open] > .v12-sheet,
+  dialog.v11-dialog[open] > .v11-sheet,
+  dialog.cn-lesson-dialog[open] > .dialog-panel,
+  dialog.cn-lesson-dialog[open] > .cn-lesson-panel,
+  dialog.cn-lesson-dialog[open] > .cn-wide-panel,
+  dialog.v13-poster-dialog[open] > .dialog-panel,
+  dialog.v13-poster-dialog[open] > .v13-poster-panel {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100dvh;
+    flex: 1 1 auto;
+    min-height: 0;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-sizing: border-box;
+    background: var(--pt-card-glass, #ffffff);
+  }
+
+  body.eye-care dialog.v12-dialog[open] > .v12-sheet,
+  body.eye-care dialog.v11-dialog[open] > .v11-sheet,
+  body.eye-care dialog.cn-lesson-dialog[open] > .dialog-panel,
+  body.eye-care dialog.cn-lesson-dialog[open] > .cn-lesson-panel,
+  body.eye-care dialog.cn-lesson-dialog[open] > .cn-wide-panel,
+  body.eye-care dialog.v13-poster-dialog[open] > .dialog-panel,
+  body.eye-care dialog.v13-poster-dialog[open] > .v13-poster-panel {
+    background: #fbf5e6;
+    color: var(--star-ink, #3b2e1f);
+  }
+
+  /* 头部固定贴顶（含刘海安全区），防止滚走找不到返回/关闭按钮 */
+  dialog.v12-dialog[open] .v12-header,
+  dialog.v11-dialog[open] .v11-header,
+  dialog.cn-lesson-dialog[open] .dialog-head,
+  dialog.v13-poster-dialog[open] .dialog-head {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    flex-shrink: 0;
+    border-radius: 0;
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+    gap: 10px;
+    box-sizing: border-box;
+  }
+
+  body.eye-care dialog.v12-dialog[open] .v12-header,
+  body.eye-care dialog.v11-dialog[open] .v11-header,
+  body.eye-care dialog.cn-lesson-dialog[open] .dialog-head,
+  body.eye-care dialog.v13-poster-dialog[open] .dialog-head {
+    background: linear-gradient(135deg, #f3e7ce 0%, #ece9d4 55%, #f6ebd4 100%);
+    border-bottom: 1px solid rgba(122, 92, 50, 0.24);
+  }
+
+  dialog.v12-dialog[open] .v12-header-copy h2,
+  dialog.v11-dialog[open] .v11-header-copy h2,
+  dialog.cn-lesson-dialog[open] .dialog-head h1,
+  dialog.v13-poster-dialog[open] .dialog-head h2 {
+    font-size: 1.06rem;
+    line-height: 1.3;
+  }
+
+  dialog.v12-dialog[open] .v12-header-actions,
+  dialog.v11-dialog[open] .v11-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  dialog.v12-dialog[open] .v12-header-actions .v12-btn {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+  }
+
+  dialog.v11-dialog[open] .v11-header-actions {
+    justify-content: space-between;
+  }
+
+  /* 主体单一独立纵向滚动，适配底部 Home 指示条安全区，彻底消灭双滚动条 */
+  dialog.v12-dialog[open] .v12-body,
+  dialog.cn-lesson-dialog[open] > .dialog-panel > .dialog-body,
+  dialog.v13-poster-dialog[open] .v13-poster-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 14px calc(20px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+
+  /* 羊驼装扮小屋在手机端合并为单一滚动列，避免左侧舞台与右侧货架双滚动 */
+  dialog.v11-dialog[open] .v11-room-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+
+  dialog.v11-dialog[open] .v11-room-stage-col,
+  dialog.v11-dialog[open] .v11-room-shelf-col {
+    flex: 0 0 auto;
+    overflow: visible;
+    max-height: none;
+    padding: 12px 14px;
+    box-sizing: border-box;
+  }
+
+  /* 语文精读弹窗含 .cn-reader-shell 时由内部正文区单一滚动 */
+  dialog.cn-lesson-dialog[open] .cn-reader-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  dialog.cn-lesson-dialog[open] .cn-lesson-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 14px calc(20px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+}

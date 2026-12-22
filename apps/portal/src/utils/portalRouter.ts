@@ -21,7 +21,10 @@ export type ChineseWorkshopTool =
   | 'sentence-craft'
   | 'recite-calendar'
   | 'char-annotation'
-  | 'portfolio';
+  | 'portfolio'
+  | 'garden-cloze'
+  | 'custom-dictation'
+  | 'poetry-quiz';
 
 export type ChineseWorkshopRouteName =
   | 'chinese-reading-coach'
@@ -32,7 +35,10 @@ export type ChineseWorkshopRouteName =
   | 'chinese-sentence-craft'
   | 'chinese-recite'
   | 'chinese-char-annotation'
-  | 'chinese-portfolio';
+  | 'chinese-portfolio'
+  | 'chinese-garden-cloze'
+  | 'chinese-custom-dictation'
+  | 'chinese-poetry-quiz';
 
 export function chineseToolToRouteName(tool: ChineseWorkshopTool): ChineseWorkshopRouteName {
   switch (tool) {
@@ -54,6 +60,12 @@ export function chineseToolToRouteName(tool: ChineseWorkshopTool): ChineseWorksh
       return 'chinese-char-annotation';
     case 'portfolio':
       return 'chinese-portfolio';
+    case 'garden-cloze':
+      return 'chinese-garden-cloze';
+    case 'custom-dictation':
+      return 'chinese-custom-dictation';
+    case 'poetry-quiz':
+      return 'chinese-poetry-quiz';
   }
 }
 
@@ -70,10 +82,13 @@ export type PortalViewRoute =
   | { name: 'geometry-space' }
   | { name: 'number-division' }
   | { name: 'thinking-models' }
+  | { name: 'spatial-strategy' }
   | { name: 'math-mock-exam' }
   | { name: 'science' }
   | { name: 'culture' }
   | { name: 'mistake-sprint' }
+  | { name: 'guided-companion' }
+  | { name: 'weekend-pack' }
   | { name: 'chinese-reading-coach' }
   | { name: 'chinese-language-drill' }
   | { name: 'chinese-essay' }
@@ -83,6 +98,9 @@ export type PortalViewRoute =
   | { name: 'chinese-recite' }
   | { name: 'chinese-char-annotation' }
   | { name: 'chinese-portfolio'; initialTab?: 'imitations' | 'dictation' | 'recordings' }
+  | { name: 'chinese-garden-cloze' }
+  | { name: 'chinese-custom-dictation' }
+  | { name: 'chinese-poetry-quiz' }
   | { name: 'curriculum'; levelId: string }
   | { name: 'report' }
   | { name: 'balance'; levelId: string }
@@ -190,6 +208,20 @@ export function parsePortalLocationFromHash(
     };
   }
 
+  if (segments[0] === 'guided-companion') {
+    return {
+      route: { name: 'guided-companion' },
+      tab: 'ai'
+    };
+  }
+
+  if (segments[0] === 'weekend-pack') {
+    return {
+      route: { name: 'weekend-pack' },
+      tab: 'report'
+    };
+  }
+
   if (segments[0] === 'chinese') {
     switch (segments[1]) {
       case 'reading-coach':
@@ -211,6 +243,12 @@ export function parsePortalLocationFromHash(
         return { route: { name: 'chinese-recite' }, tab: 'chinese' };
       case 'char-annotation':
         return { route: { name: 'chinese-char-annotation' }, tab: 'chinese' };
+      case 'garden-cloze':
+        return { route: { name: 'chinese-garden-cloze' }, tab: 'chinese' };
+      case 'custom-dictation':
+        return { route: { name: 'chinese-custom-dictation' }, tab: 'chinese' };
+      case 'poetry-quiz':
+        return { route: { name: 'chinese-poetry-quiz' }, tab: 'chinese' };
       case 'portfolio': {
         const subTab = segments[2];
         if (subTab === 'dictation' || subTab === 'recordings') {
@@ -299,6 +337,12 @@ export function parsePortalLocationFromHash(
         tab: 'math'
       };
     }
+    if (segments[1] === 'spatial-strategy') {
+      return {
+        route: { name: 'spatial-strategy' },
+        tab: 'math'
+      };
+    }
     if (segments[1] === 'mock-exam') {
       return {
         route: { name: 'math-mock-exam' },
@@ -366,6 +410,8 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return '#/math/number-division';
     case 'thinking-models':
       return '#/math/thinking-models';
+    case 'spatial-strategy':
+      return '#/math/spatial-strategy';
     case 'math-mock-exam':
       return '#/math/mock-exam';
     case 'science':
@@ -374,6 +420,10 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return '#/culture';
     case 'mistake-sprint':
       return '#/mistake-sprint';
+    case 'guided-companion':
+      return '#/guided-companion';
+    case 'weekend-pack':
+      return '#/weekend-pack';
     case 'chinese-reading-coach':
       return '#/chinese/reading-coach';
     case 'chinese-language-drill':
@@ -390,6 +440,12 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return '#/chinese/recite';
     case 'chinese-char-annotation':
       return '#/chinese/char-annotation';
+    case 'chinese-garden-cloze':
+      return '#/chinese/garden-cloze';
+    case 'chinese-custom-dictation':
+      return '#/chinese/custom-dictation';
+    case 'chinese-poetry-quiz':
+      return '#/chinese/poetry-quiz';
     case 'chinese-portfolio':
       return route.initialTab === 'dictation' || route.initialTab === 'recordings'
         ? `#/chinese/portfolio/${route.initialTab}`

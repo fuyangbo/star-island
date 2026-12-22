@@ -9,6 +9,7 @@ import type { PortalExamSprint, StarIslandState } from '../types/game';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { playTapSound } from '../utils/soundEngine';
 import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
+import '../styles/mobile-fullscreen-v15.css';
 
 const props = defineProps<{
   open: boolean;

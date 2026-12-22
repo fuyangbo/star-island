@@ -17,6 +17,7 @@ import {
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { playCelebrationSound, playMagicSound, playSoftNudgeSound, playTapSound } from '../utils/soundEngine';
 import '../styles/v11-portal-extras.css';
+import '../styles/mobile-fullscreen-v15.css';
 
 const props = defineProps<{
   open: boolean;

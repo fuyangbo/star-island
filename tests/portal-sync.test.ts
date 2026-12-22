@@ -23,6 +23,8 @@ import {
   exportStateJson,
   importStateJson,
   recordCharAnnotationSession,
+  recordGardenClozeSession,
+  recordGuidedSessionComplete,
   recordMistakeSprintClear,
   toPortalCloudState,
 } from '../apps/portal/src/store/progressStore';
@@ -4709,6 +4711,580 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       expect(imported.state.chinese.charAnnotationStats).toEqual(
         cloudPayload.chinese.charAnnotationStats,
       );
+    }
+  });
+
+  it('v15: gardenClozeStats & guidedSessionDates sync, merge, strip internal prefs, validate & progressStore contract', async () => {
+    // 1. 老客户端（v14 及更早，不含 v15 字段）schema 兼容
+    const legacyV14Payload: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      totalStars: 48,
+      mistakeClearDates: ['2026-12-21'],
+      dailyPlayDates: ['2026-12-21'],
+    };
+    expect(portalCloudStateSchema.safeParse(legacyV14Payload).success).toBe(
+      true,
+    );
+
+    // 2. 合法 v15 payload schema 校验通过
+    const validV15Payload: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      totalStars: 72,
+      mistakeClearDates: ['2026-12-20', '2026-12-22'],
+      guidedSessionDates: ['2026-12-20', '2026-12-22'],
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        gardenClozeStats: {
+          totalCorrect: 9,
+          totalAnswered: 12,
+          sessions: 3,
+          masteredIds: ['cloze-u1-01', 'cloze-u2-03'],
+          lastDate: '2026-12-22',
+        },
+      },
+      dailyPlayDates: ['2026-12-20', '2026-12-22'],
+    };
+    expect(portalCloudStateSchema.safeParse(validV15Payload).success).toBe(
+      true,
+    );
+
+    // 3. 规范化裁剪：gardenClozeStats 64 字符 / 120 上限 / totalCorrect <= totalAnswered & guidedSessionDates 60 天上限
+    const sixtyFiveDates = Array.from({ length: 65 }, (_, i) => {
+      const base = new Date(Date.UTC(2026, 9, 1 + i));
+      const y = base.getUTCFullYear();
+      const m = String(base.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(base.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    });
+
+    const overCapMastered = Array.from(
+      { length: 130 },
+      (_, i) => `cloze-item-${String(i).padStart(3, '0')}`,
+    );
+    const normalizedV15 = normalizePortalCloudState({
+      ...createEmptyPortalState(4),
+      totalStars: 72,
+      guidedSessionDates: [
+        'invalid-date',
+        '2026/12/01',
+        ...sixtyFiveDates.slice().reverse(),
+        sixtyFiveDates[64]!,
+      ],
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        gardenClozeStats: {
+          totalCorrect: 250_000, // 超过上限且大于 totalAnswered，应钳制到 <= totalAnswered
+          totalAnswered: 22,
+          sessions: -5, // 负数应规范化为 0
+          masteredIds: [
+            '  cloze-01  ',
+            '',
+            '   ',
+            'constructor',
+            '__proto__',
+            'prototype',
+            'cloze-01',
+            'g'.repeat(80), // 超过 64 字符应裁剪为 64
+            ...overCapMastered,
+          ],
+          lastDate: '2026/12/22', // 非法日期应裁剪为空串
+        },
+      },
+    });
+
+    expect(normalizedV15.guidedSessionDates).toEqual(sixtyFiveDates.slice(-60));
+    expect(normalizedV15.guidedSessionDates).toHaveLength(60);
+    expect(normalizedV15.chinese.gardenClozeStats?.totalCorrect).toBe(22);
+    expect(normalizedV15.chinese.gardenClozeStats?.totalAnswered).toBe(22);
+    expect(normalizedV15.chinese.gardenClozeStats?.sessions).toBe(0);
+    expect(normalizedV15.chinese.gardenClozeStats?.lastDate).toBe('');
+    expect(normalizedV15.chinese.gardenClozeStats?.masteredIds).toHaveLength(
+      120,
+    );
+    expect(
+      normalizedV15.chinese.gardenClozeStats?.masteredIds.slice(0, 3),
+    ).toEqual(['cloze-01', 'g'.repeat(64), 'cloze-item-000']);
+
+    // 写入 Prisma JSONB 后，_guidedSessionDates 与 _mistakeClearDates 存在 preferences JSONB 中，但对外反序列化严格剥离
+    const now = new Date('2026-12-22T06:00:00Z');
+    const prismaData = toPrismaData(validV15Payload, 1, now);
+    const persistedPrefs = prismaData.preferences as Record<string, unknown>;
+    expect(persistedPrefs._guidedSessionDates).toEqual(
+      validV15Payload.guidedSessionDates,
+    );
+    expect(persistedPrefs._mistakeClearDates).toEqual(
+      validV15Payload.mistakeClearDates,
+    );
+    expect(
+      (prismaData.chineseState as Record<string, unknown>).gardenClozeStats,
+    ).toEqual(validV15Payload.chinese.gardenClozeStats);
+
+    // 即使数据库中 preferences 同时污染了 _guidedSessionDates / guidedSessionDates / _mistakeClearDates / mistakeClearDates，对外 preferences 也必须严格剥离
+    const pollutedRowPrefs = {
+      ...persistedPrefs,
+      guidedSessionDates: ['2026-12-18'],
+      mistakeClearDates: ['2026-12-19'],
+    };
+    const roundTripped = rowToPortalCloudState(
+      {
+        currentGrade: prismaData.currentGrade,
+        totalStars: prismaData.totalStars,
+        teacherRoundsCompleted: prismaData.teacherRoundsCompleted,
+        completedLevels: JSON.parse(
+          JSON.stringify(prismaData.completedLevels),
+        ) as never,
+        chineseState: JSON.parse(
+          JSON.stringify(prismaData.chineseState),
+        ) as never,
+        dailyPlayDates: prismaData.dailyPlayDates,
+        preferences: JSON.parse(JSON.stringify(pollutedRowPrefs)) as never,
+        revision: prismaData.revision,
+        updatedAt: prismaData.updatedAt,
+      },
+      4,
+    );
+    expect(roundTripped).toEqual(validV15Payload);
+    expect(Object.keys(roundTripped.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+    for (const forbiddenKey of [
+      '_guidedSessionDates',
+      'guidedSessionDates',
+      '_mistakeClearDates',
+      'mistakeClearDates',
+    ]) {
+      expect(
+        Object.hasOwn(
+          roundTripped.preferences as unknown as Record<string, unknown>,
+          forbiddenKey,
+        ),
+      ).toBe(false);
+    }
+
+    // 4. 双向合并单调性：gardenClozeStats (Math.max + masteredIds 并集去重上限 120 + 较大 lastDate) & guidedSessionDates (并集去重升序保留最新 60 天)
+    const cloudMastered = Array.from({ length: 85 }, (_, i) => `cloze-c-${i}`);
+    const incomingMastered = [
+      'cloze-c-0',
+      'cloze-c-1',
+      ...Array.from({ length: 60 }, (_, i) => `cloze-i-${i}`),
+    ];
+    const cloudGuidedDates = sixtyFiveDates.slice(0, 42);
+    const incomingGuidedDates = [
+      sixtyFiveDates[38]!,
+      sixtyFiveDates[41]!,
+      ...sixtyFiveDates.slice(42, 65),
+    ];
+
+    const v15Merged = mergePortalStates(
+      {
+        ...createEmptyPortalState(4),
+        guidedSessionDates: cloudGuidedDates,
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 21,
+            totalAnswered: 24,
+            sessions: 6,
+            masteredIds: cloudMastered,
+            lastDate: '2026-12-20',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        guidedSessionDates: incomingGuidedDates,
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 16,
+            totalAnswered: 30,
+            sessions: 4,
+            masteredIds: incomingMastered,
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+    );
+
+    expect(v15Merged.guidedSessionDates).toEqual(sixtyFiveDates.slice(-60));
+    expect(v15Merged.guidedSessionDates).toHaveLength(60);
+    expect(v15Merged.chinese.gardenClozeStats?.totalCorrect).toBe(21);
+    expect(v15Merged.chinese.gardenClozeStats?.totalAnswered).toBe(30);
+    expect(v15Merged.chinese.gardenClozeStats?.sessions).toBe(6);
+    expect(v15Merged.chinese.gardenClozeStats?.lastDate).toBe('2026-12-22');
+    expect(v15Merged.chinese.gardenClozeStats?.masteredIds).toHaveLength(120);
+    expect(
+      v15Merged.chinese.gardenClozeStats?.masteredIds.slice(0, 3),
+    ).toEqual(['cloze-c-0', 'cloze-c-1', 'cloze-c-2']);
+    expect(
+      v15Merged.chinese.gardenClozeStats?.masteredIds.slice(85, 88),
+    ).toEqual(['cloze-i-0', 'cloze-i-1', 'cloze-i-2']);
+
+    // 5. HTTP 全链路测试：老客户端兼容、PUT/GET、POST merge、对外 preferences 严禁泄露内部槽位、非法输入 400
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v15-sync@test.local',
+      '爸爸',
+      'v15云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼四年级v15',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-v15-sync@test.local', ownerPassword);
+
+    // 5a. 老客户端无 v15 字段 PUT 正常通过
+    const legacyPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: legacyV14Payload,
+    });
+    expect(legacyPut.status).toBe(200);
+    expect(legacyPut.data.revision).toBe(1);
+    expect(legacyPut.data.state.guidedSessionDates).toBeUndefined();
+    expect(legacyPut.data.state.chinese.gardenClozeStats).toBeUndefined();
+    expect(legacyPut.data.state.mistakeClearDates).toEqual(['2026-12-21']);
+    expect(Object.keys(legacyPut.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 5b. PUT 完整 v15 状态，对外 preferences 严禁泄露 _guidedSessionDates / _mistakeClearDates
+    const putV15 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: validV15Payload,
+    });
+    expect(putV15.status).toBe(200);
+    expect(putV15.data.revision).toBe(2);
+    expect(putV15.data.state.guidedSessionDates).toEqual(
+      validV15Payload.guidedSessionDates,
+    );
+    expect(putV15.data.state.mistakeClearDates).toEqual(
+      validV15Payload.mistakeClearDates,
+    );
+    expect(putV15.data.state.chinese.gardenClozeStats).toEqual(
+      validV15Payload.chinese.gardenClozeStats,
+    );
+    expect(Object.keys(putV15.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 5c. POST merge 跨设备双向合并
+    const mergeV15 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(4),
+        guidedSessionDates: ['2026-12-21', '2026-12-23'],
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 14,
+            totalAnswered: 18,
+            sessions: 5,
+            masteredIds: ['cloze-u2-03', 'cloze-u3-01'],
+            lastDate: '2026-12-23',
+          },
+        },
+      },
+    });
+    expect(mergeV15.status).toBe(200);
+    expect(mergeV15.data.revision).toBe(3);
+    expect(mergeV15.data.state.guidedSessionDates).toEqual([
+      '2026-12-20',
+      '2026-12-21',
+      '2026-12-22',
+      '2026-12-23',
+    ]);
+    expect(mergeV15.data.state.chinese.gardenClozeStats).toEqual({
+      totalCorrect: 14,
+      totalAnswered: 18,
+      sessions: 5,
+      masteredIds: ['cloze-u1-01', 'cloze-u2-03', 'cloze-u3-01'],
+      lastDate: '2026-12-23',
+    });
+    expect(Object.keys(mergeV15.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 5d. GET 确认落库一致且 preferences 严格干净（既不含 _guidedSessionDates 也不含 _mistakeClearDates）
+    const getV15 = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getV15.status).toBe(200);
+    expect(getV15.data.state).toEqual(mergeV15.data.state);
+    expect(Object.keys(getV15.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 5e. 拒绝非法输入、超上限、危险键及外部传入内部槽位（400）
+    const badV15Payloads = [
+      // gardenClozeStats totalCorrect > totalAnswered
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 6,
+            totalAnswered: 5,
+            sessions: 1,
+            masteredIds: ['cloze-01'],
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      // gardenClozeStats 超 100000
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 100_001,
+            totalAnswered: 100_001,
+            sessions: 1,
+            masteredIds: [],
+            lastDate: '',
+          },
+        },
+      },
+      // gardenClozeStats masteredIds 含空串 / 超 64 字符 / 危险键 / 超 120 项
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: ['   '],
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: ['a'.repeat(65)],
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: ['constructor'],
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: Array.from({ length: 121 }, (_, i) => `cloze-${i}`),
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      // gardenClozeStats 非法 lastDate / 多余字段
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: ['cloze-01'],
+            lastDate: '2026/12/22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          gardenClozeStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: [],
+            lastDate: '',
+            extraField: 1,
+          },
+        },
+      },
+      // guidedSessionDates 非法日期格式 / 超过 60 天
+      {
+        ...createEmptyPortalState(4),
+        guidedSessionDates: ['2026/12/22'],
+      },
+      {
+        ...createEmptyPortalState(4),
+        guidedSessionDates: sixtyFiveDates.slice(0, 61),
+      },
+      // preferences 外部传入内部槽位 _guidedSessionDates / guidedSessionDates 应被 strict schema 拒绝
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _guidedSessionDates: ['2026-12-22'],
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          guidedSessionDates: ['2026-12-22'],
+        },
+      },
+    ];
+
+    for (const badState of badV15Payloads) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({ baseRevision: 3, state: badState }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+
+    // 6. 前端 progressStore 契约验证：默认值、recordGardenClozeSession / recordGuidedSessionComplete / 序列化反序列化与切娃重置
+    let local = createDefaultState();
+    expect(local.guidedSessionDates).toEqual([]);
+    expect(local.chinese.gardenClozeStats).toBeUndefined();
+
+    // recordGardenClozeSession：正确率 < 50% 不发星，但累加战绩并写入 dailyPlayDates 与 readingDates
+    const clozeRes1 = recordGardenClozeSession(local, {
+      correct: 1,
+      total: 4,
+      masteredIds: ['  cloze-u1-01  ', '', 'cloze-u1-01', 'constructor'],
+      dateStr: '2026-12-20',
+    });
+    expect(clozeRes1.starsEarned).toBe(0);
+    expect(clozeRes1.stats).toEqual({
+      totalCorrect: 1,
+      totalAnswered: 4,
+      sessions: 1,
+      masteredIds: ['cloze-u1-01'],
+      lastDate: '2026-12-20',
+    });
+    local = clozeRes1.state;
+    expect(local.totalStars).toBe(0);
+    expect(local.dailyPlayDates).toContain('2026-12-20');
+    expect(local.chinese.readingDates).toContain('2026-12-20');
+    expect(local.chinese.gardenClozeStats).toEqual(clozeRes1.stats);
+
+    // 正确率 >= 50% 奖 +1 星，合并 masteredIds（支持最长 64 字符）并更新 lastDate
+    const longValidId = 'u'.repeat(64);
+    const clozeRes2 = recordGardenClozeSession(local, {
+      correct: 2,
+      total: 4,
+      masteredIds: ['cloze-u1-01', longValidId, 'z'.repeat(80)],
+      dateStr: '2026-12-22',
+    });
+    expect(clozeRes2.starsEarned).toBe(1);
+    expect(clozeRes2.stats).toEqual({
+      totalCorrect: 3,
+      totalAnswered: 8,
+      sessions: 2,
+      masteredIds: ['cloze-u1-01', longValidId, 'z'.repeat(64)],
+      lastDate: '2026-12-22',
+    });
+    local = clozeRes2.state;
+    expect(local.totalStars).toBe(1);
+
+    // recordGuidedSessionComplete：首次奖 +3 星，同日幂等不重复发星
+    const guided1 = recordGuidedSessionComplete(local, '2026-12-22');
+    expect(guided1.awarded).toBe(true);
+    expect(guided1.starsEarned).toBe(3);
+    expect(guided1.date).toBe('2026-12-22');
+    expect(guided1.totalDays).toBe(1);
+    expect(guided1.state.totalStars).toBe(4);
+    expect(guided1.state.guidedSessionDates).toEqual(['2026-12-22']);
+    expect(guided1.state.dailyPlayDates).toContain('2026-12-22');
+
+    const guidedDup = recordGuidedSessionComplete(guided1.state, '2026-12-22');
+    expect(guidedDup.awarded).toBe(false);
+    expect(guidedDup.starsEarned).toBe(0);
+    expect(guidedDup.date).toBe('2026-12-22');
+    expect(guidedDup.totalDays).toBe(1);
+    expect(guidedDup.state).toBe(guided1.state);
+    expect(guidedDup.state.totalStars).toBe(4);
+
+    // 超过 60 天仅保留最新 60 天
+    let rollingState = createDefaultState();
+    for (const d of sixtyFiveDates) {
+      rollingState = recordGuidedSessionComplete(rollingState, d).state;
+    }
+    expect(rollingState.guidedSessionDates).toEqual(sixtyFiveDates.slice(-60));
+    expect(rollingState.guidedSessionDates).toHaveLength(60);
+
+    // 序列化 -> 云端结构 -> 反序列化 & JSON 备份往返 & 切娃彻底重置
+    const cloudPayload = toPortalCloudState(guided1.state);
+    expect(portalCloudStateSchema.safeParse(cloudPayload).success).toBe(true);
+    expect(cloudPayload.guidedSessionDates).toEqual(['2026-12-22']);
+    expect(cloudPayload.chinese.gardenClozeStats).toEqual(clozeRes2.stats);
+
+    const restoredFromCloud = applyPortalCloudState(
+      createDefaultState(),
+      cloudPayload,
+      '小羊驼',
+    );
+    expect(restoredFromCloud.guidedSessionDates).toEqual(['2026-12-22']);
+    expect(restoredFromCloud.chinese.gardenClozeStats).toEqual(clozeRes2.stats);
+
+    const switchedChild = applyPortalCloudState(
+      restoredFromCloud,
+      toPortalCloudState(createDefaultState()),
+      '二宝',
+    );
+    expect(switchedChild.guidedSessionDates).toEqual([]);
+    expect(switchedChild.chinese.gardenClozeStats).toBeUndefined();
+
+    const imported = importStateJson(exportStateJson(guided1.state));
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.state.guidedSessionDates).toEqual(['2026-12-22']);
+      expect(imported.state.chinese.gardenClozeStats).toEqual(clozeRes2.stats);
     }
   });
 });

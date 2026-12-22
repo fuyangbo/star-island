@@ -19,6 +19,7 @@ import {
   type PortalExamSprint,
   type PortalFocusDayStat,
   type PortalFocusStats,
+  type PortalGardenClozeStats,
   type PortalLanguageDrillStats,
   type PortalLevelCompletion,
   type PortalMathMockExam,
@@ -618,6 +619,44 @@ function parseRawMistakeClearDates(raw: unknown): string[] {
     .slice(-60);
 }
 
+function parseRawGardenClozeStats(
+  raw: unknown,
+): PortalGardenClozeStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const rawDate = typeof raw.lastDate === 'string' ? raw.lastDate.trim() : '';
+  const lastDate = DATE_KEY_PATTERN.test(rawDate) ? rawDate : '';
+  const totalAnswered = Math.min(
+    100_000,
+    toFiniteNonNegativeInt(raw.totalAnswered),
+  );
+  const totalCorrect = Math.min(
+    totalAnswered,
+    Math.min(100_000, toFiniteNonNegativeInt(raw.totalCorrect)),
+  );
+  const sessions = Math.min(100_000, toFiniteNonNegativeInt(raw.sessions));
+  const masteredIds = parseRawSafeShortCodeList(raw.masteredIds, 120, 64);
+  if (
+    sessions === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    masteredIds.length === 0 &&
+    !lastDate
+  ) {
+    return undefined;
+  }
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions,
+    masteredIds,
+    lastDate,
+  };
+}
+
+function parseRawGuidedSessionDates(raw: unknown): string[] {
+  return parseRawMistakeClearDates(raw);
+}
+
 function parseRawReciteReviewMap(
   raw: unknown,
 ): Record<string, PortalReciteReviewEntry> {
@@ -869,6 +908,9 @@ export function rowToPortalCloudState(
   const charAnnotationStats = parseRawCharAnnotationStats(
     rawChinese.charAnnotationStats,
   );
+  const gardenClozeStats = parseRawGardenClozeStats(
+    rawChinese.gardenClozeStats,
+  );
   const reciteReviewMap = parseRawReciteReviewMap(rawChinese.reciteReviewMap);
 
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
@@ -934,7 +976,7 @@ export function rowToPortalCloudState(
   const wishRewards = parseRawWishRewards(
     rawPrefs._wishRewards ?? rawPrefs.wishRewards,
   );
-  // 零 Prisma 迁移方案：studyMinutesByDate / cultureCardIds / mistakeClearDates 持久化在 preferences JSONB 内部槽位
+  // 零 Prisma 迁移方案：studyMinutesByDate / cultureCardIds / mistakeClearDates / guidedSessionDates 持久化在 preferences JSONB 内部槽位
   const studyMinutesByDate = parseRawStudyMinutesByDate(
     rawPrefs._studyMinutesByDate ?? rawPrefs.studyMinutesByDate,
   );
@@ -944,6 +986,9 @@ export function rowToPortalCloudState(
   );
   const mistakeClearDates = parseRawMistakeClearDates(
     rawPrefs._mistakeClearDates ?? rawPrefs.mistakeClearDates,
+  );
+  const guidedSessionDates = parseRawGuidedSessionDates(
+    rawPrefs._guidedSessionDates ?? rawPrefs.guidedSessionDates,
   );
 
   return normalizePortalCloudState({
@@ -968,6 +1013,7 @@ export function rowToPortalCloudState(
       : {}),
     ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
     ...(mistakeClearDates.length > 0 ? { mistakeClearDates } : {}),
+    ...(guidedSessionDates.length > 0 ? { guidedSessionDates } : {}),
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -989,6 +1035,7 @@ export function rowToPortalCloudState(
       ...(wordClinicStats ? { wordClinicStats } : {}),
       ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
+      ...(gardenClozeStats ? { gardenClozeStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
@@ -1033,6 +1080,9 @@ export function toPrismaData(
       : {}),
     ...(state.mistakeClearDates && state.mistakeClearDates.length > 0
       ? { _mistakeClearDates: state.mistakeClearDates }
+      : {}),
+    ...(state.guidedSessionDates && state.guidedSessionDates.length > 0
+      ? { _guidedSessionDates: state.guidedSessionDates }
       : {}),
   };
   return {

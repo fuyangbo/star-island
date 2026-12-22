@@ -108,7 +108,10 @@ const emit = defineEmits<{
   openGeometrySpace: [];
   openNumberDivision: [];
   openThinkingModels: [];
+  openSpatialStrategy: [];
   openMistakeSprint: [];
+  openGuidedCompanion: [];
+  openWeekendPack: [];
   openMathMockExam: [];
   openScience: [];
   openCultureDiscovery: [];
@@ -128,9 +131,6 @@ const emit = defineEmits<{
   removeSentenceImitation: [title: string];
   recordChineseReciteBlank: [payload: { storyId: string; blankIndex: number; totalBlanks: number; mastered: boolean }];
   toggleDictationWrongWord: [payload: { storyId: string; word: string; isWrong: boolean }];
-  saveCustomDictationList: [payload: { id?: string; title: string; words: string[] }];
-  deleteCustomDictationList: [id: string];
-  completePoetryQuiz: [payload: { masteredIds: string[]; score: number; total: number }];
   recordFocusSnapshot: [snapshot: FocusDailySnapshot & { childId?: string }];
   retryOnline: [];
   retrySync: [];
@@ -355,6 +355,7 @@ const FRACTION_DECIMAL_TOTAL = 16;
 const GEOMETRY_SPACE_TOTAL = 20;
 const NUMBER_DIVISION_TOTAL = 16;
 const THINKING_MODELS_TOTAL = 15;
+const SPATIAL_STRATEGY_TOTAL = 15;
 const SCIENCE_CARD_TOTAL = 24;
 const CULTURE_CARD_TOTAL = 24;
 
@@ -384,6 +385,13 @@ const numberDivisionDoneCount = computed(
 );
 const thinkingModelsDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('think-')).length
+);
+const spatialStrategyDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('spatial-')).length
+);
+const guidedSessionDaysCount = computed(() => props.state.guidedSessionDates?.length ?? 0);
+const guidedSessionDoneToday = computed(() =>
+  (props.state.guidedSessionDates ?? []).includes(beijingTodayKey.value)
 );
 const unresolvedMathMistakeCount = computed(() =>
   Object.values(props.state.curriculumMistakes ?? {}).filter(
@@ -812,6 +820,56 @@ function getStarsLit(done: number, total: number): number {
       </button>
     </section>
 
+    <!-- v15 高可见度：今日 15 分钟一键托管陪学 + 周末三科 A4 复习卷双入口 -->
+    <section
+      v-if="railTab === 'ai'"
+      class="v15-home-companion-grid"
+      aria-label="今日 15 分钟托管陪学与周末三科 A4 复习卷"
+    >
+      <article
+        class="v15-companion-hero-card"
+        :class="{ 'is-done-today': guidedSessionDoneToday }"
+      >
+        <div class="v15-companion-hero-copy">
+          <div class="v15-companion-hero-head">
+            <span class="v15-companion-badge">🚀 今日 15 分钟一键托管陪学</span>
+            <span class="v15-companion-status" :class="{ 'is-done': guidedSessionDoneToday }">
+              {{ guidedSessionDoneToday ? '✓ 今日已完成' : '自动按 40 格热力图排关 · +3 星' }}
+            </span>
+          </div>
+          <p class="v15-companion-desc">
+            热身清错 3 分 → 数学攻坚 5 分 → 语文园地 4 分 → 英语收尾 3 分 · 累计已陪学 <strong>{{ guidedSessionDaysCount }}</strong> 天
+          </p>
+        </div>
+        <button
+          type="button"
+          class="v15-companion-cta"
+          @click="emit('openGuidedCompanion')"
+        >
+          {{ guidedSessionDoneToday ? '再来一轮保鲜 →' : '立即一键托管 →' }}
+        </button>
+      </article>
+
+      <article class="v15-weekend-pack-card">
+        <div class="v15-companion-hero-copy">
+          <div class="v15-companion-hero-head">
+            <span class="v15-companion-badge is-pack">🖨️ 周末三科 A4 复习卷</span>
+            <span class="v15-companion-status is-pack">语数外合一 · 含家长标答</span>
+          </div>
+          <p class="v15-companion-desc">
+            按四上 / 四下 / 全年与 20 / 35 分钟一键组卷，清洁 A4 直接打印
+          </p>
+        </div>
+        <button
+          type="button"
+          class="v15-companion-cta is-pack"
+          @click="emit('openWeekendPack')"
+        >
+          生成周末 A4 卷 →
+        </button>
+      </article>
+    </section>
+
     <!-- v14 跨科 3 分钟清错快刷紧凑入口卡 -->
     <section
       v-if="railTab === 'ai'"
@@ -1107,9 +1165,6 @@ function getStarsLit(done: number, total: number): number {
         @remove-sentence-imitation="(title) => emit('removeSentenceImitation', title)"
         @record-recite-blank="(payload) => emit('recordChineseReciteBlank', payload)"
         @toggle-dictation-wrong-word="(payload) => emit('toggleDictationWrongWord', payload)"
-        @save-custom-dictation-list="(payload) => emit('saveCustomDictationList', payload)"
-        @delete-custom-dictation-list="(id) => emit('deleteCustomDictationList', id)"
-        @complete-poetry-quiz="(payload) => emit('completePoetryQuiz', payload)"
         @open-chinese-tool="(tool) => emit('openChineseTool', tool)"
         @consumed-auto-open="handleConsumedAutoOpenChineseStory"
       />
@@ -1172,6 +1227,18 @@ function getStarsLit(done: number, total: number): number {
 
         <!-- 数学专项实验室直达入口 -->
         <div class="os1-math-v10-grid" aria-label="数学专题实验室与模拟小测">
+          <button
+            type="button"
+            class="os1-math-v10-card is-teal"
+            @click="emit('openSpatialStrategy')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">🧊</span> 空间与策略双实验室（{{ SPATIAL_STRATEGY_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ spatialStrategyDoneCount }}/{{ SPATIAL_STRATEGY_TOTAL }}</span>
+            </div>
+            <p>四下立体积木三视图、轴对称平移拼面积与租船购票最省钱 →</p>
+          </button>
+
           <button
             type="button"
             class="os1-math-v10-card is-violet"

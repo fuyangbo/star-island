@@ -33,10 +33,11 @@ import {
 import { localDate } from '../domain';
 import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
 import EnglishSpellDialogueLab from './EnglishSpellDialogueLab.vue';
+import EnglishSentenceOrderLab from './EnglishSentenceOrderLab.vue';
 
 export type LabMode = 'phonics' | 'grammar' | 'reading' | 'writing';
 export type PhonicsSubMode = 'groups' | 'spell';
-export type GrammarSubMode = 'context' | 'word-forms' | 'dialogue';
+export type GrammarSubMode = 'context' | 'word-forms' | 'dialogue' | 'sentence-order';
 
 const EnglishReadingQuizLab = defineAsyncComponent(
   () => import('./EnglishReadingQuizLab.vue')
@@ -874,6 +875,16 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
           <span>💬 5 选 5 情景补全对话（4A+4B）</span>
           <small>12 篇</small>
         </button>
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: grammarSubMode === 'sentence-order' }"
+          :aria-pressed="grammarSubMode === 'sentence-order'"
+          @click="switchGrammarSubMode('sentence-order')"
+        >
+          <span>✍️ 连词成句 &amp; 句型（4A+4B）</span>
+          <small>30 题</small>
+        </button>
       </div>
 
       <template v-if="grammarSubMode === 'context'">
@@ -1351,9 +1362,17 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
 
       <!-- ==================== 四年级 4A+4B 5 选 5 情景补全对话子视图 ==================== -->
       <EnglishSpellDialogueLab
-        v-else
+        v-else-if="grammarSubMode === 'dialogue'"
         :child-id="childId"
         initial-section="dialogue"
+      />
+
+      <!-- ==================== 四年级 4A+4B 连词成句 & 句型转换词卡工坊 ==================== -->
+      <EnglishSentenceOrderLab
+        v-else
+        :child-id="childId"
+        :vocab-items="vocabItems"
+        @toggle-vocab="emit('toggle-vocab', $event)"
       />
     </template>
 
@@ -2497,17 +2516,28 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
 }
 
 @media (max-width: 599px) {
-  .lab-mode-bar,
-  .grammar-submode-bar {
+  .lab-mode-bar {
     display: flex;
     width: 100%;
   }
-  .lab-mode-tab,
-  .grammar-submode-btn {
+  .lab-mode-tab {
     flex: 1;
     padding: 8px 10px;
     font-size: 14px;
     justify-content: center;
+  }
+  .grammar-submode-bar {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+    gap: 6px;
+  }
+  .grammar-submode-btn {
+    width: 100%;
+    justify-content: space-between;
+    padding: 10px 12px;
+    font-size: 14px;
+    text-align: left;
   }
   .lab-listening-mock-btn {
     width: 100%;

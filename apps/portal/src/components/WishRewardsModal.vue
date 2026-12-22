@@ -8,6 +8,7 @@ import {
   playSoftNudgeSound,
   playTapSound
 } from '../utils/soundEngine';
+import '../styles/mobile-fullscreen-v15.css';
 
 const props = defineProps<{
   open: boolean;

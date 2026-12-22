@@ -52,6 +52,7 @@ const emit = defineEmits<{
   openGeometrySpace: [];
   openNumberDivision: [];
   openThinkingModels: [];
+  openSpatialStrategy: [];
   openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
@@ -357,6 +358,7 @@ const FRACTION_DECIMAL_TOTAL = 16;
 const GEOMETRY_SPACE_TOTAL = 20;
 const NUMBER_DIVISION_TOTAL = 16;
 const THINKING_MODELS_TOTAL = 15;
+const SPATIAL_STRATEGY_TOTAL = 15;
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
 );
@@ -383,6 +385,9 @@ const numberDivisionDoneCount = computed(
 );
 const thinkingModelsDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('think-')).length
+);
+const spatialStrategyDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('spatial-')).length
 );
 
 // 第三层：考前冲刺 & 五年级衔接拓展（四年级默认收起，五/六年级默认展开）
@@ -596,14 +601,34 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           </div>
         </section>
 
-        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 7 大高频专题） -->
+        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 8 大高频专题） -->
         <section class="v13-math-tier" aria-label="第二层：专题视觉实验室">
           <div class="v13-tier-head">
-            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（7 项）</span>
-            <span class="v13-tier-sub">看得见的直观模型，专攻大数试商、思维模型、分小互化、量角空间、竖式对位、巧算与线段图</span>
+            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（8 项）</span>
+            <span class="v13-tier-sub">看得见的直观模型，专攻空间与策略、大数试商、思维模型、分小互化、量角空间、竖式对位、巧算与线段图</span>
           </div>
 
           <div class="m10-hub-tools-grid v13-lab-duo-grid">
+            <article class="m10-hub-tool-card is-teal">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-teal">🧊 四下·空间与策略双实验室</span>
+                  <span class="mm-hub-stat">已过 {{ spatialStrategyDoneCount }}/{{ SPATIAL_STRATEGY_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">三视图投影 · 轴对称平移拼面积 · 租船购票最省钱</h3>
+                <p class="m10-hub-tool-desc">
+                  15 关动手观察 2.5D 立体积木三视图、对称轴补全与平移合拼、动态调船找最省钱方案。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-teal"
+                @click="emit('openSpatialStrategy')"
+              >
+                进入空间与策略实验室 →
+              </button>
+            </article>
+
             <article class="m10-hub-tool-card is-violet">
               <div class="m10-hub-tool-main">
                 <div class="m10-hub-tool-head">

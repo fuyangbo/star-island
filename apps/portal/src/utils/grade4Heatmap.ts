@@ -230,6 +230,16 @@ const GRADE4_MATH_LABS: readonly MathLabSpec[] = [
     targetAction: 'route:smart-calc',
     focusDesc: '加法交换结合、乘法分配律拆数凑整与连减连除性质',
     a4FocusPrompt: '抽测 25×44、125×32×25、99×38+38 三题，要求先说凑整策略再口算。'
+  },
+  {
+    id: 'math-lab-spatial-strategy',
+    shortCode: '实验室·7',
+    label: '空间与策略',
+    prefix: 'spatial-',
+    total: 15,
+    targetAction: 'route:spatial-strategy',
+    focusDesc: '2.5D 立体积木三视图、轴对称平移拼面积与租船购票最省钱策略',
+    a4FocusPrompt: '用积木搭出立体图形画三视图，再演练 1 道租大船/小船空位最少的省钱调座题。'
   }
 ] as const;
 
@@ -303,7 +313,7 @@ export function buildGrade4Heatmap(
 ): Grade4HeatmapReport {
   const mistakes = state.curriculumMistakes ?? {};
 
-  /* ---- 1. 数学：17 同步单元 + 6 大四年级视觉实验室 = 23 格 ---- */
+  /* ---- 1. 数学：17 同步单元 + 7 大四年级视觉实验室 = 24 格 ---- */
   const mathNodes: HeatmapNode[] = [];
 
   const grade4Units = CURRICULUM_UNITS.filter((u) => u.grade === 4);
@@ -390,7 +400,7 @@ export function buildGrade4Heatmap(
     });
   }
 
-  /* ---- 2. 语文：9 大四年级专项 ---- */
+  /* ---- 2. 语文：10 大四年级专项 ---- */
   const chineseNodes: HeatmapNode[] = [];
   const chinese = state.chinese;
 
@@ -652,6 +662,42 @@ export function buildGrade4Heatmap(
     a4FocusPrompt: '让孩子画出“改正、增补、删除、对调”4 种修改符号，并标出“隙、稻”易错部件。'
   });
 
+  // 2.10 v15 新增：四年级 16 单元日积月累 + 按课文填空（48 题）
+  const gardenStats = chinese.gardenClozeStats;
+  const gardenSessions = toSafeInt(gardenStats?.sessions);
+  const gardenMastered = Array.isArray(gardenStats?.masteredIds)
+    ? new Set(gardenStats.masteredIds.filter(Boolean)).size
+    : 0;
+  const gardenTotal = toSafeInt(gardenStats?.totalAnswered);
+  const gardenCorrect = toSafeInt(gardenStats?.totalCorrect);
+  const gardenAcc = gardenTotal > 0 ? Math.round((gardenCorrect / gardenTotal) * 100) : 0;
+  const gardenStatus: HeatmapNodeStatus =
+    gardenMastered >= 20 || (gardenSessions >= 3 && gardenAcc >= 80)
+      ? 'mastered'
+      : gardenSessions > 0 || gardenMastered > 0
+        ? 'learning'
+        : 'weak';
+  chineseNodes.push({
+    id: 'chinese-garden-cloze',
+    subject: 'chinese',
+    categoryLabel: '园地填空',
+    label: '16 单元日积月累',
+    shortCode: '园地填空',
+    status: gardenStatus,
+    progressText:
+      gardenMastered > 0
+        ? `已掌握 ${Math.min(gardenMastered, 48)}/48 题 · ${gardenSessions} 轮`
+        : gardenSessions > 0
+          ? `${gardenSessions} 轮 · 正确率 ${gardenAcc}%`
+          : '0/48 题 · 未开始',
+    tip:
+      gardenStatus === 'mastered'
+        ? '四年级 16 单元语文园地日积月累名句与按课文填空掌握扎实。'
+        : '集中攻克四上/四下 16 单元日积月累名言谚语与课文易错字挖空（共 48 题）。',
+    targetAction: 'route:chinese-garden-cloze',
+    a4FocusPrompt: '抽默四上/四下语文园地日积月累名句 2 句，并听写“笼罩、慰藉、锐利”等课文易错字。'
+  });
+
   /* ---- 3. 英语：6 大四年级同步与听说语法模块 ---- */
   const en = resolveEnglishOverview(crossOverview);
   const englishNodes: HeatmapNode[] = [];
@@ -779,10 +825,10 @@ export function buildGrade4Heatmap(
               : '未开始',
       tip:
         grammarStatus === 'mastered'
-          ? '单复数、人称代词与 is/are 搭配掌握清晰。'
-          : '重点练透 This/These、is/are、some/any 与时间介词 in/on/at。',
+          ? '单复数、人称代词、is/are 与连词成句语序掌握清晰。'
+          : '重点练透 This/These、is/are、时间介词与四年级高频连词成句语序。',
       targetAction: 'external:english',
-      a4FocusPrompt: '口头辨析：This is / These are、How much is this skirt / are these shoes。'
+      a4FocusPrompt: '口头辨析 This is / These are，并练 2 道连词成句（注意首字母大写与问号）。'
     });
 
     const readerTotal = toSafeInt(en.readerTotalCount) || 12;
@@ -834,10 +880,10 @@ export function buildGrade4Heatmap(
             : '未开始',
       tip:
         listeningStatus === 'mastered'
-          ? '每日磨耳朵与听选小测节奏很稳，考场听力更有底气。'
-          : '睡前或放学听 5 分钟课文原声磨耳朵，周末做 1 次单元听力小测。',
+          ? '每日磨耳朵与 20 分钟期末综合小测节奏很稳，考场听力更有底气。'
+          : '睡前听 5 分钟课文原声磨耳朵，周末可做 1 次 20 分钟期末综合小测查漏补缺。',
       targetAction: 'external:english',
-      a4FocusPrompt: '放一遍本单元课文音频不看字幕，让孩子抓住时间、地点或价格 2 个关键信息。'
+      a4FocusPrompt: '盲听 1 段课文音频抓关键信息，并周末完成 1 套 20 分钟期末综合小测。'
     });
   } else {
     const offlineTemplates: Array<{
@@ -873,7 +919,7 @@ export function buildGrade4Heatmap(
         categoryLabel: '词形语法',
         label: '词形与语法情景',
         shortCode: '英语·语法',
-        a4FocusPrompt: '口头区分 This is / These are 及 is / are 的主谓一致搭配。'
+        a4FocusPrompt: '口头区分 This is / These are，并练 2 道连词成句语序与标点规范。'
       },
       {
         id: 'en-reading-writing',
@@ -887,7 +933,7 @@ export function buildGrade4Heatmap(
         categoryLabel: '听说模考',
         label: '听力磨耳朵与模考',
         shortCode: '英语·听说',
-        a4FocusPrompt: '盲听 1 段课文录音并说出听到的关键人物、地点或数字。'
+        a4FocusPrompt: '盲听 1 段课文录音并周末挑战 1 次 20 分钟期末综合小测。'
       }
     ];
 
@@ -912,21 +958,21 @@ export function buildGrade4Heatmap(
       'math',
       '数学 · 四年级全考点',
       '🧮',
-      '人教版四上 8 单元 + 四下 9 单元 + 6 大核心视觉实验室（共 23 格）',
+      '人教版四上 8 单元 + 四下 9 单元 + 7 大核心视觉实验室（共 24 格）',
       mathNodes
     ),
     summarizeSubjectGroup(
       'chinese',
       '语文 · 四年级读写专项',
       '📖',
-      '课文精读、阅读支架、字词句式、小古文、背诵日历与拆字批注（共 9 格）',
+      '课文精读、阅读支架、字词句式、小古文、背诵日历、拆字批注与园地填空（共 10 格）',
       chineseNodes
     ),
     summarizeSubjectGroup(
       'english',
       '英语 · 4A/4B 听说语法闭环',
       '🎧',
-      '4A/4B 同步课本、生词宝盒、自然拼读、语法情景、读写与听力模考（共 6 格）',
+      '4A/4B 同步课本、生词宝盒、自然拼读、连词成句语法、读写与 20 分钟期末综合小测（共 6 格）',
       englishNodes
     )
   ];
