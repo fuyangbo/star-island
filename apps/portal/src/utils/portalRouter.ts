@@ -19,7 +19,9 @@ export type ChineseWorkshopTool =
   | 'classical'
   | 'word-clinic'
   | 'sentence-craft'
-  | 'recite-calendar';
+  | 'recite-calendar'
+  | 'char-annotation'
+  | 'portfolio';
 
 export type ChineseWorkshopRouteName =
   | 'chinese-reading-coach'
@@ -28,7 +30,9 @@ export type ChineseWorkshopRouteName =
   | 'chinese-classical'
   | 'chinese-word-clinic'
   | 'chinese-sentence-craft'
-  | 'chinese-recite';
+  | 'chinese-recite'
+  | 'chinese-char-annotation'
+  | 'chinese-portfolio';
 
 export function chineseToolToRouteName(tool: ChineseWorkshopTool): ChineseWorkshopRouteName {
   switch (tool) {
@@ -46,6 +50,10 @@ export function chineseToolToRouteName(tool: ChineseWorkshopTool): ChineseWorksh
       return 'chinese-sentence-craft';
     case 'recite-calendar':
       return 'chinese-recite';
+    case 'char-annotation':
+      return 'chinese-char-annotation';
+    case 'portfolio':
+      return 'chinese-portfolio';
   }
 }
 
@@ -60,9 +68,12 @@ export type PortalViewRoute =
   | { name: 'smart-calc' }
   | { name: 'fraction-decimal' }
   | { name: 'geometry-space' }
+  | { name: 'number-division' }
+  | { name: 'thinking-models' }
   | { name: 'math-mock-exam' }
   | { name: 'science' }
   | { name: 'culture' }
+  | { name: 'mistake-sprint' }
   | { name: 'chinese-reading-coach' }
   | { name: 'chinese-language-drill' }
   | { name: 'chinese-essay' }
@@ -70,6 +81,8 @@ export type PortalViewRoute =
   | { name: 'chinese-word-clinic' }
   | { name: 'chinese-sentence-craft' }
   | { name: 'chinese-recite' }
+  | { name: 'chinese-char-annotation' }
+  | { name: 'chinese-portfolio'; initialTab?: 'imitations' | 'dictation' | 'recordings' }
   | { name: 'curriculum'; levelId: string }
   | { name: 'report' }
   | { name: 'balance'; levelId: string }
@@ -170,6 +183,13 @@ export function parsePortalLocationFromHash(
     };
   }
 
+  if (segments[0] === 'mistake-sprint') {
+    return {
+      route: { name: 'mistake-sprint' },
+      tab: 'ai'
+    };
+  }
+
   if (segments[0] === 'chinese') {
     switch (segments[1]) {
       case 'reading-coach':
@@ -189,6 +209,18 @@ export function parsePortalLocationFromHash(
       case 'recite':
       case 'recite-calendar':
         return { route: { name: 'chinese-recite' }, tab: 'chinese' };
+      case 'char-annotation':
+        return { route: { name: 'chinese-char-annotation' }, tab: 'chinese' };
+      case 'portfolio': {
+        const subTab = segments[2];
+        if (subTab === 'dictation' || subTab === 'recordings') {
+          return {
+            route: { name: 'chinese-portfolio', initialTab: subTab },
+            tab: 'chinese'
+          };
+        }
+        return { route: { name: 'chinese-portfolio' }, tab: 'chinese' };
+      }
       default:
         return { route: { name: 'portal' }, tab: 'chinese' };
     }
@@ -255,6 +287,18 @@ export function parsePortalLocationFromHash(
         tab: 'math'
       };
     }
+    if (segments[1] === 'number-division') {
+      return {
+        route: { name: 'number-division' },
+        tab: 'math'
+      };
+    }
+    if (segments[1] === 'thinking-models') {
+      return {
+        route: { name: 'thinking-models' },
+        tab: 'math'
+      };
+    }
     if (segments[1] === 'mock-exam') {
       return {
         route: { name: 'math-mock-exam' },
@@ -318,12 +362,18 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return '#/math/fraction-decimal';
     case 'geometry-space':
       return '#/math/geometry-space';
+    case 'number-division':
+      return '#/math/number-division';
+    case 'thinking-models':
+      return '#/math/thinking-models';
     case 'math-mock-exam':
       return '#/math/mock-exam';
     case 'science':
       return '#/science';
     case 'culture':
       return '#/culture';
+    case 'mistake-sprint':
+      return '#/mistake-sprint';
     case 'chinese-reading-coach':
       return '#/chinese/reading-coach';
     case 'chinese-language-drill':
@@ -338,6 +388,12 @@ export function serializePortalLocationToHash(loc: PortalLocation): string {
       return '#/chinese/sentence-craft';
     case 'chinese-recite':
       return '#/chinese/recite';
+    case 'chinese-char-annotation':
+      return '#/chinese/char-annotation';
+    case 'chinese-portfolio':
+      return route.initialTab === 'dictation' || route.initialTab === 'recordings'
+        ? `#/chinese/portfolio/${route.initialTab}`
+        : '#/chinese/portfolio';
     case 'curriculum':
       return `#/math/sync/${encodeURIComponent(route.levelId)}`;
     case 'report':
@@ -359,6 +415,12 @@ export function isSamePortalLocation(a: PortalLocation, b: PortalLocation): bool
   }
   if (a.route.name === 'math-hub') {
     return (a.route.track ?? 'sync') === ((b.route as typeof a.route).track ?? 'sync');
+  }
+  if (a.route.name === 'chinese-portfolio') {
+    return (
+      (a.route.initialTab ?? 'imitations') ===
+      ((b.route as typeof a.route).initialTab ?? 'imitations')
+    );
   }
   if (a.route.name === 'curriculum') {
     return a.route.levelId === (b.route as typeof a.route).levelId;

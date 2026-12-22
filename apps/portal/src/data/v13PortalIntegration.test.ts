@@ -475,7 +475,9 @@ describe('v13 Portal Integration: non-pollution of 76 core math levels & securit
       classical: 'chinese-classical',
       'word-clinic': 'chinese-word-clinic',
       'sentence-craft': 'chinese-sentence-craft',
-      'recite-calendar': 'chinese-recite'
+      'recite-calendar': 'chinese-recite',
+      'char-annotation': 'chinese-char-annotation',
+      portfolio: 'chinese-portfolio'
     };
     for (const [tool, expectedRoute] of Object.entries(toolMap)) {
       expect(chineseToolToRouteName(tool as ChineseWorkshopTool)).toBe(expectedRoute);

@@ -17,6 +17,15 @@ import {
   DIRTY_SYNC_KEY,
   shouldMergeLocalPortalState,
 } from '../apps/portal/src/utils/authClient';
+import {
+  applyPortalCloudState,
+  createDefaultState,
+  exportStateJson,
+  importStateJson,
+  recordCharAnnotationSession,
+  recordMistakeSprintClear,
+  toPortalCloudState,
+} from '../apps/portal/src/store/progressStore';
 import { testDatabase } from './support/database';
 
 const origin = 'http://127.0.0.1:5186';
@@ -4154,6 +4163,552 @@ describe('portal cloud state sync (/api/portal/*)', () => {
         payload: JSON.stringify({ baseRevision: 3, state: badState }),
       });
       expect(badRes.statusCode).toBe(400);
+    }
+  });
+
+  it('test_v14_charAnnotationStats_and_mistakeClearDates_sync_and_merge', async () => {
+    // 1. 老版本 payload（不含任何 v14 新增字段）100% 兼容
+    const legacyV13Payload = {
+      ...createEmptyPortalState(4),
+      totalStars: 24,
+    };
+    expect(portalCloudStateSchema.safeParse(legacyV13Payload).success).toBe(
+      true,
+    );
+
+    // 2. Zod 解析校验：合法 v14 payload 通过，非法约束被拒绝
+    const validV14Payload: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      totalStars: 48,
+      mistakeClearDates: ['2026-12-20', '2026-12-21', '2026-12-22'],
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        charAnnotationStats: {
+          totalCorrect: 9,
+          totalAnswered: 10,
+          sessions: 2,
+          masteredIds: ['char-01', 'ann-02'],
+          lastDate: '2026-12-22',
+        },
+      },
+    };
+    expect(portalCloudStateSchema.safeParse(validV14Payload).success).toBe(
+      true,
+    );
+
+    // totalCorrect > totalAnswered 应被 Zod 拒绝
+    expect(
+      portalCloudStateSchema.safeParse({
+        ...validV14Payload,
+        chinese: {
+          ...validV14Payload.chinese,
+          charAnnotationStats: {
+            totalCorrect: 11,
+            totalAnswered: 10,
+            sessions: 2,
+            masteredIds: ['char-01'],
+            lastDate: '2026-12-22',
+          },
+        },
+      }).success,
+    ).toBe(false);
+
+    // 3. 归一化非法值裁剪 + toPrismaData / rowToPortalCloudState 往返与 _mistakeClearDates 剥离
+    const sixtyFiveDates = Array.from({ length: 65 }, (_, idx) => {
+      const base = new Date(Date.UTC(2026, 9, 1 + idx));
+      return base.toISOString().slice(0, 10);
+    });
+    const normalizedV14 = normalizePortalCloudState({
+      ...createEmptyPortalState(4),
+      totalStars: 60,
+      mistakeClearDates: [
+        'invalid-date',
+        '2026/12/01',
+        ...sixtyFiveDates.slice().reverse(),
+        sixtyFiveDates[64]!,
+      ],
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        charAnnotationStats: {
+          totalCorrect: 250_000, // 超过上限且大于 totalAnswered，应先钳制到 100000 并 <= totalAnswered
+          totalAnswered: 18,
+          sessions: -3, // 负数应裁剪到 0
+          masteredIds: [
+            '  char-01  ',
+            '',
+            '   ',
+            'constructor',
+            'char-01',
+            'x'.repeat(50), // 超过 40 字符裁剪到 40
+            'ann-02',
+          ],
+          lastDate: '2026/12/22', // 非法日期裁剪为空串
+        },
+      },
+    });
+
+    expect(normalizedV14.mistakeClearDates).toEqual(sixtyFiveDates.slice(-60));
+    expect(normalizedV14.chinese.charAnnotationStats).toEqual({
+      totalCorrect: 18,
+      totalAnswered: 18,
+      sessions: 0,
+      masteredIds: ['char-01', 'x'.repeat(40), 'ann-02'],
+      lastDate: '',
+    });
+
+    // 写入 Prisma JSONB 后，_mistakeClearDates 存在 preferences JSONB 中，但对外反序列化严格剥离
+    const now = new Date('2026-12-22T03:00:00Z');
+    const prismaData = toPrismaData(validV14Payload, 1, now);
+    const persistedPrefs = prismaData.preferences as Record<string, unknown>;
+    expect(persistedPrefs._mistakeClearDates).toEqual(
+      validV14Payload.mistakeClearDates,
+    );
+    expect(
+      (prismaData.chineseState as Record<string, unknown>).charAnnotationStats,
+    ).toEqual(validV14Payload.chinese.charAnnotationStats);
+
+    // 即使数据库中 preferences 同时污染了 _mistakeClearDates 与 mistakeClearDates，对外 preferences 也必须严格剥离
+    const pollutedRowPrefs = {
+      ...persistedPrefs,
+      mistakeClearDates: ['2026-12-19'],
+    };
+    const roundTripped = rowToPortalCloudState(
+      {
+        currentGrade: prismaData.currentGrade,
+        totalStars: prismaData.totalStars,
+        teacherRoundsCompleted: prismaData.teacherRoundsCompleted,
+        completedLevels: JSON.parse(
+          JSON.stringify(prismaData.completedLevels),
+        ) as never,
+        chineseState: JSON.parse(
+          JSON.stringify(prismaData.chineseState),
+        ) as never,
+        dailyPlayDates: prismaData.dailyPlayDates,
+        preferences: JSON.parse(JSON.stringify(pollutedRowPrefs)) as never,
+        revision: prismaData.revision,
+        updatedAt: prismaData.updatedAt,
+      },
+      4,
+    );
+    expect(roundTripped).toEqual(validV14Payload);
+    expect(Object.keys(roundTripped.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+    expect(
+      Object.hasOwn(
+        roundTripped.preferences as unknown as Record<string, unknown>,
+        '_mistakeClearDates',
+      ),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(
+        roundTripped.preferences as unknown as Record<string, unknown>,
+        'mistakeClearDates',
+      ),
+    ).toBe(false);
+
+    // 4. 双向合并：charAnnotationStats (max + masteredIds 并集去重上限 120 + 较晚 lastDate) & mistakeClearDates (并集去重升序截断 60 天)
+    const cloudMastered = Array.from({ length: 80 }, (_, i) => `char-c-${i}`);
+    const incomingMastered = [
+      'char-c-0',
+      'char-c-1',
+      ...Array.from({ length: 60 }, (_, i) => `char-i-${i}`),
+    ];
+    const cloudClearDates = sixtyFiveDates.slice(0, 40);
+    const incomingClearDates = [
+      sixtyFiveDates[35]!,
+      sixtyFiveDates[39]!,
+      ...sixtyFiveDates.slice(40, 65),
+    ];
+
+    const v14Merged = mergePortalStates(
+      {
+        ...createEmptyPortalState(4),
+        mistakeClearDates: cloudClearDates,
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 18,
+            totalAnswered: 20,
+            sessions: 5,
+            masteredIds: cloudMastered,
+            lastDate: '2026-12-20',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        mistakeClearDates: incomingClearDates,
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 15,
+            totalAnswered: 24,
+            sessions: 3,
+            masteredIds: incomingMastered,
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+    );
+
+    expect(v14Merged.mistakeClearDates).toEqual(sixtyFiveDates.slice(-60));
+    expect(v14Merged.mistakeClearDates).toHaveLength(60);
+    expect(v14Merged.chinese.charAnnotationStats?.totalCorrect).toBe(18);
+    expect(v14Merged.chinese.charAnnotationStats?.totalAnswered).toBe(24);
+    expect(v14Merged.chinese.charAnnotationStats?.sessions).toBe(5);
+    expect(v14Merged.chinese.charAnnotationStats?.lastDate).toBe('2026-12-22');
+    expect(v14Merged.chinese.charAnnotationStats?.masteredIds).toHaveLength(
+      120,
+    );
+    expect(
+      v14Merged.chinese.charAnnotationStats?.masteredIds.slice(0, 3),
+    ).toEqual(['char-c-0', 'char-c-1', 'char-c-2']);
+    expect(
+      v14Merged.chinese.charAnnotationStats?.masteredIds.slice(80, 83),
+    ).toEqual(['char-i-0', 'char-i-1', 'char-i-2']);
+
+    // 5. HTTP 全链路测试：老客户端兼容、PUT/GET、POST merge、对外 preferences 干净、非法输入 400
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v14-sync@test.local',
+      '爸爸',
+      'v14云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼四年级v14',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-v14-sync@test.local', ownerPassword);
+
+    // 5a. 老客户端无 v14 字段 PUT 正常通过
+    const legacyPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: legacyV13Payload,
+    });
+    expect(legacyPut.status).toBe(200);
+    expect(legacyPut.data.revision).toBe(1);
+    expect(legacyPut.data.state.mistakeClearDates).toBeUndefined();
+    expect(legacyPut.data.state.chinese.charAnnotationStats).toBeUndefined();
+
+    // 5b. PUT 完整 v14 状态，对外 preferences 严禁泄露 _mistakeClearDates / mistakeClearDates
+    const putV14 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: validV14Payload,
+    });
+    expect(putV14.status).toBe(200);
+    expect(putV14.data.revision).toBe(2);
+    expect(putV14.data.state.mistakeClearDates).toEqual(
+      validV14Payload.mistakeClearDates,
+    );
+    expect(putV14.data.state.chinese.charAnnotationStats).toEqual(
+      validV14Payload.chinese.charAnnotationStats,
+    );
+    expect(Object.keys(putV14.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 5c. POST merge 跨设备双向合并
+    const mergeV14 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(4),
+        mistakeClearDates: ['2026-12-21', '2026-12-23'],
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 12,
+            totalAnswered: 15,
+            sessions: 4,
+            masteredIds: ['ann-02', 'char-03'],
+            lastDate: '2026-12-23',
+          },
+        },
+      },
+    });
+    expect(mergeV14.status).toBe(200);
+    expect(mergeV14.data.revision).toBe(3);
+    expect(mergeV14.data.state.mistakeClearDates).toEqual([
+      '2026-12-20',
+      '2026-12-21',
+      '2026-12-22',
+      '2026-12-23',
+    ]);
+    expect(mergeV14.data.state.chinese.charAnnotationStats).toEqual({
+      totalCorrect: 12,
+      totalAnswered: 15,
+      sessions: 4,
+      masteredIds: ['char-01', 'ann-02', 'char-03'],
+      lastDate: '2026-12-23',
+    });
+
+    // 5d. GET 确认落库一致且 preferences 干净
+    const getV14 = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getV14.status).toBe(200);
+    expect(getV14.data.state).toEqual(mergeV14.data.state);
+    expect(Object.keys(getV14.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 5e. 拒绝非法输入、超上限、危险键及外部传入内部槽位（400）
+    const badV14Payloads = [
+      // charAnnotationStats totalCorrect > totalAnswered
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 6,
+            totalAnswered: 5,
+            sessions: 1,
+            masteredIds: ['char-01'],
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      // charAnnotationStats 超 100000
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 100_001,
+            totalAnswered: 100_001,
+            sessions: 1,
+            masteredIds: [],
+            lastDate: '',
+          },
+        },
+      },
+      // charAnnotationStats masteredIds 含空串 / 超 40 字符 / 危险键 / 超 120 项
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: ['   '],
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: ['a'.repeat(41)],
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: ['constructor'],
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: Array.from({ length: 121 }, (_, i) => `char-${i}`),
+            lastDate: '2026-12-22',
+          },
+        },
+      },
+      // charAnnotationStats 非法 lastDate / 多余字段
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: ['char-01'],
+            lastDate: '2026/12/22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          charAnnotationStats: {
+            totalCorrect: 1,
+            totalAnswered: 1,
+            sessions: 1,
+            masteredIds: [],
+            lastDate: '',
+            extraField: 1,
+          },
+        },
+      },
+      // mistakeClearDates 非法日期格式 / 超过 60 天
+      {
+        ...createEmptyPortalState(4),
+        mistakeClearDates: ['2026/12/22'],
+      },
+      {
+        ...createEmptyPortalState(4),
+        mistakeClearDates: sixtyFiveDates.slice(0, 61),
+      },
+      // preferences 外部传入内部槽位 _mistakeClearDates / mistakeClearDates 应被 strict schema 拒绝
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _mistakeClearDates: ['2026-12-22'],
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          mistakeClearDates: ['2026-12-22'],
+        },
+      },
+    ];
+
+    for (const badState of badV14Payloads) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({ baseRevision: 3, state: badState }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+
+    // 6. 前端 progressStore 契约验证：recordCharAnnotationSession / recordMistakeSprintClear / 序列化反序列化与切娃隔离
+    let local = createDefaultState();
+    // 正确率 < 50% 不发星，但累加战绩并写入 dailyPlayDates
+    local = recordCharAnnotationSession(local, {
+      correct: 1,
+      total: 4,
+      masteredIds: ['  char-01  ', '', 'char-01'],
+      dateStr: '2026-12-20',
+    });
+    expect(local.totalStars).toBe(0);
+    expect(local.dailyPlayDates).toContain('2026-12-20');
+    expect(local.chinese.charAnnotationStats).toEqual({
+      totalCorrect: 1,
+      totalAnswered: 4,
+      sessions: 1,
+      masteredIds: ['char-01'],
+      lastDate: '2026-12-20',
+    });
+
+    // 正确率 >= 50% 奖 +1 星，合并 masteredIds 并更新 lastDate
+    local = recordCharAnnotationSession(local, {
+      correct: 2,
+      total: 4,
+      masteredIds: ['char-01', 'ann-02'],
+      dateStr: '2026-12-22',
+    });
+    expect(local.totalStars).toBe(1);
+    expect(local.chinese.charAnnotationStats).toEqual({
+      totalCorrect: 3,
+      totalAnswered: 8,
+      sessions: 2,
+      masteredIds: ['char-01', 'ann-02'],
+      lastDate: '2026-12-22',
+    });
+
+    // recordMistakeSprintClear：首次奖 +2 星，同日幂等不重复发星
+    const sprint1 = recordMistakeSprintClear(local, '2026-12-22');
+    expect(sprint1.rewardedStars).toBe(2);
+    expect(sprint1.alreadyClearedToday).toBe(false);
+    expect(sprint1.state.totalStars).toBe(3);
+    expect(sprint1.state.mistakeClearDates).toEqual(['2026-12-22']);
+    expect(sprint1.state.dailyPlayDates).toContain('2026-12-22');
+
+    const sprintDup = recordMistakeSprintClear(sprint1.state, '2026-12-22');
+    expect(sprintDup.rewardedStars).toBe(0);
+    expect(sprintDup.alreadyClearedToday).toBe(true);
+    expect(sprintDup.state).toBe(sprint1.state);
+    expect(sprintDup.state.totalStars).toBe(3);
+
+    // 序列化 -> 云端结构 -> 反序列化 & JSON 备份往返 & 切娃清空
+    const cloudPayload = toPortalCloudState(sprint1.state);
+    expect(portalCloudStateSchema.safeParse(cloudPayload).success).toBe(true);
+    expect(cloudPayload.mistakeClearDates).toEqual(['2026-12-22']);
+    expect(cloudPayload.chinese.charAnnotationStats).toEqual({
+      totalCorrect: 3,
+      totalAnswered: 8,
+      sessions: 2,
+      masteredIds: ['char-01', 'ann-02'],
+      lastDate: '2026-12-22',
+    });
+
+    const restoredFromCloud = applyPortalCloudState(
+      createDefaultState(),
+      cloudPayload,
+      '小羊驼',
+    );
+    expect(restoredFromCloud.mistakeClearDates).toEqual(['2026-12-22']);
+    expect(restoredFromCloud.chinese.charAnnotationStats).toEqual(
+      cloudPayload.chinese.charAnnotationStats,
+    );
+
+    const switchedChild = applyPortalCloudState(
+      restoredFromCloud,
+      toPortalCloudState(createDefaultState()),
+      '二宝',
+    );
+    expect(switchedChild.mistakeClearDates).toBeUndefined();
+    expect(switchedChild.chinese.charAnnotationStats).toBeUndefined();
+
+    const imported = importStateJson(exportStateJson(sprint1.state));
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.state.mistakeClearDates).toEqual(['2026-12-22']);
+      expect(imported.state.chinese.charAnnotationStats).toEqual(
+        cloudPayload.chinese.charAnnotationStats,
+      );
     }
   });
 });

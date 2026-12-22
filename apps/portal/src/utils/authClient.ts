@@ -497,6 +497,7 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
         key.startsWith('star-os:english-writing-drafts:') ||
         key.startsWith('star-os:english-word-forms:') ||
         key.startsWith('star-os:english-listening-mock:') ||
+        key.startsWith('star-english:') ||
         key.startsWith('star-os:recent-activities:') ||
         key.startsWith('star-os:mental-math:') ||
         key === 'star-os:focus-timer' ||

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPortalHistoryUrl,
+  chineseToolToRouteName,
   findGradeForCurriculumLevel,
   findGradeForWorkshopLevel,
   isSamePortalLocation,
@@ -33,8 +34,40 @@ describe('portalRouter hash history sync', () => {
         hash: '#/math/geometry-space',
         expected: { route: { name: 'geometry-space' }, tab: 'math' }
       },
+      {
+        hash: '#/math/number-division',
+        expected: { route: { name: 'number-division' }, tab: 'math' }
+      },
+      {
+        hash: '#/math/thinking-models',
+        expected: { route: { name: 'thinking-models' }, tab: 'math' }
+      },
       { hash: '#/math/mock-exam', expected: { route: { name: 'math-mock-exam' }, tab: 'math' } },
       { hash: '#/science', expected: { route: { name: 'science' }, tab: 'ai' } },
+      { hash: '#/culture', expected: { route: { name: 'culture' }, tab: 'ai' } },
+      { hash: '#/mistake-sprint', expected: { route: { name: 'mistake-sprint' }, tab: 'ai' } },
+      {
+        hash: '#/chinese/char-annotation',
+        expected: { route: { name: 'chinese-char-annotation' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/portfolio',
+        expected: { route: { name: 'chinese-portfolio' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/portfolio/dictation',
+        expected: {
+          route: { name: 'chinese-portfolio', initialTab: 'dictation' },
+          tab: 'chinese'
+        }
+      },
+      {
+        hash: '#/chinese/portfolio/recordings',
+        expected: {
+          route: { name: 'chinese-portfolio', initialTab: 'recordings' },
+          tab: 'chinese'
+        }
+      },
       {
         hash: '#/math/sync/pep-g4d-u3-3',
         expected: { route: { name: 'curriculum', levelId: 'pep-g4d-u3-3' }, tab: 'math' }
@@ -137,5 +170,21 @@ describe('portalRouter hash history sync', () => {
     expect(findGradeForCurriculumLevel('pep-g5u-u1-3')).toBe(5);
     expect(findGradeForCurriculumLevel('pep-g6d-u3-3')).toBe(6);
     expect(findGradeForCurriculumLevel('non-existent')).toBeNull();
+
+    // v14 语文工具映射与 portfolio 子 Tab 比较
+    expect(chineseToolToRouteName('char-annotation')).toBe('chinese-char-annotation');
+    expect(chineseToolToRouteName('portfolio')).toBe('chinese-portfolio');
+    expect(
+      isSamePortalLocation(
+        { route: { name: 'chinese-portfolio' }, tab: 'chinese' },
+        { route: { name: 'chinese-portfolio', initialTab: 'imitations' }, tab: 'chinese' }
+      )
+    ).toBe(true);
+    expect(
+      isSamePortalLocation(
+        { route: { name: 'chinese-portfolio', initialTab: 'dictation' }, tab: 'chinese' },
+        { route: { name: 'chinese-portfolio', initialTab: 'recordings' }, tab: 'chinese' }
+      )
+    ).toBe(false);
   });
 });

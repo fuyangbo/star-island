@@ -19,6 +19,7 @@ import type {
   MathMockExamTerm,
   MentalMathDayStat,
   MentalMathStats,
+  PortalCharAnnotationStats,
   PortalExamSprint,
   PortalReciteReviewEntry,
   PortalSentenceCraftStats,
@@ -35,6 +36,7 @@ import type {
 } from '../types/game';
 import type { PortalCloudMathMockExam, PortalCloudState } from '../utils/authClient';
 import { readSharedEyeCare, writeSharedEyeCare } from '../utils/eyeCareSync';
+import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
 import {
   recordStudyMinutesHistory,
   writeScreenGuardConfig
@@ -113,6 +115,8 @@ export const MAX_STUDY_MINUTES_DAYS = 14;
 export const MAX_STUDY_MINUTES_PER_DAY = 480;
 export const MAX_CULTURE_CARD_IDS = 48;
 export const MAX_RECITE_REVIEW_ITEMS = 40;
+export const MAX_CHAR_ANNOTATION_MASTERED_IDS = 120;
+export const MAX_MISTAKE_CLEAR_DATES = 60;
 
 const EXAM_SPRINT_SUBJECTS = ['math', 'chinese', 'english'] as const;
 const WISH_REDEMPTION_STATUSES: readonly PortalWishRedemptionStatus[] = [
@@ -352,6 +356,65 @@ export function normalizeSentenceCraftStats(
     sessions,
     lastDate
   };
+}
+
+function normalizeCharAnnotationMasteredIds(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (out.length >= MAX_CHAR_ANNOTATION_MASTERED_IDS) break;
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().slice(0, 40);
+    if (!cleaned || UNSAFE_IMITATION_KEYS.has(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+export function normalizeCharAnnotationStats(
+  raw: unknown
+): PortalCharAnnotationStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const sessions = clampInt(obj.sessions, 0, 100_000);
+  const totalAnswered = clampInt(obj.totalAnswered, 0, 100_000);
+  const totalCorrect = Math.min(totalAnswered, clampInt(obj.totalCorrect, 0, 100_000));
+  const masteredIds = normalizeCharAnnotationMasteredIds(obj.masteredIds);
+  const rawLastDate = typeof obj.lastDate === 'string' ? obj.lastDate.trim() : '';
+  const lastDate = DATE_RE.test(rawLastDate) ? rawLastDate : '';
+  if (
+    sessions === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    masteredIds.length === 0 &&
+    !lastDate
+  ) {
+    return undefined;
+  }
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions,
+    masteredIds,
+    lastDate
+  };
+}
+
+export function normalizeMistakeClearDates(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim();
+    if (!DATE_RE.test(cleaned)) continue;
+    seen.add(cleaned);
+  }
+  if (seen.size === 0) return undefined;
+  return Array.from(seen)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(-MAX_MISTAKE_CLEAR_DATES);
 }
 
 export function normalizeReciteReviewEntry(raw: unknown): PortalReciteReviewEntry | null {
@@ -2671,6 +2734,103 @@ export function recordChineseSentenceCraftSession(
 }
 
 /**
+ * 累加一次语文四年级易错字部件拆解 + 批注/修改符号工坊战绩：
+ * - 更新 chinese.charAnnotationStats（sessions + 1、累加答题与答对数、并集去重 masteredIds、更新 lastDate，默认北京时间当天）；
+ * - 若 total > 0 && correct / total >= 0.5 奖 +1 颗星，同时将当天写入 dailyPlayDates（去重）。
+ */
+export function recordCharAnnotationSession(
+  state: StarIslandState,
+  payload: {
+    correct: number;
+    total: number;
+    masteredIds?: string[];
+    dateStr?: string;
+  }
+): StarIslandState {
+  const safeTotal = clampInt(payload.total, 0, 100_000);
+  const safeCorrect = clampInt(payload.correct, 0, safeTotal);
+  const safeDate =
+    typeof payload.dateStr === 'string' && DATE_RE.test(payload.dateStr.trim())
+      ? payload.dateStr.trim()
+      : getBeijingDateKey();
+
+  const prev = normalizeCharAnnotationStats(state.chinese.charAnnotationStats);
+  const nextLastDate = prev?.lastDate && prev.lastDate > safeDate ? prev.lastDate : safeDate;
+  const nextTotalAnswered = clampInt((prev?.totalAnswered ?? 0) + safeTotal, 0, 100_000);
+  const nextTotalCorrect = Math.min(
+    nextTotalAnswered,
+    clampInt((prev?.totalCorrect ?? 0) + safeCorrect, 0, 100_000)
+  );
+  const nextMasteredIds = normalizeCharAnnotationMasteredIds([
+    ...(prev?.masteredIds ?? []),
+    ...(Array.isArray(payload.masteredIds) ? payload.masteredIds : [])
+  ]);
+  const nextStats: PortalCharAnnotationStats = {
+    totalCorrect: nextTotalCorrect,
+    totalAnswered: nextTotalAnswered,
+    sessions: clampInt((prev?.sessions ?? 0) + 1, 0, 100_000),
+    masteredIds: nextMasteredIds,
+    lastDate: nextLastDate
+  };
+
+  const starsEarned = safeTotal > 0 && safeCorrect / safeTotal >= 0.5 ? 1 : 0;
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  return {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      charAnnotationStats: nextStats
+    }
+  };
+}
+
+/**
+ * 记录一次首页「今日 3 分钟消灭 3 道错题」跨科快刷完成日期：
+ * - 默认 dateStr 为北京时间今天 YYYY-MM-DD；
+ * - 若今天尚未在 mistakeClearDates 中：加入今天（升序保留最近 60 天）、奖 +2 颗星、写入 dailyPlayDates（去重）；
+ * - 若今天已在 mistakeClearDates 中：幂等不重复加星。
+ */
+export function recordMistakeSprintClear(
+  state: StarIslandState,
+  dateStr?: string
+): { state: StarIslandState; rewardedStars: number; alreadyClearedToday: boolean } {
+  const safeDate =
+    typeof dateStr === 'string' && DATE_RE.test(dateStr.trim())
+      ? dateStr.trim()
+      : getBeijingDateKey();
+  const existing = normalizeMistakeClearDates(state.mistakeClearDates) ?? [];
+  if (existing.includes(safeDate)) {
+    return {
+      state,
+      rewardedStars: 0,
+      alreadyClearedToday: true
+    };
+  }
+
+  const nextDates = normalizeMistakeClearDates([...existing, safeDate]) ?? [safeDate];
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+  const nextState: StarIslandState = {
+    ...state,
+    totalStars: state.totalStars + 2,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    mistakeClearDates: nextDates
+  };
+
+  return {
+    state: nextState,
+    rewardedStars: 2,
+    alreadyClearedToday: false
+  };
+}
+
+/**
  * 写入一次古诗与小古文抗遗忘背诵日历打卡记录：更新 chinese.reciteReviewMap，当 result === 'fluent' 时奖 +1 颗星。
  */
 export function recordChineseReciteReview(
@@ -2985,6 +3145,7 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const classicalIds = normalizeClassicalIds(obj.classicalIds);
   const wordClinicStats = normalizeWordClinicStats(obj.wordClinicStats);
   const sentenceCraftStats = normalizeSentenceCraftStats(obj.sentenceCraftStats);
+  const charAnnotationStats = normalizeCharAnnotationStats(obj.charAnnotationStats);
   const reciteReviewMap = normalizeReciteReviewMap(obj.reciteReviewMap);
   return {
     completedStoryIds,
@@ -3002,6 +3163,7 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     ...(classicalIds ? { classicalIds } : {}),
     ...(wordClinicStats ? { wordClinicStats } : {}),
     ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+    ...(charAnnotationStats ? { charAnnotationStats } : {}),
     ...(reciteReviewMap ? { reciteReviewMap } : {})
   };
 }
@@ -3060,6 +3222,7 @@ export function importStateJson(
     const wishRewards = normalizeWishRewards(obj.wishRewards);
     const studyMinutesByDate = normalizeStudyMinutesByDate(obj.studyMinutesByDate);
     const cultureCardIds = normalizeCultureCardIds(obj.cultureCardIds);
+    const mistakeClearDates = normalizeMistakeClearDates(obj.mistakeClearDates);
 
     const restored: StarIslandState = {
       version: 1,
@@ -3082,6 +3245,7 @@ export function importStateJson(
       ...(wishRewards ? { wishRewards } : {}),
       ...(studyMinutesByDate ? { studyMinutesByDate } : {}),
       ...(cultureCardIds ? { cultureCardIds } : {}),
+      ...(mistakeClearDates ? { mistakeClearDates } : {}),
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -3233,6 +3397,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const classicalIds = normalizeClassicalIds(state.chinese.classicalIds);
   const wordClinicStats = normalizeWordClinicStats(state.chinese.wordClinicStats);
   const sentenceCraftStats = normalizeSentenceCraftStats(state.chinese.sentenceCraftStats);
+  const charAnnotationStats = normalizeCharAnnotationStats(state.chinese.charAnnotationStats);
   const reciteReviewMap = normalizeReciteReviewMap(state.chinese.reciteReviewMap);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
@@ -3258,6 +3423,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const wishRewards = normalizeWishRewards(state.wishRewards);
   const studyMinutesByDate = normalizeStudyMinutesByDate(state.studyMinutesByDate);
   const cultureCardIds = normalizeCultureCardIds(state.cultureCardIds);
+  const mistakeClearDates = normalizeMistakeClearDates(state.mistakeClearDates);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -3279,6 +3445,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     ...(wishRewards ? { wishRewards } : {}),
     ...(studyMinutesByDate ? { studyMinutesByDate } : {}),
     ...(cultureCardIds ? { cultureCardIds } : {}),
+    ...(mistakeClearDates ? { mistakeClearDates } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -3295,6 +3462,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       ...(classicalIds ? { classicalIds } : {}),
       ...(wordClinicStats ? { wordClinicStats } : {}),
       ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(reciteReviewMap ? { reciteReviewMap } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
@@ -3323,6 +3491,7 @@ export function applyPortalCloudState(
   const cloudClassicalIds = normalizeClassicalIds(cloud.chinese.classicalIds);
   const cloudWordClinicStats = normalizeWordClinicStats(cloud.chinese.wordClinicStats);
   const cloudSentenceCraftStats = normalizeSentenceCraftStats(cloud.chinese.sentenceCraftStats);
+  const cloudCharAnnotationStats = normalizeCharAnnotationStats(cloud.chinese.charAnnotationStats);
   const cloudReciteReviewMap = normalizeReciteReviewMap(cloud.chinese.reciteReviewMap);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
   const cloudMentalMath = normalizeMentalMathStats(cloud.mentalMath);
@@ -3336,6 +3505,7 @@ export function applyPortalCloudState(
   const cloudWishRewards = normalizeWishRewards(cloud.wishRewards);
   const cloudStudyMinutes = normalizeStudyMinutesByDate(cloud.studyMinutesByDate);
   const cloudCultureCardIds = normalizeCultureCardIds(cloud.cultureCardIds);
+  const cloudMistakeClearDates = normalizeMistakeClearDates(cloud.mistakeClearDates);
   const nextState: StarIslandState = {
     ...base,
     version: 1,
@@ -3360,6 +3530,7 @@ export function applyPortalCloudState(
       ...(cloudClassicalIds ? { classicalIds: cloudClassicalIds } : {}),
       ...(cloudWordClinicStats ? { wordClinicStats: cloudWordClinicStats } : {}),
       ...(cloudSentenceCraftStats ? { sentenceCraftStats: cloudSentenceCraftStats } : {}),
+      ...(cloudCharAnnotationStats ? { charAnnotationStats: cloudCharAnnotationStats } : {}),
       ...(cloudReciteReviewMap ? { reciteReviewMap: cloudReciteReviewMap } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
@@ -3431,6 +3602,11 @@ export function applyPortalCloudState(
     nextState.cultureCardIds = cloudCultureCardIds;
   } else {
     delete nextState.cultureCardIds;
+  }
+  if (cloudMistakeClearDates) {
+    nextState.mistakeClearDates = cloudMistakeClearDates;
+  } else {
+    delete nextState.mistakeClearDates;
   }
   syncScreenGuardToSharedStorage(cloudScreenGuard, childId);
   return nextState;

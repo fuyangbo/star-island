@@ -85,6 +85,7 @@ const props = defineProps<{
   offlineMessage?: string;
   syncError?: string;
   recentActivities?: RecentActivityItem[];
+  autoOpenChineseStoryId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -105,6 +106,9 @@ const emit = defineEmits<{
   openSmartCalc: [];
   openFractionDecimal: [];
   openGeometrySpace: [];
+  openNumberDivision: [];
+  openThinkingModels: [];
+  openMistakeSprint: [];
   openMathMockExam: [];
   openScience: [];
   openCultureDiscovery: [];
@@ -132,11 +136,22 @@ const emit = defineEmits<{
   retrySync: [];
   openSubmodule: [href: string, label: string];
   navigateTarget: [target: string];
+  navigateHeatmapTarget: [targetAction: string];
+  consumedAutoOpenChineseStory: [];
 }>();
 
 const quoteIdx = ref(0);
 const quoteExpanded = ref(false);
 const autoOpenChineseStory = ref<string | null>(null);
+const resolvedAutoOpenChineseStory = computed(
+  () => autoOpenChineseStory.value ?? props.autoOpenChineseStoryId ?? null
+);
+function handleConsumedAutoOpenChineseStory() {
+  autoOpenChineseStory.value = null;
+  if (props.autoOpenChineseStoryId) {
+    emit('consumedAutoOpenChineseStory');
+  }
+}
 const starPopoverOpen = ref(false);
 const starPopoverWrapRef = ref<HTMLElement | null>(null);
 const shortcutDialogRef = ref<HTMLDialogElement | null>(null);
@@ -338,6 +353,8 @@ const EQUATION_BALANCE_TOTAL = 15;
 const SMART_CALC_TOTAL = 18;
 const FRACTION_DECIMAL_TOTAL = 16;
 const GEOMETRY_SPACE_TOTAL = 20;
+const NUMBER_DIVISION_TOTAL = 16;
+const THINKING_MODELS_TOTAL = 15;
 const SCIENCE_CARD_TOTAL = 24;
 const CULTURE_CARD_TOTAL = 24;
 
@@ -361,6 +378,27 @@ const fractionDecimalDoneCount = computed(
 );
 const geometrySpaceDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('gsp-')).length
+);
+const numberDivisionDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('numdiv-')).length
+);
+const thinkingModelsDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('think-')).length
+);
+const unresolvedMathMistakeCount = computed(() =>
+  Object.values(props.state.curriculumMistakes ?? {}).filter(
+    (entry) => Boolean(entry) && !entry.mastered && (entry.count ?? 0) > 0
+  ).length
+);
+const chineseWrongWordCount = computed(() =>
+  Object.values(props.state.chinese.dictationWrongWords ?? {}).reduce(
+    (sum, words) => sum + (Array.isArray(words) ? words.length : 0),
+    0
+  )
+);
+const mistakeClearDaysCount = computed(() => props.state.mistakeClearDates?.length ?? 0);
+const mistakeClearedToday = computed(() =>
+  (props.state.mistakeClearDates ?? []).includes(beijingTodayKey.value)
 );
 const cultureMasteredCount = computed(() => props.state.cultureCardIds?.length ?? 0);
 const pendingWishCount = computed(
@@ -774,6 +812,35 @@ function getStarsLit(done: number, total: number): number {
       </button>
     </section>
 
+    <!-- v14 跨科 3 分钟清错快刷紧凑入口卡 -->
+    <section
+      v-if="railTab === 'ai'"
+      class="v14-mistake-sprint-strip"
+      :class="{ 'is-done-today': mistakeClearedToday }"
+      aria-label="今日 3 分钟消灭 3 道错题快刷入口"
+    >
+      <div class="v14-sprint-strip-copy">
+        <div class="v14-sprint-strip-head">
+          <span class="v14-sprint-strip-badge">⚡ 今日 3 分钟消灭 3 道错题</span>
+          <span class="v14-sprint-strip-status" :class="{ 'is-done': mistakeClearedToday }">
+            {{ mistakeClearedToday ? '✓ 今日已清错打卡' : '待打卡 · 完赛奖 +2★' }}
+          </span>
+        </div>
+        <p class="v14-sprint-strip-meta">
+          数学未消错题 <strong>{{ unresolvedMathMistakeCount }}</strong> 道 ·
+          语文易错词 <strong>{{ chineseWrongWordCount }}</strong> 个 ·
+          累计清错 <strong>{{ mistakeClearDaysCount }}</strong> 天
+        </p>
+      </div>
+      <button
+        type="button"
+        class="v14-sprint-strip-cta"
+        @click="emit('openMistakeSprint')"
+      >
+        {{ mistakeClearedToday ? '再来一轮保鲜 →' : '立即消灭 3 题 →' }}
+      </button>
+    </section>
+
     <!-- v13 最近练过：单行清爽快捷胶囊条（仅存在最近记录时展示，一键直达上次未完项目） -->
     <section
       v-if="railTab === 'ai' && recentActivities && recentActivities.length > 0"
@@ -1033,7 +1100,7 @@ function getStarsLit(done: number, total: number): number {
         :reading-coach-ids="state.chinese.readingCoachIds ?? []"
         :language-drill-stats="state.chinese.languageDrillStats"
         :total-stars="resolvedStars.total"
-        :auto-open-story-id="autoOpenChineseStory"
+        :auto-open-story-id="resolvedAutoOpenChineseStory"
         @save-story-note="(payload) => emit('saveChineseNote', payload)"
         @toggle-favorite="(title) => emit('toggleChineseFavorite', title)"
         @save-sentence-imitation="(payload) => emit('saveSentenceImitation', payload)"
@@ -1044,7 +1111,7 @@ function getStarsLit(done: number, total: number): number {
         @delete-custom-dictation-list="(id) => emit('deleteCustomDictationList', id)"
         @complete-poetry-quiz="(payload) => emit('completePoetryQuiz', payload)"
         @open-chinese-tool="(tool) => emit('openChineseTool', tool)"
-        @consumed-auto-open="autoOpenChineseStory = null"
+        @consumed-auto-open="handleConsumedAutoOpenChineseStory"
       />
 
       <!-- TAB 3：数学（页内切换！顶部家长条直达数学错题本，确保手机端无须滚动即可找到） -->
@@ -1105,6 +1172,30 @@ function getStarsLit(done: number, total: number): number {
 
         <!-- 数学专项实验室直达入口 -->
         <div class="os1-math-v10-grid" aria-label="数学专题实验室与模拟小测">
+          <button
+            type="button"
+            class="os1-math-v10-card is-violet"
+            @click="emit('openNumberDivision')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">🔢</span> 大数与除数试商（{{ NUMBER_DIVISION_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ numberDivisionDoneCount }}/{{ NUMBER_DIVISION_TOTAL }}</span>
+            </div>
+            <p>四上亿级四位分级读写、试商调商竖式台与公顷平方千米 →</p>
+          </button>
+
+          <button
+            type="button"
+            class="os1-math-v10-card is-amber"
+            @click="emit('openThinkingModels')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">🐔</span> 思维模型与统计（{{ THINKING_MODELS_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ thinkingModelsDoneCount }}/{{ THINKING_MODELS_TOTAL }}</span>
+            </div>
+            <p>鸡兔同笼假设变身、平均数移多补少与烙饼沏茶统筹优化 →</p>
+          </button>
+
           <button
             type="button"
             class="os1-math-v10-card is-teal"
@@ -1403,6 +1494,7 @@ function getStarsLit(done: number, total: number): number {
         @toggle-sound="emit('toggleSound')"
         @open-submodule="(href, label) => emit('openSubmodule', href, label)"
         @navigate-target="(target) => emit('navigateTarget', target)"
+        @navigate-heatmap-target="(target) => emit('navigateHeatmapTarget', target)"
       />
     </main>
 

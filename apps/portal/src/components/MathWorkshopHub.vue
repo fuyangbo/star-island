@@ -50,6 +50,8 @@ const emit = defineEmits<{
   openSmartCalc: [];
   openFractionDecimal: [];
   openGeometrySpace: [];
+  openNumberDivision: [];
+  openThinkingModels: [];
   openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
@@ -353,6 +355,8 @@ const EQUATION_BALANCE_TOTAL = 15;
 const SMART_CALC_TOTAL = 18;
 const FRACTION_DECIMAL_TOTAL = 16;
 const GEOMETRY_SPACE_TOTAL = 20;
+const NUMBER_DIVISION_TOTAL = 16;
+const THINKING_MODELS_TOTAL = 15;
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
 );
@@ -373,6 +377,12 @@ const fractionDecimalDoneCount = computed(
 );
 const geometrySpaceDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('gsp-')).length
+);
+const numberDivisionDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('numdiv-')).length
+);
+const thinkingModelsDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('think-')).length
 );
 
 // 第三层：考前冲刺 & 五年级衔接拓展（四年级默认收起，五/六年级默认展开）
@@ -586,14 +596,54 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           </div>
         </section>
 
-        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 5 大高频专题） -->
+        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 7 大高频专题） -->
         <section class="v13-math-tier" aria-label="第二层：专题视觉实验室">
           <div class="v13-tier-head">
-            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（5 项）</span>
-            <span class="v13-tier-sub">看得见的直观模型，专攻分小互化、量角空间、竖式对位、巧算与线段图</span>
+            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（7 项）</span>
+            <span class="v13-tier-sub">看得见的直观模型，专攻大数试商、思维模型、分小互化、量角空间、竖式对位、巧算与线段图</span>
           </div>
 
           <div class="m10-hub-tools-grid v13-lab-duo-grid">
+            <article class="m10-hub-tool-card is-violet">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-violet">🔢 四上大数与除数试商实验室</span>
+                  <span class="mm-hub-stat">已过 {{ numberDivisionDoneCount }}/{{ NUMBER_DIVISION_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">亿级四位分级 · 四舍五入试商调商 · 公顷换算</h3>
+                <p class="m10-hub-tool-desc">
+                  16 关攻克亿级大数读写、除数是两位数试商调商竖式台、公顷与平方千米进率。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-violet"
+                @click="emit('openNumberDivision')"
+              >
+                进入大数试商实验室 →
+              </button>
+            </article>
+
+            <article class="m10-hub-tool-card is-amber">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-amber">🐔 四年级思维模型与统计实验室</span>
+                  <span class="mm-hub-stat">已过 {{ thinkingModelsDoneCount }}/{{ THINKING_MODELS_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">鸡兔同笼假设变身 · 平均数移多补少 · 烙饼沏茶统筹</h3>
+                <p class="m10-hub-tool-desc">
+                  15 关动手变身抬脚算鸡兔、柱状水位拉平看平均数、模拟平底锅与烧水时间统筹。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-amber"
+                @click="emit('openThinkingModels')"
+              >
+                进入思维模型实验室 →
+              </button>
+            </article>
+
             <article class="m10-hub-tool-card is-teal">
               <div class="m10-hub-tool-main">
                 <div class="m10-hub-tool-head">

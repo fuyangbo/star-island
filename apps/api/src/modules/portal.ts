@@ -11,6 +11,7 @@ import {
   setSafeOwnProperty,
   type PortalAlpacaRoom,
   type PortalAlpacaRoomEquipped,
+  type PortalCharAnnotationStats,
   type PortalCloudState,
   type PortalCurriculumMistakeEntry,
   type PortalCustomDictationList,
@@ -569,6 +570,54 @@ function parseRawSentenceCraftStats(
   };
 }
 
+function parseRawCharAnnotationStats(
+  raw: unknown,
+): PortalCharAnnotationStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const rawDate = typeof raw.lastDate === 'string' ? raw.lastDate.trim() : '';
+  const lastDate = DATE_KEY_PATTERN.test(rawDate) ? rawDate : '';
+  const totalAnswered = Math.min(
+    100_000,
+    toFiniteNonNegativeInt(raw.totalAnswered),
+  );
+  const totalCorrect = Math.min(
+    totalAnswered,
+    Math.min(100_000, toFiniteNonNegativeInt(raw.totalCorrect)),
+  );
+  const sessions = Math.min(100_000, toFiniteNonNegativeInt(raw.sessions));
+  const masteredIds = parseRawSafeShortCodeList(raw.masteredIds, 120, 40);
+  if (
+    sessions === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    masteredIds.length === 0 &&
+    !lastDate
+  ) {
+    return undefined;
+  }
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions,
+    masteredIds,
+    lastDate,
+  };
+}
+
+function parseRawMistakeClearDates(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim();
+    if (!DATE_KEY_PATTERN.test(cleaned)) continue;
+    seen.add(cleaned);
+  }
+  return [...seen]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(-60);
+}
+
 function parseRawReciteReviewMap(
   raw: unknown,
 ): Record<string, PortalReciteReviewEntry> {
@@ -817,6 +866,9 @@ export function rowToPortalCloudState(
   const sentenceCraftStats = parseRawSentenceCraftStats(
     rawChinese.sentenceCraftStats,
   );
+  const charAnnotationStats = parseRawCharAnnotationStats(
+    rawChinese.charAnnotationStats,
+  );
   const reciteReviewMap = parseRawReciteReviewMap(rawChinese.reciteReviewMap);
 
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
@@ -882,13 +934,16 @@ export function rowToPortalCloudState(
   const wishRewards = parseRawWishRewards(
     rawPrefs._wishRewards ?? rawPrefs.wishRewards,
   );
-  // 零 Prisma 迁移方案：studyMinutesByDate / cultureCardIds 持久化在 preferences JSONB 内部槽位
+  // 零 Prisma 迁移方案：studyMinutesByDate / cultureCardIds / mistakeClearDates 持久化在 preferences JSONB 内部槽位
   const studyMinutesByDate = parseRawStudyMinutesByDate(
     rawPrefs._studyMinutesByDate ?? rawPrefs.studyMinutesByDate,
   );
   const cultureCardIds = parseRawSafeIdList(
     rawPrefs._cultureCardIds ?? rawPrefs.cultureCardIds,
     48,
+  );
+  const mistakeClearDates = parseRawMistakeClearDates(
+    rawPrefs._mistakeClearDates ?? rawPrefs.mistakeClearDates,
   );
 
   return normalizePortalCloudState({
@@ -912,6 +967,7 @@ export function rowToPortalCloudState(
       ? { studyMinutesByDate }
       : {}),
     ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
+    ...(mistakeClearDates.length > 0 ? { mistakeClearDates } : {}),
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -932,6 +988,7 @@ export function rowToPortalCloudState(
       ...(classicalIds.length > 0 ? { classicalIds } : {}),
       ...(wordClinicStats ? { wordClinicStats } : {}),
       ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
@@ -973,6 +1030,9 @@ export function toPrismaData(
       : {}),
     ...(state.cultureCardIds && state.cultureCardIds.length > 0
       ? { _cultureCardIds: state.cultureCardIds }
+      : {}),
+    ...(state.mistakeClearDates && state.mistakeClearDates.length > 0
+      ? { _mistakeClearDates: state.mistakeClearDates }
       : {}),
   };
   return {

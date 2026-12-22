@@ -85,6 +85,15 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/cultureCards.ts')) {
             return 'culture-cards-data';
           }
+          if (normalized.endsWith('/src/data/numberDivisionLevels.ts')) {
+            return 'math-number-division-data';
+          }
+          if (normalized.endsWith('/src/data/thinkingModelLevels.ts')) {
+            return 'math-thinking-model-data';
+          }
+          if (normalized.endsWith('/src/data/chineseCharAnnotation.ts')) {
+            return 'chinese-char-annotation-data';
+          }
           return undefined;
         }
       }

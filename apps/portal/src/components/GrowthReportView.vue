@@ -43,6 +43,7 @@ import {
 } from '../utils/growthCardCanvas';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { formatMentalMathDuration } from '../engine/mentalMathEngine';
+import Grade4HeatmapSection from './Grade4HeatmapSection.vue';
 import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
@@ -65,12 +66,13 @@ const emit = defineEmits<{
   toggleSound: [];
   openSubmodule: [href: string, label: string];
   navigateTarget: [target: string];
+  navigateHeatmapTarget: [targetAction: string];
 }>();
 
 const totalLevels = TOTAL_LEVEL_COUNT + CURRICULUM_LEVEL_COUNT;
 const totalChineseStories = CHINESE_STORY_CATALOG.length;
 
-/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（严格排除 tape-*、dec-*、area-*、eq-*、calc-*、frac-*、gsp-* 与口算等独立拓展关） */
+/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（严格排除 tape-*、dec-*、area-*、eq-*、calc-*、frac-*、gsp-*、numdiv-*、think-* 与口算等独立拓展关） */
 const CORE_MATH_LEVEL_ID_SET = new Set<string>(
   ([4, 5, 6] as const).flatMap((g) => [
     ...getCurriculumCatalogForGrade(g).map((l) => l.id),
@@ -92,6 +94,8 @@ const totalDone = computed(
         !id.startsWith('calc-') &&
         !id.startsWith('frac-') &&
         !id.startsWith('gsp-') &&
+        !id.startsWith('numdiv-') &&
+        !id.startsWith('think-') &&
         CORE_MATH_LEVEL_ID_SET.has(id)
     ).length
 );
@@ -102,6 +106,8 @@ const EQUATION_BALANCE_TOTAL = 15;
 const SMART_CALC_TOTAL = 18;
 const FRACTION_DECIMAL_TOTAL = 16;
 const GEOMETRY_SPACE_TOTAL = 20;
+const NUMBER_DIVISION_TOTAL = 16;
+const THINKING_MODELS_TOTAL = 15;
 const CLASSICAL_TEXT_TOTAL = 10;
 const RECITE_CALENDAR_TOTAL = 16;
 const CULTURE_CARD_TOTAL = 24;
@@ -123,6 +129,33 @@ const fractionDecimalDoneCount = computed(
 const geometrySpaceDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('gsp-')).length
 );
+const numberDivisionDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('numdiv-')).length
+);
+const thinkingModelsDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('think-')).length
+);
+const charAnnotationStats = computed(() => props.state.chinese.charAnnotationStats);
+const charAnnotationSummary = computed(() => {
+  const stats = charAnnotationStats.value;
+  if (!stats) {
+    return { sessions: 0, masteredCount: 0, accuracy: null as number | null };
+  }
+  const accuracy =
+    stats.totalAnswered > 0
+      ? Math.min(100, Math.round((stats.totalCorrect / stats.totalAnswered) * 100))
+      : null;
+  return {
+    sessions: stats.sessions,
+    masteredCount: stats.masteredIds?.length ?? 0,
+    accuracy
+  };
+});
+const mistakeClearDates = computed(() => props.state.mistakeClearDates ?? []);
+const crossOverview = computed(() => ({
+  english: props.englishSummary ?? null,
+  math: props.mathSummary ?? null
+}));
 const classicalDoneCount = computed(() => props.state.chinese.classicalIds?.length ?? 0);
 const cultureDoneCount = computed(() => props.state.cultureCardIds?.length ?? 0);
 const sentenceCraftSummary = computed(() => {
@@ -798,6 +831,14 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <!-- 🗺️ v14 四年级全科考点掌握热力图 + 一键打印薄弱项 A4 查漏卷 -->
+      <Grade4HeatmapSection
+        :state="state"
+        :cross-overview="crossOverview"
+        :child-name="state.childName"
+        @navigate-target="emit('navigateHeatmapTarget', $event)"
+      />
+
       <section class="report-metrics" aria-label="学习总览">
         <div class="os2-metric-tile amber">
           <small><span aria-hidden="true">⭐</span> 累计收获星星</small>
@@ -948,6 +989,8 @@ onBeforeUnmount(() => {
               </span>
               <span v-else>期中/期末限时 10 题实战诊断，薄弱题自动回流错题本</span>
               <span>线段图工坊 <b>{{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }}</b> 关</span>
+              <span>大数试商实验 <b>{{ numberDivisionDoneCount }}/{{ NUMBER_DIVISION_TOTAL }}</b> 关</span>
+              <span>思维模型统计 <b>{{ thinkingModelsDoneCount }}/{{ THINKING_MODELS_TOTAL }}</b> 关</span>
               <span>分小桥梁实验 <b>{{ fractionDecimalDoneCount }}/{{ FRACTION_DECIMAL_TOTAL }}</b> 关</span>
               <span>图形空间观察 <b>{{ geometrySpaceDoneCount }}/{{ GEOMETRY_SPACE_TOTAL }}</b> 关</span>
               <span>小数竖式教练 <b>{{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }}</b> 关</span>
@@ -995,8 +1038,11 @@ onBeforeUnmount(() => {
               <span v-if="sentenceCraftSummary.sessions > 0">
                 修辞与句式工坊 <b>{{ sentenceCraftSummary.sessions }}</b> 轮（正确率 <b>{{ sentenceCraftSummary.accuracy ?? 0 }}%</b>）
               </span>
-              <span v-if="v10Summary.languageDrillSessions === 0 && wordClinicSummary.sessions === 0 && sentenceCraftSummary.sessions === 0">
-                3 分钟轻刷多音字、形近字、修辞句式与成语病句，错词一键入听写池
+              <span v-if="charAnnotationSummary.sessions > 0 || charAnnotationSummary.masteredCount > 0">
+                易错字部件与批注 <b>{{ charAnnotationSummary.masteredCount }}</b> 题 · <b>{{ charAnnotationSummary.sessions }}</b> 轮<template v-if="charAnnotationSummary.accuracy !== null">（{{ charAnnotationSummary.accuracy }}%）</template>
+              </span>
+              <span v-if="v10Summary.languageDrillSessions === 0 && wordClinicSummary.sessions === 0 && sentenceCraftSummary.sessions === 0 && charAnnotationSummary.sessions === 0">
+                3 分钟轻刷多音字、易错字部件、批注修改、修辞句式与成语病句
               </span>
             </div>
           </article>
@@ -1011,6 +1057,7 @@ onBeforeUnmount(() => {
             <div class="report-sync-metrics">
               <span>小学科学图卡 <b>{{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }}</b> 张</span>
               <span>中华文化与古诗地理 <b>{{ cultureDoneCount }}/{{ CULTURE_CARD_TOTAL }}</b> 张</span>
+              <span>跨科清错打卡 <b>{{ mistakeClearDates.length }}</b> 天</span>
               <span>已核销心愿 <b>{{ recentRedeemedWishes.length }}</b> 项</span>
             </div>
             <div v-if="recentRedeemedWishes.length > 0" class="v12-report-wish-list" role="list" aria-label="近期已核销家庭心愿">
@@ -1347,9 +1394,9 @@ onBeforeUnmount(() => {
           <p class="v11-pr-summary">{{ diagnosis.overallSummary }}</p>
           <ul class="v11-pr-stats">
             <li>本周活跃天数：{{ weekly.activeDays }} 天（近 14 天累计 {{ recentActivity.activeDaysCount }} 天，连续 {{ recentActivity.currentStreak }} 天）</li>
-            <li>数学常规通关：{{ totalDone }}/{{ totalLevels }} 关 · 分小桥梁 {{ fractionDecimalDoneCount }}/{{ FRACTION_DECIMAL_TOTAL }} 关 · 图形空间 {{ geometrySpaceDoneCount }}/{{ GEOMETRY_SPACE_TOTAL }} 关 · 小数竖式 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }} 关 · 割补面积 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }} 关 · 线段图 {{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }} 关</li>
-            <li>语文读写积累：精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇 · 背诵日历 {{ reciteCalendarSummary.started }}/{{ RECITE_CALENDAR_TOTAL }} 篇 · 句式工坊 {{ sentenceCraftSummary.sessions }} 轮 · 阅读支架 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇 · 作文草稿 {{ essayDraftCount }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条</li>
-            <li>科学文化探索：小学科学 {{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }} 卡 · 中华文化与古诗地理 {{ cultureDoneCount }}/{{ CULTURE_CARD_TOTAL }} 卡</li>
+            <li>数学常规通关：{{ totalDone }}/{{ totalLevels }} 关 · 大数试商 {{ numberDivisionDoneCount }}/{{ NUMBER_DIVISION_TOTAL }} 关 · 思维模型 {{ thinkingModelsDoneCount }}/{{ THINKING_MODELS_TOTAL }} 关 · 分小桥梁 {{ fractionDecimalDoneCount }}/{{ FRACTION_DECIMAL_TOTAL }} 关 · 图形空间 {{ geometrySpaceDoneCount }}/{{ GEOMETRY_SPACE_TOTAL }} 关 · 小数竖式 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }} 关 · 割补面积 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }} 关 · 线段图 {{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }} 关</li>
+            <li>语文读写积累：精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇 · 易错字批注 {{ charAnnotationSummary.masteredCount }} 题（{{ charAnnotationSummary.sessions }} 轮） · 背诵日历 {{ reciteCalendarSummary.started }}/{{ RECITE_CALENDAR_TOTAL }} 篇 · 句式工坊 {{ sentenceCraftSummary.sessions }} 轮 · 阅读支架 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇 · 作文草稿 {{ essayDraftCount }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条</li>
+            <li>科学文化与清错习惯：小学科学 {{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }} 卡 · 中华文化与古诗地理 {{ cultureDoneCount }}/{{ CULTURE_CARD_TOTAL }} 卡 · 跨科清错打卡 {{ mistakeClearDates.length }} 天</li>
             <li>羊驼英语与错题本：{{ keepsakeEnglishLine }}；{{ keepsakeReviewLine }}</li>
             <li>口算与专注习惯：{{ keepsakeMentalFocusLine }}</li>
             <li>

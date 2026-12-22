@@ -146,6 +146,7 @@ describe('authClient', () => {
       [PORTAL_STORAGE_KEY]: '{"version":1}',
       [DIRTY_SYNC_KEY]: '1',
       [ACTIVE_CHILD_KEY]: 'c1',
+      'star-english:v14-spell-dialogue:c1': '{"done":true}',
       'star-os:eyecare': '1'
     });
     writeCachedSession(cached, storage);
@@ -169,6 +170,7 @@ describe('authClient', () => {
     expect(storage.getItem(PORTAL_STORAGE_KEY)).toBeNull();
     expect(storage.getItem(DIRTY_SYNC_KEY)).toBeNull();
     expect(storage.getItem(ACTIVE_CHILD_KEY)).toBeNull();
+    expect(storage.getItem('star-english:v14-spell-dialogue:c1')).toBeNull();
     expect(storage.getItem('star-os:eyecare')).toBe('1');
     expect(resolveBootMode(networkErrorOutcome, readCachedSession(storage))).toBe('guest');
   });

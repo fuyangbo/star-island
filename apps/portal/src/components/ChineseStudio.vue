@@ -47,10 +47,8 @@ import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
 import {
   deleteLessonRecording,
   listLessonRecordingMeta,
-  listStoryRecordings,
   loadLessonRecording,
-  saveLessonRecording,
-  type LessonRecordingItem
+  saveLessonRecording
 } from '../utils/chineseRecorderDb';
 import { createChineseSpeaker } from '../utils/chineseSpeech';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
@@ -139,6 +137,9 @@ const resolvedWordClinicStats = computed(
 const resolvedSentenceCraftStats = computed(
   () => props.chineseState.sentenceCraftStats
 );
+const resolvedCharAnnotationStats = computed(
+  () => props.chineseState.charAnnotationStats
+);
 const resolvedReciteReviewMap = computed<Record<string, PortalReciteReviewEntry>>(
   () => props.chineseState.reciteReviewMap ?? {}
 );
@@ -166,6 +167,13 @@ const reciteBadgeText = computed(() => {
     return `今日待复背 ${reciteDueCount.value} 篇`;
   }
   return `已熟背 ${RECITE_CALENDAR_TOTAL}/${RECITE_CALENDAR_TOTAL} 篇 ✓`;
+});
+const charAnnotationBadgeText = computed(() => {
+  const stats = resolvedCharAnnotationStats.value;
+  const mastered = stats?.masteredIds?.length ?? 0;
+  const sessions = stats?.sessions ?? 0;
+  if (sessions <= 0 && mastered <= 0) return '共 64 题 · 部件+批注';
+  return `已掌握 ${mastered} 题 · ${sessions} 轮`;
 });
 const sentenceCraftBadgeText = computed(() => {
   const stats = resolvedSentenceCraftStats.value;
@@ -228,6 +236,16 @@ function openSentenceCraftModal() {
 function openReciteCalendarModal() {
   playTapSound();
   emit('openChineseTool', 'recite-calendar');
+}
+
+function openCharAnnotationPage() {
+  playTapSound();
+  emit('openChineseTool', 'char-annotation');
+}
+
+function openPortfolioPage() {
+  playTapSound();
+  emit('openChineseTool', 'portfolio');
 }
 
 const sentenceScope = ref<'grade' | 'all'>('grade');
@@ -435,7 +453,6 @@ const lessonDialogRef = ref<HTMLDialogElement | null>(null);
 const lessonBodyRef = ref<HTMLDivElement | null>(null);
 const sentencesDialogRef = ref<HTMLDialogElement | null>(null);
 const journeyDialogRef = ref<HTMLDialogElement | null>(null);
-const portfolioDialogRef = ref<HTMLDialogElement | null>(null);
 const customDictationDialogRef = ref<HTMLDialogElement | null>(null);
 const poetryQuizDialogRef = ref<HTMLDialogElement | null>(null);
 
@@ -519,178 +536,18 @@ const poetryQuizScore = computed(
   () => poetryQuizAnswers.value.filter((item) => item.ok).length
 );
 
-// ==================== 我的词句作品集 + 跨课易错词混合听写 + A4 打印 ====================
-type PortfolioTab = 'imitations' | 'wrong-words' | 'recordings';
-type ChinesePrintMode = 'dictation-wrong' | 'dictation-story' | 'dictation-custom' | 'imitations';
-
-interface CrossLessonWrongEntry {
-  storyId: string;
-  storyTitle: string;
-  grade: GradeLevel;
-  gradeLabel: string;
-  word: string;
-  pinyin: string;
-  hint: string;
-}
-
-interface PortfolioRecordingView {
-  key: string;
-  storyId: string;
-  storyTitle: string;
-  gradeLabel: string;
-  genre: string;
-  durationSec: number;
-  updatedAt: number;
-  url: string;
-}
-
-const storyByIdMap = new Map<string, ChineseStory>(CHINESE_STORIES.map((s) => [s.id, s]));
-const sentenceByTitleMap = new Map(CHINESE_SENTENCES.map((s) => [s.title, s]));
-
-const portfolioTab = ref<PortfolioTab>('imitations');
-const portfolioRecordings = ref<PortfolioRecordingView[]>([]);
-const portfolioRecLoading = ref(false);
-const portfolioConfirmDeleteKey = ref<string | null>(null);
-const portfolioAudioUrlMap = new Map<string, string>();
-let portfolioRecSeq = 0;
-
-// 跨课易错词混合听写状态
-const crossDictationActive = ref(false);
-const crossDictationQueue = ref<CrossLessonWrongEntry[]>([]);
-const crossDictationIndex = ref(0);
-const crossDictationRevealed = ref(false);
-const crossDictationSlow = ref(false);
-const crossDictationShowHint = ref(true);
-const crossDictationSpeaking = ref(false);
-const crossDictationFinished = ref(false);
-const crossDictationResults = ref<
-  Array<{ storyId: string; storyTitle: string; word: string; pinyin: string; mastered: boolean }>
->([]);
+// ==================== A4 听写纸打印与易错词计数 ====================
+type ChinesePrintMode = 'dictation-story' | 'dictation-custom';
 
 // A4 清洁打印模式状态（与 GrowthReportView 互不冲突）
 const activePrintMode = ref<ChinesePrintMode | null>(null);
 let afterPrintCleanup: (() => void) | null = null;
 
-const portfolioImitationGroups = computed(() => {
-  const entries = Object.entries(props.chineseState.sentenceImitations ?? {})
-    .filter(([, text]) => typeof text === 'string' && text.trim().length > 0);
-  const grouped = new Map<
-    string,
-    {
-      groupKey: string;
-      groupLabel: string;
-      grade: GradeLevel | null;
-      items: Array<{
-        title: string;
-        text: string;
-        originalText: string;
-        category: string;
-        gradeLabel: string;
-        matchedStory: ChineseStory | null;
-      }>;
-    }
-  >();
-
-  for (const [title, text] of entries) {
-    const sent = sentenceByTitleMap.get(title);
-    const matchedStory =
-      (sent ? CHINESE_STORIES.find((s) => s.grade === sent.grade) : null) ?? null;
-    const groupKey = sent ? `g${sent.grade}-${sent.cat}` : 'custom';
-    const groupLabel = sent
-      ? `${GRADE_META[sent.grade].label} · ${sent.cat}金句`
-      : '我的自由仿写';
-    const existing = grouped.get(groupKey);
-    const item = {
-      title,
-      text: text.trim(),
-      originalText: sent?.text ?? '',
-      category: sent?.cat ?? '仿写',
-      gradeLabel: sent ? GRADE_META[sent.grade].label : GRADE_META[props.grade].label,
-      matchedStory
-    };
-    if (existing) {
-      existing.items.push(item);
-    } else {
-      grouped.set(groupKey, {
-        groupKey,
-        groupLabel,
-        grade: sent?.grade ?? null,
-        items: [item]
-      });
-    }
-  }
-  return Array.from(grouped.values());
-});
-
-const allCrossLessonWrongWords = computed<CrossLessonWrongEntry[]>(() => {
-  const wrongMap = props.chineseState.dictationWrongWords ?? {};
-  const list: CrossLessonWrongEntry[] = [];
-  for (const [storyId, words] of Object.entries(wrongMap)) {
-    if (!Array.isArray(words) || words.length === 0) continue;
-    const story = storyByIdMap.get(storyId);
-    const curated = story ? resolveStoryDictationWords(story) : [];
-    const lookup = new Map(curated.map((w) => [w.word, w]));
-    const grade: GradeLevel = story?.grade ?? props.grade;
-    const storyTitle =
-      story?.title ?? (storyId === 'word-clinic' ? '多音形近字诊所' : '课内精读');
-    const gradeLabel = GRADE_META[grade].label;
-
-    for (const word of words) {
-      const cleaned = word.trim();
-      if (!cleaned) continue;
-      const meta = lookup.get(cleaned);
-      list.push({
-        storyId,
-        storyTitle,
-        grade,
-        gradeLabel,
-        word: cleaned,
-        pinyin: meta?.pinyin ?? '',
-        hint: meta?.hint ?? '跨课易错词，请专注回想字形结构与偏旁部首'
-      });
-    }
-  }
-  return list;
-});
-
-const totalWrongDictationCount = computed(() => allCrossLessonWrongWords.value.length);
-
-const crossWrongGroups = computed(() => {
-  const map = new Map<
-    string,
-    {
-      storyId: string;
-      storyTitle: string;
-      gradeLabel: string;
-      story: ChineseStory | null;
-      words: CrossLessonWrongEntry[];
-    }
-  >();
-  for (const entry of allCrossLessonWrongWords.value) {
-    const existing = map.get(entry.storyId);
-    if (existing) {
-      existing.words.push(entry);
-    } else {
-      map.set(entry.storyId, {
-        storyId: entry.storyId,
-        storyTitle: entry.storyTitle,
-        gradeLabel: entry.gradeLabel,
-        story: storyByIdMap.get(entry.storyId) ?? null,
-        words: [entry]
-      });
-    }
-  }
-  return Array.from(map.values());
-});
-
-const currentCrossDictationWord = computed<CrossLessonWrongEntry | null>(
-  () => crossDictationQueue.value[crossDictationIndex.value] ?? null
-);
-const crossDictationMasteredCount = computed(
-  () => crossDictationResults.value.filter((r) => r.mastered).length
-);
-const crossDictationRemainingWrong = computed(() =>
-  crossDictationResults.value.filter((r) => !r.mastered)
+const totalWrongDictationCount = computed(() =>
+  Object.values(props.chineseState.dictationWrongWords ?? {}).reduce(
+    (sum, words) => sum + (Array.isArray(words) ? words.filter((w) => w.trim().length > 0).length : 0),
+    0
+  )
 );
 
 const printDateLabel = computed(() => new Date().toLocaleDateString('zh-CN'));
@@ -698,9 +555,7 @@ const printDictationTitle = computed(() => {
   if (activePrintMode.value === 'dictation-custom' && printCustomList.value) {
     return `${printCustomList.value.title} · 听写单`;
   }
-  return activePrintMode.value === 'dictation-story'
-    ? `《${activeStory.value.title}》重点词语听写纸`
-    : '跨课易错词语专项听写纸';
+  return `《${activeStory.value.title}》重点词语听写纸`;
 });
 const printDictationItems = computed(() => {
   if (activePrintMode.value === 'dictation-custom' && printCustomList.value) {
@@ -713,31 +568,14 @@ const printDictationItems = computed(() => {
       boxCount: Math.max(2, Math.min(8, Array.from(word).length))
     }));
   }
-  if (activePrintMode.value === 'dictation-story') {
-    return storyAllDictationWords.value.map((item) => ({
-      word: item.word,
-      pinyin: item.pinyin,
-      hint: item.hint,
-      source: activeStory.value.title,
-      boxCount: Math.max(2, Math.min(8, Array.from(item.word).length))
-    }));
-  }
-  return allCrossLessonWrongWords.value.map((item) => ({
+  return storyAllDictationWords.value.map((item) => ({
     word: item.word,
     pinyin: item.pinyin,
     hint: item.hint,
-    source: item.storyTitle,
+    source: activeStory.value.title,
     boxCount: Math.max(2, Math.min(8, Array.from(item.word).length))
   }));
 });
-const printImitationItems = computed(() =>
-  portfolioImitationGroups.value.flatMap((group) =>
-    group.items.map((item) => ({
-      ...item,
-      groupLabel: group.groupLabel
-    }))
-  )
-);
 
 const dialogCleanups: Array<() => void> = [];
 
@@ -954,7 +792,6 @@ function stopStorySpeech() {
   speaker.stop();
   isSpeaking.value = false;
   dictationSpeaking.value = false;
-  crossDictationSpeaking.value = false;
   customDictSpeaking.value = false;
   speakingParagraphIndex.value = null;
 }
@@ -2053,211 +1890,6 @@ watch(
   }
 );
 
-function revokePortfolioAudioUrls() {
-  for (const url of portfolioAudioUrlMap.values()) {
-    try {
-      URL.revokeObjectURL(url);
-    } catch {
-      // ignore
-    }
-  }
-  portfolioAudioUrlMap.clear();
-  portfolioRecordings.value = [];
-  portfolioConfirmDeleteKey.value = null;
-}
-
-function resetCrossDictationState() {
-  crossDictationActive.value = false;
-  crossDictationQueue.value = [];
-  crossDictationIndex.value = 0;
-  crossDictationRevealed.value = false;
-  crossDictationSpeaking.value = false;
-  crossDictationFinished.value = false;
-  crossDictationResults.value = [];
-}
-
-async function loadPortfolioRecordings() {
-  const seq = ++portfolioRecSeq;
-  const scope = childRecorderScope.value;
-  portfolioRecLoading.value = true;
-  revokePortfolioAudioUrls();
-  try {
-    const items: LessonRecordingItem[] = await listStoryRecordings(scope);
-    if (
-      isUnmounted ||
-      seq !== portfolioRecSeq ||
-      scope !== childRecorderScope.value ||
-      !portfolioDialogRef.value?.open
-    ) {
-      return;
-    }
-    const views: PortfolioRecordingView[] = [];
-    for (const item of items) {
-      const story = storyByIdMap.get(item.storyId);
-      const url = URL.createObjectURL(item.blob);
-      portfolioAudioUrlMap.set(item.key, url);
-      views.push({
-        key: item.key,
-        storyId: item.storyId,
-        storyTitle: story?.title ?? '课内精读',
-        gradeLabel: GRADE_META[story?.grade ?? props.grade].label,
-        genre: story?.genre ?? '精读',
-        durationSec: item.durationSec,
-        updatedAt: item.updatedAt,
-        url
-      });
-    }
-    portfolioRecordings.value = views;
-  } finally {
-    if (seq === portfolioRecSeq) {
-      portfolioRecLoading.value = false;
-    }
-  }
-}
-
-async function openPortfolioDialog(initialTab: PortfolioTab = 'imitations') {
-  playTapSound();
-  portfolioTab.value = initialTab;
-  resetCrossDictationState();
-  const el = portfolioDialogRef.value;
-  if (el && !el.open) {
-    el.showModal();
-  }
-  await ensureDictationWordsLoaded();
-  void loadPortfolioRecordings();
-}
-
-function onPortfolioDialogClose() {
-  stopStorySpeech();
-  resetCrossDictationState();
-  portfolioRecSeq += 1;
-  revokePortfolioAudioUrls();
-}
-
-function closePortfolioDialog() {
-  onPortfolioDialogClose();
-  const el = portfolioDialogRef.value;
-  if (el && el.open) {
-    el.close();
-  }
-}
-
-function switchPortfolioTab(next: PortfolioTab) {
-  if (portfolioTab.value === next) return;
-  playTapSound();
-  stopStorySpeech();
-  if (next !== 'wrong-words') {
-    resetCrossDictationState();
-  }
-  portfolioTab.value = next;
-  if (next === 'recordings') {
-    void loadPortfolioRecordings();
-  }
-}
-
-function polishImitationFromPortfolio(title: string) {
-  playTapSound();
-  closePortfolioDialog();
-  const sent = sentenceByTitleMap.get(title);
-  sentenceScope.value = sent && sent.grade === props.grade ? 'grade' : 'all';
-  activeCategory.value = '全部';
-  onlyFavorites.value = false;
-  sentenceQuery.value = title;
-  openSentencesDialog();
-}
-
-function openStoryFromPortfolio(story: ChineseStory | null) {
-  if (!story) return;
-  closePortfolioDialog();
-  openStoryLesson(story);
-}
-
-async function startCrossLessonDictation() {
-  playTapSound();
-  stopStorySpeech();
-  await ensureDictationWordsLoaded();
-  const source = allCrossLessonWrongWords.value;
-  if (source.length === 0) return;
-  crossDictationQueue.value = source.map((entry) => ({ ...entry }));
-  crossDictationIndex.value = 0;
-  crossDictationRevealed.value = false;
-  crossDictationFinished.value = false;
-  crossDictationResults.value = [];
-  crossDictationActive.value = true;
-}
-
-function speakCurrentCrossDictationWord(includeHint = false) {
-  const item = currentCrossDictationWord.value;
-  if (!item || !speechSupported.value) return;
-  playTapSound();
-  const segments = includeHint ? [item.word, item.hint] : [item.word];
-  const started = speaker.speakParagraphs(segments, {
-    rate: crossDictationSlow.value ? 0.8 : 0.96,
-    onEnd: () => {
-      crossDictationSpeaking.value = false;
-    },
-    onError: () => {
-      crossDictationSpeaking.value = false;
-    }
-  });
-  crossDictationSpeaking.value = started;
-  isSpeaking.value = false;
-  dictationSpeaking.value = false;
-}
-
-function gradeCrossDictationWord(mastered: boolean) {
-  const item = currentCrossDictationWord.value;
-  if (!item) return;
-  stopStorySpeech();
-  updateStoryDictationWrongWord(item.storyId, item.word, !mastered);
-  crossDictationResults.value = [
-    ...crossDictationResults.value,
-    {
-      storyId: item.storyId,
-      storyTitle: item.storyTitle,
-      word: item.word,
-      pinyin: item.pinyin,
-      mastered
-    }
-  ];
-
-  const isLast = crossDictationIndex.value + 1 >= crossDictationQueue.value.length;
-  if (isLast) {
-    crossDictationFinished.value = true;
-    crossDictationRevealed.value = false;
-    playCelebrationSound();
-  } else {
-    crossDictationIndex.value += 1;
-    crossDictationRevealed.value = false;
-    if (mastered) {
-      playMagicSound();
-    } else {
-      playSoftNudgeSound();
-    }
-  }
-}
-
-async function handleDeletePortfolioRecording(item: PortfolioRecordingView) {
-  playTapSound();
-  if (portfolioConfirmDeleteKey.value !== item.key) {
-    portfolioConfirmDeleteKey.value = item.key;
-    return;
-  }
-  portfolioConfirmDeleteKey.value = null;
-  const oldUrl = portfolioAudioUrlMap.get(item.key);
-  if (oldUrl) {
-    try {
-      URL.revokeObjectURL(oldUrl);
-    } catch {
-      // ignore
-    }
-    portfolioAudioUrlMap.delete(item.key);
-  }
-  portfolioRecordings.value = portfolioRecordings.value.filter((rec) => rec.key !== item.key);
-  await deleteLessonRecording(childRecorderScope.value, item.storyId);
-  void refreshSavedRecordingMeta();
-}
-
 function cleanupPrintMode() {
   if (afterPrintCleanup) {
     afterPrintCleanup();
@@ -2273,7 +1905,7 @@ function cleanupPrintMode() {
 async function triggerChinesePrint(mode: ChinesePrintMode) {
   if (typeof window === 'undefined' || typeof window.print !== 'function') return;
   playTapSound();
-  if (mode === 'dictation-story' || mode === 'dictation-wrong') {
+  if (mode === 'dictation-story') {
     await ensureDictationWordsLoaded();
   }
   cleanupPrintMode();
@@ -2319,8 +1951,6 @@ async function triggerChinesePrint(mode: ChinesePrintMode) {
 watch(childRecorderScope, () => {
   cleanupPrintMode();
   cleanupFollowRecorder(true);
-  revokePortfolioAudioUrls();
-  resetCrossDictationState();
   resetDictationState(true);
   resetCustomDictationSession();
   resetCustomDictationForm();
@@ -2330,9 +1960,6 @@ watch(childRecorderScope, () => {
   void refreshSavedRecordingMeta();
   if (lessonDialogRef.value?.open) {
     void hydrateStoryRecording(activeStory.value.id);
-  }
-  if (portfolioDialogRef.value?.open) {
-    void loadPortfolioRecordings();
   }
   if (poetryQuizDialogRef.value?.open) {
     void startPoetryQuizRound();
@@ -2365,7 +1992,6 @@ onMounted(() => {
     lessonDialogRef.value,
     sentencesDialogRef.value,
     journeyDialogRef.value,
-    portfolioDialogRef.value,
     customDictationDialogRef.value,
     poetryQuizDialogRef.value
   ]) {
@@ -2383,7 +2009,6 @@ onBeforeUnmount(() => {
   clearDeleteConfirmTimer();
   stopStorySpeech();
   cleanupFollowRecorder(true);
-  revokePortfolioAudioUrls();
   cleanupPrintMode();
   speaker.dispose();
   unsubscribeReadSize?.();
@@ -2492,13 +2117,28 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 第二层 · 四年级提分专项：修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
+    <!-- 第二层 · 四年级提分专项：易错字部件批注 + 修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
     <section class="v13-cn-tier" aria-label="第二层：语文提分专项">
       <div class="v13-tier-head">
-        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（4 项）</span>
-        <span class="v13-tier-sub">直击考试扣分高频区：修辞句式、字词辨析、阅读支架与同步作文</span>
+        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（5 项）</span>
+        <span class="v13-tier-sub">直击考试扣分高频区：易错字部件批注、修辞句式、字词辨析、阅读支架与同步作文</span>
       </div>
       <div class="v13-cn-boost-grid">
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-sky"
+          @click="openCharAnnotationPage"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">✍️</span> 四年级易错字部件拆解 + 批注修改符号</strong>
+              <span class="v12-cn-lab-badge">{{ charAnnotationBadgeText }}</span>
+            </div>
+            <p>易错字偏旁部件对比排雷 + 四上阅读批注角度与四下病句修改符号精练</p>
+          </div>
+          <span class="v12-cn-lab-arrow">进工坊 ›</span>
+        </button>
+
         <button
           type="button"
           class="v12-cn-lab-card v13-cn-card is-violet"
@@ -2631,7 +2271,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="v12-cn-lab-card v13-cn-card is-violet"
-          @click="openPortfolioDialog('imitations')"
+          @click="openPortfolioPage"
         >
           <div class="v12-cn-lab-copy">
             <div class="v12-cn-lab-head">
@@ -3781,427 +3421,7 @@ onBeforeUnmount(() => {
       </div>
     </dialog>
 
-    <!-- 弹窗 4：我的词句作品集（金句仿写 + 跨课易错听写词 + 背诵录音 + A4 打印） -->
-    <dialog
-      ref="portfolioDialogRef"
-      class="cn-lesson-dialog cn-portfolio-dialog"
-      closedby="any"
-      aria-labelledby="cn-portfolio-dialog-title"
-      @close="onPortfolioDialogClose"
-    >
-      <div class="dialog-panel cn-wide-panel">
-        <div class="dialog-head">
-          <div>
-            <small class="cn-overline">PORTFOLIO · {{ childName }} 的语文积累本</small>
-            <h1 id="cn-portfolio-dialog-title">🗂️ 我的词句作品集</h1>
-          </div>
-          <form method="dialog">
-            <button
-              type="submit"
-              class="btn btn-subtle"
-              aria-label="关闭我的词句作品集弹窗"
-              @click="closePortfolioDialog"
-            >
-              关闭
-            </button>
-          </form>
-        </div>
-
-        <div class="dialog-body cn-portfolio-body">
-          <!-- 三分区切换 Tab -->
-          <div class="cn-portfolio-tabs" role="tablist" aria-label="词句作品集分区">
-            <button
-              type="button"
-              role="tab"
-              class="cn-portfolio-tab"
-              :class="{ active: portfolioTab === 'imitations' }"
-              :aria-selected="portfolioTab === 'imitations'"
-              @click="switchPortfolioTab('imitations')"
-            >
-              <span aria-hidden="true">✍️</span>
-              <span>金句仿写作品</span>
-              <span class="cn-portfolio-tab-count">{{ savedImitationCount }}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="cn-portfolio-tab"
-              :class="{ active: portfolioTab === 'wrong-words' }"
-              :aria-selected="portfolioTab === 'wrong-words'"
-              @click="switchPortfolioTab('wrong-words')"
-            >
-              <span aria-hidden="true">🔁</span>
-              <span>跨课易错听写词</span>
-              <span class="cn-portfolio-tab-count">{{ totalWrongDictationCount }}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="cn-portfolio-tab"
-              :class="{ active: portfolioTab === 'recordings' }"
-              :aria-selected="portfolioTab === 'recordings'"
-              @click="switchPortfolioTab('recordings')"
-            >
-              <span aria-hidden="true">🎙️</span>
-              <span>我的背诵录音</span>
-              <span class="cn-portfolio-tab-count">{{ savedRecordingStoryIds.size }}</span>
-            </button>
-          </div>
-
-          <!-- 分区 A：金句仿写作品 -->
-          <section v-if="portfolioTab === 'imitations'" class="cn-portfolio-section" aria-label="金句仿写作品">
-            <div class="cn-portfolio-bar">
-              <p class="cn-portfolio-hint">
-                这里汇总了你写下的全部作文金句仿写，点击任一作品可回到金句宝盒继续润色，也支持直接打印 A4 作品页。
-              </p>
-              <button
-                v-if="savedImitationCount > 0"
-                type="button"
-                class="btn btn-sky cn-portfolio-print-btn"
-                @click="triggerChinesePrint('imitations')"
-              >
-                🖨️ 打印金句仿写作品页
-              </button>
-            </div>
-
-            <div v-if="portfolioImitationGroups.length === 0" class="star-empty-state">
-              <strong>你的第一句金句仿写还在路上</strong>
-              <p>去「作文金句宝盒」选一句喜欢的句子，试着照着支架写一句自己的话吧！</p>
-              <button
-                type="button"
-                class="btn btn-primary"
-                @click="closePortfolioDialog(); openSentencesDialog()"
-              >
-                去作文金句宝盒 →
-              </button>
-            </div>
-
-            <div v-else class="cn-portfolio-groups">
-              <div
-                v-for="group in portfolioImitationGroups"
-                :key="group.groupKey"
-                class="cn-portfolio-group"
-              >
-                <h2 class="cn-portfolio-group-title">{{ group.groupLabel }}（{{ group.items.length }} 句）</h2>
-                <div class="cn-portfolio-cards">
-                  <article
-                    v-for="item in group.items"
-                    :key="item.title"
-                    class="cn-portfolio-card"
-                  >
-                    <div class="cn-portfolio-card-head">
-                      <strong>{{ item.title }}</strong>
-                      <span class="cn-tag">{{ item.gradeLabel }}</span>
-                    </div>
-                    <p v-if="item.originalText" class="cn-portfolio-origin">
-                      原句：“{{ item.originalText }}”
-                    </p>
-                    <p class="cn-portfolio-work">“{{ item.text }}”</p>
-                    <div class="cn-portfolio-card-actions">
-                      <button
-                        type="button"
-                        class="cn-recite-action"
-                        @click="polishImitationFromPortfolio(item.title)"
-                      >
-                        ✍️ 继续润色 →
-                      </button>
-                      <button
-                        v-if="item.matchedStory"
-                        type="button"
-                        class="cn-recite-action"
-                        @click="openStoryFromPortfolio(item.matchedStory)"
-                      >
-                        📖 去读《{{ item.matchedStory.title }}》
-                      </button>
-                    </div>
-                  </article>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <!-- 分区 B：跨课易错听写词 + 跨课混合听写 -->
-          <section v-else-if="portfolioTab === 'wrong-words'" class="cn-portfolio-section" aria-label="跨课易错听写词">
-            <div class="cn-portfolio-bar">
-              <p class="cn-portfolio-hint">
-                汇总全部课文听写时标记的易错词，可一键发起跨课混合语音听写；标为「会写了」会自动从对应课文移除！
-              </p>
-              <div v-if="totalWrongDictationCount > 0" class="cn-portfolio-bar-actions">
-                <button
-                  type="button"
-                  class="btn btn-primary"
-                  @click="startCrossLessonDictation"
-                >
-                  🎧 跨课混合听写（共 {{ totalWrongDictationCount }} 词）
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sky cn-portfolio-print-btn"
-                  @click="triggerChinesePrint('dictation-wrong')"
-                >
-                  🖨️ 打印易错词 A4 听写纸
-                </button>
-              </div>
-            </div>
-
-            <!-- 跨课混合听写交互面板 -->
-            <div v-if="crossDictationActive" class="cn-dictation-panel cn-cross-dictation-panel">
-              <div class="cn-dictation-head">
-                <div>
-                  <span class="cn-q-badge">🎧 跨课易错词混合听写</span>
-                  <h2 class="cn-dictation-title">
-                    <template v-if="!crossDictationFinished && currentCrossDictationWord">
-                      来自《{{ currentCrossDictationWord.storyTitle }}》（{{ currentCrossDictationWord.gradeLabel }}）
-                    </template>
-                    <template v-else>
-                      跨课混合听写小结
-                    </template>
-                  </h2>
-                </div>
-                <div class="cn-dictation-head-right">
-                  <span v-if="!crossDictationFinished && crossDictationQueue.length > 0" class="cn-dictation-progress">
-                    第 {{ crossDictationIndex + 1 }} / {{ crossDictationQueue.length }} 词
-                  </span>
-                  <button
-                    type="button"
-                    class="cn-recite-action"
-                    @click="stopStorySpeech(); resetCrossDictationState()"
-                  >
-                    返回易错词列表
-                  </button>
-                </div>
-              </div>
-
-              <div class="cn-dictation-controls">
-                <button
-                  type="button"
-                  class="cn-recite-action"
-                  :class="{ active: crossDictationSlow }"
-                  :aria-pressed="crossDictationSlow"
-                  @click="playTapSound(); crossDictationSlow = !crossDictationSlow"
-                >
-                  <span aria-hidden="true">🐢</span>
-                  <span>0.8x 慢速</span>
-                </button>
-                <button
-                  type="button"
-                  class="cn-recite-action"
-                  :class="{ active: crossDictationShowHint }"
-                  :aria-pressed="crossDictationShowHint"
-                  @click="playTapSound(); crossDictationShowHint = !crossDictationShowHint"
-                >
-                  <span aria-hidden="true">💡</span>
-                  <span>{{ crossDictationShowHint ? '语境提示：开' : '语境提示：关' }}</span>
-                </button>
-              </div>
-
-              <div v-if="!crossDictationFinished && currentCrossDictationWord" class="cn-dictation-stage">
-                <div class="cn-dictation-speak-row">
-                  <button
-                    type="button"
-                    class="btn btn-primary cn-dictation-speak-btn"
-                    :disabled="!speechSupported"
-                    @click="speakCurrentCrossDictationWord(false)"
-                  >
-                    <span aria-hidden="true">🔊</span>
-                    <span>{{ crossDictationSpeaking ? '正在播报…' : '播报本词' }}</span>
-                  </button>
-                  <button
-                    v-if="speechSupported && crossDictationShowHint"
-                    type="button"
-                    class="btn btn-soft cn-dictation-hint-audio-btn"
-                    @click="speakCurrentCrossDictationWord(true)"
-                  >
-                    🔊 词 + 语境提示
-                  </button>
-                </div>
-
-                <div v-if="crossDictationShowHint" class="cn-dictation-hint-box" role="note">
-                  <span class="cn-dictation-hint-tag">💡 语境与释义提示</span>
-                  <p>{{ currentCrossDictationWord.hint }}</p>
-                </div>
-
-                <div v-if="!crossDictationRevealed" class="cn-dictation-reveal-wrap">
-                  <button
-                    type="button"
-                    class="btn btn-sky cn-dictation-reveal-btn"
-                    @click="playTapSound(); crossDictationRevealed = true"
-                  >
-                    👀 核对字形与拼音
-                  </button>
-                </div>
-
-                <div v-else class="cn-dictation-answer-card" role="status" aria-live="polite">
-                  <div v-if="currentCrossDictationWord.pinyin" class="cn-dictation-pinyin">
-                    {{ currentCrossDictationWord.pinyin }}
-                  </div>
-                  <div class="cn-dictation-word">{{ currentCrossDictationWord.word }}</div>
-                  <p class="cn-dictation-check-tip">
-                    标为「已掌握」会自动从《{{ currentCrossDictationWord.storyTitle }}》易错词移除：
-                  </p>
-                  <div class="cn-dictation-grade-row">
-                    <button
-                      type="button"
-                      class="btn btn-sage cn-dictation-grade-btn"
-                      @click="gradeCrossDictationWord(true)"
-                    >
-                      ✅ 已掌握（移出易错）
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn-berry cn-dictation-grade-btn"
-                      @click="gradeCrossDictationWord(false)"
-                    >
-                      📌 仍需巩固
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div v-else-if="crossDictationFinished" class="cn-dictation-summary" role="status" aria-live="polite">
-                <div class="cn-dictation-summary-head">
-                  <strong>🎉 跨课混合听写完成！</strong>
-                  <span>
-                    共 {{ crossDictationResults.length }} 词 · 已掌握 {{ crossDictationMasteredCount }} 词 · 留存 {{ crossDictationRemainingWrong.length }} 词
-                  </span>
-                </div>
-                <p v-if="crossDictationRemainingWrong.length === 0" class="cn-dictation-all-ok">
-                  🌟 太厉害啦！本轮跨课易错词全部攻克清零！
-                </p>
-                <div class="cn-dictation-summary-actions">
-                  <button
-                    v-if="totalWrongDictationCount > 0"
-                    type="button"
-                    class="btn btn-primary"
-                    @click="startCrossLessonDictation"
-                  >
-                    🔁 再练剩余 {{ totalWrongDictationCount }} 个易错词
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-soft"
-                    @click="resetCrossDictationState()"
-                  >
-                    返回易错词列表
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- 跨课易错词列表 -->
-            <template v-else>
-              <div v-if="crossWrongGroups.length === 0" class="star-empty-state">
-                <strong>目前没有待攻克的跨课易错词 ✓</strong>
-                <p>在课文阅读器中点「✍️ 词语听写」，把拿不准的词记入易错词，就会自动汇总在这里！</p>
-              </div>
-              <div v-else class="cn-portfolio-groups">
-                <div
-                  v-for="group in crossWrongGroups"
-                  :key="group.storyId"
-                  class="cn-portfolio-group"
-                >
-                  <div class="cn-portfolio-group-head">
-                    <h2 class="cn-portfolio-group-title">
-                      《{{ group.storyTitle }}》 · {{ group.gradeLabel }}（{{ group.words.length }} 词）
-                    </h2>
-                    <button
-                      v-if="group.story"
-                      type="button"
-                      class="cn-recite-action"
-                      @click="openStoryFromPortfolio(group.story)"
-                    >
-                      打开本课 →
-                    </button>
-                  </div>
-                  <div class="cn-wrong-word-grid">
-                    <article
-                      v-for="entry in group.words"
-                      :key="`${entry.storyId}-${entry.word}`"
-                      class="cn-wrong-word-card"
-                    >
-                      <div class="cn-wrong-word-top">
-                        <strong>{{ entry.word }}</strong>
-                        <span v-if="entry.pinyin" class="cn-wrong-word-pinyin">{{ entry.pinyin }}</span>
-                      </div>
-                      <p class="cn-wrong-word-hint">{{ entry.hint }}</p>
-                      <button
-                        type="button"
-                        class="cn-recite-action cn-wrong-word-clear-btn"
-                        @click="playTapSound(); updateStoryDictationWrongWord(entry.storyId, entry.word, false)"
-                      >
-                        ✅ 标为已掌握
-                      </button>
-                    </article>
-                  </div>
-                </div>
-              </div>
-            </template>
-          </section>
-
-          <!-- 分区 C：我的背诵录音 -->
-          <section v-else class="cn-portfolio-section" aria-label="我的背诵录音">
-            <div class="cn-portfolio-bar">
-              <p class="cn-portfolio-hint">
-                仅展示当前档案（{{ childName }}）保存在本机的背诵录音，绝不上传服务器；可随时试听或清理。
-              </p>
-            </div>
-
-            <div v-if="portfolioRecLoading" class="star-empty-state" role="status">
-              <p>正在读取本机背诵录音…</p>
-            </div>
-            <div v-else-if="portfolioRecordings.length === 0" class="star-empty-state">
-              <strong>还没有保存过背诵录音</strong>
-              <p>打开任意精读课文，点击工具条上的「🎙 录一句听听」，录音会自动保存在这里。</p>
-            </div>
-            <div v-else class="cn-portfolio-rec-list">
-              <article
-                v-for="rec in portfolioRecordings"
-                :key="rec.key"
-                class="cn-portfolio-rec-card"
-              >
-                <div class="cn-portfolio-rec-head">
-                  <div>
-                    <strong>《{{ rec.storyTitle }}》</strong>
-                    <span class="cn-portfolio-rec-meta">
-                      {{ rec.gradeLabel }} · {{ rec.genre }} · {{ rec.durationSec }} 秒 · {{ formatRecordingSavedAt(rec.updatedAt) }}
-                    </span>
-                  </div>
-                  <div class="cn-portfolio-rec-actions">
-                    <button
-                      v-if="storyByIdMap.get(rec.storyId)"
-                      type="button"
-                      class="cn-recite-action"
-                      @click="openStoryFromPortfolio(storyByIdMap.get(rec.storyId) ?? null)"
-                    >
-                      📖 打开本课
-                    </button>
-                    <button
-                      type="button"
-                      class="cn-recite-action cn-record-delete-btn"
-                      :class="{ 'is-confirming': portfolioConfirmDeleteKey === rec.key }"
-                      @click="handleDeletePortfolioRecording(rec)"
-                    >
-                      {{ portfolioConfirmDeleteKey === rec.key ? '⚠️ 再点确认删除' : '🗑 删除' }}
-                    </button>
-                    <button
-                      v-if="portfolioConfirmDeleteKey === rec.key"
-                      type="button"
-                      class="cn-recite-action"
-                      @click="portfolioConfirmDeleteKey = null"
-                    >
-                      取消
-                    </button>
-                  </div>
-                </div>
-                <audio class="cn-portfolio-audio" controls :src="rec.url"></audio>
-              </article>
-            </div>
-          </section>
-        </div>
-      </div>
-    </dialog>
-
-    <!-- 弹窗 5：家长自定义学校听写词表（支持普通话语音听写与 A4 听写单打印） -->
+    <!-- 弹窗 4：家长自定义学校听写词表（支持普通话语音听写与 A4 听写单打印） -->
     <dialog
       ref="customDictationDialogRef"
       class="cn-lesson-dialog cn-portfolio-dialog"
@@ -4691,10 +3911,8 @@ onBeforeUnmount(() => {
       >
         <header class="cn-print-head">
           <div>
-            <p class="cn-print-kicker">羊驼语文 · 自主练习与作品存档</p>
-            <h1 class="cn-print-title">
-              {{ activePrintMode === 'imitations' ? '我的金句仿写作品页' : printDictationTitle }}
-            </h1>
+            <p class="cn-print-kicker">羊驼语文 · 自主练习与听写单</p>
+            <h1 class="cn-print-title">{{ printDictationTitle }}</h1>
           </div>
           <div class="cn-print-meta">
             <span>姓名：{{ childName }}</span>
@@ -4704,7 +3922,7 @@ onBeforeUnmount(() => {
         </header>
 
         <!-- 听写纸内容：拼音提示 + 语境提示 + 留白田字书写格 -->
-        <section v-if="activePrintMode !== 'imitations'" class="cn-print-dictation">
+        <section class="cn-print-dictation">
           <p class="cn-print-instruction">
             看拼音与提示，把每个词语工整写在方格里；写完对照原文用红笔订正。
           </p>
@@ -4733,32 +3951,6 @@ onBeforeUnmount(() => {
             <span>共 {{ printDictationItems.length }} 词</span>
             <span>自查得分：______ / {{ printDictationItems.length }}</span>
             <span>家长签名：______________</span>
-          </footer>
-        </section>
-
-        <!-- 金句仿写作品页内容 -->
-        <section v-else class="cn-print-imitations">
-          <ol class="cn-print-imitation-list">
-            <li
-              v-for="(item, idx) in printImitationItems"
-              :key="`${item.title}-${idx}`"
-              class="cn-print-imitation-card"
-            >
-              <div class="cn-print-imitation-head">
-                <strong>{{ idx + 1 }}. {{ item.title }}</strong>
-                <span>{{ item.groupLabel }}</span>
-              </div>
-              <p v-if="item.originalText" class="cn-print-imitation-origin">
-                原句参考：“{{ item.originalText }}”
-              </p>
-              <p class="cn-print-imitation-work">
-                我的仿写：{{ item.text }}
-              </p>
-            </li>
-          </ol>
-          <footer class="cn-print-foot">
-            <span>羊驼语文 · 金句仿写作品集（共 {{ printImitationItems.length }} 句）</span>
-            <span>记录日期：{{ printDateLabel }}</span>
           </footer>
         </section>
       </article>

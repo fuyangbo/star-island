@@ -32,9 +32,11 @@ import {
 } from '../englishWordForms';
 import { localDate } from '../domain';
 import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
+import EnglishSpellDialogueLab from './EnglishSpellDialogueLab.vue';
 
 export type LabMode = 'phonics' | 'grammar' | 'reading' | 'writing';
-export type GrammarSubMode = 'context' | 'word-forms';
+export type PhonicsSubMode = 'groups' | 'spell';
+export type GrammarSubMode = 'context' | 'word-forms' | 'dialogue';
 
 const EnglishReadingQuizLab = defineAsyncComponent(
   () => import('./EnglishReadingQuizLab.vue')
@@ -46,6 +48,7 @@ const EnglishWritingStudio = defineAsyncComponent(
 const props = defineProps<{
   vocabItems?: EnglishVocabItem[];
   initialMode?: LabMode;
+  initialPhonicsSubMode?: PhonicsSubMode;
   initialGrammarSubMode?: GrammarSubMode;
   childId?: string;
   childName?: string;
@@ -58,12 +61,20 @@ const emit = defineEmits<{
 }>();
 
 const mode = ref<LabMode>(props.initialMode ?? 'phonics');
+const phonicsSubMode = ref<PhonicsSubMode>(props.initialPhonicsSubMode ?? 'groups');
 const grammarSubMode = ref<GrammarSubMode>(props.initialGrammarSubMode ?? 'context');
 
 watch(
   () => props.initialMode,
   (next) => {
     if (next) mode.value = next;
+  }
+);
+
+watch(
+  () => props.initialPhonicsSubMode,
+  (next) => {
+    if (next) phonicsSubMode.value = next;
   }
 );
 
@@ -471,6 +482,13 @@ function wfCategoryCorrectCount(cat: WordFormCategory): number {
   return getWordFormQuestionsByCategory(cat).filter((q) => mastered.has(q.id)).length;
 }
 
+function switchPhonicsSubMode(sub: PhonicsSubMode) {
+  if (phonicsSubMode.value === sub) return;
+  stopSpeech();
+  speechNotice.value = '';
+  phonicsSubMode.value = sub;
+}
+
 function switchGrammarSubMode(sub: GrammarSubMode) {
   if (grammarSubMode.value === sub) return;
   stopSpeech();
@@ -629,6 +647,30 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
 
     <!-- ==================== 自然拼读 Phonics 视图 ==================== -->
     <template v-if="mode === 'phonics'">
+      <div class="grammar-submode-bar" role="group" aria-label="自然拼读子模式切换">
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: phonicsSubMode === 'groups' }"
+          :aria-pressed="phonicsSubMode === 'groups'"
+          @click="switchPhonicsSubMode('groups')"
+        >
+          <span>🔤 自然拼读音组</span>
+          <small>{{ totalPhonicsSolved }}/{{ totalPhonicsQuestions }}</small>
+        </button>
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: phonicsSubMode === 'spell' }"
+          :aria-pressed="phonicsSubMode === 'spell'"
+          @click="switchPhonicsSubMode('spell')"
+        >
+          <span>🎯 Let's spell 语音辨音（4A+4B）</span>
+          <small>36 题</small>
+        </button>
+      </div>
+
+      <template v-if="phonicsSubMode === 'groups'">
       <section class="phonics-grid" aria-label="12 组自然拼读核心字母组合">
         <button
           v-for="group in phonicsGroups"
@@ -790,9 +832,16 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
           </div>
         </div>
       </section>
+      </template>
+
+      <EnglishSpellDialogueLab
+        v-else
+        :child-id="childId"
+        initial-section="spell"
+      />
     </template>
 
-    <!-- ==================== 语法情景微练视图（双子模式：情景语法 30 题 | 四年级词形变化 60 题） ==================== -->
+    <!-- ==================== 语法情景微练视图（三子模式：情景语法 30 题 | 词形变化 60 题 | 5 选 5 情景补全对话） ==================== -->
     <template v-else-if="mode === 'grammar'">
       <div class="grammar-submode-bar" role="group" aria-label="语法子模式切换">
         <button
@@ -814,6 +863,16 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
         >
           <span>✨ 四年级词形变化 60 题</span>
           <small>已掌握 {{ wfMasteredCount }}/{{ wfTotalCount }}</small>
+        </button>
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: grammarSubMode === 'dialogue' }"
+          :aria-pressed="grammarSubMode === 'dialogue'"
+          @click="switchGrammarSubMode('dialogue')"
+        >
+          <span>💬 5 选 5 情景补全对话（4A+4B）</span>
+          <small>12 篇</small>
         </button>
       </div>
 
@@ -1022,7 +1081,7 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
       </template>
 
       <!-- ==================== 四年级核心词形变化 60 题快练子视图 ==================== -->
-      <template v-else>
+      <template v-else-if="grammarSubMode === 'word-forms'">
         <section class="panel wf-formula-card" aria-label="六大词形变化速查口诀卡">
           <button
             type="button"
@@ -1289,6 +1348,13 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
           </article>
         </section>
       </template>
+
+      <!-- ==================== 四年级 4A+4B 5 选 5 情景补全对话子视图 ==================== -->
+      <EnglishSpellDialogueLab
+        v-else
+        :child-id="childId"
+        initial-section="dialogue"
+      />
     </template>
 
     <!-- ==================== 考场阅读理解视图（懒加载） ==================== -->

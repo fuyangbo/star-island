@@ -406,6 +406,14 @@ export interface PortalSentenceCraftStats {
   lastDate: string;
 }
 
+export interface PortalCharAnnotationStats {
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: number;
+  masteredIds: string[];
+  lastDate: string; // YYYY-MM-DD 或 ''
+}
+
 export interface PortalReciteReviewEntry {
   stage: number;
   nextReviewDate: string;
@@ -450,6 +458,8 @@ export interface ChineseReadingState {
   wordClinicStats?: PortalWordClinicStats;
   /** 四年级修辞与句式转换工坊累计训练统计 */
   sentenceCraftStats?: PortalSentenceCraftStats;
+  /** 四年级易错字部件拆解 + 批注/修改符号工坊累计训练统计 */
+  charAnnotationStats?: PortalCharAnnotationStats;
   /** 四年级古诗与小古文抗遗忘背诵日历复习进度 */
   reciteReviewMap?: Record<string, PortalReciteReviewEntry>;
 }
@@ -496,6 +506,8 @@ export interface StarIslandState {
   studyMinutesByDate?: Record<string, number>;
   /** 中华文化与古诗地理图卡已探索 ID（最多 48 张） */
   cultureCardIds?: string[];
+  /** 首页「今日 3 分钟消灭 3 道错题」跨科快刷完成日期（YYYY-MM-DD，升序最多 60 天） */
+  mistakeClearDates?: string[];
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;
@@ -635,4 +647,14 @@ export interface CurriculumLevel {
   explanation: string;
   parentGuide: ParentGuide;
   stars: number;
+}
+
+declare module '../utils/authClient' {
+  export interface PortalCloudChineseState {
+    charAnnotationStats?: PortalCharAnnotationStats;
+  }
+
+  export interface PortalCloudState {
+    mistakeClearDates?: string[];
+  }
 }

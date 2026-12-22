@@ -162,6 +162,14 @@ export interface PortalSentenceCraftStats {
   lastDate: string;
 }
 
+export interface PortalCharAnnotationStats {
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: number;
+  masteredIds: string[];
+  lastDate: string;
+}
+
 export interface PortalReciteReviewEntry {
   stage: number;
   nextReviewDate: string;
@@ -195,6 +203,7 @@ export interface PortalChineseState {
   classicalIds?: string[];
   wordClinicStats?: PortalWordClinicStats;
   sentenceCraftStats?: PortalSentenceCraftStats;
+  charAnnotationStats?: PortalCharAnnotationStats;
   reciteReviewMap?: Record<string, PortalReciteReviewEntry>;
 }
 
@@ -220,6 +229,7 @@ export interface PortalCloudState {
   wishRewards?: PortalWishRewards;
   studyMinutesByDate?: Record<string, number>;
   cultureCardIds?: string[];
+  mistakeClearDates?: string[];
   chinese: PortalChineseState;
   dailyPlayDates: string[];
   preferences: PortalPreferences;
@@ -434,6 +444,27 @@ const sentenceCraftStatsSchema = z
   })
   .strict();
 
+const charAnnotationIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .refine(isSafeKey, '无效键名');
+
+const charAnnotationStatsSchema = z
+  .object({
+    totalCorrect: z.number().int().min(0).max(100_000),
+    totalAnswered: z.number().int().min(0).max(100_000),
+    sessions: z.number().int().min(0).max(100_000),
+    masteredIds: z.array(charAnnotationIdSchema).max(120),
+    lastDate: optionalDateStringSchema,
+  })
+  .strict()
+  .refine(
+    (v) => v.totalCorrect <= v.totalAnswered,
+    '答对题数不能大于总答题数',
+  );
+
 const reciteReviewEntrySchema = z
   .object({
     stage: z.number().int().min(0).max(6),
@@ -632,6 +663,7 @@ const chineseStateSchema = z
     classicalIds: z.array(safeKeySchema).max(32).optional(),
     wordClinicStats: wordClinicStatsSchema.optional(),
     sentenceCraftStats: sentenceCraftStatsSchema.optional(),
+    charAnnotationStats: charAnnotationStatsSchema.optional(),
     reciteReviewMap: z
       .record(safeKeySchema, reciteReviewEntrySchema)
       .refine(
@@ -678,6 +710,7 @@ export const portalCloudStateSchema = z
     wishRewards: wishRewardsSchema.optional(),
     studyMinutesByDate: studyMinutesByDateSchema.optional(),
     cultureCardIds: z.array(safeKeySchema).max(48).optional(),
+    mistakeClearDates: z.array(dateStringSchema).max(60).optional(),
     chinese: chineseStateSchema,
     dailyPlayDates: z.array(dateStringSchema).max(2000),
     preferences: preferencesSchema,
@@ -1972,6 +2005,97 @@ function mergeSentenceCraftStats(
   };
 }
 
+function normalizeCharAnnotationStats(
+  stats: PortalCharAnnotationStats | undefined,
+): PortalCharAnnotationStats | undefined {
+  if (!stats) return undefined;
+  const sessions = clampInt(stats.sessions, 0, 100_000);
+  const totalAnswered = clampInt(stats.totalAnswered, 0, 100_000);
+  const totalCorrect = Math.min(
+    totalAnswered,
+    clampInt(stats.totalCorrect, 0, 100_000),
+  );
+  const masteredIds = normalizeSafeShortCodes(
+    Array.isArray(stats.masteredIds) ? stats.masteredIds : [],
+    120,
+    40,
+  );
+  const rawDate =
+    typeof stats.lastDate === 'string' ? stats.lastDate.trim() : '';
+  const lastDate = DATE_STRING_PATTERN.test(rawDate) ? rawDate : '';
+
+  if (
+    sessions === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    masteredIds.length === 0 &&
+    !lastDate
+  ) {
+    return undefined;
+  }
+
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions,
+    masteredIds,
+    lastDate,
+  };
+}
+
+function mergeCharAnnotationStats(
+  cloud: PortalCharAnnotationStats | undefined,
+  incoming: PortalCharAnnotationStats | undefined,
+): PortalCharAnnotationStats | undefined {
+  const c = normalizeCharAnnotationStats(cloud);
+  const i = normalizeCharAnnotationStats(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const lastDate = !c.lastDate
+    ? i.lastDate
+    : !i.lastDate
+      ? c.lastDate
+      : c.lastDate >= i.lastDate
+        ? c.lastDate
+        : i.lastDate;
+  const totalAnswered = Math.max(c.totalAnswered, i.totalAnswered);
+  const totalCorrect = Math.min(
+    totalAnswered,
+    Math.max(c.totalCorrect, i.totalCorrect),
+  );
+  const masteredIds = normalizeSafeShortCodes(
+    [...c.masteredIds, ...i.masteredIds],
+    120,
+    40,
+  );
+
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions: Math.max(c.sessions, i.sessions),
+    masteredIds,
+    lastDate,
+  };
+}
+
+function normalizeMistakeClearDates(
+  dates: readonly string[] | undefined,
+): string[] {
+  if (!Array.isArray(dates) || dates.length === 0) return [];
+  const seen = new Set<string>();
+  for (const raw of dates) {
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.trim();
+    if (!DATE_STRING_PATTERN.test(cleaned)) continue;
+    seen.add(cleaned);
+  }
+  return [...seen]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(-60);
+}
+
 function normalizeReciteReviewEntry(
   entry: PortalReciteReviewEntry,
 ): PortalReciteReviewEntry | null {
@@ -2249,6 +2373,9 @@ export function normalizePortalCloudState(
   const sentenceCraftStats = normalizeSentenceCraftStats(
     state.chinese.sentenceCraftStats,
   );
+  const charAnnotationStats = normalizeCharAnnotationStats(
+    state.chinese.charAnnotationStats,
+  );
   const reciteReviewMap = normalizeReciteReviewMap(
     state.chinese.reciteReviewMap,
   );
@@ -2265,6 +2392,7 @@ export function normalizePortalCloudState(
     state.studyMinutesByDate,
   );
   const cultureCardIds = normalizeSafeIdList(state.cultureCardIds, 48);
+  const mistakeClearDates = normalizeMistakeClearDates(state.mistakeClearDates);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -2287,6 +2415,7 @@ export function normalizePortalCloudState(
       ? { studyMinutesByDate }
       : {}),
     ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
+    ...(mistakeClearDates.length > 0 ? { mistakeClearDates } : {}),
     chinese: {
       completedStoryIds: dedupeStrings(state.chinese.completedStoryIds),
       storyNotes,
@@ -2307,6 +2436,7 @@ export function normalizePortalCloudState(
       ...(classicalIds.length > 0 ? { classicalIds } : {}),
       ...(wordClinicStats ? { wordClinicStats } : {}),
       ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
@@ -2605,6 +2735,18 @@ export function mergePortalStates(
     incoming.chinese.sentenceCraftStats,
   );
 
+  // 易错字部件拆解 + 批注/修改符号工坊统计：累计值取 max（保证 totalCorrect <= totalAnswered），masteredIds 并集去重上限 120，lastDate 取较晚值
+  const charAnnotationStats = mergeCharAnnotationStats(
+    cloud.chinese.charAnnotationStats,
+    incoming.chinese.charAnnotationStats,
+  );
+
+  // 跨科错题 3 分钟快刷完成日期：并集去重升序保留最近 60 天
+  const mistakeClearDates = normalizeMistakeClearDates([
+    ...(cloud.mistakeClearDates ?? []),
+    ...(incoming.mistakeClearDates ?? []),
+  ]);
+
   // 古诗/小古文艾宾浩斯抗遗忘复背记录：按篇目保留 reviewCount 较大者（相同时取 lastReviewedAt 较新者），最多 40 篇
   const reciteReviewMap = mergeReciteReviewMap(
     cloud.chinese.reciteReviewMap,
@@ -2632,6 +2774,7 @@ export function mergePortalStates(
       ? { studyMinutesByDate }
       : {}),
     ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
+    ...(mistakeClearDates.length > 0 ? { mistakeClearDates } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -2652,6 +2795,7 @@ export function mergePortalStates(
       ...(classicalIds.length > 0 ? { classicalIds } : {}),
       ...(wordClinicStats ? { wordClinicStats } : {}),
       ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
     },
     dailyPlayDates,

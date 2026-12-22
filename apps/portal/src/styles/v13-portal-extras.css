@@ -744,3 +744,137 @@ body.eye-care .v13-poster-frame {
     width: 100%;
   }
 }
+
+/* ==================== v14 首页「今日 3 分钟消灭 3 道错题」紧凑入口卡 ==================== */
+.v14-mistake-sprint-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 247, 237, 0.96) 0%, rgba(254, 243, 199, 0.88) 100%);
+  border: 1.5px solid rgba(245, 158, 11, 0.36);
+  box-shadow: 0 8px 20px rgba(180, 83, 9, 0.08);
+}
+
+.v14-mistake-sprint-strip.is-done-today {
+  background: linear-gradient(135deg, rgba(236, 253, 245, 0.96) 0%, rgba(224, 242, 254, 0.92) 100%);
+  border-color: rgba(16, 185, 129, 0.34);
+  box-shadow: 0 8px 20px rgba(4, 120, 87, 0.07);
+}
+
+.v14-sprint-strip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.v14-sprint-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v14-sprint-strip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #d97706;
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.v14-mistake-sprint-strip.is-done-today .v14-sprint-strip-badge {
+  background: #059669;
+}
+
+.v14-sprint-strip-status {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #b45309;
+}
+
+.v14-sprint-strip-status.is-done {
+  color: #047857;
+}
+
+.v14-sprint-strip-meta {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #4b5563;
+  line-height: 1.45;
+}
+
+.v14-sprint-strip-meta strong {
+  color: #1f2937;
+  font-weight: 900;
+}
+
+.v14-sprint-strip-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px rgba(217, 119, 6, 0.24);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.v14-mistake-sprint-strip.is-done-today .v14-sprint-strip-cta {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  box-shadow: 0 6px 14px rgba(5, 150, 105, 0.2);
+}
+
+.v14-sprint-strip-cta:hover {
+  transform: translateY(-1px);
+}
+
+body.eye-care .v14-mistake-sprint-strip {
+  background: linear-gradient(135deg, #f5e9d4 0%, #efe0c2 100%);
+  border-color: rgba(146, 96, 30, 0.36);
+}
+
+body.eye-care .v14-mistake-sprint-strip.is-done-today {
+  background: linear-gradient(135deg, #e3ecd9 0%, #dde8db 100%);
+  border-color: rgba(47, 107, 65, 0.34);
+}
+
+body.eye-care .v14-sprint-strip-badge,
+body.eye-care .v14-sprint-strip-cta {
+  background: #8a5616;
+  color: #ffffff;
+}
+
+body.eye-care .v14-mistake-sprint-strip.is-done-today .v14-sprint-strip-badge,
+body.eye-care .v14-mistake-sprint-strip.is-done-today .v14-sprint-strip-cta {
+  background: #2f6b41;
+}
+
+body.eye-care .v14-sprint-strip-meta,
+body.eye-care .v14-sprint-strip-meta strong,
+body.eye-care .v14-sprint-strip-status {
+  color: #3b2e1f;
+}
+
+@media (max-width: 600px) {
+  .v14-sprint-strip-cta {
+    width: 100%;
+  }
+}

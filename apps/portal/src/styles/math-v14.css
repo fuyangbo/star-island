@@ -1,0 +1,191 @@
+/* ==========================================================================
+   羊驼学习机 v14 四上数学硬骨头实验室专有样式
+   - 模块：四上大数与除数试商实验室（NumberDivisionLab）
+   复用 math-v13.css 基础容器与双主题体系，补充三大教具专属语义色 Token：
+     1. 亿级四位分级数位表（亿级 / 万级 / 个级 + 零读法标记）
+     2. 可视化试商调商竖式台（圆整气泡 / 试乘框 / 余数校验条）
+     3. 土地面积进率阶梯图（㎡ → 公顷 → 平方千米 + 农场地块图）
+   支持清透薄荷粉彩默认主题 + body.eye-care 护眼暖纸双模式（WCAG AA）
+   全响应适配 1440px / 768px / 390px 零横向溢出，触控热区 >= 44px
+   ========================================================================== */
+
+:root {
+  /* 亿级四位分级数位表 */
+  --m14-yi-bg: #ede9fe;
+  --m14-yi-bd: #7c3aed;
+  --m14-yi-ink: #5b21b6;
+
+  --m14-wan-bg: #e0f2fe;
+  --m14-wan-bd: #0284c7;
+  --m14-wan-ink: #0369a1;
+
+  --m14-ge-bg: #d1fae5;
+  --m14-ge-bd: #059669;
+  --m14-ge-ink: #047857;
+
+  --m14-divider: #ea580c;
+  --m14-zero-read-bg: #fef3c7;
+  --m14-zero-read-bd: #d97706;
+  --m14-zero-read-ink: #92400e;
+  --m14-zero-mute-bg: #f1f5f9;
+  --m14-zero-mute-bd: #94a3b8;
+  --m14-zero-mute-ink: #64748b;
+
+  /* 试商调商竖式台 */
+  --m14-div-bracket: #0f766e;
+  --m14-div-bubble-bg: #fef3c7;
+  --m14-div-bubble-bd: #d97706;
+  --m14-div-bubble-ink: #92400e;
+  --m14-div-warn-bg: #ffe4e6;
+  --m14-div-warn-bd: #e11d48;
+  --m14-div-warn-ink: #be123c;
+  --m14-div-ok-bg: #d1fae5;
+  --m14-div-ok-bd: #059669;
+  --m14-div-ok-ink: #047857;
+  --m14-div-strike: #e11d48;
+
+  /* 公顷与平方千米土地面积阶梯图 */
+  --m14-step-sqm-bg: #d1fae5;
+  --m14-step-sqm-bd: #059669;
+  --m14-step-ha-bg: #e0f2fe;
+  --m14-step-ha-bd: #0284c7;
+  --m14-step-km-bg: #ede9fe;
+  --m14-step-km-bd: #7c3aed;
+  --m14-farm-orig-fill: #a7f3d0;
+  --m14-farm-orig-bd: #059669;
+  --m14-farm-add-fill: #fde68a;
+  --m14-farm-add-bd: #d97706;
+}
+
+body.eye-care,
+html.eye-care {
+  /* 护眼暖纸模式双主题 Token */
+  --m14-yi-bg: #e6deee;
+  --m14-yi-bd: #614780;
+  --m14-yi-ink: #473261;
+
+  --m14-wan-bg: #d7e3eb;
+  --m14-wan-bd: #2b5b7a;
+  --m14-wan-ink: #1f455e;
+
+  --m14-ge-bg: #d6e6ce;
+  --m14-ge-bd: #2f6b41;
+  --m14-ge-ink: #225130;
+
+  --m14-divider: #a4511a;
+  --m14-zero-read-bg: #f3e0b2;
+  --m14-zero-read-bd: #9b6416;
+  --m14-zero-read-ink: #5e3b09;
+  --m14-zero-mute-bg: #ebe2cf;
+  --m14-zero-mute-bd: #8a734f;
+  --m14-zero-mute-ink: #5e4b2f;
+
+  --m14-div-bracket: #2c5e3c;
+  --m14-div-bubble-bg: #f3e0b2;
+  --m14-div-bubble-bd: #9b6416;
+  --m14-div-bubble-ink: #5e3b09;
+  --m14-div-warn-bg: #f2d5cf;
+  --m14-div-warn-bd: #9c3838;
+  --m14-div-warn-ink: #722424;
+  --m14-div-ok-bg: #d6e6ce;
+  --m14-div-ok-bd: #2f6b41;
+  --m14-div-ok-ink: #214e2e;
+  --m14-div-strike: #9c3838;
+
+  --m14-step-sqm-bg: #d6e6ce;
+  --m14-step-sqm-bd: #2f6b41;
+  --m14-step-ha-bg: #d7e3eb;
+  --m14-step-ha-bd: #2b5b7a;
+  --m14-step-km-bg: #e6deee;
+  --m14-step-km-bd: #614780;
+  --m14-farm-orig-fill: #c6dfc0;
+  --m14-farm-orig-bd: #2f6b41;
+  --m14-farm-add-fill: #eed7a1;
+  --m14-farm-add-bd: #94631c;
+}
+
+/* 宽幅数位表与竖式台 SVG 自适应容器 */
+.m14-svg-wide {
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+  display: block;
+}
+
+.m14-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+}
+
+.m14-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  border: 1px solid var(--pt-subcard-border);
+  background: var(--pt-card-glass);
+  color: var(--ink);
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.m14-legend-chip.is-read {
+  background: var(--m14-zero-read-bg);
+  border-color: var(--m14-zero-read-bd);
+  color: var(--m14-zero-read-ink);
+}
+
+.m14-legend-chip.is-mute {
+  background: var(--m14-zero-mute-bg);
+  border-color: var(--m14-zero-mute-bd);
+  color: var(--m14-zero-mute-ink);
+}
+
+.m14-legend-chip.is-warn {
+  background: var(--m14-div-warn-bg);
+  border-color: var(--m14-div-warn-bd);
+  color: var(--m14-div-warn-ink);
+}
+
+.m14-legend-chip.is-ok {
+  background: var(--m14-div-ok-bg);
+  border-color: var(--m14-div-ok-bd);
+  color: var(--m14-div-ok-ink);
+}
+
+/* 390px 手机端安全防溢出兜底（按钮文字自动换行） */
+@media (max-width: 640px) {
+  .m14-shell .m13-filter-btn,
+  .m14-shell .m13-btn,
+  .m14-shell .m13-pill {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.35;
+    height: auto;
+  }
+
+  .m14-shell .m13-filter-row {
+    gap: 6px;
+  }
+
+  .m14-shell .m13-filter-btn {
+    padding: 8px 12px;
+    font-size: 0.84rem;
+  }
+
+  .m14-shell .m13-action-row .m13-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
