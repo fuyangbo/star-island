@@ -1,17 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { apiUrl } from '../api/client';
 import SkeletonBlock from '../components/SkeletonBlock.vue';
 import {
   useReviewsToday,
   type ChildSelfChoice,
+  type ReviewOutcome,
   type ReviewTodayItem,
 } from '../composables/useReviewsToday';
+import {
+  createMathQuestionSpeaker,
+  extractGrade4UnitIdsFromKnowledgePoints,
+  getGrade4UnitById,
+  suggestGrade4UnitsFromText,
+  type Grade4UnitMeta,
+} from '../utils/grade4Units';
 import {
   PRINT_SPACING_OPTIONS,
   printSpacingLabel,
 } from '../utils/printSpacing';
+import { showToast } from '../utils/toast';
+
+type ReviewItemWithMeta = ReviewTodayItem & {
+  knowledgePoints?: string[];
+  unitIds?: string[];
+};
 
 const route = useRoute();
 const childMode = computed(() => route.query.mode === 'child');
@@ -87,6 +101,156 @@ const REASON_GUIDES: Record<string, string> = {
   知识不牢: '先回忆这道题用到的公式或规律，再把数字代入试试。',
 };
 
+const REDO_STEPS = [
+  '① 听/读清题目',
+  '② 在草稿纸独立重做',
+  '③ 核对参考答案与错因提醒',
+  '④ 诚实自评是否彻底弄懂',
+] as const;
+
+// 柔和语音读题器（zh-CN 0.9x），切题/退出/卸载严格停播防串音
+const speaker = createMathQuestionSpeaker();
+const speakingItemId = ref<string | null>(null);
+
+// 遮盖旧错重做模式：默认开启，支持一键掀开核对，切题自动重新遮盖
+const coverModeEnabled = ref(true);
+const peekingIds = ref<string[]>([]);
+
+// 标记「彻底掌握」后给出一句温和的四年级热力图同步提示
+const heatmapSyncNotice = ref('');
+
+function stopSpeaking(): void {
+  speaker.stop();
+  speakingItemId.value = null;
+}
+
+function buildSpeakableText(item: ReviewTodayItem): string {
+  if (item.cleanReady && item.stemText?.trim()) {
+    return `第${item.questionNo}题。${item.stemText.trim()}`;
+  }
+  return `第${item.questionNo}题。请看纸质原卷题目，先在草稿纸上独立重做一遍。`;
+}
+
+function toggleSpeakItem(item: ReviewTodayItem): void {
+  if (speakingItemId.value === item.id) {
+    stopSpeaking();
+    return;
+  }
+  if (!speaker.supported) {
+    showToast('当前浏览器暂不支持语音朗读', '');
+    return;
+  }
+  const text = buildSpeakableText(item);
+  const started = speaker.speak(text, {
+    onStart: () => {
+      speakingItemId.value = item.id;
+    },
+    onEnd: () => {
+      if (speakingItemId.value === item.id) {
+        speakingItemId.value = null;
+      }
+    },
+    onError: () => {
+      if (speakingItemId.value === item.id) {
+        speakingItemId.value = null;
+      }
+    },
+  });
+  if (started) {
+    speakingItemId.value = item.id;
+  }
+}
+
+function isItemCovered(itemId: string): boolean {
+  return coverModeEnabled.value && !peekingIds.value.includes(itemId);
+}
+
+function togglePeekItem(itemId: string): void {
+  if (peekingIds.value.includes(itemId)) {
+    peekingIds.value = peekingIds.value.filter((id) => id !== itemId);
+  } else {
+    peekingIds.value = [...peekingIds.value, itemId];
+  }
+}
+
+function toggleCoverMode(): void {
+  coverModeEnabled.value = !coverModeEnabled.value;
+  peekingIds.value = [];
+}
+
+function resolveReviewUnits(item: ReviewTodayItem): {
+  units: Grade4UnitMeta[];
+  isSuggested: boolean;
+} {
+  const enriched = item as ReviewItemWithMeta;
+  const rawIds =
+    Array.isArray(enriched.unitIds) && enriched.unitIds.length > 0
+      ? enriched.unitIds
+      : extractGrade4UnitIdsFromKnowledgePoints(enriched.knowledgePoints);
+  const tagged = rawIds
+    .map((uid) => getGrade4UnitById(uid))
+    .filter((meta): meta is Grade4UnitMeta => Boolean(meta));
+  if (tagged.length > 0) {
+    return { units: tagged, isSuggested: false };
+  }
+  if (item.stemText?.trim()) {
+    const suggested = suggestGrade4UnitsFromText(item.stemText, 1);
+    if (suggested.length > 0) {
+      return { units: suggested, isSuggested: true };
+    }
+  }
+  return { units: [], isSuggested: false };
+}
+
+function buildHeatmapSyncNotice(item?: ReviewTodayItem): string {
+  const unitInfo = item ? resolveReviewUnits(item) : null;
+  const unitNames =
+    unitInfo && !unitInfo.isSuggested && unitInfo.units.length > 0
+      ? unitInfo.units.map((u) => u.badgeLabel).join('、')
+      : '';
+  return unitNames
+    ? `本题所属四年级单元进度将同步回写到羊驼热力图（${unitNames}）。`
+    : '本题所属四年级单元进度将同步回写到羊驼热力图。';
+}
+
+function handlePrevQuestion(): void {
+  stopSpeaking();
+  prevQuestion();
+}
+
+function handleNextQuestion(): void {
+  stopSpeaking();
+  nextQuestion();
+}
+
+function handleChildChoice(
+  item: ReviewTodayItem,
+  choice: ChildSelfChoice,
+): void {
+  stopSpeaking();
+  recordChildChoice(item, choice);
+}
+
+async function handleSubmitChildBatchVerification(): Promise<void> {
+  stopSpeaking();
+  const hasMastered = childBatchSummary.value.masteredCount > 0;
+  const ok = await submitChildBatchVerification();
+  if (ok && hasMastered) {
+    heatmapSyncNotice.value = buildHeatmapSyncNotice();
+  }
+}
+
+async function handleRecordOutcome(
+  item: ReviewTodayItem,
+  outcome: ReviewOutcome,
+): Promise<void> {
+  stopSpeaking();
+  const ok = await recordOutcome(item, outcome);
+  if (ok && outcome === 'independent_correct') {
+    heatmapSyncNotice.value = buildHeatmapSyncNotice(item);
+  }
+}
+
 function buildHintSteps(item: ReviewTodayItem): string[] {
   const tips: string[] = [];
   for (const reason of item.errorReasons) {
@@ -106,9 +270,29 @@ onMounted(() => {
   void init();
 });
 
+onBeforeUnmount(() => {
+  speaker.dispose();
+});
+
+watch(
+  () => [
+    currentItem.value?.id ?? '',
+    childCurrentItem.value?.id ?? '',
+    viewMode.value,
+    childVerifyPhase.value,
+  ],
+  () => {
+    stopSpeaking();
+    peekingIds.value = [];
+  },
+);
+
 watch(
   () => auth.selectedId,
   () => {
+    stopSpeaking();
+    peekingIds.value = [];
+    heatmapSyncNotice.value = '';
     if (!loading.value) {
       void load({ preserveSession: false });
     }
@@ -200,6 +384,9 @@ watch(
   </section>
 
   <p v-if="message" role="status" class="success-banner">{{ message }}</p>
+  <p v-if="heatmapSyncNotice" role="status" class="mp-heatmap-sync-banner">
+    🌿 {{ heatmapSyncNotice }}
+  </p>
   <p v-if="!isChildMode && printNotice" role="status" class="quality-note">
     {{ printNotice }}
   </p>
@@ -420,6 +607,16 @@ watch(
               <span class="child-self-pill">{{
                 CHILD_CHOICE_LABELS[entry.childChoice]
               }}</span>
+              <span
+                v-for="u in resolveReviewUnits(entry.item).units"
+                :key="`verify-unit-${entry.item.id}-${u.id}`"
+                class="mp-review-unit-chip"
+                :class="{
+                  'is-suggested': resolveReviewUnits(entry.item).isSuggested,
+                }"
+              >
+                📍 {{ u.badgeLabel }}
+              </span>
             </div>
             <p
               v-if="entry.item.cleanReady && entry.item.stemText"
@@ -475,7 +672,7 @@ watch(
           type="button"
           class="primary-link child-verify-submit"
           :disabled="busy"
-          @click="submitChildBatchVerification"
+          @click="handleSubmitChildBatchVerification"
         >
           {{
             busy
@@ -534,16 +731,54 @@ watch(
         </div>
 
         <div
-          v-if="childCurrentItem.errorReasons.length"
-          class="focus-reason-chips"
+          v-if="resolveReviewUnits(childCurrentItem).units.length"
+          class="mp-review-unit-row"
         >
           <span
-            v-for="reason in childCurrentItem.errorReasons"
-            :key="reason"
-            class="reason-chip"
-            >{{ reason }}</span
+            v-for="u in resolveReviewUnits(childCurrentItem).units"
+            :key="`child-unit-${u.id}`"
+            class="mp-review-unit-chip"
+            :class="{
+              'is-suggested': resolveReviewUnits(childCurrentItem).isSuggested,
+            }"
           >
+            📍 {{ u.badgeLabel }}
+          </span>
         </div>
+
+        <!-- 语音朗读与遮盖旧错重做工具栏 -->
+        <div class="mp-review-assist-bar">
+          <button
+            type="button"
+            class="mp-assist-btn is-audio"
+            :aria-pressed="speakingItemId === childCurrentItem.id"
+            @click="toggleSpeakItem(childCurrentItem)"
+          >
+            {{
+              speakingItemId === childCurrentItem.id
+                ? '⏹ 停止朗读'
+                : '🔊 朗读题目'
+            }}
+          </button>
+          <button
+            type="button"
+            class="mp-assist-btn is-cover"
+            :aria-pressed="coverModeEnabled"
+            @click="toggleCoverMode"
+          >
+            {{
+              coverModeEnabled
+                ? '🙈 遮盖旧错重做：已开启'
+                : '👁 遮盖旧错重做：已关闭'
+            }}
+          </button>
+        </div>
+
+        <ol class="mp-redo-steps" aria-label="独立重做四步引导">
+          <li v-for="stepLabel in REDO_STEPS" :key="stepLabel">
+            {{ stepLabel }}
+          </li>
+        </ol>
 
         <div
           v-if="childCurrentItem.cleanReady"
@@ -553,6 +788,53 @@ watch(
         </div>
         <div v-else class="quality-note">
           这道题请先用纸质原卷（遮住旧答案）独立重做一遍，完成后点击下方按钮。
+        </div>
+
+        <!-- 遮盖旧错提醒区域：默认遮盖错因与旧错线索，独立重做后再一键掀开核对 -->
+        <section
+          v-if="isItemCovered(childCurrentItem.id)"
+          class="mp-cover-shield"
+          aria-label="旧错提醒已遮盖"
+        >
+          <p class="small">
+            🙈 已遮盖旧错原因与思路提醒，先在草稿纸上独立做一遍，做完再掀开核对。
+          </p>
+          <button
+            type="button"
+            class="mp-cover-peek-btn"
+            @click="togglePeekItem(childCurrentItem.id)"
+          >
+            一键掀开核对错因提醒
+          </button>
+        </section>
+
+        <div
+          v-else-if="childCurrentItem.errorReasons.length || coverModeEnabled"
+          class="mp-cover-revealed"
+        >
+          <div class="mp-cover-revealed-head">
+            <span class="small">错因提醒与检查要点</span>
+            <button
+              v-if="coverModeEnabled"
+              type="button"
+              class="mp-cover-rehide-btn"
+              @click="togglePeekItem(childCurrentItem.id)"
+            >
+              重新遮盖
+            </button>
+          </div>
+          <div
+            v-if="childCurrentItem.errorReasons.length"
+            class="focus-reason-chips"
+          >
+            <span
+              v-for="reason in childCurrentItem.errorReasons"
+              :key="reason"
+              class="reason-chip"
+              >{{ reason }}</span
+            >
+          </div>
+          <p v-else class="small">本题暂无特定错因标签，核对步骤与单位即可。</p>
         </div>
 
         <!-- 思路引导抽屉：点击「再看思路」展开 -->
@@ -575,7 +857,7 @@ watch(
               type="button"
               class="secondary-link"
               :disabled="busy"
-              @click="recordChildChoice(childCurrentItem, 'review_hint')"
+              @click="handleChildChoice(childCurrentItem, 'review_hint')"
             >
               看懂了，下次再试
             </button>
@@ -588,7 +870,7 @@ watch(
             type="button"
             class="child-action-btn is-mastered"
             :disabled="busy"
-            @click="recordChildChoice(childCurrentItem, 'mastered')"
+            @click="handleChildChoice(childCurrentItem, 'mastered')"
           >
             我会了
           </button>
@@ -605,7 +887,7 @@ watch(
             type="button"
             class="child-action-btn is-later"
             :disabled="busy"
-            @click="recordChildChoice(childCurrentItem, 'later')"
+            @click="handleChildChoice(childCurrentItem, 'later')"
           >
             明天再练
           </button>
@@ -647,14 +929,53 @@ watch(
         >
       </div>
 
-      <div v-if="currentItem.errorReasons.length" class="focus-reason-chips">
+      <div
+        v-if="resolveReviewUnits(currentItem).units.length"
+        class="mp-review-unit-row"
+      >
         <span
-          v-for="reason in currentItem.errorReasons"
-          :key="reason"
-          class="reason-chip"
-          >{{ reason }}</span
+          v-for="u in resolveReviewUnits(currentItem).units"
+          :key="`focus-unit-${u.id}`"
+          class="mp-review-unit-chip"
+          :class="{
+            'is-suggested': resolveReviewUnits(currentItem).isSuggested,
+          }"
         >
+          📍 {{ u.badgeLabel }}
+        </span>
       </div>
+
+      <!-- 语音朗读与遮盖旧错重做工具栏 -->
+      <div class="mp-review-assist-bar">
+        <button
+          type="button"
+          class="mp-assist-btn is-audio"
+          :aria-pressed="speakingItemId === currentItem.id"
+          @click="toggleSpeakItem(currentItem)"
+        >
+          {{
+            speakingItemId === currentItem.id ? '⏹ 停止朗读' : '🔊 朗读题目'
+          }}
+        </button>
+        <button
+          type="button"
+          class="mp-assist-btn is-cover"
+          :aria-pressed="coverModeEnabled"
+          @click="toggleCoverMode"
+        >
+          {{
+            coverModeEnabled
+              ? '🙈 遮盖旧错重做：已开启'
+              : '👁 遮盖旧错重做：已关闭'
+          }}
+        </button>
+      </div>
+
+      <ol class="mp-redo-steps" aria-label="独立重做四步引导">
+        <li v-for="stepLabel in REDO_STEPS" :key="stepLabel">
+          {{ stepLabel }}
+        </li>
+      </ol>
 
       <div v-if="currentItem.cleanReady" class="focus-stem-box">
         <p class="clean-text">{{ currentItem.stemText }}</p>
@@ -680,6 +1001,54 @@ watch(
         />
       </template>
 
+      <!-- 遮盖旧错重做核对区：默认隐藏错因与旧解法，独立做完再一键掀开核对 -->
+      <section
+        v-if="isItemCovered(currentItem.id)"
+        class="mp-cover-shield"
+        aria-label="旧错原因与参考核对已遮盖"
+      >
+        <p class="small">
+          🙈 已遮盖上次错因与参考提示，先让孩子在草稿纸独立重做，完成后一键掀开核对。
+        </p>
+        <button
+          type="button"
+          class="mp-cover-peek-btn"
+          @click="togglePeekItem(currentItem.id)"
+        >
+          一键掀开核对答案与错因
+        </button>
+      </section>
+
+      <section v-else class="mp-cover-revealed" aria-label="错因提醒与核对区">
+        <div class="mp-cover-revealed-head">
+          <span class="small">参考核对与错因提醒</span>
+          <button
+            v-if="coverModeEnabled"
+            type="button"
+            class="mp-cover-rehide-btn"
+            @click="togglePeekItem(currentItem.id)"
+          >
+            重新遮盖
+          </button>
+        </div>
+        <div v-if="currentItem.errorReasons.length" class="focus-reason-chips">
+          <span
+            v-for="reason in currentItem.errorReasons"
+            :key="reason"
+            class="reason-chip"
+            >{{ reason }}</span
+          >
+        </div>
+        <ul class="mp-cover-hint-list">
+          <li
+            v-for="(tip, idx) in buildHintSteps(currentItem)"
+            :key="`focus-tip-${idx}`"
+          >
+            {{ tip }}
+          </li>
+        </ul>
+      </section>
+
       <div>
         <label :for="'focus-note-' + currentItem.id">本次备注（可选）</label>
         <textarea
@@ -696,15 +1065,15 @@ watch(
           type="button"
           class="focus-action-btn is-mastered"
           :disabled="busy"
-          @click="recordOutcome(currentItem, 'independent_correct')"
+          @click="handleRecordOutcome(currentItem, 'independent_correct')"
         >
-          我会了
+          我会了（彻底掌握）
         </button>
         <button
           type="button"
           class="focus-action-btn is-help"
           :disabled="busy"
-          @click="recordOutcome(currentItem, 'needed_help')"
+          @click="handleRecordOutcome(currentItem, 'needed_help')"
         >
           再看思路
         </button>
@@ -712,7 +1081,7 @@ watch(
           type="button"
           class="focus-action-btn is-later"
           :disabled="busy"
-          @click="recordOutcome(currentItem, 'skipped')"
+          @click="handleRecordOutcome(currentItem, 'skipped')"
         >
           明天再练
         </button>
@@ -723,14 +1092,14 @@ watch(
           <button
             type="button"
             :disabled="busy || activeIndex === 0"
-            @click="prevQuestion"
+            @click="handlePrevQuestion"
           >
             上一题
           </button>
           <button
             type="button"
             :disabled="busy || activeIndex >= items.length - 1"
-            @click="nextQuestion"
+            @click="handleNextQuestion"
           >
             下一题
           </button>
@@ -745,15 +1114,50 @@ watch(
   <!-- 可切换：全部列表视图（家长模式） -->
   <div v-else class="mistake-grid">
     <article v-for="item in items" :key="item.id" class="editor-panel">
-      <h2>第{{ item.questionNo }}题</h2>
-      <p class="small">{{ item.title }} · 第{{ item.stage + 1 }}次复习</p>
-      <div v-if="item.errorReasons.length" class="focus-reason-chips">
+      <div class="mp-list-card-head">
+        <div>
+          <h2>第{{ item.questionNo }}题</h2>
+          <p class="small">{{ item.title }} · 第{{ item.stage + 1 }}次复习</p>
+        </div>
+        <button
+          type="button"
+          class="mp-assist-btn is-audio is-compact"
+          :aria-pressed="speakingItemId === item.id"
+          @click="toggleSpeakItem(item)"
+        >
+          {{ speakingItemId === item.id ? '⏹ 停止' : '🔊 朗读题目' }}
+        </button>
+      </div>
+      <div
+        v-if="resolveReviewUnits(item).units.length"
+        class="mp-review-unit-row"
+      >
+        <span
+          v-for="u in resolveReviewUnits(item).units"
+          :key="`list-unit-${item.id}-${u.id}`"
+          class="mp-review-unit-chip"
+          :class="{ 'is-suggested': resolveReviewUnits(item).isSuggested }"
+        >
+          📍 {{ u.badgeLabel }}
+        </span>
+      </div>
+      <div v-if="item.errorReasons.length && !isItemCovered(item.id)" class="focus-reason-chips">
         <span
           v-for="reason in item.errorReasons"
           :key="reason"
           class="reason-chip"
           >{{ reason }}</span
         >
+      </div>
+      <div v-else-if="item.errorReasons.length && isItemCovered(item.id)" class="mp-cover-inline">
+        <span class="small">🙈 旧错原因已遮盖</span>
+        <button
+          type="button"
+          class="mp-cover-rehide-btn"
+          @click="togglePeekItem(item.id)"
+        >
+          掀开
+        </button>
       </div>
       <p v-if="item.cleanReady" class="clean-text">{{ item.stemText }}</p>
       <template v-else>
@@ -783,21 +1187,21 @@ watch(
         <button
           type="button"
           :disabled="busy"
-          @click="recordOutcome(item, 'independent_correct')"
+          @click="handleRecordOutcome(item, 'independent_correct')"
         >
-          我会了
+          我会了（彻底掌握）
         </button>
         <button
           type="button"
           :disabled="busy"
-          @click="recordOutcome(item, 'needed_help')"
+          @click="handleRecordOutcome(item, 'needed_help')"
         >
           再看思路
         </button>
         <button
           type="button"
           :disabled="busy"
-          @click="recordOutcome(item, 'skipped')"
+          @click="handleRecordOutcome(item, 'skipped')"
         >
           明天再练
         </button>
@@ -806,3 +1210,233 @@ watch(
     </article>
   </div>
 </template>
+
+<style scoped>
+.mp-heatmap-sync-banner {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: var(--star-radius-sm, 10px);
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border: 1px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.28));
+  color: var(--mp-pill-mint-ink, #065f46);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mp-review-unit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+
+.mp-review-unit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-sky-bg, #e4f4ff);
+  border: 1px solid var(--mp-pill-sky-border, rgba(2, 132, 199, 0.26));
+  color: var(--mp-pill-sky-ink, #075985);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mp-review-unit-chip.is-suggested {
+  background: var(--mp-pill-apricot-bg, #ffefdc);
+  border-color: var(--mp-pill-apricot-border, rgba(180, 83, 9, 0.28));
+  color: var(--mp-pill-apricot-ink, #92400e);
+}
+
+.mp-review-assist-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 10px;
+}
+
+.editor-panel .mp-assist-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--star-radius-pill, 999px);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.editor-panel .mp-assist-btn.is-audio {
+  background: var(--mp-pill-sky-bg, #e4f4ff);
+  border: 1.5px solid var(--mp-pill-sky-border, rgba(2, 132, 199, 0.3));
+  color: var(--mp-pill-sky-ink, #075985);
+}
+
+.editor-panel .mp-assist-btn.is-audio[aria-pressed='true'] {
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border-color: var(--mp-pill-mint-border, rgba(4, 120, 87, 0.42));
+  color: var(--mp-pill-mint-ink, #065f46);
+}
+
+.editor-panel .mp-assist-btn.is-cover {
+  background: var(--mp-pill-lavender-bg, #efeaff);
+  border: 1.5px solid var(--mp-pill-lavender-border, rgba(112, 68, 214, 0.26));
+  color: var(--mp-pill-lavender-ink, #5230a8);
+}
+
+.editor-panel .mp-assist-btn.is-compact {
+  padding: 6px 12px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.mp-redo-steps {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--star-radius-sm, 10px);
+  background: var(--mp-card-mint, linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%));
+  border: 1px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.2));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--star-ink, #1e2d48);
+}
+
+.mp-cover-shield {
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: var(--star-radius-md, 16px);
+  background: var(--mp-card-lavender, linear-gradient(135deg, #f0ecff 0%, #faf8ff 100%));
+  border: 1.5px dashed var(--mp-pill-lavender-border, rgba(112, 68, 214, 0.3));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mp-cover-shield .small {
+  margin: 0;
+  color: var(--star-ink, #1e2d48);
+  flex: 1 1 220px;
+}
+
+.editor-panel .mp-cover-peek-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-bg, rgba(255, 255, 255, 0.94));
+  border: 1.5px solid var(--mp-pill-lavender-border, rgba(112, 68, 214, 0.34));
+  color: var(--mp-pill-lavender-ink, #5230a8);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.mp-cover-revealed {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: var(--star-radius-md, 16px);
+  background: var(--mp-card-apricot, linear-gradient(135deg, #fff1e2 0%, #fffaf4 100%));
+  border: 1px solid var(--mp-pill-apricot-border, rgba(180, 83, 9, 0.24));
+  display: grid;
+  gap: 8px;
+}
+
+.mp-cover-revealed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-cover-revealed-head .small {
+  margin: 0;
+  font-weight: 700;
+  color: var(--mp-pill-apricot-ink, #92400e);
+}
+
+.editor-panel .mp-cover-rehide-btn {
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: var(--star-radius-pill, 999px);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mp-cover-hint-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--star-ink, #1e2d48);
+}
+
+.mp-list-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mp-cover-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-radius: var(--star-radius-sm, 10px);
+  background: var(--mp-card-lavender, #f6f3ff);
+}
+
+.mp-cover-inline .small {
+  margin: 0;
+}
+
+:global(body.eye-care) .mp-heatmap-sync-banner {
+  background: var(--mp-pill-mint-bg, #dbe6d0);
+  border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.3));
+  color: var(--mp-pill-mint-ink, #1e4d2b);
+}
+
+:global(body.eye-care) .mp-redo-steps {
+  background: var(--mp-card-mint, linear-gradient(135deg, #e6eedf 0%, #f7f3e6 100%));
+  border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.24));
+}
+
+:global(body.eye-care) .mp-cover-shield {
+  background: var(--mp-card-lavender, linear-gradient(135deg, #eee7e8 0%, #f9f4e9 100%));
+  border-color: var(--mp-pill-lavender-border, rgba(99, 73, 158, 0.28));
+}
+
+:global(body.eye-care) .mp-cover-revealed {
+  background: var(--mp-card-apricot, linear-gradient(135deg, #f5e6cc 0%, #fbf5e8 100%));
+  border-color: var(--mp-pill-apricot-border, rgba(122, 83, 30, 0.28));
+}
+
+@media (max-width: 599px) {
+  .mp-review-assist-bar {
+    flex-direction: column;
+  }
+
+  .editor-panel .mp-assist-btn {
+    width: 100%;
+  }
+
+  .mp-redo-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .editor-panel .mp-cover-peek-btn {
+    width: 100%;
+  }
+}
+</style>

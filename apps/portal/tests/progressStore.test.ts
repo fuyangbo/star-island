@@ -220,6 +220,7 @@ describe('progressStore', () => {
       completedLevels: {
         'bal-g4-1': { completedAt: '2026-12-04', attempts: 1, starsEarned: 3 }
       },
+      childFocusMode: false,
       chinese: {
         completedStoryIds: ['walking-tree'],
         storyNotes: { 'walking-tree': '很喜欢这棵会走路的树' },

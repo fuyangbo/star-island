@@ -15,8 +15,12 @@ import TabletTopBar from './components/TabletTopBar.vue';
 
 // 非首屏重量级视图按需异步分包加载，降低首屏 JS 解析与下载体积
 const AlpacaRoomModal = defineAsyncComponent(() => import('./components/AlpacaRoomModal.vue'));
+const AngleCalcLab = defineAsyncComponent(() => import('./components/AngleCalcLab.vue'));
 const AreaCutoutLab = defineAsyncComponent(() => import('./components/AreaCutoutLab.vue'));
 const BalanceWorkshop = defineAsyncComponent(() => import('./components/BalanceWorkshop.vue'));
+const ChineseAudioRadioPage = defineAsyncComponent(
+  () => import('./components/ChineseAudioRadioPage.vue')
+);
 const ChineseCharAnnotationPage = defineAsyncComponent(
   () => import('./components/ChineseCharAnnotationPage.vue')
 );
@@ -34,6 +38,9 @@ const ChineseGardenClozePage = defineAsyncComponent(
 );
 const ChineseLanguageDrillModal = defineAsyncComponent(
   () => import('./components/ChineseLanguageDrillModal.vue')
+);
+const ChineseMockExamPage = defineAsyncComponent(
+  () => import('./components/ChineseMockExamPage.vue')
 );
 const ChinesePoetryQuizPage = defineAsyncComponent(
   () => import('./components/ChinesePoetryQuizPage.vue')
@@ -111,6 +118,7 @@ import {
   mergeStudyMinutesByDate,
   recordCharAnnotationSession,
   recordChineseLanguageDrillSession,
+  recordChineseMockExam,
   recordChineseReciteBlank,
   recordChineseReciteReview,
   recordChineseSentenceCraftSession,
@@ -133,6 +141,7 @@ import {
   saveCustomDictationList,
   saveSentenceImitation,
   saveStateToBrowser,
+  setChildFocusMode,
   STORAGE_KEY,
   toggleChineseDictationWrongWord,
   toggleExamSprintDay,
@@ -185,6 +194,7 @@ import type {
   CurriculumLevel,
   GradeLevel,
   MathMockExamEntry,
+  PortalChineseMockExam,
   PortalExamSprint,
   PortalReciteReviewEntry,
   PortalWishRewards,
@@ -491,6 +501,15 @@ function trackRecentForRoute(nextRoute: ViewRoute) {
         routeOrAction: '#/math/spatial-strategy'
       });
       return;
+    case 'angle-calc':
+      recordPortalRecentActivity({
+        id: 'math-angle-calc',
+        title: '动态量角与括号手术台',
+        subject: 'math',
+        icon: '📐',
+        routeOrAction: '#/math/angle-calc'
+      });
+      return;
     case 'decimal-vertical':
       recordPortalRecentActivity({
         id: 'math-decimal',
@@ -669,6 +688,24 @@ function trackRecentForRoute(nextRoute: ViewRoute) {
         subject: 'chinese',
         icon: '🏮',
         routeOrAction: '#/chinese/poetry-quiz'
+      });
+      return;
+    case 'chinese-radio':
+      recordPortalRecentActivity({
+        id: 'chinese-radio',
+        title: '语文磨耳朵电台',
+        subject: 'chinese',
+        icon: '📻',
+        routeOrAction: '#/chinese/radio'
+      });
+      return;
+    case 'chinese-mock-exam':
+      recordPortalRecentActivity({
+        id: 'chinese-mock-exam',
+        title: '语文期末模拟小测',
+        subject: 'chinese',
+        icon: '📝',
+        routeOrAction: '#/chinese/mock-exam'
       });
       return;
     case 'mistake-sprint':
@@ -1724,6 +1761,7 @@ const isGameStage = computed(
     route.value.name === 'number-division' ||
     route.value.name === 'thinking-models' ||
     route.value.name === 'spatial-strategy' ||
+    route.value.name === 'angle-calc' ||
     route.value.name === 'math-mock-exam' ||
     route.value.name === 'science' ||
     route.value.name === 'curriculum' ||
@@ -1746,6 +1784,7 @@ const stageTitle = computed(() => {
   if (route.value.name === 'number-division') return '四上大数与除数试商实验室';
   if (route.value.name === 'thinking-models') return '四年级思维模型与统计实验室';
   if (route.value.name === 'spatial-strategy') return '四下空间与策略双实验室';
+  if (route.value.name === 'angle-calc') return '动态量角器与括号手术台';
   if (route.value.name === 'math-mock-exam') return '20 分钟模拟小测';
   if (route.value.name === 'science') return '小学科学百科馆';
   if (route.value.name === 'curriculum') return '人教同步';
@@ -1785,6 +1824,9 @@ const thinkingModelsCompletedIds = computed(() =>
 );
 const spatialStrategyCompletedIds = computed(() =>
   Object.keys(state.value.completedLevels).filter((id) => id.startsWith('spatial-'))
+);
+const angleCalcCompletedIds = computed(() =>
+  Object.keys(state.value.completedLevels).filter((id) => id.startsWith('angcalc-'))
 );
 
 // 首屏只依赖轻量目录（id/年级/标题）；完整题库在进入具体工坊时才异步加载
@@ -2013,6 +2055,13 @@ function handleToggleEyeCare() {
 
 function handleToggleSound() {
   state.value = toggleSoundEnabled(state.value);
+}
+
+function handleToggleChildFocusMode(enabled: boolean) {
+  const next = setChildFocusMode(state.value, enabled);
+  if (next !== state.value) {
+    state.value = next;
+  }
 }
 
 function isTodayCoreTasksAllDone(s: StarIslandState, todayKey: string): boolean {
@@ -2337,6 +2386,49 @@ function handleCompleteSpatialStrategyLevel(payload: {
   maybeCelebrateDayComplete(prev, next, earned);
 }
 
+function handleCompleteAngleCalcLevel(payload: {
+  levelId: string;
+  stars: number;
+  firstTry: boolean;
+}) {
+  const prev = state.value;
+  const next = recordLevelCompletion(prev, payload.levelId, payload.stars);
+  state.value = next;
+  const earned = next.totalStars - prev.totalStars;
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, next).total,
+      message: payload.firstTry ? '量角与括号手术台一次通关！' : '攻克一道量角器或四则运算关卡！'
+    });
+  }
+  maybeCelebrateDayComplete(prev, next, earned);
+}
+
+function handleCompleteChineseMockExam(payload: PortalChineseMockExam) {
+  const prev = state.value;
+  const outcome = recordChineseMockExam(prev, payload);
+  state.value = outcome.state;
+  const earned = outcome.starsEarned;
+  if (earned > 0) {
+    playCelebrationSound();
+    const score = outcome.entry.score;
+    const total = outcome.entry.total;
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, outcome.state).total,
+      message:
+        score >= Math.round(total * 0.9)
+          ? `语文期末模拟小测 ${score}/${total} 分，稳拿高分！`
+          : `完成语文期末模拟小测（${score}/${total} 分），再复盘错题更稳！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, outcome.state, outcome.state.totalStars - prev.totalStars);
+}
+
 function mapLabMistakeToCurriculumId(levelId: string): string | null {
   if (levelId.startsWith('numdiv-big-')) return 'pep-g4u-u1-1';
   if (levelId.startsWith('numdiv-ha-')) return 'pep-g4u-u2-1';
@@ -2347,6 +2439,9 @@ function mapLabMistakeToCurriculumId(levelId: string): string | null {
   if (levelId.startsWith('spatial-view-')) return 'pep-g4d-u2-1';
   if (levelId.startsWith('spatial-sym-')) return 'pep-g4d-u7-1';
   if (levelId.startsWith('spatial-opt-')) return 'pep-g4d-u1-1';
+  if (levelId.startsWith('angcalc-angle-')) return 'pep-g4u-u3-1';
+  if (levelId.startsWith('angcalc-order-')) return 'pep-g4d-u1-1';
+  if (levelId.startsWith('angcalc-dec-')) return 'pep-g4d-u4-1';
   return null;
 }
 
@@ -2794,6 +2889,9 @@ function handleNavigateHeatmapTarget(targetAction: string) {
       case 'spatial-strategy':
         navigatePortal({ name: 'spatial-strategy' }, { tab: 'math' });
         return;
+      case 'angle-calc':
+        navigatePortal({ name: 'angle-calc' }, { tab: 'math' });
+        return;
       case 'decimal-vertical':
         navigatePortal({ name: 'decimal-vertical' }, { tab: 'math' });
         return;
@@ -2835,6 +2933,12 @@ function handleNavigateHeatmapTarget(targetAction: string) {
         return;
       case 'chinese-poetry-quiz':
         navigatePortal({ name: 'chinese-poetry-quiz' }, { tab: 'chinese' });
+        return;
+      case 'chinese-radio':
+        navigatePortal({ name: 'chinese-radio' }, { tab: 'chinese' });
+        return;
+      case 'chinese-mock-exam':
+        navigatePortal({ name: 'chinese-mock-exam' }, { tab: 'chinese' });
         return;
       case 'mistake-sprint':
         navigatePortal({ name: 'mistake-sprint' }, { tab: 'ai' });
@@ -2889,7 +2993,9 @@ function handleNavigateDiagnosisTarget(rawTarget: string) {
       tool === 'portfolio' ||
       tool === 'garden-cloze' ||
       tool === 'custom-dictation' ||
-      tool === 'poetry-quiz'
+      tool === 'poetry-quiz' ||
+      tool === 'radio' ||
+      tool === 'mock-exam'
     ) {
       handleOpenChineseTool(tool);
       return;
@@ -3318,7 +3424,7 @@ async function handleResyncFromCloud() {
       :total-stars="resolvedStars.total"
       :child-id="activeChildId"
       :hide-back-math="route.name === 'science'"
-      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'decimal-vertical' || route.name === 'area-cutout' || route.name === 'equation-balance' || route.name === 'smart-calc' || route.name === 'fraction-decimal' || route.name === 'geometry-space' || route.name === 'number-division' || route.name === 'thinking-models' || route.name === 'spatial-strategy' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
+      @back-math="navigatePortal({ name: 'math-hub', track: route.name === 'curriculum' || route.name === 'mental-math' || route.name === 'tape-diagram' || route.name === 'decimal-vertical' || route.name === 'area-cutout' || route.name === 'equation-balance' || route.name === 'smart-calc' || route.name === 'fraction-decimal' || route.name === 'geometry-space' || route.name === 'number-division' || route.name === 'thinking-models' || route.name === 'spatial-strategy' || route.name === 'angle-calc' || route.name === 'math-mock-exam' ? 'sync' : 'workshops' })"
       @back-home="navigatePortal({ name: 'portal' })"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
@@ -3360,6 +3466,7 @@ async function handleResyncFromCloud() {
       @open-number-division="navigatePortal({ name: 'number-division' }, { tab: 'math' })"
       @open-thinking-models="navigatePortal({ name: 'thinking-models' }, { tab: 'math' })"
       @open-spatial-strategy="navigatePortal({ name: 'spatial-strategy' }, { tab: 'math' })"
+      @open-angle-calc="navigatePortal({ name: 'angle-calc' }, { tab: 'math' })"
       @open-mistake-sprint="navigatePortal({ name: 'mistake-sprint' }, { tab: 'ai' })"
       @open-guided-companion="navigatePortal({ name: 'guided-companion' }, { tab: 'ai' })"
       @open-weekend-pack="navigatePortal({ name: 'weekend-pack' }, { tab: 'report' })"
@@ -3375,6 +3482,7 @@ async function handleResyncFromCloud() {
       @open-parent-corner="parentDialogOpen = true"
       @toggle-eye-care="handleToggleEyeCare"
       @toggle-sound="handleToggleSound"
+      @toggle-child-focus-mode="handleToggleChildFocusMode"
       @toggle-weekly-task-done="handleToggleWeeklyTaskDone"
       @save-chinese-note="handleSaveChineseNote"
       @toggle-chinese-favorite="handleToggleChineseFavorite"
@@ -3412,6 +3520,7 @@ async function handleResyncFromCloud() {
       @open-number-division="navigatePortal({ name: 'number-division' }, { tab: 'math' })"
       @open-thinking-models="navigatePortal({ name: 'thinking-models' }, { tab: 'math' })"
       @open-spatial-strategy="navigatePortal({ name: 'spatial-strategy' }, { tab: 'math' })"
+      @open-angle-calc="navigatePortal({ name: 'angle-calc' }, { tab: 'math' })"
       @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
@@ -3555,6 +3664,17 @@ async function handleResyncFromCloud() {
       :sound-enabled="state.soundEnabled"
       :active-child-name="state.childName"
       @complete="handleCompleteSpatialStrategyLevel"
+      @mistake="handleMathLabMistake"
+      @exit="navigatePortal({ name: 'math-hub', track: 'sync' })"
+    />
+
+    <AngleCalcLab
+      v-else-if="route.name === 'angle-calc'"
+      :key="activeChildId || 'guest'"
+      :completed-ids="angleCalcCompletedIds"
+      :sound-enabled="state.soundEnabled"
+      :active-child-name="state.childName"
+      @complete="handleCompleteAngleCalcLevel"
       @mistake="handleMathLabMistake"
       @exit="navigatePortal({ name: 'math-hub', track: 'sync' })"
     />
@@ -3706,6 +3826,24 @@ async function handleResyncFromCloud() {
       :sound-enabled="state.soundEnabled"
       :mastered-ids="state.chinese.poetryMasteredIds"
       @complete-quiz="handleCompletePoetryQuizPage"
+      @exit="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
+    />
+
+    <ChineseAudioRadioPage
+      v-else-if="route.name === 'chinese-radio'"
+      :key="activeChildId || 'guest'"
+      :child-name="state.childName"
+      :sound-enabled="state.soundEnabled"
+      @exit="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
+    />
+
+    <ChineseMockExamPage
+      v-else-if="route.name === 'chinese-mock-exam'"
+      :key="activeChildId || 'guest'"
+      :child-name="state.childName"
+      :sound-enabled="state.soundEnabled"
+      :history="state.chinese.mockExams ?? []"
+      @complete-mock="handleCompleteChineseMockExam"
       @exit="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
     />
 

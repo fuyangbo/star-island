@@ -12,6 +12,7 @@ import {
   type PortalAlpacaRoom,
   type PortalAlpacaRoomEquipped,
   type PortalCharAnnotationStats,
+  type PortalChineseMockExam,
   type PortalCloudState,
   type PortalCurriculumMistakeEntry,
   type PortalCustomDictationList,
@@ -228,6 +229,54 @@ function parseRawMathMockExams(raw: unknown): PortalMathMockExam[] {
       score: Math.min(1000, Math.max(0, Math.trunc(item.score))),
       total: Math.min(1000, Math.max(1, Math.trunc(item.total))),
       durationSec: Math.min(86_400, Math.max(0, Math.trunc(item.durationSec))),
+      completedAt,
+      ...(weakTags.length > 0 ? { weakTags } : {}),
+    });
+  }
+  return out;
+}
+
+function parseRawChineseMockExams(raw: unknown): PortalChineseMockExam[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PortalChineseMockExam[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    if (
+      typeof item.id !== 'string' ||
+      (item.term !== '4u' && item.term !== '4d') ||
+      typeof item.completedAt !== 'string' ||
+      typeof item.score !== 'number' ||
+      !Number.isFinite(item.score) ||
+      typeof item.total !== 'number' ||
+      !Number.isFinite(item.total) ||
+      typeof item.durationSec !== 'number' ||
+      !Number.isFinite(item.durationSec)
+    ) {
+      continue;
+    }
+    const cleanId = item.id.trim().slice(0, 64);
+    const completedAt = item.completedAt.trim().slice(0, 40);
+    if (!cleanId || !isSafeKey(cleanId) || !completedAt) {
+      continue;
+    }
+    const weakTags: string[] = [];
+    if (Array.isArray(item.weakTags)) {
+      const seenTags = new Set<string>();
+      for (const rawTag of item.weakTags) {
+        if (weakTags.length >= 8) break;
+        if (typeof rawTag !== 'string') continue;
+        const cleaned = rawTag.trim().slice(0, 40);
+        if (!cleaned || !isSafeKey(cleaned) || seenTags.has(cleaned)) continue;
+        seenTags.add(cleaned);
+        weakTags.push(cleaned);
+      }
+    }
+    out.push({
+      id: cleanId,
+      term: item.term,
+      score: Math.min(100, Math.max(0, Math.trunc(item.score))),
+      total: Math.min(100, Math.max(1, Math.trunc(item.total))),
+      durationSec: Math.min(7200, Math.max(0, Math.trunc(item.durationSec))),
       completedAt,
       ...(weakTags.length > 0 ? { weakTags } : {}),
     });
@@ -912,6 +961,7 @@ export function rowToPortalCloudState(
     rawChinese.gardenClozeStats,
   );
   const reciteReviewMap = parseRawReciteReviewMap(rawChinese.reciteReviewMap);
+  const chineseMockExams = parseRawChineseMockExams(rawChinese.mockExams);
 
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
 
@@ -990,6 +1040,13 @@ export function rowToPortalCloudState(
   const guidedSessionDates = parseRawGuidedSessionDates(
     rawPrefs._guidedSessionDates ?? rawPrefs.guidedSessionDates,
   );
+  // 零 Prisma 迁移方案：childFocusMode 持久化在 preferences JSONB 内部槽位 `_childFocusMode`，对外严格剥离并映射到顶层
+  const childFocusMode =
+    typeof rawPrefs._childFocusMode === 'boolean'
+      ? rawPrefs._childFocusMode
+      : typeof rawPrefs.childFocusMode === 'boolean'
+        ? rawPrefs.childFocusMode
+        : false;
 
   return normalizePortalCloudState({
     currentGrade: clampPortalGrade(row.currentGrade ?? empty.currentGrade),
@@ -1014,6 +1071,7 @@ export function rowToPortalCloudState(
     ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
     ...(mistakeClearDates.length > 0 ? { mistakeClearDates } : {}),
     ...(guidedSessionDates.length > 0 ? { guidedSessionDates } : {}),
+    childFocusMode,
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -1037,6 +1095,7 @@ export function rowToPortalCloudState(
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
+      ...(chineseMockExams.length > 0 ? { mockExams: chineseMockExams } : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
     preferences: {
@@ -1054,6 +1113,7 @@ export function toPrismaData(
   const persistedPreferences = {
     soundEnabled: state.preferences.soundEnabled,
     eyeCareMode: state.preferences.eyeCareMode,
+    _childFocusMode: state.childFocusMode === true,
     ...(state.curriculumMistakes &&
     Object.keys(state.curriculumMistakes).length > 0
       ? { _curriculumMistakes: state.curriculumMistakes }

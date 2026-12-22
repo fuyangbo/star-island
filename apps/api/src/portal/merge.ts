@@ -66,6 +66,16 @@ export interface PortalMathMockExam {
   weakTags?: string[];
 }
 
+export interface PortalChineseMockExam {
+  id: string;
+  term: '4u' | '4d';
+  score: number; // 0..100
+  total: number; // 1..100
+  durationSec: number; // 0..7200
+  completedAt: string; // ISO string or YYYY-MM-DD
+  weakTags?: string[]; // 最多 8 项
+}
+
 export interface PortalLanguageDrillStats {
   sessions: number;
   totalQuestions: number;
@@ -214,6 +224,7 @@ export interface PortalChineseState {
   charAnnotationStats?: PortalCharAnnotationStats;
   gardenClozeStats?: PortalGardenClozeStats;
   reciteReviewMap?: Record<string, PortalReciteReviewEntry>;
+  mockExams?: PortalChineseMockExam[];
 }
 
 export interface PortalPreferences {
@@ -240,6 +251,7 @@ export interface PortalCloudState {
   cultureCardIds?: string[];
   mistakeClearDates?: string[];
   guidedSessionDates?: string[];
+  childFocusMode?: boolean;
   chinese: PortalChineseState;
   dailyPlayDates: string[];
   preferences: PortalPreferences;
@@ -605,6 +617,22 @@ const mathMockExamSchema = z
   })
   .strict();
 
+const chineseMockExamSchema = z
+  .object({
+    id: safeKeySchema,
+    term: z.enum(['4u', '4d']),
+    score: z.number().int().min(0).max(100),
+    total: z.number().int().min(1).max(100),
+    durationSec: z.number().int().min(0).max(7200),
+    completedAt: z.string().trim().min(1).max(40),
+    weakTags: z
+      .array(z.string().trim().min(1).max(40).refine(isSafeKey, '无效键名'))
+      .max(8)
+      .optional(),
+  })
+  .strict()
+  .refine((v) => v.score <= v.total, '得分不能大于总分');
+
 const languageDrillStatsSchema = z
   .object({
     sessions: z.number().int().min(0).max(100_000),
@@ -703,6 +731,7 @@ const chineseStateSchema = z
         '复背抗遗忘记录超出上限',
       )
       .optional(),
+    mockExams: z.array(chineseMockExamSchema).max(20).optional(),
   })
   .strict();
 
@@ -744,6 +773,7 @@ export const portalCloudStateSchema = z
     cultureCardIds: z.array(safeKeySchema).max(48).optional(),
     mistakeClearDates: z.array(dateStringSchema).max(60).optional(),
     guidedSessionDates: z.array(dateStringSchema).max(60).optional(),
+    childFocusMode: z.boolean().optional(),
     chinese: chineseStateSchema,
     dailyPlayDates: z.array(dateStringSchema).max(2000),
     preferences: preferencesSchema,
@@ -770,6 +800,7 @@ export function createEmptyPortalState(grade?: number): PortalCloudState {
     totalStars: 0,
     teacherRoundsCompleted: 0,
     completedLevels: {},
+    childFocusMode: false,
     chinese: {
       completedStoryIds: [],
       storyNotes: {},
@@ -1013,6 +1044,99 @@ function normalizeMathMockExams(
           : 0,
     )
     .slice(0, 40);
+}
+
+function normalizeChineseMockExam(
+  item: PortalChineseMockExam,
+): PortalChineseMockExam | null {
+  const cleanId = typeof item.id === 'string' ? item.id.trim().slice(0, 64) : '';
+  if (!cleanId || !isSafeKey(cleanId)) return null;
+  if (item.term !== '4u' && item.term !== '4d') return null;
+  const completedAt =
+    typeof item.completedAt === 'string'
+      ? item.completedAt.trim().slice(0, 40)
+      : '';
+  if (!completedAt) return null;
+  if (
+    typeof item.score !== 'number' ||
+    !Number.isFinite(item.score) ||
+    typeof item.total !== 'number' ||
+    !Number.isFinite(item.total) ||
+    typeof item.durationSec !== 'number' ||
+    !Number.isFinite(item.durationSec)
+  ) {
+    return null;
+  }
+
+  const weakTags: string[] = [];
+  if (Array.isArray(item.weakTags)) {
+    const seenTags = new Set<string>();
+    for (const rawTag of item.weakTags) {
+      if (weakTags.length >= 8) break;
+      if (typeof rawTag !== 'string') continue;
+      const cleaned = rawTag.trim().slice(0, 40);
+      if (!cleaned || !isSafeKey(cleaned) || seenTags.has(cleaned)) continue;
+      seenTags.add(cleaned);
+      weakTags.push(cleaned);
+    }
+  }
+
+  const total = clampInt(item.total, 1, 100);
+  const score = Math.min(total, clampInt(item.score, 0, 100));
+
+  return {
+    id: cleanId,
+    term: item.term,
+    score,
+    total,
+    durationSec: clampInt(item.durationSec, 0, 7200),
+    completedAt,
+    ...(weakTags.length > 0 ? { weakTags } : {}),
+  };
+}
+
+function pickWinningChineseMockExam(
+  existing: PortalChineseMockExam,
+  candidate: PortalChineseMockExam,
+): PortalChineseMockExam {
+  if (candidate.completedAt > existing.completedAt) return candidate;
+  if (existing.completedAt > candidate.completedAt) return existing;
+  if (candidate.score > existing.score) return candidate;
+  if (existing.score > candidate.score) return existing;
+  const candidateTags = candidate.weakTags?.length ?? 0;
+  const existingTags = existing.weakTags?.length ?? 0;
+  if (candidateTags > existingTags) return candidate;
+  return existing;
+}
+
+function normalizeChineseMockExams(
+  exams: readonly PortalChineseMockExam[] | undefined,
+): PortalChineseMockExam[] {
+  if (!exams || exams.length === 0) return [];
+  const byId = new Map<string, PortalChineseMockExam>();
+  for (const item of exams) {
+    if (!item) continue;
+    const clean = normalizeChineseMockExam(item);
+    if (!clean) continue;
+    const existing = byId.get(clean.id);
+    byId.set(
+      clean.id,
+      existing ? pickWinningChineseMockExam(existing, clean) : clean,
+    );
+  }
+  return [...byId.values()]
+    .sort((a, b) =>
+      a.completedAt < b.completedAt
+        ? 1
+        : a.completedAt > b.completedAt
+          ? -1
+          : a.id < b.id
+            ? -1
+            : a.id > b.id
+              ? 1
+              : 0,
+    )
+    .slice(0, 20);
 }
 
 function normalizeLanguageDrillStats(
@@ -2496,6 +2620,7 @@ export function normalizePortalCloudState(
   const reciteReviewMap = normalizeReciteReviewMap(
     state.chinese.reciteReviewMap,
   );
+  const chineseMockExams = normalizeChineseMockExams(state.chinese.mockExams);
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
   const mathMockExams = normalizeMathMockExams(state.mathMockExams);
@@ -2537,6 +2662,7 @@ export function normalizePortalCloudState(
     ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
     ...(mistakeClearDates.length > 0 ? { mistakeClearDates } : {}),
     ...(guidedSessionDates.length > 0 ? { guidedSessionDates } : {}),
+    childFocusMode: state.childFocusMode === true,
     chinese: {
       completedStoryIds: dedupeStrings(state.chinese.completedStoryIds),
       storyNotes,
@@ -2560,6 +2686,7 @@ export function normalizePortalCloudState(
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
+      ...(chineseMockExams.length > 0 ? { mockExams: chineseMockExams } : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -2887,6 +3014,18 @@ export function mergePortalStates(
     incoming.chinese.reciteReviewMap,
   );
 
+  // 语文 20 分钟期末模拟卷记录：按 id 并集去重（同 id 保留较新/较高分/更完整记录），按 completedAt 倒序最多保留 20 条
+  const chineseMockExams = normalizeChineseMockExams([
+    ...(incoming.chinese.mockExams ?? []),
+    ...(cloud.chinese.mockExams ?? []),
+  ]);
+
+  // 孩子极简专注桌面偏好：客户端携带明确 boolean 时优先，否则回退服务端已有值，双端缺省时默认 false
+  const childFocusMode =
+    typeof incoming.childFocusMode === 'boolean'
+      ? incoming.childFocusMode
+      : cloud.childFocusMode === true;
+
   return {
     currentGrade: incoming.currentGrade,
     totalStars,
@@ -2910,6 +3049,7 @@ export function mergePortalStates(
     ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
     ...(mistakeClearDates.length > 0 ? { mistakeClearDates } : {}),
     ...(guidedSessionDates.length > 0 ? { guidedSessionDates } : {}),
+    childFocusMode,
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -2933,6 +3073,7 @@ export function mergePortalStates(
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
+      ...(chineseMockExams.length > 0 ? { mockExams: chineseMockExams } : {}),
     },
     dailyPlayDates,
     preferences: {

@@ -46,6 +46,10 @@ describe('portalRouter hash history sync', () => {
         hash: '#/math/spatial-strategy',
         expected: { route: { name: 'spatial-strategy' }, tab: 'math' }
       },
+      {
+        hash: '#/math/angle-calc',
+        expected: { route: { name: 'angle-calc' }, tab: 'math' }
+      },
       { hash: '#/math/mock-exam', expected: { route: { name: 'math-mock-exam' }, tab: 'math' } },
       { hash: '#/science', expected: { route: { name: 'science' }, tab: 'ai' } },
       { hash: '#/culture', expected: { route: { name: 'culture' }, tab: 'ai' } },
@@ -67,6 +71,14 @@ describe('portalRouter hash history sync', () => {
       {
         hash: '#/chinese/poetry-quiz',
         expected: { route: { name: 'chinese-poetry-quiz' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/radio',
+        expected: { route: { name: 'chinese-radio' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/mock-exam',
+        expected: { route: { name: 'chinese-mock-exam' }, tab: 'chinese' }
       },
       {
         hash: '#/chinese/portfolio',
@@ -189,12 +201,14 @@ describe('portalRouter hash history sync', () => {
     expect(findGradeForCurriculumLevel('pep-g6d-u3-3')).toBe(6);
     expect(findGradeForCurriculumLevel('non-existent')).toBeNull();
 
-    // v14 / v15 语文工具映射与 portfolio 子 Tab 比较
+    // v14 / v15 / v16 语文工具映射与 portfolio 子 Tab 比较
     expect(chineseToolToRouteName('char-annotation')).toBe('chinese-char-annotation');
     expect(chineseToolToRouteName('portfolio')).toBe('chinese-portfolio');
     expect(chineseToolToRouteName('garden-cloze')).toBe('chinese-garden-cloze');
     expect(chineseToolToRouteName('custom-dictation')).toBe('chinese-custom-dictation');
     expect(chineseToolToRouteName('poetry-quiz')).toBe('chinese-poetry-quiz');
+    expect(chineseToolToRouteName('radio')).toBe('chinese-radio');
+    expect(chineseToolToRouteName('mock-exam')).toBe('chinese-mock-exam');
     expect(
       isSamePortalLocation(
         { route: { name: 'chinese-portfolio' }, tab: 'chinese' },

@@ -46,6 +46,7 @@ export interface CrossSubjectMathOverview {
   dueReviews?: number;
   recentActivityDates?: string[];
   topErrorReasons?: MathErrorReasonCount[];
+  pendingUnitIds?: string[];
 }
 
 export interface CrossSubjectOverview {
@@ -240,6 +241,16 @@ const GRADE4_MATH_LABS: readonly MathLabSpec[] = [
     targetAction: 'route:spatial-strategy',
     focusDesc: '2.5D 立体积木三视图、轴对称平移拼面积与租船购票最省钱策略',
     a4FocusPrompt: '用积木搭出立体图形画三视图，再演练 1 道租大船/小船空位最少的省钱调座题。'
+  },
+  {
+    id: 'math-lab-angle-calc',
+    shortCode: '实验室·8',
+    label: '量角与括号运算',
+    prefix: 'angcalc-',
+    total: 15,
+    targetAction: 'route:angle-calc',
+    focusDesc: '动态透明量角器防内外圈读反、四则括号手术台与小数点左右搬家换算',
+    a4FocusPrompt: '用量角器辨清内外圈刻度读角，并先画运算顺序线计算 180 ÷ [(12 - 6) × 3] 与小数点移动换算。'
   }
 ] as const;
 
@@ -313,8 +324,20 @@ export function buildGrade4Heatmap(
 ): Grade4HeatmapReport {
   const mistakes = state.curriculumMistakes ?? {};
 
-  /* ---- 1. 数学：17 同步单元 + 7 大四年级视觉实验室 = 24 格 ---- */
+  /* ---- 1. 数学：17 同步单元 + 8 大四年级视觉实验室 = 25 格 ---- */
   const mathNodes: HeatmapNode[] = [];
+  const mathOverview = crossOverview?.math;
+  const paperPendingUnitSet = new Set<string>(
+    mathOverview &&
+      mathOverview.status !== 'guest' &&
+      mathOverview.status !== 'offline' &&
+      Array.isArray(mathOverview.pendingUnitIds)
+      ? mathOverview.pendingUnitIds
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter(Boolean)
+      : []
+  );
 
   const grade4Units = CURRICULUM_UNITS.filter((u) => u.grade === 4);
   for (const unit of grade4Units) {
@@ -333,6 +356,7 @@ export function buildGrade4Heatmap(
       }
     }
 
+    const hasPaperPendingMistake = paperPendingUnitSet.has(unit.unitId);
     const firstLevelId = unitLevels[0]?.id ?? `pep-${unit.unitId}-1`;
     let status: HeatmapNodeStatus;
     if (doneCount === 0) {
@@ -344,18 +368,32 @@ export function buildGrade4Heatmap(
       status = 'learning';
     }
 
-    const hasPendingMistake = unmasteredMistakes > 0;
-    const progressText = hasPendingMistake
-      ? `${doneCount}/${totalCount} 关 · 待回炉 ${unmasteredMistakes} 题`
-      : `${doneCount}/${totalCount} 关`;
+    // 纸质错题本 pendingUnitIds 反哺热力图：若原本已绿灯则降级为黄灯提醒复习
+    if (hasPaperPendingMistake && status === 'mastered') {
+      status = 'learning';
+    }
 
-    const tip = hasPendingMistake
-      ? `本单元有 ${unmasteredMistakes} 关待回炉错题，建议优先复盘：${unit.focus}`
-      : status === 'mastered'
-        ? `本单元同步闯关已全部掌握（${unit.focus}），可偶尔复刷保鲜。`
-        : status === 'learning'
-          ? `已完成 ${doneCount}/${totalCount} 关，继续拿下剩余变式与压轴题：${unit.focus}`
-          : `本单元尚未开启，重点攻克：${unit.focus}`;
+    const hasPendingMistake = unmasteredMistakes > 0 || hasPaperPendingMistake;
+    const progressText =
+      unmasteredMistakes > 0 && hasPaperPendingMistake
+        ? `${doneCount}/${totalCount} 关 · 待回炉 ${unmasteredMistakes} 题 · 含纸质错题`
+        : unmasteredMistakes > 0
+          ? `${doneCount}/${totalCount} 关 · 待回炉 ${unmasteredMistakes} 题`
+          : hasPaperPendingMistake
+            ? `${doneCount}/${totalCount} 关 · 含纸质错题`
+            : `${doneCount}/${totalCount} 关`;
+
+    const baseTip =
+      unmasteredMistakes > 0
+        ? `本单元有 ${unmasteredMistakes} 关待回炉错题，建议优先复盘：${unit.focus}`
+        : status === 'mastered'
+          ? `本单元同步闯关已全部掌握（${unit.focus}），可偶尔复刷保鲜。`
+          : status === 'learning'
+            ? `已完成 ${doneCount}/${totalCount} 关，继续拿下剩余变式与压轴题：${unit.focus}`
+            : `本单元尚未开启，重点攻克：${unit.focus}`;
+    const tip = hasPaperPendingMistake
+      ? `${baseTip}；纸质错题本有本单元待复习错题，去错题本掌握后自动回绿。`
+      : baseTip;
 
     mathNodes.push({
       id: `math-unit-${unit.unitId}`,
@@ -400,7 +438,7 @@ export function buildGrade4Heatmap(
     });
   }
 
-  /* ---- 2. 语文：10 大四年级专项 ---- */
+  /* ---- 2. 语文：11 大四年级专项 ---- */
   const chineseNodes: HeatmapNode[] = [];
   const chinese = state.chinese;
 
@@ -698,6 +736,40 @@ export function buildGrade4Heatmap(
     a4FocusPrompt: '抽默四上/四下语文园地日积月累名句 2 句，并听写“笼罩、慰藉、锐利”等课文易错字。'
   });
 
+  // 2.11 v16 新增：四年级语文 20 分钟期末综合模拟卷
+  const chineseMockExams = Array.isArray(chinese.mockExams) ? chinese.mockExams : [];
+  const chineseMockCount = chineseMockExams.length;
+  const chineseMockBest = chineseMockExams.reduce(
+    (best, item) => Math.max(best, toSafeInt(item?.score)),
+    0
+  );
+  const chineseMockStatus: HeatmapNodeStatus =
+    chineseMockCount >= 2 || (chineseMockCount >= 1 && chineseMockBest >= 85)
+      ? 'mastered'
+      : chineseMockCount > 0
+        ? 'learning'
+        : 'weak';
+  chineseNodes.push({
+    id: 'chinese-mock-exam',
+    subject: 'chinese',
+    categoryLabel: '期末模考',
+    label: '语文 20 分钟模拟卷',
+    shortCode: '期末模考',
+    status: chineseMockStatus,
+    progressText:
+      chineseMockCount > 0
+        ? `已测 ${chineseMockCount} 次 · 最高 ${chineseMockBest} 分`
+        : '0 次 · 未开始',
+    tip:
+      chineseMockStatus === 'mastered'
+        ? `四年级语文 20 分钟综合模拟小测表现稳健（最高 ${chineseMockBest} 分），考场节奏已养成。`
+        : chineseMockCount > 0
+          ? `已完成 ${chineseMockCount} 次模拟卷（最高 ${chineseMockBest} 分），复盘错题后再冲刺 85 分以上！`
+          : '限时 20 分钟实战检验字词、古诗园地、句式修改与短文阅读 4 大板块（支持 A4 打印）。',
+    targetAction: 'route:chinese-mock-exam',
+    a4FocusPrompt: '周末限时 20 分钟完成 1 套四上或四下语文综合模拟卷，并重点复盘错题解析。'
+  });
+
   /* ---- 3. 英语：6 大四年级同步与听说语法模块 ---- */
   const en = resolveEnglishOverview(crossOverview);
   const englishNodes: HeatmapNode[] = [];
@@ -825,10 +897,10 @@ export function buildGrade4Heatmap(
               : '未开始',
       tip:
         grammarStatus === 'mastered'
-          ? '单复数、人称代词、is/are 与连词成句语序掌握清晰。'
-          : '重点练透 This/These、is/are、时间介词与四年级高频连词成句语序。',
+          ? '单复数、人称代词、is/are、连词成句语序与易混问句速刷掌握清晰。'
+          : '重点练透 This/These、is/are、易混问句速刷与四年级高频连词成句语序。',
       targetAction: 'external:english',
-      a4FocusPrompt: '口头辨析 This is / These are，并练 2 道连词成句（注意首字母大写与问号）。'
+      a4FocusPrompt: '口头辨析 This is / These are 与 4 组易混问句速刷，并练 2 道连词成句（注意首字母大写与问号）。'
     });
 
     const readerTotal = toSafeInt(en.readerTotalCount) || 12;
@@ -880,10 +952,10 @@ export function buildGrade4Heatmap(
             : '未开始',
       tip:
         listeningStatus === 'mastered'
-          ? '每日磨耳朵与 20 分钟期末综合小测节奏很稳，考场听力更有底气。'
-          : '睡前听 5 分钟课文原声磨耳朵，周末可做 1 次 20 分钟期末综合小测查漏补缺。',
+          ? '48 句原声跟读磨耳朵、易混问句速刷与 20 分钟期末综合小测节奏很稳，考场听力更有底气。'
+          : '睡前听 5 分钟 48 句原声跟读磨耳朵并练易混问句速刷，周末做 1 次 20 分钟期末综合小测。',
       targetAction: 'external:english',
-      a4FocusPrompt: '盲听 1 段课文音频抓关键信息，并周末完成 1 套 20 分钟期末综合小测。'
+      a4FocusPrompt: '盲听 1 组 48 句原声跟读抓关键信息，完成易混问句速刷，周末挑战 1 套 20 分钟期末综合小测。'
     });
   } else {
     const offlineTemplates: Array<{
@@ -946,7 +1018,7 @@ export function buildGrade4Heatmap(
         shortCode: item.shortCode,
         status: 'weak',
         progressText: '待联网同步',
-        tip: '进入羊驼英语并保持联网，即可自动同步四年级 4A/4B 实时掌握进度。',
+        tip: '进入羊驼英语并保持联网，即可自动同步四年级 4A/4B 实时掌握进度（含 48 句原声跟读与易混问句速刷）。',
         targetAction: 'external:english',
         a4FocusPrompt: item.a4FocusPrompt
       });
@@ -958,21 +1030,21 @@ export function buildGrade4Heatmap(
       'math',
       '数学 · 四年级全考点',
       '🧮',
-      '人教版四上 8 单元 + 四下 9 单元 + 7 大核心视觉实验室（共 24 格）',
+      '人教版四上 8 单元 + 四下 9 单元 + 8 大核心视觉实验室（共 25 格）',
       mathNodes
     ),
     summarizeSubjectGroup(
       'chinese',
       '语文 · 四年级读写专项',
       '📖',
-      '课文精读、阅读支架、字词句式、小古文、背诵日历、拆字批注与园地填空（共 10 格）',
+      '课文精读、阅读支架、字词句式、小古文、背诵日历、拆字批注、园地填空与期末模考（共 11 格）',
       chineseNodes
     ),
     summarizeSubjectGroup(
       'english',
       '英语 · 4A/4B 听说语法闭环',
       '🎧',
-      '4A/4B 同步课本、生词宝盒、自然拼读、连词成句语法、读写与 20 分钟期末综合小测（共 6 格）',
+      '4A/4B 同步课本、生词宝盒、自然拼读、易混问句速刷、48 句原声跟读与 20 分钟期末综合小测（共 6 格）',
       englishNodes
     )
   ];

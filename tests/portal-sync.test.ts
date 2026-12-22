@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import argon2 from 'argon2';
 import { buildApp } from '../apps/api/src/app';
@@ -7,25 +8,34 @@ import {
   toPrismaData,
 } from '../apps/api/src/modules/portal';
 import {
+  extractG4MathUnitIds,
+  G4_MATH_UNIT_RULES,
+  matchesG4MathUnit,
+} from '../apps/api/src/modules/reviews';
+import {
   createEmptyPortalState,
   mergePortalStates,
   normalizePortalCloudState,
   portalCloudStateSchema,
+  type PortalChineseMockExam,
   type PortalCloudState,
 } from '../apps/api/src/portal/merge';
 import {
   DIRTY_SYNC_KEY,
   shouldMergeLocalPortalState,
 } from '../apps/portal/src/utils/authClient';
+import { fetchMathSummary } from '../apps/portal/src/utils/crossSubjectApi';
 import {
   applyPortalCloudState,
   createDefaultState,
   exportStateJson,
   importStateJson,
   recordCharAnnotationSession,
+  recordChineseMockExam,
   recordGardenClozeSession,
   recordGuidedSessionComplete,
   recordMistakeSprintClear,
+  setChildFocusMode,
   toPortalCloudState,
 } from '../apps/portal/src/store/progressStore';
 import { testDatabase } from './support/database';
@@ -5285,6 +5295,929 @@ describe('portal cloud state sync (/api/portal/*)', () => {
     if (imported.ok) {
       expect(imported.state.guidedSessionDates).toEqual(['2026-12-22']);
       expect(imported.state.chinese.gardenClozeStats).toEqual(clozeRes2.stats);
+    }
+  });
+
+  it('v16: childFocusMode & chinese.mockExams sync, merge, strip internal prefs, validate & progressStore contract', async () => {
+    // 1. 老客户端（不含 childFocusMode 与 chinese.mockExams）schema 兼容
+    const legacyPayload = {
+      currentGrade: 4 as const,
+      totalStars: 30,
+      teacherRoundsCompleted: 0,
+      completedLevels: {},
+      chinese: {
+        completedStoryIds: [],
+        storyNotes: {},
+        favoriteSentences: [],
+        readingDates: ['2026-12-20'],
+      },
+      dailyPlayDates: ['2026-12-20'],
+      preferences: { soundEnabled: true, eyeCareMode: false },
+    };
+    expect(portalCloudStateSchema.safeParse(legacyPayload).success).toBe(true);
+    const normalizedLegacy = normalizePortalCloudState(legacyPayload);
+    expect(normalizedLegacy.childFocusMode).toBe(false);
+    expect(normalizedLegacy.chinese.mockExams).toBeUndefined();
+
+    // 2. 合法 v16 payload schema 校验通过
+    const validMockExams: PortalChineseMockExam[] = [
+      {
+        id: 'cme-2026-02',
+        term: '4d',
+        score: 94,
+        total: 100,
+        durationSec: 1120,
+        completedAt: '2026-12-22T08:30:00Z',
+        weakTags: ['修辞手法', '阅读理解'],
+      },
+      {
+        id: 'cme-2026-01',
+        term: '4u',
+        score: 82,
+        total: 100,
+        durationSec: 980,
+        completedAt: '2026-12-21',
+        weakTags: ['多音字'],
+      },
+    ];
+    const validV16Payload: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      totalStars: 80,
+      childFocusMode: true,
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        readingDates: ['2026-12-21', '2026-12-22'],
+        mockExams: validMockExams,
+      },
+      dailyPlayDates: ['2026-12-21', '2026-12-22'],
+    };
+    expect(portalCloudStateSchema.safeParse(validV16Payload).success).toBe(
+      true,
+    );
+
+    // 3. 规范化裁剪：超过 20 条按 completedAt 倒序裁剪最近 20 条，weakTags 最多 8 项且过滤危险键
+    const twentyFiveExams: PortalChineseMockExam[] = Array.from(
+      { length: 25 },
+      (_, i) => ({
+        id: `cme-bulk-${String(i + 1).padStart(2, '0')}`,
+        term: i % 2 === 0 ? '4u' : '4d',
+        score: 60 + (i % 41),
+        total: 100,
+        durationSec: 600 + i * 10,
+        completedAt: `2026-12-${String((i % 25) + 1).padStart(2, '0')}T10:00:00Z`,
+        weakTags: [
+          '  易错字  ',
+          'constructor',
+          '__proto__',
+          'tag-1',
+          'tag-2',
+          'tag-3',
+          'tag-4',
+          'tag-5',
+          'tag-6',
+          'tag-7',
+          'tag-8',
+          'tag-9',
+        ],
+      }),
+    );
+    const normalizedBulk = normalizePortalCloudState({
+      ...createEmptyPortalState(4),
+      childFocusMode: true,
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        mockExams: twentyFiveExams,
+      },
+    });
+    expect(normalizedBulk.childFocusMode).toBe(true);
+    expect(normalizedBulk.chinese.mockExams).toHaveLength(20);
+    expect(normalizedBulk.chinese.mockExams?.[0]?.id).toBe('cme-bulk-25');
+    expect(normalizedBulk.chinese.mockExams?.[19]?.id).toBe('cme-bulk-06');
+    expect(normalizedBulk.chinese.mockExams?.[0]?.weakTags).toEqual([
+      '易错字',
+      'tag-1',
+      'tag-2',
+      'tag-3',
+      'tag-4',
+      'tag-5',
+      'tag-6',
+      'tag-7',
+    ]);
+
+    // 3b. normalizeChineseMockExam 强制 clamp score <= total，防止脏数据得分越界
+    const normalizedClampedScore = normalizePortalCloudState({
+      ...createEmptyPortalState(4),
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        mockExams: [
+          {
+            id: 'cme-clamp-score',
+            term: '4u',
+            score: 95,
+            total: 80,
+            durationSec: 600,
+            completedAt: '2026-12-22T10:00:00Z',
+          },
+        ],
+      },
+    });
+    expect(normalizedClampedScore.chinese.mockExams?.[0]).toEqual({
+      id: 'cme-clamp-score',
+      term: '4u',
+      score: 80,
+      total: 80,
+      durationSec: 600,
+      completedAt: '2026-12-22T10:00:00Z',
+    });
+
+    // 4. toPrismaData 与 rowToPortalCloudState 往返保真 & _childFocusMode 严格剥离不泄漏
+    const now = new Date('2026-12-22T09:00:00Z');
+    const prismaData = toPrismaData(validV16Payload, 1, now);
+    const persistedPrefs = prismaData.preferences as Record<string, unknown>;
+    expect(persistedPrefs._childFocusMode).toBe(true);
+    expect(
+      (prismaData.chineseState as Record<string, unknown>).mockExams,
+    ).toEqual(validMockExams);
+
+    // 即使数据库中 preferences 混入 _childFocusMode / childFocusMode，对外必须严格剥离并映射到顶层
+    const pollutedPrefs = {
+      ...persistedPrefs,
+      childFocusMode: false,
+    };
+    const roundTripped = rowToPortalCloudState(
+      {
+        currentGrade: prismaData.currentGrade,
+        totalStars: prismaData.totalStars,
+        teacherRoundsCompleted: prismaData.teacherRoundsCompleted,
+        completedLevels: JSON.parse(
+          JSON.stringify(prismaData.completedLevels),
+        ) as never,
+        chineseState: JSON.parse(
+          JSON.stringify(prismaData.chineseState),
+        ) as never,
+        dailyPlayDates: prismaData.dailyPlayDates,
+        preferences: JSON.parse(JSON.stringify(pollutedPrefs)) as never,
+        revision: prismaData.revision,
+        updatedAt: prismaData.updatedAt,
+      },
+      4,
+    );
+    expect(roundTripped).toEqual(validV16Payload);
+    expect(roundTripped.childFocusMode).toBe(true);
+    expect(Object.keys(roundTripped.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+    for (const forbiddenKey of ['_childFocusMode', 'childFocusMode']) {
+      expect(
+        Object.hasOwn(
+          roundTripped.preferences as unknown as Record<string, unknown>,
+          forbiddenKey,
+        ),
+      ).toBe(false);
+    }
+
+    // 5. Merge 策略验证：
+    // 5a. childFocusMode：客户端显式 boolean 优先；老客户端未传时保留服务端已有 boolean；双端未传默认 false
+    const cloudFocusOn: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      childFocusMode: true,
+    };
+    expect(mergePortalStates(cloudFocusOn, legacyPayload).childFocusMode).toBe(
+      true,
+    );
+    expect(
+      mergePortalStates(cloudFocusOn, {
+        ...createEmptyPortalState(4),
+        childFocusMode: false,
+      }).childFocusMode,
+    ).toBe(false);
+    expect(
+      mergePortalStates(legacyPayload, legacyPayload).childFocusMode,
+    ).toBe(false);
+
+    // 5b. chinese.mockExams 双端并集按 id 去重（同 id 保留较新/高分/更完整记录），按 completedAt 倒序裁剪 20 条
+    const cloudMockExams: PortalChineseMockExam[] = [
+      {
+        id: 'shared-exam',
+        term: '4u',
+        score: 80,
+        total: 100,
+        durationSec: 1000,
+        completedAt: '2026-12-22T12:00:00Z',
+      },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        id: `cloud-exam-${String(i + 1).padStart(2, '0')}`,
+        term: '4u' as const,
+        score: 75,
+        total: 100,
+        durationSec: 900,
+        completedAt: `2026-11-${String(i + 1).padStart(2, '0')}T08:00:00Z`,
+      })),
+    ];
+    const incomingMockExams: PortalChineseMockExam[] = [
+      {
+        id: 'shared-exam',
+        term: '4u',
+        score: 92,
+        total: 100,
+        durationSec: 950,
+        completedAt: '2026-12-22T12:00:00Z',
+        weakTags: ['古诗默写'],
+      },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        id: `incoming-exam-${String(i + 1).padStart(2, '0')}`,
+        term: '4d' as const,
+        score: 88,
+        total: 100,
+        durationSec: 850,
+        completedAt: `2026-12-${String(i + 1).padStart(2, '0')}T09:00:00Z`,
+      })),
+    ];
+    const mergedMock = mergePortalStates(
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: cloudMockExams,
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: incomingMockExams,
+        },
+      },
+    );
+    expect(mergedMock.chinese.mockExams).toHaveLength(20);
+    expect(mergedMock.chinese.mockExams?.[0]).toEqual({
+      id: 'shared-exam',
+      term: '4u',
+      score: 92,
+      total: 100,
+      durationSec: 950,
+      completedAt: '2026-12-22T12:00:00Z',
+      weakTags: ['古诗默写'],
+    });
+    expect(mergedMock.chinese.mockExams?.[1]?.id).toBe('incoming-exam-12');
+    expect(mergedMock.chinese.mockExams?.[19]?.id).toBe('cloud-exam-06');
+
+    // 6. HTTP 全链路测试：老客户端兼容、PUT/GET、POST merge、strict 校验拒绝非法数据
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v16-sync@test.local',
+      '爸爸',
+      'v16云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼四年级v16',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-v16-sync@test.local', ownerPassword);
+
+    // 6a. 老客户端无 v16 字段 PUT 正常通过，响应顶层 childFocusMode 为 false
+    const legacyPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: legacyPayload,
+    });
+    expect(legacyPut.status).toBe(200);
+    expect(legacyPut.data.revision).toBe(1);
+    expect(legacyPut.data.state.childFocusMode).toBe(false);
+    expect(legacyPut.data.state.chinese.mockExams).toBeUndefined();
+    expect(Object.keys(legacyPut.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 6b. PUT 完整 v16 状态，对外 preferences 严格剥离 _childFocusMode
+    const putV16 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: validV16Payload,
+    });
+    expect(putV16.status).toBe(200);
+    expect(putV16.data.revision).toBe(2);
+    expect(putV16.data.state.childFocusMode).toBe(true);
+    expect(putV16.data.state.chinese.mockExams).toEqual(validMockExams);
+    expect(Object.keys(putV16.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 6c. POST merge 跨设备合并 mockExams 并同步 childFocusMode
+    const mergeV16 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(4),
+        childFocusMode: false,
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: [
+            {
+              id: 'cme-2026-03',
+              term: '4d',
+              score: 98,
+              total: 100,
+              durationSec: 880,
+              completedAt: '2026-12-23T09:00:00Z',
+              weakTags: ['病句修改'],
+            },
+          ],
+        },
+      },
+    });
+    expect(mergeV16.status).toBe(200);
+    expect(mergeV16.data.revision).toBe(3);
+    expect(mergeV16.data.state.childFocusMode).toBe(false);
+    expect(
+      mergeV16.data.state.chinese.mockExams?.map((item) => item.id),
+    ).toEqual(['cme-2026-03', 'cme-2026-02', 'cme-2026-01']);
+    expect(Object.keys(mergeV16.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    const getV16 = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getV16.status).toBe(200);
+    expect(getV16.data.state).toEqual(mergeV16.data.state);
+    expect(Object.keys(getV16.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 6d. 拒绝非法输入与 preferences 中传入内部槽位（400）
+    const badV16Payloads = [
+      // 非法 term
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: [
+            {
+              id: 'bad-term',
+              term: '5u',
+              score: 80,
+              total: 100,
+              durationSec: 600,
+              completedAt: '2026-12-22',
+            },
+          ],
+        },
+      },
+      // score > total 被 refine 拒绝
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: [
+            {
+              id: 'bad-score-gt-total',
+              term: '4u',
+              score: 85,
+              total: 80,
+              durationSec: 600,
+              completedAt: '2026-12-22T10:00:00Z',
+            },
+          ],
+        },
+      },
+      // score > 100 / total < 1 / durationSec > 7200
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: [
+            {
+              id: 'bad-score',
+              term: '4u',
+              score: 101,
+              total: 100,
+              durationSec: 600,
+              completedAt: '2026-12-22',
+            },
+          ],
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: [
+            {
+              id: 'bad-total',
+              term: '4u',
+              score: 80,
+              total: 0,
+              durationSec: 600,
+              completedAt: '2026-12-22',
+            },
+          ],
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: [
+            {
+              id: 'bad-duration',
+              term: '4u',
+              score: 80,
+              total: 100,
+              durationSec: 7201,
+              completedAt: '2026-12-22',
+            },
+          ],
+        },
+      },
+      // weakTags 超过 8 项 / 含危险键
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: [
+            {
+              id: 'bad-tags-len',
+              term: '4d',
+              score: 80,
+              total: 100,
+              durationSec: 600,
+              completedAt: '2026-12-22',
+              weakTags: Array.from({ length: 9 }, (_, i) => `t-${i}`),
+            },
+          ],
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: [
+            {
+              id: 'bad-tag-key',
+              term: '4d',
+              score: 80,
+              total: 100,
+              durationSec: 600,
+              completedAt: '2026-12-22',
+              weakTags: ['constructor'],
+            },
+          ],
+        },
+      },
+      // mockExams 超过 20 条
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          mockExams: twentyFiveExams.slice(0, 21),
+        },
+      },
+      // preferences 外部传入 _childFocusMode / childFocusMode 被 strict schema 拒绝
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _childFocusMode: true,
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          childFocusMode: true,
+        },
+      },
+    ];
+
+    for (const badState of badV16Payloads) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({ baseRevision: 3, state: badState }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+
+    // 7. 前端 progressStore 契约验证：setChildFocusMode / recordChineseMockExam / 序列化反序列化与切娃重置
+    let local = createDefaultState();
+    expect(local.childFocusMode).toBe(false);
+    expect(local.chinese.mockExams).toBeUndefined();
+
+    local = setChildFocusMode(local, true);
+    expect(local.childFocusMode).toBe(true);
+    // 同值幂等返回原引用
+    expect(setChildFocusMode(local, true)).toBe(local);
+
+    // score < 60 -> 0 星，仍写入 mockExams、dailyPlayDates、chinese.readingDates
+    const mockLow = recordChineseMockExam(local, {
+      id: 'cme-low',
+      term: '4u',
+      score: 55,
+      total: 100,
+      durationSec: 900,
+      completedAt: '2026-12-20T10:00:00Z',
+      weakTags: ['看拼音写词语'],
+    });
+    expect(mockLow.starsEarned).toBe(0);
+    expect(mockLow.state.totalStars).toBe(0);
+    expect(mockLow.state.dailyPlayDates).toContain('2026-12-20');
+    expect(mockLow.state.chinese.readingDates).toContain('2026-12-20');
+    expect(mockLow.entry.id).toBe('cme-low');
+
+    // 60 <= score < 90 -> +2 星
+    const mockPass = recordChineseMockExam(mockLow.state, {
+      id: 'cme-pass',
+      term: '4u',
+      score: 76,
+      total: 100,
+      durationSec: 1020,
+      completedAt: '2026-12-21T10:00:00Z',
+    });
+    expect(mockPass.starsEarned).toBe(2);
+    expect(mockPass.state.totalStars).toBe(2);
+
+    // score >= 90 -> +3 星，同 id 重复提交幂等不重复发星
+    const mockHigh = recordChineseMockExam(mockPass.state, {
+      id: 'cme-high',
+      term: '4d',
+      score: 95,
+      total: 100,
+      durationSec: 840,
+      completedAt: '2026-12-22T10:00:00Z',
+      weakTags: ['课内阅读'],
+    });
+    expect(mockHigh.starsEarned).toBe(3);
+    expect(mockHigh.state.totalStars).toBe(5);
+
+    const mockDup = recordChineseMockExam(mockHigh.state, {
+      id: 'cme-high',
+      term: '4d',
+      score: 95,
+      total: 100,
+      durationSec: 840,
+      completedAt: '2026-12-22T10:00:00Z',
+    });
+    expect(mockDup.starsEarned).toBe(0);
+    expect(mockDup.state.totalStars).toBe(5);
+
+    // 超过 20 条自动裁剪保留最近 20 条
+    let rolling = createDefaultState();
+    for (const item of twentyFiveExams) {
+      rolling = recordChineseMockExam(rolling, item).state;
+    }
+    expect(rolling.chinese.mockExams).toHaveLength(20);
+    expect(rolling.chinese.mockExams?.[0]?.id).toBe('cme-bulk-25');
+    expect(rolling.chinese.mockExams?.[19]?.id).toBe('cme-bulk-06');
+
+    // 序列化 -> 云端结构 -> 反序列化 & JSON 备份往返 & 切孩子彻底重置
+    const cloudPayload = toPortalCloudState(mockHigh.state);
+    expect(portalCloudStateSchema.safeParse(cloudPayload).success).toBe(true);
+    expect(cloudPayload.childFocusMode).toBe(true);
+    expect(cloudPayload.chinese.mockExams?.map((e) => e.id)).toEqual([
+      'cme-high',
+      'cme-pass',
+      'cme-low',
+    ]);
+
+    const restoredFromCloud = applyPortalCloudState(
+      createDefaultState(),
+      cloudPayload,
+      '小羊驼',
+    );
+    expect(restoredFromCloud.childFocusMode).toBe(true);
+    expect(restoredFromCloud.chinese.mockExams).toEqual(
+      cloudPayload.chinese.mockExams,
+    );
+
+    const switchedChild = applyPortalCloudState(
+      restoredFromCloud,
+      toPortalCloudState(createDefaultState()),
+      '二宝',
+    );
+    expect(switchedChild.childFocusMode).toBe(false);
+    expect(switchedChild.chinese.mockExams).toBeUndefined();
+
+    const imported = importStateJson(exportStateJson(mockHigh.state));
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.state.childFocusMode).toBe(true);
+      expect(imported.state.chinese.mockExams).toEqual(
+        cloudPayload.chinese.mockExams,
+      );
+    }
+  });
+
+  it('v16: grade-4 17-unit mistake aggregation (reviews/today), unit filter (mistakes), & crossSubjectApi pendingUnitIds', async () => {
+    // 1. 单元测试：17 个四年级单元前缀 + 关键词映射准确性
+    expect(G4_MATH_UNIT_RULES).toHaveLength(17);
+    expect(extractG4MathUnitIds(['四上·U1 大数的认识'])).toEqual(['g4u-u1']);
+    expect(extractG4MathUnitIds(['g4u-u6', '三角形内角和'])).toEqual([
+      'g4u-u6',
+      'g4d-u5',
+    ]);
+    expect(
+      extractG4MathUnitIds([
+        '公顷换算',
+        '量角器',
+        '三位数乘两位数',
+        '平行四边形',
+        '除数是两位数',
+        '条形统计图',
+        '烙饼优化',
+        '租船方案',
+        '三视图',
+        '运算律简便计算',
+        '小数的意义',
+        '小数加减',
+        '轴对称与平移',
+        '平均数',
+        '鸡兔同笼',
+      ]),
+    ).toEqual([
+      'g4u-u2',
+      'g4u-u3',
+      'g4u-u4',
+      'g4u-u5',
+      'g4u-u6',
+      'g4u-u7',
+      'g4u-u8',
+      'g4d-u1',
+      'g4d-u2',
+      'g4d-u3',
+      'g4d-u4',
+      'g4d-u6',
+      'g4d-u7',
+      'g4d-u8',
+      'g4d-u9',
+    ]);
+    // 显式四下·U8 平均数与条形统计图不会误判进四上·U7
+    expect(extractG4MathUnitIds(['四下·U8 平均数与条形统计图'])).toEqual([
+      'g4d-u8',
+    ]);
+    expect(matchesG4MathUnit(['四上·U6 除数是两位数的除法'], 'g4u-u6')).toBe(
+      true,
+    );
+    expect(matchesG4MathUnit(['四上·U6 除数是两位数的除法'], 'g4u-u1')).toBe(
+      false,
+    );
+
+    // 2. HTTP 端到端测试：GET /api/math/reviews/today 与 GET /api/math/mistakes?unit=...
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v16-units@test.local',
+      '爸爸',
+      '四年级错题聚合之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '数学小将',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-v16-units@test.local', ownerPassword);
+
+    const paper = await env.db.paper.create({
+      data: {
+        childId: child.id,
+        clientKey: randomUUID(),
+        title: '四年级综合错题卷',
+        correctionMode: 'mixed',
+        status: 'completed',
+      },
+    });
+    const page = await env.db.paperPage.create({
+      data: {
+        paperId: paper.id,
+        pageNo: 1,
+        originalFilePath: 'orig/p1.jpg',
+        processingFilePath: 'proc/p1.jpg',
+        checksumSha256: 'v16-checksum-1',
+        qualityStatus: 'pass',
+      },
+    });
+
+    const { q1, q2, q3Mastered } = await env.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('app.parent_id',${dad.id},true)`;
+      const confirmedAt = new Date();
+      const createdQ1 = await tx.question.create({
+        data: {
+          paperId: paper.id,
+          pageId: page.id,
+          questionKey: 'q-u6',
+          questionNo: '1',
+          boundingBox: { x1: 0, y1: 0, x2: 1, y2: 0.3 },
+          stemText: '计算 672 ÷ 24',
+          knowledgePoints: ['四上·U6 除数是两位数的除法'],
+          reviewDecision: 'confirmed_wrong',
+          confirmedBy: dad.id,
+          confirmedAt,
+        },
+      });
+      const createdQ2 = await tx.question.create({
+        data: {
+          paperId: paper.id,
+          pageId: page.id,
+          questionKey: 'q-d5',
+          questionNo: '2',
+          boundingBox: { x1: 0, y1: 0.3, x2: 1, y2: 0.6 },
+          stemText: '等腰三角形顶角 40 度求底角',
+          knowledgePoints: ['三角形内角和'],
+          reviewDecision: 'confirmed_wrong',
+          confirmedBy: dad.id,
+          confirmedAt,
+        },
+      });
+      const createdQ3 = await tx.question.create({
+        data: {
+          paperId: paper.id,
+          pageId: page.id,
+          questionKey: 'q-u1-mastered',
+          questionNo: '3',
+          boundingBox: { x1: 0, y1: 0.6, x2: 1, y2: 1 },
+          stemText: '读出 30500800',
+          knowledgePoints: ['g4u-u1'],
+          reviewDecision: 'confirmed_wrong',
+          confirmedBy: dad.id,
+          confirmedAt,
+        },
+      });
+      return { q1: createdQ1, q2: createdQ2, q3Mastered: createdQ3 };
+    });
+
+    const dueNow = new Date(Date.now() - 60_000);
+    const m1 = await env.db.mistake.create({
+      data: {
+        questionId: q1.id,
+        errorReasons: ['试商偏大'],
+        masteryState: 'learning',
+      },
+    });
+    const m2 = await env.db.mistake.create({
+      data: {
+        questionId: q2.id,
+        errorReasons: ['审题漏看'],
+        masteryState: 'reviewing',
+      },
+    });
+    await env.db.mistake.create({
+      data: {
+        questionId: q3Mastered.id,
+        errorReasons: ['读数漏零'],
+        masteryState: 'mastered',
+      },
+    });
+    await env.db.reviewSchedule.createMany({
+      data: [
+        { mistakeId: m1.id, dueAt: dueNow, stage: 0 },
+        { mistakeId: m2.id, dueAt: dueNow, stage: 1 },
+      ],
+    });
+
+    // GET /api/math/reviews/today 返回 pendingUnitIds 且仅包含未掌握的 g4u-u6 / g4d-u5（不含已掌握 g4u-u1）
+    const todayRes = await authedJson<{
+      items: Array<{
+        id: string;
+        knowledgePoints: string[];
+        unitIds: string[];
+      }>;
+      pendingUnitIds: string[];
+      recentActivityDates: string[];
+      topErrorReasons: Array<{ reason: string; count: number }>;
+    }>(session, 'GET', `/api/math/reviews/today?childId=${child.id}`);
+    expect(todayRes.status).toBe(200);
+    expect(todayRes.data.pendingUnitIds).toEqual(['g4u-u6', 'g4d-u5']);
+    expect(todayRes.data.items).toHaveLength(2);
+    const itemU6 = todayRes.data.items.find((it) => it.id === m1.id);
+    expect(itemU6?.knowledgePoints).toEqual(['四上·U6 除数是两位数的除法']);
+    expect(itemU6?.unitIds).toEqual(['g4u-u6']);
+
+    // GET /api/math/mistakes?unit=g4u-u6 精准筛选并透出 knowledgePoints
+    const mistakesU6 = await authedJson<{
+      total: number;
+      items: Array<{ id: string; knowledgePoints: string[] }>;
+    }>(
+      session,
+      'GET',
+      `/api/math/mistakes?childId=${child.id}&unit=g4u-u6`,
+    );
+    expect(mistakesU6.status).toBe(200);
+    expect(mistakesU6.data.total).toBe(1);
+    expect(mistakesU6.data.items[0]?.id).toBe(m1.id);
+    expect(mistakesU6.data.items[0]?.knowledgePoints).toEqual([
+      '四上·U6 除数是两位数的除法',
+    ]);
+
+    // GET /api/math/mistakes?unit=g4d-u5 按关键词匹配筛选
+    const mistakesD5 = await authedJson<{
+      total: number;
+      items: Array<{ id: string; knowledgePoints: string[] }>;
+    }>(
+      session,
+      'GET',
+      `/api/math/mistakes?childId=${child.id}&unit=g4d-u5`,
+    );
+    expect(mistakesD5.status).toBe(200);
+    expect(mistakesD5.data.total).toBe(1);
+    expect(mistakesD5.data.items[0]?.id).toBe(m2.id);
+    expect(mistakesD5.data.items[0]?.knowledgePoints).toEqual(['三角形内角和']);
+
+    // 无效单元返回空列表
+    const mistakesInvalid = await authedJson<{
+      total: number;
+      items: unknown[];
+    }>(
+      session,
+      'GET',
+      `/api/math/mistakes?childId=${child.id}&unit=unknown-unit`,
+    );
+    expect(mistakesInvalid.status).toBe(200);
+    expect(mistakesInvalid.data.total).toBe(0);
+    expect(mistakesInvalid.data.items).toEqual([]);
+
+    // 3. 前端 crossSubjectApi.fetchMathSummary 解析并透传 pendingUnitIds
+    const mockFetcher = (async (url: string | URL) => {
+      const target = String(url);
+      if (target.startsWith('/api/math/papers')) {
+        return new Response(JSON.stringify({ papers: [{ pendingCount: 0 }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify(todayRes.data), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const summary = await fetchMathSummary(
+      child.id,
+      '数学小将',
+      'authenticated',
+      mockFetcher,
+    );
+    expect(summary.status).toBe('connected');
+    if (summary.status === 'connected') {
+      expect(summary.pendingUnitIds).toEqual(['g4u-u6', 'g4d-u5']);
+    }
+
+    // 老后端不返回 pendingUnitIds 时默认空数组 []
+    const legacyFetcher = (async (url: string | URL) => {
+      const target = String(url);
+      if (target.startsWith('/api/math/papers')) {
+        return new Response(JSON.stringify({ papers: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          items: [],
+          recentActivityDates: [],
+          topErrorReasons: [],
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
+    }) as typeof fetch;
+
+    const legacySummary = await fetchMathSummary(
+      child.id,
+      '数学小将',
+      'authenticated',
+      legacyFetcher,
+    );
+    expect(legacySummary.status).toBe('connected');
+    if (legacySummary.status === 'connected') {
+      expect(legacySummary.pendingUnitIds).toEqual([]);
     }
   });
 });

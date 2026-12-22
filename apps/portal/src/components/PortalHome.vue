@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   GRADE_META,
   TOTAL_LEVEL_COUNT,
@@ -38,6 +38,7 @@ import { computeWeeklyGoalsAndBadges } from '../utils/weeklyGoalsAndBadges';
 import TabletIcons from './TabletIcons.vue';
 import FocusTimerWidget from './FocusTimerWidget.vue';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
+import '../styles/focus-mode-v16.css';
 
 // 非首屏面板按需分包；使用共享 .star-skeleton 结构骨架（>=300ms 才显示，避免闪烁）
 function createPanelLoading(label: string) {
@@ -109,6 +110,7 @@ const emit = defineEmits<{
   openNumberDivision: [];
   openThinkingModels: [];
   openSpatialStrategy: [];
+  openAngleCalc: [];
   openMistakeSprint: [];
   openGuidedCompanion: [];
   openWeekendPack: [];
@@ -124,6 +126,7 @@ const emit = defineEmits<{
   openParentCorner: [];
   toggleEyeCare: [];
   toggleSound: [];
+  toggleChildFocusMode: [enabled: boolean];
   toggleWeeklyTaskDone: [payload: { dateKey: string; taskCode: string }];
   saveChineseNote: [payload: { storyId: string; note: string }];
   toggleChineseFavorite: [title: string];
@@ -158,6 +161,84 @@ const shortcutDialogRef = ref<HTMLDialogElement | null>(null);
 let cleanupShortcutDialogFallback: (() => void) | null = null;
 
 const RAIL_SHORTCUT_TABS: readonly DesktopRailTab[] = ['ai', 'chinese', 'math', 'english', 'report'];
+
+// ==================== v16 孩子极简专注桌面与轻内联 4 位 PIN 校验 ====================
+const isChildFocusMode = computed(() => Boolean(props.state.childFocusMode));
+const configuredUnlockPin = computed(() => {
+  const raw = (props.state.screenGuard?.unlockPin ?? '').trim();
+  return /^\d{4}$/.test(raw) ? raw : '';
+});
+const pinPadOpen = ref(false);
+const pinDigits = ref('');
+const pinError = ref('');
+const PIN_ROW_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+
+const focusRecentActivities = computed(() => (props.recentActivities ?? []).slice(0, 3));
+
+function enableChildFocusMode() {
+  pinPadOpen.value = false;
+  pinDigits.value = '';
+  pinError.value = '';
+  starPopoverOpen.value = false;
+  if (props.railTab === 'report') {
+    setRail('ai');
+  }
+  emit('toggleChildFocusMode', true);
+}
+
+function requestExitChildFocusMode() {
+  starPopoverOpen.value = false;
+  if (!configuredUnlockPin.value) {
+    pinPadOpen.value = false;
+    pinDigits.value = '';
+    pinError.value = '';
+    emit('toggleChildFocusMode', false);
+    return;
+  }
+  pinPadOpen.value = !pinPadOpen.value;
+  pinDigits.value = '';
+  pinError.value = '';
+}
+
+function closePinPad() {
+  pinPadOpen.value = false;
+  pinDigits.value = '';
+  pinError.value = '';
+}
+
+function pressPinDigit(digit: string) {
+  if (pinDigits.value.length >= 4) return;
+  pinError.value = '';
+  pinDigits.value += digit;
+  if (pinDigits.value.length === 4) {
+    if (pinDigits.value === configuredUnlockPin.value) {
+      closePinPad();
+      emit('toggleChildFocusMode', false);
+    } else {
+      pinError.value = '4 位家长口令不对，请重新点选数字';
+      pinDigits.value = '';
+    }
+  }
+}
+
+function backspacePinDigit() {
+  if (!pinDigits.value) return;
+  pinDigits.value = pinDigits.value.slice(0, -1);
+  pinError.value = '';
+}
+
+function clearPinDigits() {
+  pinDigits.value = '';
+  pinError.value = '';
+}
+
+watch(isChildFocusMode, (enabled) => {
+  if (!enabled) {
+    closePinPad();
+  } else if (props.railTab === 'report') {
+    setRail('ai');
+  }
+});
 
 const resolvedStars = computed<ResolvedUnifiedStars>(() => {
   if (props.unifiedStars) return props.unifiedStars;
@@ -225,6 +306,10 @@ function toggleShortcutDialog() {
 }
 
 function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && pinPadOpen.value) {
+    closePinPad();
+    return;
+  }
   if (event.key === 'Escape' && starPopoverOpen.value) {
     starPopoverOpen.value = false;
     return;
@@ -251,14 +336,14 @@ function handleDocumentKeydown(event: KeyboardEvent) {
     return;
   }
 
-  if (selfDialog?.open || event.shiftKey) {
+  if (selfDialog?.open || pinPadOpen.value || event.shiftKey) {
     return;
   }
 
   const digitIndex = Number(event.key) - 1;
   if (event.key.length === 1 && digitIndex >= 0 && digitIndex < RAIL_SHORTCUT_TABS.length) {
     const targetTab = RAIL_SHORTCUT_TABS[digitIndex];
-    if (targetTab) {
+    if (targetTab && (!isChildFocusMode.value || targetTab !== 'report')) {
       event.preventDefault();
       setRail(targetTab);
     }
@@ -356,6 +441,7 @@ const GEOMETRY_SPACE_TOTAL = 20;
 const NUMBER_DIVISION_TOTAL = 16;
 const THINKING_MODELS_TOTAL = 15;
 const SPATIAL_STRATEGY_TOTAL = 15;
+const ANGLE_CALC_TOTAL = 15;
 const SCIENCE_CARD_TOTAL = 24;
 const CULTURE_CARD_TOTAL = 24;
 
@@ -388,6 +474,9 @@ const thinkingModelsDoneCount = computed(
 );
 const spatialStrategyDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('spatial-')).length
+);
+const angleCalcDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('angcalc-')).length
 );
 const guidedSessionDaysCount = computed(() => props.state.guidedSessionDates?.length ?? 0);
 const guidedSessionDoneToday = computed(() =>
@@ -619,9 +708,9 @@ function getStarsLit(done: number, total: number): number {
 </script>
 
 <template>
-  <div class="os-home-screen">
-    <!-- 参考图 1 顶部：悬浮伴学小羊驼 + 每日暖心气泡 + 年级/音效/护眼/头像 -->
-    <header class="os1-header" aria-label="羊驼学习机桌面顶部栏">
+  <div class="os-home-screen" :class="{ 'is-child-focus': isChildFocusMode }">
+    <!-- 完整桌面顶部栏（非专注模式） -->
+    <header v-if="!isChildFocusMode" class="os1-header" aria-label="羊驼学习机桌面顶部栏">
       <div class="os1-buddy-row">
         <button
           type="button"
@@ -645,6 +734,16 @@ function getStarsLit(done: number, total: number): number {
       </div>
 
       <div class="os1-right-controls">
+        <button
+          type="button"
+          class="fm-trigger-pill"
+          aria-label="开启孩子极简专注桌面"
+          @click="enableChildFocusMode"
+        >
+          <span aria-hidden="true">🧸</span>
+          <span>孩子专注桌面</span>
+        </button>
+
         <div class="os1-grade-select-wrap">
           <select
             class="os1-grade-pill os1-grade-select"
@@ -753,6 +852,166 @@ function getStarsLit(done: number, total: number): number {
       </div>
     </header>
 
+    <!-- 孩子极简专注桌面顶部温和欢迎条 -->
+    <header v-else class="fm-header" aria-label="孩子专注桌面顶部栏">
+      <div class="fm-header-welcome">
+        <span class="fm-welcome-badge" aria-hidden="true">🧸</span>
+        <div class="fm-welcome-copy">
+          <p class="fm-welcome-title">
+            专注模式已开启 · {{ state.childName || '小星星' }}，一次只专注做好一件事
+          </p>
+          <p class="fm-welcome-sub">
+            {{ GRADE_META[activeGrade].label }} · 轻松学完再休息
+          </p>
+        </div>
+      </div>
+
+      <div class="fm-header-actions">
+        <div ref="starPopoverWrapRef" class="os1-star-popover-wrap">
+          <button
+            type="button"
+            class="os1-star-pill"
+            data-star-badge
+            aria-haspopup="dialog"
+            :aria-expanded="starPopoverOpen"
+            :aria-label="`已收获 ${resolvedStars.total} 颗星星，查看分科明细`"
+            @click="toggleStarPopover"
+          >
+            <TabletIcons name="nav-star" :size="18" class="os1-nav-icon" />
+            <span>{{ resolvedStars.total }}</span>
+          </button>
+
+          <div
+            v-if="starPopoverOpen"
+            class="star-breakdown-popover os1-star-popover"
+            role="dialog"
+            aria-label="分科星星账本明细"
+          >
+            <div class="star-breakdown-head">
+              <h3 class="star-breakdown-title">我的星星账本</h3>
+              <span class="star-breakdown-total"><span aria-hidden="true">★</span> {{ resolvedStars.total }}</span>
+            </div>
+            <div class="star-breakdown-list">
+              <div v-for="row in starBreakdownRows" :key="row.key" class="star-breakdown-row">
+                <div class="star-breakdown-meta">
+                  <span>{{ row.label }}</span>
+                  <span class="star-breakdown-val">{{ row.value }} 颗</span>
+                </div>
+                <div class="star-breakdown-track">
+                  <div
+                    class="star-breakdown-fill"
+                    :class="row.tone"
+                    :style="{ width: `${row.pct}%` }"
+                  ></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="os1-eye-pill"
+          :class="{ active: state.soundEnabled }"
+          :aria-pressed="state.soundEnabled"
+          :aria-label="state.soundEnabled ? '音效：开' : '音效：关'"
+          @click="emit('toggleSound')"
+        >
+          <TabletIcons
+            :name="state.soundEnabled ? 'nav-sound-on' : 'nav-sound-off'"
+            :size="18"
+            class="os1-nav-icon"
+          />
+        </button>
+
+        <button
+          type="button"
+          class="os1-eye-pill"
+          :class="{ active: state.eyeCareMode }"
+          :aria-pressed="state.eyeCareMode"
+          :aria-label="state.eyeCareMode ? '护眼模式：开' : '护眼模式：关'"
+          @click="emit('toggleEyeCare')"
+        >
+          <TabletIcons name="nav-eyecare" :size="18" class="os1-nav-icon" />
+          <span class="os1-eye-label">护眼</span>
+        </button>
+
+        <button
+          type="button"
+          class="fm-exit-btn"
+          :aria-expanded="configuredUnlockPin ? pinPadOpen : undefined"
+          @click="requestExitChildFocusMode"
+        >
+          <span aria-hidden="true">🔓</span>
+          <span>切回完整桌面</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 轻内联 4 位家长数字 PIN 校验面板（0-9 点选，零系统键盘、零 window.prompt） -->
+    <section
+      v-if="isChildFocusMode && pinPadOpen"
+      class="fm-pin-panel"
+      role="region"
+      aria-label="家长 4 位口令校验"
+    >
+      <div class="fm-pin-head">
+        <h2 class="fm-pin-title">🔐 家长口令验证</h2>
+        <button type="button" class="fm-pin-cancel-btn" @click="closePinPad">
+          取消
+        </button>
+      </div>
+      <p class="fm-pin-sub">请点选 4 位解锁数字，切回完整桌面</p>
+
+      <div class="fm-pin-dots" aria-live="polite" :aria-label="`已输入 ${pinDigits.length} 位，共 4 位`">
+        <span
+          v-for="idx in 4"
+          :key="idx"
+          class="fm-pin-dot"
+          :class="{ 'is-filled': idx <= pinDigits.length }"
+          aria-hidden="true"
+        ></span>
+      </div>
+
+      <p v-if="pinError" class="fm-pin-error" role="alert">
+        {{ pinError }}
+      </p>
+
+      <div class="fm-pin-keypad" role="group" aria-label="数字点选键盘">
+        <button
+          v-for="digit in PIN_ROW_KEYS"
+          :key="digit"
+          type="button"
+          class="fm-pin-key"
+          @click="pressPinDigit(digit)"
+        >
+          {{ digit }}
+        </button>
+        <button
+          type="button"
+          class="fm-pin-key is-fn"
+          @click="clearPinDigits"
+        >
+          清空
+        </button>
+        <button
+          type="button"
+          class="fm-pin-key"
+          @click="pressPinDigit('0')"
+        >
+          0
+        </button>
+        <button
+          type="button"
+          class="fm-pin-key is-fn"
+          aria-label="删除一位"
+          @click="backspacePinDigit"
+        >
+          ⌫
+        </button>
+      </div>
+    </section>
+
     <div
       v-if="bootMode === 'offline-cached'"
       class="os1-offline-banner"
@@ -776,9 +1035,9 @@ function getStarsLit(done: number, total: number): number {
       {{ offlineMessage }}
     </div>
 
-    <!-- v12 考前 7 天冲刺温和提示条（仅启用且在考前有效期内显示） -->
+    <!-- v12 考前 7 天冲刺温和提示条（仅完整桌面且启用时显示） -->
     <section
-      v-if="railTab === 'ai' && examSprintHomeSummary && examSprintHomeSummary.visible"
+      v-if="!isChildFocusMode && railTab === 'ai' && examSprintHomeSummary && examSprintHomeSummary.visible"
       class="v12-sprint-banner"
       aria-label="考前 7 天冲刺提示"
     >
@@ -800,9 +1059,9 @@ function getStarsLit(done: number, total: number): number {
       </button>
     </section>
 
-    <!-- 今日第一步：单一主行动，一键直达 -->
+    <!-- 今日第一步：单一主行动，一键直达（仅完整桌面） -->
     <section
-      v-if="railTab === 'ai'"
+      v-if="!isChildFocusMode && railTab === 'ai'"
       class="os1-first-step"
       :class="`kind-${firstStep.kind}`"
       aria-labelledby="portal-first-step-title"
@@ -820,9 +1079,9 @@ function getStarsLit(done: number, total: number): number {
       </button>
     </section>
 
-    <!-- v15 高可见度：今日 15 分钟一键托管陪学 + 周末三科 A4 复习卷双入口 -->
+    <!-- v15 高可见度：今日 15 分钟一键托管陪学 + 周末三科 A4 复习卷双入口（仅完整桌面） -->
     <section
-      v-if="railTab === 'ai'"
+      v-if="!isChildFocusMode && railTab === 'ai'"
       class="v15-home-companion-grid"
       aria-label="今日 15 分钟托管陪学与周末三科 A4 复习卷"
     >
@@ -834,7 +1093,7 @@ function getStarsLit(done: number, total: number): number {
           <div class="v15-companion-hero-head">
             <span class="v15-companion-badge">🚀 今日 15 分钟一键托管陪学</span>
             <span class="v15-companion-status" :class="{ 'is-done': guidedSessionDoneToday }">
-              {{ guidedSessionDoneToday ? '✓ 今日已完成' : '自动按 40 格热力图排关 · +3 星' }}
+              {{ guidedSessionDoneToday ? '✓ 今日已完成' : '自动按 42 格热力图排关 · +3 星' }}
             </span>
           </div>
           <p class="v15-companion-desc">
@@ -870,9 +1129,9 @@ function getStarsLit(done: number, total: number): number {
       </article>
     </section>
 
-    <!-- v14 跨科 3 分钟清错快刷紧凑入口卡 -->
+    <!-- v14 跨科 3 分钟清错快刷紧凑入口卡（仅完整桌面） -->
     <section
-      v-if="railTab === 'ai'"
+      v-if="!isChildFocusMode && railTab === 'ai'"
       class="v14-mistake-sprint-strip"
       :class="{ 'is-done-today': mistakeClearedToday }"
       aria-label="今日 3 分钟消灭 3 道错题快刷入口"
@@ -899,9 +1158,9 @@ function getStarsLit(done: number, total: number): number {
       </button>
     </section>
 
-    <!-- v13 最近练过：单行清爽快捷胶囊条（仅存在最近记录时展示，一键直达上次未完项目） -->
+    <!-- v13 最近练过：单行清爽快捷胶囊条（仅完整桌面） -->
     <section
-      v-if="railTab === 'ai' && recentActivities && recentActivities.length > 0"
+      v-if="!isChildFocusMode && railTab === 'ai' && recentActivities && recentActivities.length > 0"
       class="v13-recent-strip"
       aria-label="最近练过快捷入口"
     >
@@ -922,9 +1181,9 @@ function getStarsLit(done: number, total: number): number {
       </div>
     </section>
 
-    <!-- 家长今日陪学任务清单横向胶囊条 -->
+    <!-- 家长今日陪学任务清单横向胶囊条（仅完整桌面） -->
     <section
-      v-if="railTab === 'ai' && todayWeeklyPlan.enabled && todayWeeklyPlan.totalCount > 0"
+      v-if="!isChildFocusMode && railTab === 'ai' && todayWeeklyPlan.enabled && todayWeeklyPlan.totalCount > 0"
       class="os1-weekly-plan-strip"
       aria-label="今日陪学清单"
     >
@@ -968,7 +1227,7 @@ function getStarsLit(done: number, total: number): number {
       </div>
     </section>
 
-    <div v-if="railTab === 'ai'" class="os1-teacher-sublink-row">
+    <div v-if="!isChildFocusMode && railTab === 'ai'" class="os1-teacher-sublink-row">
       <button type="button" class="os1-teacher-sublink is-alpaca-room" @click="emit('openAlpacaRoom')">
         <span aria-hidden="true">🦙</span>
         <span>羊驼小屋（可用 {{ availableAlpacaStars }}★）· {{ alpacaThemeBadge }} ›</span>
@@ -986,10 +1245,161 @@ function getStarsLit(done: number, total: number): number {
       </button>
     </div>
 
-    <!-- 参考图 1 中央主舞台：左侧 5 栏交互 100% 统一（全部在右侧页内切换！） -->
-    <main class="os1-stage" aria-label="学习机桌面主区域">
-      <!-- 左侧半透明蓝紫竖排学科栏 -->
-      <nav class="os1-left-rail" aria-label="学科导航栏">
+    <!-- 孩子极简专注桌面首屏（真正做减法：唯一主卡 + 三科清透大卡 + 最近练过 3 项 + 温和折叠提示） -->
+    <main
+      v-if="isChildFocusMode && (railTab === 'ai' || railTab === 'report')"
+      class="fm-stage"
+      aria-label="孩子极简专注桌面"
+    >
+      <!-- 第一屏唯一主卡 -->
+      <section class="fm-hero-card" aria-labelledby="fm-hero-heading">
+        <div class="fm-hero-top">
+          <span class="fm-hero-kicker">🌟 今日专注主任务 · {{ GRADE_META[activeGrade].label }}</span>
+          <span v-if="guidedSessionDoneToday" class="fm-hero-done-pill">✓ 今日陪学已完成</span>
+        </div>
+        <h1 id="fm-hero-heading" class="fm-hero-heading">
+          先完成今日 15 分钟陪学，轻松拿星星
+        </h1>
+        <p class="fm-hero-desc">
+          清错热身 → 数学攻坚 → 语文园地 → 英语收尾，一步一步跟着做就好
+        </p>
+        <div class="fm-hero-actions">
+          <button
+            type="button"
+            class="fm-primary-cta"
+            @click="emit('openGuidedCompanion')"
+          >
+            <span aria-hidden="true">🚀</span>
+            <span>{{ guidedSessionDoneToday ? '再来一轮 15 分钟托管陪学' : '开始今日 15 分钟一键托管陪学' }}</span>
+          </button>
+          <button
+            type="button"
+            class="fm-secondary-cta"
+            @click="emit('openMistakeSprint')"
+          >
+            <span aria-hidden="true">🎯</span>
+            <span>3 分钟消灭 3 道错题</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 三科清透大卡片（无冗余角标，点击直接进学科） -->
+      <section class="fm-subjects-grid" aria-label="三科学习入口">
+        <button
+          type="button"
+          class="fm-subject-card is-chinese"
+          @click="setRail('chinese')"
+        >
+          <TabletIcons name="chinese" :size="72" />
+          <span class="fm-subject-copy">
+            <span class="fm-subject-title">语文</span>
+            <span class="fm-subject-sub">每日精读与字词</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          class="fm-subject-card is-math"
+          @click="setRail('math')"
+        >
+          <TabletIcons name="balance" :size="72" />
+          <span class="fm-subject-copy">
+            <span class="fm-subject-title">数学</span>
+            <span class="fm-subject-sub">教材同步与思维</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          class="fm-subject-card is-english"
+          @click="setRail('english')"
+        >
+          <TabletIcons name="english" :size="72" />
+          <span class="fm-subject-copy">
+            <span class="fm-subject-title">英语</span>
+            <span class="fm-subject-sub">课本听读与绘本</span>
+          </span>
+        </button>
+      </section>
+
+      <!-- 最近练过（最多 3 项）极简快捷条 -->
+      <section
+        v-if="focusRecentActivities.length > 0"
+        class="fm-recent-strip"
+        aria-label="最近练过"
+      >
+        <span class="fm-recent-label"><span aria-hidden="true">⏱️</span> 最近练过</span>
+        <div class="fm-recent-pills" role="list">
+          <button
+            v-for="item in focusRecentActivities"
+            :key="item.id"
+            type="button"
+            role="listitem"
+            class="fm-recent-pill"
+            @click="emit('openRecentActivity', item)"
+          >
+            <span aria-hidden="true">{{ item.icon }}</span>
+            <span>{{ item.title }}</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 温和折叠提示 -->
+      <p class="fm-collapsed-note" role="note">
+        <span aria-hidden="true">🌿</span>
+        <span>家长管理与打印工具已在专注模式中收起</span>
+      </p>
+    </main>
+
+    <!-- 专注模式进入学科子页时的精简顶部返回与三科切换条 -->
+    <nav
+      v-if="isChildFocusMode && (railTab === 'chinese' || railTab === 'math' || railTab === 'english')"
+      class="fm-subject-subbar"
+      aria-label="专注模式学科导航"
+    >
+      <button type="button" class="fm-back-home-btn" @click="setRail('ai')">
+        <span aria-hidden="true">←</span> 返回专注首页
+      </button>
+      <div class="fm-subbar-tabs" role="group" aria-label="切换学科">
+        <button
+          type="button"
+          class="fm-subbar-tab"
+          :class="{ active: railTab === 'chinese' }"
+          :aria-current="railTab === 'chinese' ? 'page' : undefined"
+          @click="setRail('chinese')"
+        >
+          语文
+        </button>
+        <button
+          type="button"
+          class="fm-subbar-tab"
+          :class="{ active: railTab === 'math' }"
+          :aria-current="railTab === 'math' ? 'page' : undefined"
+          @click="setRail('math')"
+        >
+          数学
+        </button>
+        <button
+          type="button"
+          class="fm-subbar-tab"
+          :class="{ active: railTab === 'english' }"
+          :aria-current="railTab === 'english' ? 'page' : undefined"
+          @click="setRail('english')"
+        >
+          英语
+        </button>
+      </div>
+    </nav>
+
+    <!-- 参考图 1 中央主舞台：完整桌面为左侧 5 栏 + 主内容；专注模式下仅用于承载语/数/英单列沉浸内容 -->
+    <main
+      v-if="!isChildFocusMode || (railTab !== 'ai' && railTab !== 'report')"
+      class="os1-stage"
+      :class="{ 'fm-subject-stage': isChildFocusMode }"
+      aria-label="学习机桌面主区域"
+    >
+      <!-- 左侧半透明蓝紫竖排学科栏（专注模式下自动隐藏） -->
+      <nav v-if="!isChildFocusMode" class="os1-left-rail" aria-label="学科导航栏">
         <button
           type="button"
           class="os1-rail-item"
@@ -1227,6 +1637,17 @@ function getStarsLit(done: number, total: number): number {
 
         <!-- 数学专项实验室直达入口 -->
         <div class="os1-math-v10-grid" aria-label="数学专题实验室与模拟小测">
+          <button
+            type="button"
+            class="os1-math-v10-card is-sky"
+            @click="emit('openAngleCalc')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">📐</span> 动态量角器 & 四则括号手术台（{{ ANGLE_CALC_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ angleCalcDoneCount }}/{{ ANGLE_CALC_TOTAL }}</span>
+            </div>
+            <p>透明量角器防读反、钟面夹角、中括号运算顺序与小数点搬家 →</p>
+          </button>
           <button
             type="button"
             class="os1-math-v10-card is-teal"
@@ -1565,9 +1986,9 @@ function getStarsLit(done: number, total: number): number {
       />
     </main>
 
-    <!-- 科学百科馆 + 中华文化与古诗地理 双栏轻探索卡片（仅 AI智学首页展示，清透薄荷粉彩不抢主线） -->
+    <!-- 科学百科馆 + 中华文化与古诗地理 双栏轻探索卡片（仅完整桌面 AI智学首页展示） -->
     <section
-      v-if="railTab === 'ai'"
+      v-if="!isChildFocusMode && railTab === 'ai'"
       class="v13-explore-duo-grid"
       aria-label="科学百科与中华文化轻探索入口"
     >
@@ -1606,9 +2027,9 @@ function getStarsLit(done: number, total: number): number {
       </article>
     </section>
 
-    <!-- 本周轻目标 & 羊驼勋章轻卡片（仅 AI智学首页展示，清透薄荷粉彩不臃肿） -->
+    <!-- 本周轻目标 & 羊驼勋章轻卡片（仅完整桌面 AI智学首页展示） -->
     <section
-      v-if="railTab === 'ai'"
+      v-if="!isChildFocusMode && railTab === 'ai'"
       class="os1-weekly-card"
       aria-labelledby="os1-weekly-heading"
     >
@@ -1668,8 +2089,8 @@ function getStarsLit(done: number, total: number): number {
       </div>
     </section>
 
-    <!-- 底部 Dock：iPad / 桌面 4 个跨端大入口（手机端 <=599px 由底部 Tab Bar 替代） -->
-    <footer class="os1-dock" aria-label="四大学习入口">
+    <!-- 底部 Dock：iPad / 桌面 4 个跨端大入口（专注模式自动隐藏以减负） -->
+    <footer v-if="!isChildFocusMode" class="os1-dock" aria-label="四大学习入口">
       <button type="button" class="os1-dock-item" @click="setRail('math')">
         <span class="os1-dock-tile orange">
           <TabletIcons name="dock-math" :size="46" />
@@ -1707,8 +2128,12 @@ function getStarsLit(done: number, total: number): number {
       </a>
     </footer>
 
-    <!-- 手机端（<= 599px）固定底部 Tab Bar：今天 / 语文 / 数学 / 英语 / 档案 -->
-    <nav class="os1-mobile-tabbar" aria-label="底部主导航">
+    <!-- 手机端（<= 599px）固定底部 Tab Bar：完整桌面 5 项 / 专注桌面精简为 4 项（隐藏成长档案） -->
+    <nav
+      class="os1-mobile-tabbar"
+      :class="{ 'fm-mobile-tabbar': isChildFocusMode }"
+      aria-label="底部主导航"
+    >
       <button
         type="button"
         class="os1-mobile-tab"
@@ -1719,7 +2144,7 @@ function getStarsLit(done: number, total: number): number {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.3 6.7 19.1l1-5.8-4.2-4.1 5.9-.9L12 3z" />
         </svg>
-        <span>今天</span>
+        <span>{{ isChildFocusMode ? '专注' : '今天' }}</span>
       </button>
 
       <button
@@ -1769,6 +2194,7 @@ function getStarsLit(done: number, total: number): number {
       </button>
 
       <button
+        v-if="!isChildFocusMode"
         type="button"
         class="os1-mobile-tab"
         :class="{ active: railTab === 'report' }"

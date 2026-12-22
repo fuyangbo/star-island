@@ -20,6 +20,7 @@ import type {
   MentalMathDayStat,
   MentalMathStats,
   PortalCharAnnotationStats,
+  PortalChineseMockExam,
   PortalExamSprint,
   PortalGardenClozeStats,
   PortalReciteReviewEntry,
@@ -121,6 +122,7 @@ export const MAX_MISTAKE_CLEAR_DATES = 60;
 export const MAX_GARDEN_CLOZE_MASTERED_IDS = 120;
 export const MAX_GARDEN_CLOZE_ID_LENGTH = 64;
 export const MAX_GUIDED_SESSION_DATES = 60;
+export const MAX_CHINESE_MOCK_EXAMS = 20;
 
 const EXAM_SPRINT_SUBJECTS = ['math', 'chinese', 'english'] as const;
 const WISH_REDEMPTION_STATUSES: readonly PortalWishRedemptionStatus[] = [
@@ -488,6 +490,87 @@ export function normalizeGuidedSessionDates(raw: unknown): string[] | undefined 
   return Array.from(seen)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .slice(-MAX_GUIDED_SESSION_DATES);
+}
+
+function normalizeChineseMockExamEntry(raw: unknown): PortalChineseMockExam | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = cleanImitationKey(obj.id);
+  const term = obj.term === '4u' || obj.term === '4d' ? obj.term : null;
+  const completedAt =
+    typeof obj.completedAt === 'string' && obj.completedAt.trim()
+      ? obj.completedAt.trim().slice(0, 40)
+      : '';
+  if (!id || !term || !completedAt) return null;
+  if (
+    typeof obj.score !== 'number' ||
+    !Number.isFinite(obj.score) ||
+    typeof obj.total !== 'number' ||
+    !Number.isFinite(obj.total) ||
+    typeof obj.durationSec !== 'number' ||
+    !Number.isFinite(obj.durationSec)
+  ) {
+    return null;
+  }
+
+  const weakTags: string[] = [];
+  if (Array.isArray(obj.weakTags)) {
+    const seenTags = new Set<string>();
+    for (const rawTag of obj.weakTags) {
+      if (weakTags.length >= 8) break;
+      if (typeof rawTag !== 'string') continue;
+      const cleaned = rawTag.trim().slice(0, 40);
+      if (!cleaned || UNSAFE_IMITATION_KEYS.has(cleaned) || seenTags.has(cleaned)) continue;
+      seenTags.add(cleaned);
+      weakTags.push(cleaned);
+    }
+  }
+
+  return {
+    id,
+    term,
+    score: clampInt(obj.score, 0, 100),
+    total: clampInt(obj.total, 1, 100),
+    durationSec: clampInt(obj.durationSec, 0, 7200),
+    completedAt,
+    ...(weakTags.length > 0 ? { weakTags } : {})
+  };
+}
+
+export function normalizeChineseMockExams(
+  raw: unknown
+): PortalChineseMockExam[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const byId = new Map<string, PortalChineseMockExam>();
+  for (const item of raw) {
+    const clean = normalizeChineseMockExamEntry(item);
+    if (!clean) continue;
+    const existing = byId.get(clean.id);
+    if (
+      !existing ||
+      clean.completedAt > existing.completedAt ||
+      (clean.completedAt === existing.completedAt &&
+        (clean.score > existing.score ||
+          (clean.score === existing.score &&
+            (clean.weakTags?.length ?? 0) > (existing.weakTags?.length ?? 0))))
+    ) {
+      byId.set(clean.id, clean);
+    }
+  }
+  const out = [...byId.values()]
+    .sort((a, b) =>
+      a.completedAt < b.completedAt
+        ? 1
+        : a.completedAt > b.completedAt
+          ? -1
+          : a.id < b.id
+            ? -1
+            : a.id > b.id
+              ? 1
+              : 0
+    )
+    .slice(0, MAX_CHINESE_MOCK_EXAMS);
+  return out.length > 0 ? out : undefined;
 }
 
 export function normalizeReciteReviewEntry(raw: unknown): PortalReciteReviewEntry | null {
@@ -1358,12 +1441,27 @@ export function createDefaultState(): StarIslandState {
     totalStars: 0,
     completedLevels: {},
     guidedSessionDates: [],
+    childFocusMode: false,
     teacherRoundsCompleted: 0,
     subjectLinks: { ...DEFAULT_SUBJECT_LINKS },
     chinese: createDefaultChineseState(),
     dailyPlayDates: [],
     eyeCareMode: false,
     soundEnabled: true
+  };
+}
+
+export function setChildFocusMode(
+  state: StarIslandState,
+  enabled: boolean
+): StarIslandState {
+  const nextEnabled = enabled === true;
+  if (state.childFocusMode === nextEnabled) {
+    return state;
+  }
+  return {
+    ...state,
+    childFocusMode: nextEnabled
   };
 }
 
@@ -3018,6 +3116,85 @@ export function recordGuidedSessionComplete(
 }
 
 /**
+ * 记录一次语文 20 分钟期末模拟卷成绩：
+ * - 写入 chinese.mockExams（按 id 去重并按 completedAt 倒序保留最近 20 条）；
+ * - 首次记录该场次：满分或 score >= 90 奖 +3 星星，score >= 60 奖 +2 星星，否则 0 星星；
+ * - 更新 dailyPlayDates 与 chinese.readingDates（去重）。
+ */
+export function recordChineseMockExam(
+  state: StarIslandState,
+  entry: Omit<PortalChineseMockExam, 'id' | 'completedAt'> & {
+    id?: string;
+    completedAt?: string;
+  }
+): { state: StarIslandState; starsEarned: number; entry: PortalChineseMockExam } {
+  const resolvedId =
+    typeof entry.id === 'string' && entry.id.trim()
+      ? entry.id.trim().slice(0, 64)
+      : `cme-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const resolvedCompletedAt =
+    typeof entry.completedAt === 'string' && entry.completedAt.trim()
+      ? entry.completedAt.trim().slice(0, 40)
+      : new Date().toISOString();
+
+  const cleanEntry = normalizeChineseMockExamEntry({
+    ...entry,
+    id: resolvedId,
+    completedAt: resolvedCompletedAt
+  });
+  if (!cleanEntry) {
+    const fallbackEntry: PortalChineseMockExam = {
+      id: resolvedId,
+      term: entry.term === '4d' ? '4d' : '4u',
+      score: clampInt(entry.score, 0, 100),
+      total: clampInt(entry.total, 1, 100),
+      durationSec: clampInt(entry.durationSec, 0, 7200),
+      completedAt: resolvedCompletedAt
+    };
+    return { state, starsEarned: 0, entry: fallbackEntry };
+  }
+
+  const existingExams = normalizeChineseMockExams(state.chinese.mockExams) ?? [];
+  const alreadyRecorded = existingExams.some((item) => item.id === cleanEntry.id);
+  const mergedExams = normalizeChineseMockExams([cleanEntry, ...existingExams]) ?? [cleanEntry];
+
+  const isPerfectOrHigh =
+    cleanEntry.score >= 90 ||
+    (cleanEntry.score > 0 && cleanEntry.score === cleanEntry.total);
+  const starsEarned = alreadyRecorded
+    ? 0
+    : isPerfectOrHigh
+      ? 3
+      : cleanEntry.score >= 60
+        ? 2
+        : 0;
+
+  const dateCandidate = cleanEntry.completedAt.slice(0, 10);
+  const safeDate = DATE_RE.test(dateCandidate) ? dateCandidate : getBeijingDateKey();
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+
+  const nextState: StarIslandState = {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      mockExams: mergedExams
+    }
+  };
+
+  return {
+    state: nextState,
+    starsEarned,
+    entry: cleanEntry
+  };
+}
+
+/**
  * 写入一次古诗与小古文抗遗忘背诵日历打卡记录：更新 chinese.reciteReviewMap，当 result === 'fluent' 时奖 +1 颗星。
  */
 export function recordChineseReciteReview(
@@ -3335,6 +3512,7 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const charAnnotationStats = normalizeCharAnnotationStats(obj.charAnnotationStats);
   const gardenClozeStats = normalizeGardenClozeStats(obj.gardenClozeStats);
   const reciteReviewMap = normalizeReciteReviewMap(obj.reciteReviewMap);
+  const mockExams = normalizeChineseMockExams(obj.mockExams);
   return {
     completedStoryIds,
     storyNotes,
@@ -3353,7 +3531,8 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
     ...(charAnnotationStats ? { charAnnotationStats } : {}),
     ...(gardenClozeStats ? { gardenClozeStats } : {}),
-    ...(reciteReviewMap ? { reciteReviewMap } : {})
+    ...(reciteReviewMap ? { reciteReviewMap } : {}),
+    ...(mockExams ? { mockExams } : {})
   };
 }
 
@@ -3437,6 +3616,7 @@ export function importStateJson(
       ...(cultureCardIds ? { cultureCardIds } : {}),
       ...(mistakeClearDates ? { mistakeClearDates } : {}),
       guidedSessionDates,
+      childFocusMode: obj.childFocusMode === true,
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -3591,6 +3771,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const charAnnotationStats = normalizeCharAnnotationStats(state.chinese.charAnnotationStats);
   const gardenClozeStats = normalizeGardenClozeStats(state.chinese.gardenClozeStats);
   const reciteReviewMap = normalizeReciteReviewMap(state.chinese.reciteReviewMap);
+  const chineseMockExams = normalizeChineseMockExams(state.chinese.mockExams);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
@@ -3640,6 +3821,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     ...(cultureCardIds ? { cultureCardIds } : {}),
     ...(mistakeClearDates ? { mistakeClearDates } : {}),
     ...(guidedSessionDates ? { guidedSessionDates } : {}),
+    childFocusMode: state.childFocusMode === true,
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -3658,7 +3840,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
-      ...(reciteReviewMap ? { reciteReviewMap } : {})
+      ...(reciteReviewMap ? { reciteReviewMap } : {}),
+      ...(chineseMockExams ? { mockExams: chineseMockExams } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -3689,6 +3872,7 @@ export function applyPortalCloudState(
   const cloudCharAnnotationStats = normalizeCharAnnotationStats(cloud.chinese.charAnnotationStats);
   const cloudGardenClozeStats = normalizeGardenClozeStats(cloud.chinese.gardenClozeStats);
   const cloudReciteReviewMap = normalizeReciteReviewMap(cloud.chinese.reciteReviewMap);
+  const cloudChineseMockExams = normalizeChineseMockExams(cloud.chinese.mockExams);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
   const cloudMentalMath = normalizeMentalMathStats(cloud.mentalMath);
   const cloudFocusStats = normalizeFocusStats(cloud.focusStats);
@@ -3729,9 +3913,11 @@ export function applyPortalCloudState(
       ...(cloudSentenceCraftStats ? { sentenceCraftStats: cloudSentenceCraftStats } : {}),
       ...(cloudCharAnnotationStats ? { charAnnotationStats: cloudCharAnnotationStats } : {}),
       ...(cloudGardenClozeStats ? { gardenClozeStats: cloudGardenClozeStats } : {}),
-      ...(cloudReciteReviewMap ? { reciteReviewMap: cloudReciteReviewMap } : {})
+      ...(cloudReciteReviewMap ? { reciteReviewMap: cloudReciteReviewMap } : {}),
+      ...(cloudChineseMockExams ? { mockExams: cloudChineseMockExams } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
+    childFocusMode: cloud.childFocusMode === true,
     soundEnabled: cloud.preferences.soundEnabled !== false,
     eyeCareMode: cloud.preferences.eyeCareMode === true
   };

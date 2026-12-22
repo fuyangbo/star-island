@@ -2588,9 +2588,9 @@ body.eye-care .os1-first-step-cta {
 
   .os1-right-controls {
     width: 100%;
-    justify-content: space-between;
-    flex-wrap: nowrap;
-    gap: 4px;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
     min-width: 0;
   }
 

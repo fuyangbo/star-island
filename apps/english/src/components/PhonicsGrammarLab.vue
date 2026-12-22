@@ -34,9 +34,10 @@ import { localDate } from '../domain';
 import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
 import EnglishSpellDialogueLab from './EnglishSpellDialogueLab.vue';
 import EnglishSentenceOrderLab from './EnglishSentenceOrderLab.vue';
+import EnglishSpeakingSprintLab from './EnglishSpeakingSprintLab.vue';
 
 export type LabMode = 'phonics' | 'grammar' | 'reading' | 'writing';
-export type PhonicsSubMode = 'groups' | 'spell';
+export type PhonicsSubMode = 'groups' | 'spell' | 'speaking-sprint';
 export type GrammarSubMode = 'context' | 'word-forms' | 'dialogue' | 'sentence-order';
 
 const EnglishReadingQuizLab = defineAsyncComponent(
@@ -669,6 +670,16 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
           <span>🎯 Let's spell 语音辨音（4A+4B）</span>
           <small>36 题</small>
         </button>
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: phonicsSubMode === 'speaking-sprint' }"
+          :aria-pressed="phonicsSubMode === 'speaking-sprint'"
+          @click="switchPhonicsSubMode('speaking-sprint')"
+        >
+          <span>🎙️ 48 句跟读 &amp; 易混问句（4A+4B）</span>
+          <small>48句+24题</small>
+        </button>
       </div>
 
       <template v-if="phonicsSubMode === 'groups'">
@@ -836,9 +847,15 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
       </template>
 
       <EnglishSpellDialogueLab
-        v-else
+        v-else-if="phonicsSubMode === 'spell'"
         :child-id="childId"
         initial-section="spell"
+      />
+      <EnglishSpeakingSprintLab
+        v-else
+        :child-id="childId"
+        :vocab-items="vocabItems"
+        @toggle-vocab="emit('toggle-vocab', $event)"
       />
     </template>
 
@@ -2538,6 +2555,14 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
     padding: 10px 12px;
     font-size: 14px;
     text-align: left;
+    gap: 8px;
+  }
+  .grammar-submode-btn > span {
+    min-width: 0;
+  }
+  .grammar-submode-btn small {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .lab-listening-mock-btn {
     width: 100%;

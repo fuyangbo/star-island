@@ -58,7 +58,7 @@ function createFullMasteredState(): {
     }
   }
 
-  // 7 大四年级数学视觉实验室（全部 >= 60%）
+  // 8 大四年级数学视觉实验室（全部 >= 60%）
   const labSpecs = [
     ['frac-', 12],
     ['gsp-', 14],
@@ -66,7 +66,8 @@ function createFullMasteredState(): {
     ['think-', 11],
     ['dec-', 10],
     ['calc-', 12],
-    ['spatial-', 10]
+    ['spatial-', 10],
+    ['angcalc-', 10]
   ] as const;
   for (const [prefix, count] of labSpecs) {
     for (let i = 1; i <= count; i += 1) {
@@ -124,6 +125,16 @@ function createFullMasteredState(): {
     masteredIds: Array.from({ length: 20 }, (_, i) => `gc-4u-${String(i + 1).padStart(2, '0')}`),
     lastDate: '2026-12-22'
   };
+  state.chinese.mockExams = [
+    {
+      id: 'cme-1',
+      term: '4u',
+      score: 92,
+      total: 100,
+      durationSec: 780,
+      completedAt: now
+    }
+  ];
 
   // 英语 6 大专项全部达标
   const overview: CrossSubjectOverview = {
@@ -150,26 +161,26 @@ function createFullMasteredState(): {
   return { state, overview };
 }
 
-describe('v14/v15 四年级全科考点热力图（buildGrade4Heatmap）', () => {
-  it('空状态下返回 40 格全红（数学 24 + 语文 10 + 英语 6），targetAction 严格符合路由规范', () => {
+describe('v14/v15/v16 四年级全科考点热力图（buildGrade4Heatmap）', () => {
+  it('空状态下返回 42 格全红（数学 25 + 语文 11 + 英语 6），targetAction 严格符合路由规范', () => {
     const state = createEmptyState();
     const report = buildGrade4Heatmap(state, null);
 
-    expect(report.summary.totalNodes).toBe(40);
+    expect(report.summary.totalNodes).toBe(42);
     expect(report.summary.masteredCount).toBe(0);
     expect(report.summary.learningCount).toBe(0);
-    expect(report.summary.weakCount).toBe(40);
+    expect(report.summary.weakCount).toBe(42);
     expect(report.summary.masteryRate).toBe(0);
 
     const mathGroup = report.subjects.find((s) => s.id === 'math')!;
     const zhGroup = report.subjects.find((s) => s.id === 'chinese')!;
     const enGroup = report.subjects.find((s) => s.id === 'english')!;
 
-    expect(mathGroup.nodes).toHaveLength(24);
-    expect(zhGroup.nodes).toHaveLength(10);
+    expect(mathGroup.nodes).toHaveLength(25);
+    expect(zhGroup.nodes).toHaveLength(11);
     expect(enGroup.nodes).toHaveLength(6);
 
-    // 验证数学同步单元 targetAction + 7 大实验室 targetAction
+    // 验证数学同步单元 targetAction + 8 大实验室 targetAction
     const mathActions = mathGroup.nodes.map((n) => n.targetAction);
     expect(mathActions.filter((a) => a.startsWith('curriculum:'))).toHaveLength(17);
     expect(mathActions).toContain('curriculum:pep-g4u-u1-1');
@@ -181,8 +192,9 @@ describe('v14/v15 四年级全科考点热力图（buildGrade4Heatmap）', () =>
     expect(mathActions).toContain('route:decimal-vertical');
     expect(mathActions).toContain('route:smart-calc');
     expect(mathActions).toContain('route:spatial-strategy');
+    expect(mathActions).toContain('route:angle-calc');
 
-    // 验证语文 10 大专项 targetAction（含 v14 拆字批注 + v15 园地填空）
+    // 验证语文 11 大专项 targetAction（含 v14 拆字批注 + v15 园地填空 + v16 语文模拟卷）
     expect(zhGroup.nodes.map((n) => n.targetAction)).toEqual([
       'tab:chinese',
       'route:chinese-reading-coach',
@@ -193,11 +205,14 @@ describe('v14/v15 四年级全科考点热力图（buildGrade4Heatmap）', () =>
       'route:chinese-sentence-craft',
       'route:chinese-recite',
       'route:chinese-char-annotation',
-      'route:chinese-garden-cloze'
+      'route:chinese-garden-cloze',
+      'route:chinese-mock-exam'
     ]);
 
-    // 验证英语 6 格 targetAction
+    // 验证英语 6 格 targetAction 及 v16 提示文案覆盖 48 句原声跟读与易混问句速刷
     expect(enGroup.nodes.every((n) => n.targetAction === 'external:english')).toBe(true);
+    expect(enGroup.subtitle).toContain('48 句原声跟读');
+    expect(enGroup.subtitle).toContain('易混问句速刷');
   });
 
   it('部分掌握时正确区分绿/黄/红状态，并正确统计实验室 60% 达标线与 v14 新增模块', () => {
@@ -260,14 +275,14 @@ describe('v14/v15 四年级全科考点热力图（buildGrade4Heatmap）', () =>
     expect(byId('en-vocab-box').status).toBe('learning');
     expect(report.summary.masteredCount).toBe(2);
     expect(report.summary.learningCount).toBeGreaterThan(0);
-    expect(report.summary.masteryRate).toBe(Math.round((2 / 40) * 100));
+    expect(report.summary.masteryRate).toBe(Math.round((2 / 42) * 100));
   });
 
   it('全掌握状态达 100%；若某已通关单元存在未解决 curriculumMistakes，强制降级为黄灯提醒回炉', () => {
     const { state, overview } = createFullMasteredState();
 
     const fullReport = buildGrade4Heatmap(state, overview);
-    expect(fullReport.summary.masteredCount).toBe(40);
+    expect(fullReport.summary.masteredCount).toBe(42);
     expect(fullReport.summary.learningCount).toBe(0);
     expect(fullReport.summary.weakCount).toBe(0);
     expect(fullReport.summary.masteryRate).toBe(100);
@@ -281,7 +296,7 @@ describe('v14/v15 四年级全科考点热力图（buildGrade4Heatmap）', () =>
     expect(u1.status).toBe('learning');
     expect(u1.hasPendingMistake).toBe(true);
     expect(u1.progressText).toContain('待回炉');
-    expect(downgraded.summary.masteredCount).toBe(39);
+    expect(downgraded.summary.masteredCount).toBe(41);
     expect(downgraded.summary.learningCount).toBe(1);
 
     // 标记错题已掌握后恢复绿灯
@@ -290,6 +305,54 @@ describe('v14/v15 四年级全科考点热力图（buildGrade4Heatmap）', () =>
     const u1Restored = restored.subjects[0]!.nodes.find((n) => n.id === 'math-unit-g4u-u1')!;
     expect(u1Restored.status).toBe('mastered');
     expect(restored.summary.masteryRate).toBe(100);
+  });
+
+  it('v16 纸质错题本 pendingUnitIds 反哺热力图：已绿灯单元降黄并提示，清空后自动回绿', () => {
+    const { state, overview } = createFullMasteredState();
+
+    // 纸质错题本存在 g4u-u3（角的度量）与 g4d-u1（四则运算）待复习错题
+    const withPaperMistakes = buildGrade4Heatmap(state, {
+      ...overview,
+      math: {
+        status: 'connected',
+        childName: '乐乐',
+        paperCount: 2,
+        pendingPapers: 0,
+        dueReviews: 2,
+        recentActivityDates: ['2026-12-22'],
+        topErrorReasons: [],
+        pendingUnitIds: ['g4u-u3', 'g4d-u1']
+      }
+    });
+
+    const u3Node = withPaperMistakes.subjects[0]!.nodes.find((n) => n.id === 'math-unit-g4u-u3')!;
+    const d1Node = withPaperMistakes.subjects[0]!.nodes.find((n) => n.id === 'math-unit-g4d-u1')!;
+    expect(u3Node.status).toBe('learning');
+    expect(u3Node.hasPendingMistake).toBe(true);
+    expect(u3Node.tip).toContain('纸质错题本有本单元待复习错题，去错题本掌握后自动回绿');
+    expect(d1Node.status).toBe('learning');
+    expect(d1Node.hasPendingMistake).toBe(true);
+    expect(withPaperMistakes.summary.masteredCount).toBe(40);
+    expect(withPaperMistakes.summary.learningCount).toBe(2);
+
+    // 纸质错题本清空掌握后（pendingUnitIds 为空），自动回绿
+    const clearedPaper = buildGrade4Heatmap(state, {
+      ...overview,
+      math: {
+        status: 'connected',
+        childName: '乐乐',
+        paperCount: 2,
+        pendingPapers: 0,
+        dueReviews: 0,
+        recentActivityDates: ['2026-12-22'],
+        topErrorReasons: [],
+        pendingUnitIds: []
+      }
+    });
+    expect(clearedPaper.subjects[0]!.nodes.find((n) => n.id === 'math-unit-g4u-u3')!.status).toBe('mastered');
+    expect(clearedPaper.subjects[0]!.nodes.find((n) => n.id === 'math-unit-g4u-u3')!.hasPendingMistake).toBe(false);
+    expect(clearedPaper.summary.masteredCount).toBe(42);
+    expect(clearedPaper.summary.masteryRate).toBe(100);
   });
 });
 

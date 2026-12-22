@@ -8,6 +8,15 @@ import MistakeDiagnosisCard from '../components/MistakeDiagnosisCard.vue';
 import SkeletonBlock from '../components/SkeletonBlock.vue';
 import { useMistakesList } from '../composables/useMistakesList';
 import {
+  extractGrade4UnitIdsFromKnowledgePoints,
+  getGrade4UnitById,
+  GRADE4_LOWER_UNITS,
+  GRADE4_UPPER_UNITS,
+  matchesGrade4UnitFallback,
+  suggestGrade4UnitsFromText,
+  type Grade4UnitMeta,
+} from '../utils/grade4Units';
+import {
   pickFocusedMistakesForReason,
   type FocusedMistakeCandidate,
   type OfficialErrorReason,
@@ -27,6 +36,10 @@ const stateLabels: Record<string, string> = {
   paused: '暂停',
 };
 
+type MistakeCardItem = MistakeView & {
+  knowledgePoints?: string[];
+};
+
 const {
   auth,
   childFilter,
@@ -43,6 +56,21 @@ const {
   init,
 } = useMistakesList();
 
+// 四年级人教版 17 单元筛选状态（透传 ?unit=... 并兼容客户端 knowledgePoints 二次兜底）
+const unit = ref('');
+const unitItems = ref<MistakeCardItem[]>([]);
+const unitTotal = ref(0);
+const unitBusy = ref(false);
+const unitError = ref('');
+let unitSequence = 0;
+
+const displayItems = computed<MistakeCardItem[]>(() =>
+  unit.value ? unitItems.value : (items.value as MistakeCardItem[]),
+);
+const displayTotal = computed(() => (unit.value ? unitTotal.value : total.value));
+const displayBusy = computed(() => (unit.value ? unitBusy.value : busy.value));
+const displayError = computed(() => (unit.value ? unitError.value : error.value));
+
 // 诊断看板基准样本：无筛选条件加载列表时顺带缓存，避免点击错因条筛选后其他错因消失
 const baselineChildKey = ref<string | null>(null);
 const baselineItems = ref<MistakeView[]>([]);
@@ -53,8 +81,79 @@ const printingReason = ref('');
 
 const hasActiveFilter = computed(
   () =>
-    Boolean(search.value.trim()) || Boolean(reason.value) || Boolean(state.value),
+    Boolean(search.value.trim()) ||
+    Boolean(reason.value) ||
+    Boolean(state.value) ||
+    Boolean(unit.value),
 );
+
+async function loadUnitFiltered(): Promise<void> {
+  const targetUnit = unit.value.trim().toLowerCase();
+  if (!targetUnit) return;
+  const own = ++unitSequence;
+  unitBusy.value = true;
+  unitError.value = '';
+  try {
+    const q = new URLSearchParams({
+      search: search.value,
+      page: String(page.value),
+      unit: targetUnit,
+    });
+    if (childFilter.value) {
+      q.set('childId', childFilter.value);
+    }
+    if (reason.value) q.set('reason', reason.value);
+    if (state.value) q.set('state', state.value);
+
+    const result = await getMistakes(q);
+    if (own !== unitSequence) return;
+
+    const rawItems = result.items as MistakeCardItem[];
+    const fallbackMatched = rawItems.filter((row) =>
+      matchesGrade4UnitFallback(row, targetUnit),
+    );
+    unitItems.value = fallbackMatched;
+    unitTotal.value =
+      fallbackMatched.length === rawItems.length
+        ? result.total
+        : fallbackMatched.length;
+  } catch (e) {
+    if (own === unitSequence) {
+      unitError.value = e instanceof Error ? e.message : '按单元筛选错题失败';
+    }
+  } finally {
+    if (own === unitSequence) {
+      unitBusy.value = false;
+    }
+  }
+}
+
+async function loadMistakes(): Promise<void> {
+  if (unit.value) {
+    await loadUnitFiltered();
+    return;
+  }
+  await load();
+}
+
+function onUnitFilterChange() {
+  page.value = 1;
+  void loadMistakes();
+}
+
+function resolveCardUnits(item: MistakeCardItem): Grade4UnitMeta[] {
+  const unitIds = extractGrade4UnitIdsFromKnowledgePoints(item.knowledgePoints);
+  return unitIds
+    .map((uid) => getGrade4UnitById(uid))
+    .filter((meta): meta is Grade4UnitMeta => Boolean(meta));
+}
+
+function resolveSuggestedUnit(item: MistakeCardItem): Grade4UnitMeta | null {
+  if (resolveCardUnits(item).length > 0) return null;
+  const stem = item.stemText ?? '';
+  if (!stem.trim()) return null;
+  return suggestGrade4UnitsFromText(stem, 1)[0] ?? null;
+}
 
 const diagnosisItems = computed(() => {
   if (
@@ -64,7 +163,7 @@ const diagnosisItems = computed(() => {
   ) {
     return baselineItems.value;
   }
-  return items.value;
+  return displayItems.value;
 });
 
 const diagnosisScopeLabel = computed(() => {
@@ -78,7 +177,9 @@ const diagnosisScopeLabel = computed(() => {
     }
     return '当前视图统计';
   }
-  return total.value > items.value.length ? '近 20 题概览' : '当前视图统计';
+  return displayTotal.value > displayItems.value.length
+    ? '近 20 题概览'
+    : '当前视图统计';
 });
 
 const selectedEntries = computed(() => Object.values(selectedMap.value));
@@ -87,8 +188,8 @@ const selectedCount = computed(() => selectedIds.value.length);
 
 const allPageSelected = computed(
   () =>
-    items.value.length > 0 &&
-    items.value.every((item) => Boolean(selectedMap.value[item.id])),
+    displayItems.value.length > 0 &&
+    displayItems.value.every((item) => Boolean(selectedMap.value[item.id])),
 );
 
 function isSelected(mistakeId: string): boolean {
@@ -111,17 +212,17 @@ function toggleSelectMistake(item: MistakeView) {
 }
 
 function toggleSelectPage() {
-  if (!items.value.length) return;
+  if (!displayItems.value.length) return;
   const next = { ...selectedMap.value };
   if (allPageSelected.value) {
-    for (const item of items.value) {
+    for (const item of displayItems.value) {
       delete next[item.id];
     }
     selectedMap.value = next;
     return;
   }
   let clipped = false;
-  for (const item of items.value) {
+  for (const item of displayItems.value) {
     if (next[item.id]) continue;
     if (Object.keys(next).length >= MAX_PENDING_PRINT_IDS) {
       clipped = true;
@@ -142,7 +243,7 @@ function clearSelection() {
 function onSelectDiagnosisReason(nextReason: OfficialErrorReason) {
   reason.value = reason.value === nextReason ? '' : nextReason;
   page.value = 1;
-  void load();
+  void loadMistakes();
 }
 
 async function fetchFocusedCandidates(
@@ -247,7 +348,7 @@ function onChildFilterChange(event: Event) {
   clearSelection();
   baselineChildKey.value = null;
   baselineItems.value = [];
-  void load();
+  void loadMistakes();
 }
 
 function goToPrintWorksheet() {
@@ -292,6 +393,10 @@ watch(childFilter, () => {
   clearSelection();
   baselineChildKey.value = null;
   baselineItems.value = [];
+  if (unit.value) {
+    page.value = 1;
+    void loadUnitFiltered();
+  }
 });
 
 onMounted(() => {
@@ -312,7 +417,7 @@ onMounted(() => {
       class="filter-bar"
       @submit.prevent="
         page = 1;
-        load();
+        loadMistakes();
       "
     >
       <div>
@@ -326,6 +431,34 @@ onMounted(() => {
           <option v-for="c in auth.children" :key="c.id" :value="c.id">
             {{ c.nickname }}
           </option>
+        </select>
+      </div>
+      <div>
+        <label for="mistake-unit">四年级单元</label>
+        <select
+          id="mistake-unit"
+          v-model="unit"
+          @change="onUnitFilterChange"
+        >
+          <option value="">全部单元</option>
+          <optgroup label="四年级上册（8单元）">
+            <option
+              v-for="u in GRADE4_UPPER_UNITS"
+              :key="u.id"
+              :value="u.id"
+            >
+              {{ u.label }}
+            </option>
+          </optgroup>
+          <optgroup label="四年级下册（9单元）">
+            <option
+              v-for="u in GRADE4_LOWER_UNITS"
+              :key="u.id"
+              :value="u.id"
+            >
+              {{ u.label }}
+            </option>
+          </optgroup>
         </select>
       </div>
       <div>
@@ -362,24 +495,35 @@ onMounted(() => {
           <option value="paused">暂停</option>
         </select>
       </div>
-      <button type="submit" class="primary-link" :disabled="busy">筛选</button>
+      <button type="submit" class="primary-link" :disabled="displayBusy">
+        筛选
+      </button>
     </form>
 
     <MistakeDiagnosisCard
       :items="diagnosisItems"
       :selected-reason="reason"
       :scope-label="diagnosisScopeLabel"
-      :loading="busy"
+      :loading="displayBusy"
       :printing-reason="printingReason"
       @select-reason="onSelectDiagnosisReason"
       @print-reason="onPrintDiagnosisReason"
     />
 
-    <section v-if="error" role="alert" class="star-error-state review-state-box">
+    <section
+      v-if="displayError"
+      role="alert"
+      class="star-error-state review-state-box"
+    >
       <strong>网络打了个盹</strong>
-      <p>{{ error }}</p>
+      <p>{{ displayError }}</p>
       <div class="actions">
-        <button type="button" class="primary-link" :disabled="busy" @click="load">
+        <button
+          type="button"
+          class="primary-link"
+          :disabled="displayBusy"
+          @click="loadMistakes"
+        >
           重试
         </button>
         <a href="/?tab=math" class="star-home-btn">
@@ -388,10 +532,10 @@ onMounted(() => {
       </div>
     </section>
 
-    <div v-if="!busy" class="mp-mistakes-toolbar">
-      <p role="status">共 {{ total }} 道确认错题</p>
+    <div v-if="!displayBusy" class="mp-mistakes-toolbar">
+      <p role="status">共 {{ displayTotal }} 道确认错题</p>
       <button
-        v-if="items.length"
+        v-if="displayItems.length"
         type="button"
         class="mp-select-page-btn"
         @click="toggleSelectPage"
@@ -401,7 +545,7 @@ onMounted(() => {
     </div>
 
     <SkeletonBlock
-      v-if="busy"
+      v-if="displayBusy"
       variant="cards"
       :count="2"
       label="正在加载错题列表…"
@@ -409,7 +553,7 @@ onMounted(() => {
 
     <div v-else class="mistake-grid">
       <article
-        v-for="item in items"
+        v-for="item in displayItems"
         :key="item.id"
         class="editor-panel mp-mistake-card"
         :class="{ 'is-selected': isSelected(item.id) }"
@@ -426,6 +570,28 @@ onMounted(() => {
             <span>加入重练卷</span>
           </label>
         </div>
+
+        <div
+          v-if="resolveCardUnits(item).length || resolveSuggestedUnit(item)"
+          class="mp-unit-badge-row"
+        >
+          <span
+            v-for="u in resolveCardUnits(item)"
+            :key="u.id"
+            class="mp-unit-badge is-tagged"
+            :aria-label="`已归类四年级单元：${u.label}`"
+          >
+            {{ u.badgeLabel }}
+          </span>
+          <RouterLink
+            v-if="!resolveCardUnits(item).length && resolveSuggestedUnit(item)"
+            :to="`/mistakes/${item.id}`"
+            class="mp-unit-badge is-suggested"
+          >
+            ✨ 推荐打标：{{ resolveSuggestedUnit(item)!.badgeLabel }}
+          </RouterLink>
+        </div>
+
         <div class="mp-mistake-card-links">
           <RouterLink :to="`/mistakes/${item.id}`">错题详情与复习记录</RouterLink>
           <button
@@ -465,7 +631,7 @@ onMounted(() => {
     </div>
 
     <section
-      v-if="!busy && !items.length"
+      v-if="!displayBusy && !displayItems.length"
       class="star-empty-state review-state-box"
     >
       <svg
@@ -482,17 +648,37 @@ onMounted(() => {
         <path d="M23 24h18M23 34h18M23 44h10" />
       </svg>
       <h2>暂时没有符合条件的错题</h2>
-      <p>先上传试卷并由家长核对确认，错题就会自动进入这里。</p>
-      <RouterLink to="/papers/new" class="primary-link">上传试卷</RouterLink>
+      <p>
+        {{
+          unit
+            ? '当前四年级单元下暂未匹配到错题，可切换「全部单元」或进入错题详情一键归类。'
+            : '先上传试卷并由家长核对确认，错题就会自动进入这里。'
+        }}
+      </p>
+      <button
+        v-if="unit"
+        type="button"
+        class="primary-link"
+        @click="
+          unit = '';
+          page = 1;
+          loadMistakes();
+        "
+      >
+        查看全部单元
+      </button>
+      <RouterLink v-else to="/papers/new" class="primary-link">
+        上传试卷
+      </RouterLink>
     </section>
 
     <div class="actions">
       <button
         type="button"
-        :disabled="busy || page === 1"
+        :disabled="displayBusy || page === 1"
         @click="
           page--;
-          load();
+          loadMistakes();
         "
       >
         上一页
@@ -500,10 +686,10 @@ onMounted(() => {
       <span>第{{ page }}页</span>
       <button
         type="button"
-        :disabled="busy || page * 20 >= total"
+        :disabled="displayBusy || page * 20 >= displayTotal"
         @click="
           page++;
-          load();
+          loadMistakes();
         "
       >
         下一页
@@ -544,3 +730,55 @@ onMounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.mp-unit-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+.mp-unit-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--star-radius-pill, 999px);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  max-width: 100%;
+}
+
+.mp-unit-badge.is-tagged {
+  background: var(--mp-pill-sky-bg, #e4f4ff);
+  border: 1px solid var(--mp-pill-sky-border, rgba(2, 132, 199, 0.24));
+  color: var(--mp-pill-sky-ink, #075985);
+}
+
+.mp-unit-badge.is-suggested {
+  background: var(--mp-pill-apricot-bg, #ffefdc);
+  border: 1px dashed var(--mp-pill-apricot-border, rgba(180, 83, 9, 0.34));
+  color: var(--mp-pill-apricot-ink, #92400e);
+  text-decoration: none;
+  min-height: 30px;
+  transition: transform 140ms ease-out;
+}
+
+.mp-unit-badge.is-suggested:hover {
+  transform: translateY(-1px);
+}
+
+:global(body.eye-care) .mp-unit-badge.is-tagged {
+  background: var(--mp-pill-sky-bg, #dce3e8);
+  border-color: var(--mp-pill-sky-border, rgba(45, 86, 118, 0.26));
+  color: var(--mp-pill-sky-ink, #234966);
+}
+
+:global(body.eye-care) .mp-unit-badge.is-suggested {
+  background: var(--mp-pill-apricot-bg, #f3e2be);
+  border-color: var(--mp-pill-apricot-border, rgba(122, 83, 30, 0.32));
+  color: var(--mp-pill-apricot-ink, #5c3f14);
+}
+</style>

@@ -53,6 +53,7 @@ const emit = defineEmits<{
   openNumberDivision: [];
   openThinkingModels: [];
   openSpatialStrategy: [];
+  openAngleCalc: [];
   openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
@@ -359,6 +360,7 @@ const GEOMETRY_SPACE_TOTAL = 20;
 const NUMBER_DIVISION_TOTAL = 16;
 const THINKING_MODELS_TOTAL = 15;
 const SPATIAL_STRATEGY_TOTAL = 15;
+const ANGLE_CALC_TOTAL = 15;
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
 );
@@ -388,6 +390,9 @@ const thinkingModelsDoneCount = computed(
 );
 const spatialStrategyDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('spatial-')).length
+);
+const angleCalcDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('angcalc-')).length
 );
 
 // 第三层：考前冲刺 & 五年级衔接拓展（四年级默认收起，五/六年级默认展开）
@@ -601,14 +606,33 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           </div>
         </section>
 
-        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 8 大高频专题） -->
+        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 9 大高频专题） -->
         <section class="v13-math-tier" aria-label="第二层：专题视觉实验室">
           <div class="v13-tier-head">
-            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（8 项）</span>
-            <span class="v13-tier-sub">看得见的直观模型，专攻空间与策略、大数试商、思维模型、分小互化、量角空间、竖式对位、巧算与线段图</span>
+            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（9 项）</span>
+            <span class="v13-tier-sub">看得见的直观模型，专攻动态量角与括号运算、空间与策略、大数试商、思维模型、分小互化、图形空间、竖式对位、巧算与线段图</span>
           </div>
 
           <div class="m10-hub-tools-grid v13-lab-duo-grid">
+            <article class="m10-hub-tool-card is-sky">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-sky">📐 四年级·动态量角器 & 四则括号手术台（15 关）</span>
+                  <span class="mm-hub-stat">已过 {{ angleCalcDoneCount }}/{{ ANGLE_CALC_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">动态量角防读反 · 四则括号手术台 · 小数点搬家滑轨</h3>
+                <p class="m10-hub-tool-desc">
+                  15 关直击四年级实操痛点：透明量角器对齐读内外圈、钟面夹角、中括号运算顺序与小数点左右移位换算。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-sky"
+                @click="emit('openAngleCalc')"
+              >
+                进入量角与括号手术台 →
+              </button>
+            </article>
             <article class="m10-hub-tool-card is-teal">
               <div class="m10-hub-tool-main">
                 <div class="m10-hub-tool-head">

@@ -27,6 +27,215 @@ const outcomes = z.enum([
 
 const MASTERED_STAGE = 4;
 
+export interface G4MathUnitRule {
+  unitId: string;
+  label: string;
+  keywords: readonly string[];
+}
+
+/**
+ * 四年级人教版 17 单元统一前缀与关键词映射规则（零数据库迁移，复用 Question.knowledgePoints）。
+ */
+export const G4_MATH_UNIT_RULES: readonly G4MathUnitRule[] = [
+  {
+    unitId: 'g4u-u1',
+    label: '四上·U1 大数的认识',
+    keywords: ['大数的认识', '大数', '亿以内', '亿以上', '万亿改写', '数位顺序', '算盘'],
+  },
+  {
+    unitId: 'g4u-u2',
+    label: '四上·U2 公顷和平方千米',
+    keywords: ['公顷和平方千米', '公顷', '平方千米', '土地面积'],
+  },
+  {
+    unitId: 'g4u-u3',
+    label: '四上·U3 角的度量',
+    keywords: ['角的度量', '量角', '平角', '周角', '锐角', '钝角', '钟面夹角', '折纸求角'],
+  },
+  {
+    unitId: 'g4u-u4',
+    label: '四上·U4 三位数乘两位数',
+    keywords: ['三位数乘两位数', '积的变化规律', '单价路程', '路程模型', '速度时间路程'],
+  },
+  {
+    unitId: 'g4u-u5',
+    label: '四上·U5 平行四边形和梯形',
+    keywords: ['平行四边形和梯形', '平行四边形', '梯形', '平行与垂直', '点到直线距离'],
+  },
+  {
+    unitId: 'g4u-u6',
+    label: '四上·U6 除数是两位数的除法',
+    keywords: ['除数是两位数的除法', '除数是两位数', '两位数除法', '试商', '商的变化规律', '商不变'],
+  },
+  {
+    unitId: 'g4u-u7',
+    label: '四上·U7 条形统计图',
+    keywords: ['条形统计图', '以一当多'],
+  },
+  {
+    unitId: 'g4u-u8',
+    label: '四上·U8 数学广角·优化',
+    keywords: ['数学广角·优化', '烙饼', '优化', '沏茶', '田忌赛马', '统筹'],
+  },
+  {
+    unitId: 'g4d-u1',
+    label: '四下·U1 四则运算',
+    keywords: ['四则运算', '租船', '中括号', '混合运算'],
+  },
+  {
+    unitId: 'g4d-u2',
+    label: '四下·U2 观察物体（二）',
+    keywords: ['观察物体', '三视图', '视图计数'],
+  },
+  {
+    unitId: 'g4d-u3',
+    label: '四下·U3 运算律',
+    keywords: ['运算律', '运算定律', '简便', '乘法分配律', '乘法结合律', '乘法交换律', '加法结合律', '加法交换律'],
+  },
+  {
+    unitId: 'g4d-u4',
+    label: '四下·U4 小数的意义和性质',
+    keywords: ['小数的意义和性质', '小数的意义', '小数的性质', '小数点移动', '复名数'],
+  },
+  {
+    unitId: 'g4d-u5',
+    label: '四下·U5 三角形',
+    keywords: ['三角形', '三边关系', '内角和'],
+  },
+  {
+    unitId: 'g4d-u6',
+    label: '四下·U6 小数的加法和减法',
+    keywords: ['小数的加法和减法', '小数加减', '小数加法', '小数减法', '小数凑整'],
+  },
+  {
+    unitId: 'g4d-u7',
+    label: '四下·U7 图形的运动（二）',
+    keywords: ['图形的运动', '轴对称', '平移', '割补面积'],
+  },
+  {
+    unitId: 'g4d-u8',
+    label: '四下·U8 平均数与条形统计图',
+    keywords: ['平均数与条形统计图', '平均数', '复式条形统计图', '移多补少'],
+  },
+  {
+    unitId: 'g4d-u9',
+    label: '四下·U9 数学广角·鸡兔同笼',
+    keywords: ['鸡兔同笼', '假设法', '抬脚法'],
+  },
+] as const;
+
+const G4_MATH_UNIT_ID_SET = new Set<string>(
+  G4_MATH_UNIT_RULES.map((rule) => rule.unitId),
+);
+
+const CN_DIGIT_TO_NUM: Record<string, string> = {
+  '1': '1',
+  '2': '2',
+  '3': '3',
+  '4': '4',
+  '5': '5',
+  '6': '6',
+  '7': '7',
+  '8': '8',
+  '9': '9',
+  一: '1',
+  二: '2',
+  三: '3',
+  四: '4',
+  五: '5',
+  六: '6',
+  七: '7',
+  八: '8',
+  九: '9',
+};
+
+const EXPLICIT_UNIT_CODE_RE = /\bg4([ud])-u([1-9])\b/gi;
+const EXPLICIT_CN_UNIT_CODE_RE =
+  /四(?:年级)?([上下])(?:册)?\s*[·.\-_\s]*u([1-9])(?![0-9])/gi;
+const EXPLICIT_CN_UNIT_ORDINAL_RE =
+  /四(?:年级)?([上下])(?:册)?\s*第([1-9一二三四五六七八九])单元/g;
+
+export function isValidG4MathUnitId(unitId: string): boolean {
+  return G4_MATH_UNIT_ID_SET.has(unitId.trim().toLowerCase());
+}
+
+function matchExplicitG4UnitIds(tag: string): string[] {
+  const found: string[] = [];
+  const addIfValid = (candidate: string) => {
+    const normalized = candidate.toLowerCase();
+    if (G4_MATH_UNIT_ID_SET.has(normalized)) {
+      found.push(normalized);
+    }
+  };
+
+  for (const match of tag.matchAll(EXPLICIT_UNIT_CODE_RE)) {
+    const term = match[1]?.toLowerCase();
+    const num = match[2];
+    if (term && num) addIfValid(`g4${term}-u${num}`);
+  }
+  for (const match of tag.matchAll(EXPLICIT_CN_UNIT_CODE_RE)) {
+    const term = match[1] === '上' ? 'u' : 'd';
+    const num = match[2];
+    if (num) addIfValid(`g4${term}-u${num}`);
+  }
+  for (const match of tag.matchAll(EXPLICIT_CN_UNIT_ORDINAL_RE)) {
+    const term = match[1] === '上' ? 'u' : 'd';
+    const num = match[2] ? CN_DIGIT_TO_NUM[match[2]] : undefined;
+    if (num) addIfValid(`g4${term}-u${num}`);
+  }
+  return found;
+}
+
+/**
+ * 从 Question.knowledgePoints 数组中提取去重后的四年级 17 单元 ID（按教材单元顺序输出）。
+ */
+export function extractG4MathUnitIds(
+  knowledgePoints: readonly string[] | null | undefined,
+): string[] {
+  if (!Array.isArray(knowledgePoints) || knowledgePoints.length === 0) {
+    return [];
+  }
+  const matched = new Set<string>();
+  for (const rawTag of knowledgePoints) {
+    if (typeof rawTag !== 'string') continue;
+    const tag = rawTag.trim();
+    if (!tag) continue;
+
+    // 1. 优先识别显式规范前缀（如 g4u-u1、四上·U1 大数的认识、四下第5单元）
+    const explicitIds = matchExplicitG4UnitIds(tag);
+    if (explicitIds.length > 0) {
+      for (const uid of explicitIds) matched.add(uid);
+      continue;
+    }
+
+    // 2. 无显式单元前缀时，按四年级核心知识点关键词映射
+    const hasAverageOrDoubleBar =
+      tag.includes('平均数') || tag.includes('复式条形统计图');
+    for (const rule of G4_MATH_UNIT_RULES) {
+      if (rule.unitId === 'g4u-u7' && hasAverageOrDoubleBar) continue;
+      if (rule.keywords.some((kw) => tag.includes(kw))) {
+        matched.add(rule.unitId);
+      }
+    }
+  }
+
+  return G4_MATH_UNIT_RULES.map((rule) => rule.unitId).filter((uid) =>
+    matched.has(uid),
+  );
+}
+
+/**
+ * 判断某题的 knowledgePoints 是否命中指定的四年级单元 ID。
+ */
+export function matchesG4MathUnit(
+  knowledgePoints: readonly string[] | null | undefined,
+  unitId: string,
+): boolean {
+  const normalized = unitId.trim().toLowerCase();
+  if (!G4_MATH_UNIT_ID_SET.has(normalized)) return false;
+  return extractG4MathUnitIds(knowledgePoints).includes(normalized);
+}
+
 function masteryStateForStage(
   stage: number,
 ): 'learning' | 'reviewing' | 'mastered' {
@@ -51,7 +260,12 @@ export async function registerReviews(
     const q = parse(z.object({ childId: z.uuid().optional() }), req.query);
     const familyIds = await getUserFamilyIds(db, ctx.user.id);
     if (!familyIds.length) {
-      return { items: [], recentActivityDates: [], topErrorReasons: [] };
+      return {
+        items: [],
+        recentActivityDates: [],
+        topErrorReasons: [],
+        pendingUnitIds: [],
+      };
     }
 
     const now = new Date();
@@ -84,6 +298,7 @@ export async function registerReviews(
                   stemText: true,
                   cleanStemText: true,
                   printableStatus: true,
+                  knowledgePoints: true,
                   paperId: true,
                   paperIdRef: { select: { title: true } },
                 },
@@ -118,7 +333,14 @@ export async function registerReviews(
             },
           },
         },
-        select: { errorReasons: true },
+        select: {
+          errorReasons: true,
+          questionIdRef: {
+            select: {
+              knowledgePoints: true,
+            },
+          },
+        },
         take: 200,
       }),
     ]);
@@ -128,11 +350,17 @@ export async function registerReviews(
     ].sort();
 
     const reasonCounts = new Map<string, number>();
+    const pendingUnitSet = new Set<string>();
     for (const row of activeMistakeReasons) {
       for (const reason of row.errorReasons ?? []) {
         const clean = reason.trim();
         if (!clean || clean === '待明确') continue;
         reasonCounts.set(clean, (reasonCounts.get(clean) ?? 0) + 1);
+      }
+      for (const uid of extractG4MathUnitIds(
+        row.questionIdRef?.knowledgePoints,
+      )) {
+        pendingUnitSet.add(uid);
       }
     }
     const topErrorReasons = [...reasonCounts.entries()]
@@ -140,8 +368,11 @@ export async function registerReviews(
       .slice(0, 4)
       .map(([reason, count]) => ({ reason, count }));
 
-    return {
-      items: items.map((s) => ({
+    const mappedItems = items.map((s) => {
+      const knowledgePoints = s.mistakeIdRef.questionIdRef.knowledgePoints ?? [];
+      const unitIds = extractG4MathUnitIds(knowledgePoints);
+      for (const uid of unitIds) pendingUnitSet.add(uid);
+      return {
         id: s.mistakeId,
         dueAt: s.dueAt,
         stage: s.stage,
@@ -150,14 +381,25 @@ export async function registerReviews(
         paperId: s.mistakeIdRef.questionIdRef.paperId,
         title: s.mistakeIdRef.questionIdRef.paperIdRef.title,
         errorReasons: s.mistakeIdRef.errorReasons ?? [],
+        knowledgePoints,
+        unitIds,
         cleanReady: s.mistakeIdRef.questionIdRef.printableStatus === 'ready',
         stemText:
           s.mistakeIdRef.questionIdRef.printableStatus === 'ready'
             ? s.mistakeIdRef.questionIdRef.cleanStemText
             : null,
-      })),
+      };
+    });
+
+    const pendingUnitIds = G4_MATH_UNIT_RULES.map((rule) => rule.unitId).filter(
+      (uid) => pendingUnitSet.has(uid),
+    );
+
+    return {
+      items: mappedItems,
       recentActivityDates,
       topErrorReasons,
+      pendingUnitIds,
     };
   });
 

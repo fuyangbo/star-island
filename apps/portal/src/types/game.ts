@@ -1,5 +1,7 @@
 export type GradeLevel = 4 | 5 | 6;
 
+export type DesktopRailTab = 'ai' | 'chinese' | 'math' | 'english' | 'report';
+
 export type WorkshopId = 'balance' | 'potion' | 'geometry' | 'logic';
 
 export interface ParentGuide {
@@ -312,6 +314,16 @@ export interface MathMockExamEntry {
   weakTags: string[];
 }
 
+export interface PortalChineseMockExam {
+  id: string;
+  term: '4u' | '4d';
+  score: number; // 0..100
+  total: number; // 1..100
+  durationSec: number; // 0..7200
+  completedAt: string; // ISO string or YYYY-MM-DD
+  weakTags?: string[]; // 最多 8 项
+}
+
 export interface ChineseLanguageDrillStats {
   sessions: number;
   totalQuestions: number;
@@ -472,6 +484,8 @@ export interface ChineseReadingState {
   gardenClozeStats?: PortalGardenClozeStats;
   /** 四年级古诗与小古文抗遗忘背诵日历复习进度 */
   reciteReviewMap?: Record<string, PortalReciteReviewEntry>;
+  /** 语文 20 分钟期末模拟卷历史记录（最多 20 条） */
+  mockExams?: PortalChineseMockExam[];
 }
 
 export interface CurriculumMistakeEntry {
@@ -520,6 +534,8 @@ export interface StarIslandState {
   mistakeClearDates?: string[];
   /** 每日 15 分钟领学伴读完成日期（YYYY-MM-DD，升序最多 60 天） */
   guidedSessionDates?: string[];
+  /** 孩子极简专注桌面偏好（默认 false） */
+  childFocusMode?: boolean;
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;
@@ -665,10 +681,12 @@ declare module '../utils/authClient' {
   export interface PortalCloudChineseState {
     charAnnotationStats?: PortalCharAnnotationStats;
     gardenClozeStats?: PortalGardenClozeStats;
+    mockExams?: PortalChineseMockExam[];
   }
 
   export interface PortalCloudState {
     mistakeClearDates?: string[];
     guidedSessionDates?: string[];
+    childFocusMode?: boolean;
   }
 }

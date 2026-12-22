@@ -1,0 +1,548 @@
+/* ==========================================================================
+   羊驼学习机 v16 四年级数学实操双教具专有样式
+   - 模块：AngleCalcLab（15 关 angcalc-*）
+   复用 math-v13.css 清透薄荷粉彩基础体系，补充三大教具专属双主题语义 Token：
+     1. 动态透明半圆量角器（内/外圈高亮对比 + 旋转对齐）& 12 刻度钟面夹角（30° 扇形弧）
+     2. 四则混合运算「括号手术台」（可点选运算块 + 手术下划线 + 剥洋葱层级卡）
+     3. 小数点左右搬家数位滑轨（7 位数位轨 + 跳跃弧线 + 补 0 / 去 0 语义色）
+   同时适配默认薄荷粉彩与 body.eye-care 护眼暖纸双主题（WCAG AA）
+   全响应式支持 1440px / 768px / 390px，零横向溢出，触控热区 >= 44px
+   ========================================================================== */
+
+:root {
+  /* 专项一：透明量角器与钟面夹角 */
+  --m16-pro-glass: rgba(224, 242, 254, 0.56);
+  --m16-pro-rim: #0284c7;
+  --m16-pro-inner: #0f766e;
+  --m16-pro-inner-bg: #ccfbf1;
+  --m16-pro-outer: #1d4ed8;
+  --m16-pro-outer-bg: #dbeafe;
+  --m16-pro-tick: #334155;
+  --m16-angle-fill: rgba(20, 184, 166, 0.24);
+  --m16-angle-stroke: #0d9488;
+  --m16-ray-zero: #ea580c;
+  --m16-ray-term: #e11d48;
+  --m16-guide-90: #7c3aed;
+
+  --m16-clock-face: #ffffff;
+  --m16-clock-rim: #0284c7;
+  --m16-clock-sector: rgba(56, 189, 248, 0.2);
+  --m16-clock-sector-alt: rgba(245, 158, 11, 0.24);
+  --m16-clock-hour-hand: #e11d48;
+  --m16-clock-min-hand: #0284c7;
+
+  /* 专项二：括号手术台 */
+  --m16-op-card-bg: #ffffff;
+  --m16-op-chunk-bg: #f0f9ff;
+  --m16-op-chunk-bd: #7dd3fc;
+  --m16-op-chunk-ink: #0369a1;
+  --m16-op-target-bg: #d1fae5;
+  --m16-op-target-bd: #059669;
+  --m16-op-target-ink: #065f46;
+  --m16-op-wrong-bg: #ffe4e6;
+  --m16-op-wrong-bd: #e11d48;
+  --m16-op-wrong-ink: #be123c;
+  --m16-op-bracket-paren: #0d9488;
+  --m16-op-bracket-square: #d97706;
+  --m16-op-underline: #10b981;
+
+  /* 专项三：小数点数位滑轨 */
+  --m16-rail-int-bg: #e0f2fe;
+  --m16-rail-int-bd: #38bdf8;
+  --m16-rail-int-ink: #0369a1;
+  --m16-rail-frac-bg: #ccfbf1;
+  --m16-rail-frac-bd: #2dd4bf;
+  --m16-rail-frac-ink: #0f766e;
+  --m16-rail-dot: #e11d48;
+  --m16-rail-pad0-bg: #fef3c7;
+  --m16-rail-pad0-bd: #d97706;
+  --m16-rail-pad0-ink: #92400e;
+  --m16-rail-trim0-bg: #ffe4e6;
+  --m16-rail-trim0-bd: #f43f5e;
+  --m16-rail-trim0-ink: #be123c;
+  --m16-rail-arc-right: #059669;
+  --m16-rail-arc-left: #7c3aed;
+}
+
+body.eye-care,
+html.eye-care {
+  --m16-pro-glass: rgba(235, 221, 190, 0.62);
+  --m16-pro-rim: #7a5c32;
+  --m16-pro-inner: #255b39;
+  --m16-pro-inner-bg: #d4e6cf;
+  --m16-pro-outer: #274f78;
+  --m16-pro-outer-bg: #d6e3ee;
+  --m16-pro-tick: #4a371c;
+  --m16-angle-fill: rgba(65, 134, 88, 0.24);
+  --m16-angle-stroke: #2a6342;
+  --m16-ray-zero: #9c4b1a;
+  --m16-ray-term: #9c3838;
+  --m16-guide-90: #5c4378;
+
+  --m16-clock-face: #fcf7eb;
+  --m16-clock-rim: #7a5c32;
+  --m16-clock-sector: rgba(75, 130, 166, 0.2);
+  --m16-clock-sector-alt: rgba(164, 108, 30, 0.24);
+  --m16-clock-hour-hand: #9c3838;
+  --m16-clock-min-hand: #2b5b7a;
+
+  --m16-op-card-bg: #fcf7eb;
+  --m16-op-chunk-bg: #f3ead6;
+  --m16-op-chunk-bd: #9a8056;
+  --m16-op-chunk-ink: #3b2d18;
+  --m16-op-target-bg: #d4e6cf;
+  --m16-op-target-bd: #2f6b41;
+  --m16-op-target-ink: #1e4b2b;
+  --m16-op-wrong-bg: #f2d5cf;
+  --m16-op-wrong-bd: #9c3838;
+  --m16-op-wrong-ink: #722424;
+  --m16-op-bracket-paren: #2a6342;
+  --m16-op-bracket-square: #94631c;
+  --m16-op-underline: #2f6b41;
+
+  --m16-rail-int-bg: #dde8ef;
+  --m16-rail-int-bd: #4c7894;
+  --m16-rail-int-ink: #234963;
+  --m16-rail-frac-bg: #d9e9d6;
+  --m16-rail-frac-bd: #447d53;
+  --m16-rail-frac-ink: #225130;
+  --m16-rail-dot: #9c3838;
+  --m16-rail-pad0-bg: #f1dfba;
+  --m16-rail-pad0-bd: #94631c;
+  --m16-rail-pad0-ink: #5e3b09;
+  --m16-rail-trim0-bg: #f2d5cf;
+  --m16-rail-trim0-bd: #9c3838;
+  --m16-rail-trim0-ink: #722424;
+  --m16-rail-arc-right: #2f6b41;
+  --m16-rail-arc-left: #5e447d;
+}
+
+/* ==================== 通用教具控制条与状态标签 ==================== */
+.m16-control-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.m16-tool-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--pt-subcard-border);
+  background: var(--pt-card-glass);
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.35;
+  cursor: pointer;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+body.eye-care .m16-tool-btn {
+  background: var(--star-surface, #fcf7eb);
+}
+
+.m16-tool-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--pt-pill-sky-border);
+  box-shadow: var(--pt-shadow-sm);
+}
+
+.m16-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.m16-tool-btn.is-active-inner {
+  background: var(--m16-pro-inner-bg);
+  border-color: var(--m16-pro-inner);
+  color: var(--m16-pro-inner);
+}
+
+.m16-tool-btn.is-active-outer {
+  background: var(--m16-pro-outer-bg);
+  border-color: var(--m16-pro-outer);
+  color: var(--m16-pro-outer);
+}
+
+.m16-tool-btn.is-active-mint {
+  background: var(--pt-pill-mint-bg);
+  border-color: var(--pt-pill-mint-border);
+  color: var(--pt-pill-mint-ink);
+}
+
+.m16-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+/* ==================== 专项一：动态透明量角器 & 钟面 ==================== */
+.m16-protractor-svg {
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  display: block;
+}
+
+.m16-protractor-group {
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.m16-clock-svg {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  display: block;
+}
+
+.m16-clock-hand {
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.m16-clock-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+  align-items: center;
+}
+
+.m16-clock-panel {
+  border-radius: 16px;
+  border: 1.5px solid var(--pt-subcard-border);
+  background: var(--pt-card-glass);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+body.eye-care .m16-clock-panel {
+  background: var(--star-surface, #fcf7eb);
+}
+
+.m16-clock-readout {
+  font-size: 1.45rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-align: center;
+  margin: 0;
+}
+
+.m16-clock-note {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* ==================== 专项二：四则括号手术台 ==================== */
+.m16-surgery-board {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.m16-expr-hero {
+  border-radius: 16px;
+  border: 1.5px solid var(--pt-subcard-border);
+  background: var(--m16-op-card-bg);
+  padding: 16px 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.m16-expr-code {
+  font-size: 1.42rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.m16-surgery-prompt {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.m16-chunk-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.m16-chunk-btn {
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: 2px solid var(--m16-op-chunk-bd);
+  background: var(--m16-op-chunk-bg);
+  color: var(--m16-op-chunk-ink);
+  font-size: 1.05rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  max-width: 100%;
+  white-space: normal;
+  position: relative;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.m16-chunk-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: var(--pt-shadow-sm);
+}
+
+.m16-chunk-btn.is-target {
+  background: var(--m16-op-target-bg);
+  border-color: var(--m16-op-target-bd);
+  color: var(--m16-op-target-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+
+.m16-chunk-btn.is-wrong {
+  background: var(--m16-op-wrong-bg);
+  border-color: var(--m16-op-wrong-bd);
+  color: var(--m16-op-wrong-ink);
+}
+
+.m16-surgery-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.m16-surgery-step-row {
+  border-radius: 14px;
+  border: 1.5px solid var(--pt-subcard-border);
+  background: var(--m16-op-card-bg);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.m16-surgery-step-row.is-done {
+  border-color: var(--m16-op-target-bd);
+  background: var(--m16-op-target-bg);
+  color: var(--m16-op-target-ink);
+}
+
+.m16-surgery-step-row.is-current {
+  border-color: var(--pt-pill-sky-border);
+  background: var(--pt-card-sky);
+}
+
+.m16-underline-highlight {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border-bottom: 3px solid var(--m16-op-underline);
+  background: rgba(16, 185, 129, 0.14);
+  font-weight: 900;
+}
+
+.m16-rule-box {
+  border-radius: 14px;
+  border: 1.5px dashed var(--pt-pill-apricot-border);
+  background: var(--pt-pill-apricot-bg);
+  color: var(--pt-pill-apricot-ink);
+  padding: 10px 14px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.55;
+  width: 100%;
+}
+
+/* ==================== 专项三：小数点左右搬家数位滑轨 ==================== */
+.m16-rail-board {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.m16-rail-svg {
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.m16-rail-digit-anim {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+}
+
+.m16-rail-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.m16-rail-metric {
+  border-radius: 14px;
+  border: 1.5px solid var(--pt-subcard-border);
+  background: var(--pt-card-glass);
+  padding: 10px 12px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+body.eye-care .m16-rail-metric {
+  background: var(--star-surface, #fcf7eb);
+}
+
+.m16-rail-metric-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.m16-rail-metric-val {
+  font-size: 1.08rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.m16-shift-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.m16-shift-btn {
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--pt-subcard-border);
+  background: var(--pt-card-glass);
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 900;
+  line-height: 1.3;
+  cursor: pointer;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+body.eye-care .m16-shift-btn {
+  background: var(--star-surface, #fcf7eb);
+}
+
+.m16-shift-btn.is-left {
+  border-color: var(--m16-rail-arc-left);
+  color: var(--m16-rail-arc-left);
+}
+
+.m16-shift-btn.is-right {
+  border-color: var(--m16-rail-arc-right);
+  color: var(--m16-rail-arc-right);
+}
+
+.m16-shift-btn:hover:not(:disabled) {
+  box-shadow: var(--pt-shadow-sm);
+  transform: translateY(-1px);
+}
+
+.m16-shift-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* ==================== 响应式防溢出：768px & 390px ==================== */
+@media (max-width: 820px) {
+  .m16-clock-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .m16-shift-btn-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .m16-shell .m13-filter-btn,
+  .m16-shell .m13-btn,
+  .m16-shell .m13-pill,
+  .m16-tool-btn,
+  .m16-chunk-btn,
+  .m16-shift-btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.38;
+    height: auto;
+  }
+
+  .m16-rail-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .m16-shell .m13-action-row .m13-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .m16-expr-code {
+    font-size: 1.18rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m16-protractor-group,
+  .m16-clock-hand,
+  .m16-rail-digit-anim,
+  .m16-tool-btn,
+  .m16-chunk-btn,
+  .m16-shift-btn {
+    transition: none !important;
+    animation: none !important;
+  }
+}

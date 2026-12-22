@@ -1,5 +1,4 @@
-import type { DesktopRailTab } from '../components/PortalHome.vue';
-import type { StarIslandState } from '../types/game';
+import type { DesktopRailTab, StarIslandState } from '../types/game';
 import { sanitizeNextPath, type BootMode } from './authClient';
 
 /** 今日复习题的高频错因统计（后端 `GET /api/math/reviews/today` 的 `topErrorReasons`） */
@@ -44,6 +43,7 @@ export type MathLiveSummary =
       dueReviews: number;
       recentActivityDates: string[];
       topErrorReasons: MathErrorReasonCount[];
+      pendingUnitIds?: string[];
     };
 
 export interface UnifiedStarsBySubject {
@@ -305,7 +305,8 @@ export async function fetchMathSummary(
       pendingPapers: 0,
       dueReviews: 0,
       recentActivityDates: [],
-      topErrorReasons: []
+      topErrorReasons: [],
+      pendingUnitIds: []
     };
   }
 
@@ -335,6 +336,7 @@ export async function fetchMathSummary(
       items?: unknown[];
       recentActivityDates?: unknown;
       topErrorReasons?: unknown;
+      pendingUnitIds?: unknown;
     };
 
     const papers = Array.isArray(papersData.papers) ? papersData.papers : [];
@@ -342,6 +344,16 @@ export async function fetchMathSummary(
     const dueReviews = Array.isArray(reviewsData.items) ? reviewsData.items.length : 0;
     const recentActivityDates = Array.isArray(reviewsData.recentActivityDates)
       ? reviewsData.recentActivityDates.filter((d): d is string => typeof d === 'string')
+      : [];
+    const pendingUnitIds = Array.isArray(reviewsData.pendingUnitIds)
+      ? Array.from(
+          new Set(
+            reviewsData.pendingUnitIds
+              .filter((u): u is string => typeof u === 'string')
+              .map((u) => u.trim())
+              .filter((u) => u.length > 0)
+          )
+        )
       : [];
 
     return {
@@ -351,7 +363,8 @@ export async function fetchMathSummary(
       pendingPapers,
       dueReviews,
       recentActivityDates,
-      topErrorReasons: parseTopErrorReasons(reviewsData.topErrorReasons, reviewsData.items)
+      topErrorReasons: parseTopErrorReasons(reviewsData.topErrorReasons, reviewsData.items),
+      pendingUnitIds
     };
   } catch {
     return { status: 'offline' };

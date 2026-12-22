@@ -22,6 +22,7 @@ import {
 } from './context.js';
 import { AppError } from './errors.js';
 import { ImageStorage } from '../storage/images.js';
+import { isValidG4MathUnitId, matchesG4MathUnit } from './reviews.js';
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const p = schema.safeParse(value);
@@ -669,6 +670,7 @@ export async function registerPaperRoutes(
         childId: z.uuid().optional(),
         search: z.string().max(100).default(''),
         reason: z.string().max(30).optional(),
+        unit: z.string().trim().max(32).optional(),
         state: z
           .enum(['learning', 'reviewing', 'mastered', 'paused'])
           .optional(),
@@ -691,28 +693,55 @@ export async function registerPaperRoutes(
           : undefined,
       },
     };
-    const [total, items] = await db.$transaction([
-      db.mistake.count({ where }),
-      db.mistake.findMany({
-        where,
-        skip: (q.page - 1) * 20,
-        take: 20,
-        orderBy: { confirmedAt: 'desc' },
-        include: {
-          questionIdRef: {
-            select: {
-              id: true,
-              paperId: true,
-              pageId: true,
-              questionNo: true,
-              stemText: true,
-              printableStatus: true,
-              paperIdRef: { select: { title: true, childId: true } },
-            },
-          },
+
+    const unitFilter = q.unit ? q.unit.trim().toLowerCase() : '';
+    const mistakeInclude = {
+      questionIdRef: {
+        select: {
+          id: true,
+          paperId: true,
+          pageId: true,
+          questionNo: true,
+          stemText: true,
+          knowledgePoints: true,
+          printableStatus: true,
+          paperIdRef: { select: { title: true, childId: true } },
         },
-      }),
-    ]);
+      },
+    } as const;
+
+    let total: number;
+    let items: Array<Prisma.MistakeGetPayload<{ include: typeof mistakeInclude }>>;
+
+    if (unitFilter) {
+      if (!isValidG4MathUnitId(unitFilter)) {
+        return { total: 0, page: q.page, items: [] };
+      }
+      const candidates = await db.mistake.findMany({
+        where,
+        take: 500,
+        orderBy: { confirmedAt: 'desc' },
+        include: mistakeInclude,
+      });
+      const matched = candidates.filter((m) =>
+        matchesG4MathUnit(m.questionIdRef.knowledgePoints, unitFilter),
+      );
+      total = matched.length;
+      const offset = (q.page - 1) * 20;
+      items = matched.slice(offset, offset + 20);
+    } else {
+      [total, items] = await db.$transaction([
+        db.mistake.count({ where }),
+        db.mistake.findMany({
+          where,
+          skip: (q.page - 1) * 20,
+          take: 20,
+          orderBy: { confirmedAt: 'desc' },
+          include: mistakeInclude,
+        }),
+      ]);
+    }
+
     return {
       total,
       page: q.page,
@@ -725,6 +754,7 @@ export async function registerPaperRoutes(
         title: m.questionIdRef.paperIdRef.title,
         questionNo: m.questionIdRef.questionNo,
         stemText: m.questionIdRef.stemText,
+        knowledgePoints: m.questionIdRef.knowledgePoints ?? [],
         errorReasons: m.errorReasons,
         masteryState: m.masteryState,
         confirmedAt: m.confirmedAt,

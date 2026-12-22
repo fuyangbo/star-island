@@ -123,17 +123,17 @@ describe('羊驼学习机 v15 全站集成护栏', () => {
     expect(viteSrc).toContain('chineseGardenCloze');
 
     const swSrc = readPortalFile('public/sw.js');
-    expect(swSrc).toContain('star-island-pages-v15');
-    expect(swSrc).toContain('star-island-assets-v15');
+    expect(swSrc).toMatch(/star-island-pages-v1[56]/);
+    expect(swSrc).toMatch(/star-island-assets-v1[56]/);
     expect(swSrc).not.toContain('star-island-pages-v14');
     expect(swSrc).not.toContain('star-island-assets-v14');
   });
 
-  it('grade4Heatmap 扩容至 40 节点（数学 24 + 语文 10 + 英语 6）并正确追踪 spatial-* 与 gardenClozeStats', () => {
+  it('grade4Heatmap 扩容至 42 节点（数学 25 + 语文 11 + 英语 6）并正确追踪 spatial-* 与 gardenClozeStats', () => {
     let state = createDefaultState();
     const emptyReport = buildGrade4Heatmap(state, null);
 
-    expect(emptyReport.summary.totalNodes).toBe(40);
+    expect(emptyReport.summary.totalNodes).toBe(42);
     const allNodes = emptyReport.subjects.flatMap((s) => s.nodes);
     const spatialNode = allNodes.find((n) => n.id === 'math-lab-spatial-strategy');
     const gardenNode = allNodes.find((n) => n.id === 'chinese-garden-cloze');

@@ -49,7 +49,6 @@ import {
   saveLessonRecording
 } from '../utils/chineseRecorderDb';
 import { createChineseSpeaker } from '../utils/chineseSpeech';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { MAX_SENTENCE_IMITATION_LENGTH } from '../store/progressStore';
 import {
   playCelebrationSound,
@@ -72,6 +71,7 @@ import {
 import TabletIcons from './TabletIcons.vue';
 import type { ChineseWorkshopTool } from '../utils/portalRouter';
 import '../styles/mobile-fullscreen-v15.css';
+import '../styles/focus-mode-v16.css';
 
 const props = defineProps<{
   activeChildId?: string;
@@ -143,6 +143,16 @@ const customDictationListCount = computed(
 const poetryMasteredCount = computed(
   () => props.chineseState.poetryMasteredIds?.length ?? 0
 );
+const resolvedMockExams = computed(() => props.chineseState.mockExams ?? []);
+const chineseMockExamBadgeText = computed(() => {
+  const exams = resolvedMockExams.value;
+  if (exams.length === 0) return '20 分钟模考 · 含 A4 打印';
+  let best = 0;
+  for (const item of exams) {
+    if (item.score > best) best = item.score;
+  }
+  return `已测 ${exams.length} 次 · 最高 ${best} 分`;
+});
 const resolvedReciteReviewMap = computed<Record<string, PortalReciteReviewEntry>>(
   () => props.chineseState.reciteReviewMap ?? {}
 );
@@ -264,6 +274,16 @@ function openCustomDictationPage() {
 function openPoetryQuizPage() {
   playTapSound();
   emit('openChineseTool', 'poetry-quiz');
+}
+
+function openRadioPage() {
+  playTapSound();
+  emit('openChineseTool', 'radio');
+}
+
+function openMockExamPage() {
+  playTapSound();
+  emit('openChineseTool', 'mock-exam');
 }
 
 const sentenceScope = ref<'grade' | 'all'>('grade');
@@ -467,10 +487,10 @@ function getStoryReciteSummary(storyId: string): string {
   return `已背 ${entry.mastered.length}/${entry.total}`;
 }
 
-const lessonDialogRef = ref<HTMLDialogElement | null>(null);
+type ChineseFullscreenView = 'lesson' | 'sentences' | 'journey' | null;
+const activeFullscreenView = ref<ChineseFullscreenView>(null);
+const lessonOverlayRef = ref<HTMLElement | null>(null);
 const lessonBodyRef = ref<HTMLDivElement | null>(null);
-const sentencesDialogRef = ref<HTMLDialogElement | null>(null);
-const journeyDialogRef = ref<HTMLDialogElement | null>(null);
 
 // ==================== A4 听写纸打印与易错词计数 ====================
 type ChinesePrintMode = 'dictation-story';
@@ -497,8 +517,6 @@ const printDictationItems = computed(() =>
     boxCount: Math.max(2, Math.min(8, Array.from(item.word).length))
   }))
 );
-
-const dialogCleanups: Array<() => void> = [];
 
 const completedStorySet = computed(() => new Set(props.chineseState.completedStoryIds));
 const favoriteSet = computed(() => new Set(props.chineseState.favoriteSentences));
@@ -863,7 +881,7 @@ async function hydrateStoryRecording(storyId: string) {
   const saved = await loadLessonRecording(scope, storyId);
   if (
     isUnmounted ||
-    !lessonDialogRef.value?.open ||
+    activeFullscreenView.value !== 'lesson' ||
     seq !== loadRecordingSeq ||
     scope !== childRecorderScope.value ||
     storyId !== activeStory.value.id ||
@@ -1368,11 +1386,8 @@ function loadStoryIntoModal(story: ChineseStory) {
 
 function openStoryLesson(story: ChineseStory = recommendedStory.value) {
   playTapSound();
+  activeFullscreenView.value = 'lesson';
   loadStoryIntoModal(story);
-  const el = lessonDialogRef.value;
-  if (el && !el.open) {
-    el.showModal();
-  }
 }
 
 function selectStoryInDialog(story: ChineseStory) {
@@ -1381,60 +1396,64 @@ function selectStoryInDialog(story: ChineseStory) {
   loadStoryIntoModal(story);
 }
 
-function onLessonDialogClose() {
-  stopStorySpeech();
-  cleanupFollowRecorder(true);
-  resetDictationState(true);
-  resetStoryReciteState();
-}
-
 function closeStoryLesson() {
   stopStorySpeech();
   cleanupFollowRecorder(true);
   resetDictationState(true);
   resetStoryReciteState();
-  const el = lessonDialogRef.value;
-  if (el && el.open) {
-    el.close();
+  if (activeFullscreenView.value === 'lesson') {
+    activeFullscreenView.value = null;
   }
 }
 
 function openSentencesDialog() {
-  playTapSound();
-  const el = sentencesDialogRef.value;
-  if (el && !el.open) {
-    el.showModal();
+  if (activeFullscreenView.value === 'lesson') {
+    stopStorySpeech();
+    cleanupFollowRecorder(true);
+    resetDictationState(true);
+    resetStoryReciteState();
   }
-}
-
-function onSentencesDialogClose() {
-  imitationNotice.value = '';
-  sentenceQuery.value = '';
-  resetSentenceReciteState();
+  playTapSound();
+  activeFullscreenView.value = 'sentences';
 }
 
 function closeSentencesDialog() {
   imitationNotice.value = '';
   sentenceQuery.value = '';
   resetSentenceReciteState();
-  const el = sentencesDialogRef.value;
-  if (el && el.open) {
-    el.close();
+  if (activeFullscreenView.value === 'sentences') {
+    activeFullscreenView.value = null;
   }
 }
 
 function openJourneyDialog() {
-  playTapSound();
-  const el = journeyDialogRef.value;
-  if (el && !el.open) {
-    el.showModal();
+  if (activeFullscreenView.value === 'lesson') {
+    stopStorySpeech();
+    cleanupFollowRecorder(true);
+    resetDictationState(true);
+    resetStoryReciteState();
   }
+  playTapSound();
+  activeFullscreenView.value = 'journey';
 }
 
 function closeJourneyDialog() {
-  const el = journeyDialogRef.value;
-  if (el && el.open) {
-    el.close();
+  if (activeFullscreenView.value === 'journey') {
+    activeFullscreenView.value = null;
+  }
+}
+
+function onFullscreenKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.isComposing || !activeFullscreenView.value) {
+    return;
+  }
+  event.preventDefault();
+  if (activeFullscreenView.value === 'lesson') {
+    closeStoryLesson();
+  } else if (activeFullscreenView.value === 'sentences') {
+    closeSentencesDialog();
+  } else if (activeFullscreenView.value === 'journey') {
+    closeJourneyDialog();
   }
 }
 
@@ -1450,7 +1469,7 @@ function selectCheckOption(index: 0 | 1 | 2) {
 function submitStoryNote() {
   const trimmed = noteDraft.value.trim();
   if (!trimmed) {
-    const textarea = lessonDialogRef.value?.querySelector('textarea');
+    const textarea = lessonOverlayRef.value?.querySelector('textarea');
     textarea?.focus();
     return;
   }
@@ -1516,7 +1535,7 @@ function consumeAutoOpen(storyId: string | null | undefined) {
 }
 
 watch(recommendedStory, (nextStory) => {
-  if (!lessonDialogRef.value?.open) {
+  if (activeFullscreenView.value !== 'lesson') {
     activeStory.value = nextStory;
     selectedCheckIndex.value = null;
     showEvidenceHint.value = isStoryCompleted(nextStory.id);
@@ -1604,11 +1623,18 @@ async function triggerChinesePrint(mode: ChinesePrintMode) {
 }
 
 watch(childRecorderScope, () => {
+  stopStorySpeech();
   cleanupPrintMode();
   cleanupFollowRecorder(true);
   resetDictationState(true);
+  imitationDrafts.value = {};
+  imitationNotice.value = '';
+  savedBanner.value = '';
+  selectedCheckIndex.value = null;
   void refreshSavedRecordingMeta();
-  if (lessonDialogRef.value?.open) {
+  if (activeFullscreenView.value === 'lesson' && activeStory.value) {
+    noteDraft.value = props.chineseState.storyNotes[activeStory.value.id] ?? '';
+    showEvidenceHint.value = isStoryCompleted(activeStory.value.id);
     void hydrateStoryRecording(activeStory.value.id);
   }
 });
@@ -1624,15 +1650,7 @@ onMounted(() => {
     applyReadSizeCssVar(preset);
   });
   window.addEventListener('pagehide', onRecorderPageHide);
-  for (const dialogEl of [
-    lessonDialogRef.value,
-    sentencesDialogRef.value,
-    journeyDialogRef.value
-  ]) {
-    if (dialogEl) {
-      dialogCleanups.push(attachDialogLightDismissFallback(dialogEl));
-    }
-  }
+  window.addEventListener('keydown', onFullscreenKeydown);
   void refreshSavedRecordingMeta();
   consumeAutoOpen(props.autoOpenStoryId);
 });
@@ -1640,6 +1658,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   isUnmounted = true;
   window.removeEventListener('pagehide', onRecorderPageHide);
+  window.removeEventListener('keydown', onFullscreenKeydown);
   clearDeleteConfirmTimer();
   stopStorySpeech();
   cleanupFollowRecorder(true);
@@ -1647,14 +1666,16 @@ onBeforeUnmount(() => {
   speaker.dispose();
   unsubscribeReadSize?.();
   unsubscribeReadSize = null;
-  while (dialogCleanups.length > 0) {
-    dialogCleanups.pop()?.();
-  }
 });
 </script>
 
 <template>
-  <section class="os1-white-stage" aria-label="羊驼语文桌面面板">
+  <section
+    class="os1-white-stage"
+    :class="{ 'cn-has-fs-view': activeFullscreenView !== null }"
+    aria-label="羊驼语文桌面面板"
+  >
+    <template v-if="!activeFullscreenView">
     <!-- 顶部栏：与数学、英语保持统一学习机桌面风格 -->
     <div class="os1-white-head">
       <div>
@@ -1751,13 +1772,42 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 第二层 · 四年级提分专项：16 单元日积月累 + 易错字部件批注 + 修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
+    <!-- 第二层 · 四年级提分专项：磨耳朵电台 + 20 分钟期末模拟小测 + 16 单元日积月累 + 易错字部件批注 + 修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
     <section class="v13-cn-tier" aria-label="第二层：语文提分专项">
       <div class="v13-tier-head">
-        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（6 项）</span>
-        <span class="v13-tier-sub">直击考试扣分高频区：16 单元日积月累填空、易错字部件批注、修辞句式、字词辨析、阅读支架与同步作文</span>
+        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（8 项）</span>
+        <span class="v13-tier-sub">直击考试扣分高频区：免看屏磨耳朵电台、20 分钟期末模拟卷、16 单元日积月累填空、易错字部件批注、修辞句式、字词辨析、阅读支架与同步作文</span>
       </div>
       <div class="v13-cn-boost-grid">
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-sky"
+          @click="openRadioPage"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">📻</span> 睡前/通勤免看屏磨耳朵电台（44 篇连播 · 定时停）</strong>
+              <span class="v12-cn-lab-badge">古诗/小古文/日积月累 · 护眼锁屏</span>
+            </div>
+            <p>44 篇四年级必背音频连播与跟读停顿，支持 10/15/20 分钟睡眠定时自动停</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去收听 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-amber"
+          @click="openMockExamPage"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">📝</span> 四年级语文 20 分钟期末综合模拟小测（含 A4 打印）</strong>
+              <span class="v12-cn-lab-badge">{{ chineseMockExamBadgeText }}</span>
+            </div>
+            <p>四上/四下 2 套全真 100 分模拟卷，自动阅卷错题解析，一键打印 A4 纸质卷</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去模考 ›</span>
+        </button>
         <button
           type="button"
           class="v12-cn-lab-card v13-cn-card is-mint"
@@ -1998,39 +2048,42 @@ onBeforeUnmount(() => {
         </button>
       </article>
     </div>
+    </template>
 
-    <!-- 弹窗 1：语文书页阅读器（>=1024 全屏书页+目录 | 600–1023 全屏 sheet | <=599 底部抽屉） -->
-    <dialog
-      ref="lessonDialogRef"
-      class="cn-lesson-dialog cn-reader-dialog"
-      closedby="any"
-      aria-labelledby="cn-lesson-dialog-title"
-      @close="onLessonDialogClose"
+    <!-- 全屏视图 1：语文书页阅读器（支持左右目录/正文、朗读、背诵遮罩、生词听写、背诵录音） -->
+    <section
+      v-if="activeFullscreenView === 'lesson' && activeStory"
+      ref="lessonOverlayRef"
+      class="cn-fs-overlay cn-fs-lesson"
+      aria-labelledby="cn-lesson-view-title"
     >
-      <div class="dialog-panel cn-lesson-panel">
-        <div class="dialog-head">
-          <div>
+      <div class="cn-fs-topbar">
+        <div class="cn-fs-topbar-left">
+          <button
+            type="button"
+            class="cn-fs-back-btn"
+            @click="closeStoryLesson"
+          >
+            <span aria-hidden="true">←</span> 返回羊驼语文
+          </button>
+          <div class="cn-fs-head-copy">
             <small class="cn-overline">{{ activeStory.weekLabel }} · {{ activeStory.genre }} · {{ activeStory.durationLabel }}</small>
-            <h1 id="cn-lesson-dialog-title"><span aria-hidden="true">📘</span> {{ activeStory.title }}</h1>
-          </div>
-          <div class="cn-reader-head-actions">
-            <button
-              type="button"
-              class="btn btn-subtle cn-toc-toggle-btn"
-              :aria-expanded="tocOpen"
-              @click="tocOpen = !tocOpen"
-            >
-              <span aria-hidden="true">📑</span> {{ tocOpen ? '收起目录' : '篇目目录' }}
-            </button>
-            <form method="dialog">
-              <button type="submit" class="btn btn-subtle" aria-label="关闭阅读弹窗" @click="closeStoryLesson">
-                关闭
-              </button>
-            </form>
+            <h1 id="cn-lesson-view-title"><span aria-hidden="true">📘</span> {{ activeStory.title }}</h1>
           </div>
         </div>
+        <div class="cn-reader-head-actions">
+          <button
+            type="button"
+            class="btn btn-subtle cn-toc-toggle-btn"
+            :aria-expanded="tocOpen"
+            @click="tocOpen = !tocOpen"
+          >
+            <span aria-hidden="true">📑</span> {{ tocOpen ? '收起目录' : '篇目目录' }}
+          </button>
+        </div>
+      </div>
 
-        <div class="cn-reader-shell" :class="{ 'toc-collapsed': !tocOpen }">
+      <div class="cn-reader-shell cn-fs-reader-shell" :class="{ 'toc-collapsed': !tocOpen }">
           <!-- 桌面/横屏左侧可收起 240px 篇目目录 -->
           <aside v-if="tocOpen" class="cn-reader-toc" aria-label="本年级精读篇目目录">
             <p class="cn-reader-toc-heading">{{ GRADE_META[activeStory.grade].label }} · 共 {{ pickerStories.length }} 篇</p>
@@ -2710,31 +2763,31 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-      </div>
-    </dialog>
+    </section>
 
-    <!-- 弹窗 2：作文金句积累宝盒 -->
-    <dialog
-      ref="sentencesDialogRef"
-      class="cn-lesson-dialog"
-      closedby="any"
-      aria-labelledby="cn-sentences-dialog-title"
-      @close="onSentencesDialogClose"
+    <!-- 全屏视图 2：作文金句积累宝盒与微仿写 -->
+    <section
+      v-else-if="activeFullscreenView === 'sentences'"
+      class="cn-fs-overlay cn-fs-sentences"
+      aria-labelledby="cn-sentences-view-title"
     >
-      <div class="dialog-panel cn-wide-panel">
-        <div class="dialog-head">
-          <div>
+      <div class="cn-fs-topbar">
+        <div class="cn-fs-topbar-left">
+          <button
+            type="button"
+            class="cn-fs-back-btn"
+            @click="closeSentencesDialog"
+          >
+            <span aria-hidden="true">←</span> 返回羊驼语文
+          </button>
+          <div class="cn-fs-head-copy">
             <small class="cn-overline">WRITING TREASURE BOX · {{ GRADE_META[grade].label }} · 已收藏 {{ favoriteCount }}/{{ CHINESE_SENTENCES.length }} 句</small>
-            <h1 id="cn-sentences-dialog-title">✨ 作文金句积累宝盒</h1>
+            <h1 id="cn-sentences-view-title">✨ 作文金句积累宝盒</h1>
           </div>
-          <form method="dialog">
-            <button type="submit" class="btn btn-subtle" aria-label="关闭金句弹窗" @click="closeSentencesDialog">
-              关闭
-            </button>
-          </form>
         </div>
+      </div>
 
-        <div class="dialog-body">
+      <div class="cn-fs-body">
           <p class="cn-intro">读懂好句、拆解写法，再借着仿写支架写出自己的精彩句子。</p>
           <p class="cn-imitation-live" role="status" aria-live="polite">
             <template v-if="imitationNotice">{{ imitationNotice }}</template>
@@ -2947,31 +3000,32 @@ onBeforeUnmount(() => {
               </details>
             </article>
           </div>
+      </div>
+    </section>
+
+    <!-- 全屏视图 3：12 周阅读路线、今日 4 步伴读与能力成长 -->
+    <section
+      v-else-if="activeFullscreenView === 'journey'"
+      class="cn-fs-overlay cn-fs-journey"
+      aria-labelledby="cn-journey-view-title"
+    >
+      <div class="cn-fs-topbar">
+        <div class="cn-fs-topbar-left">
+          <button
+            type="button"
+            class="cn-fs-back-btn"
+            @click="closeJourneyDialog"
+          >
+            <span aria-hidden="true">←</span> 返回羊驼语文
+          </button>
+          <div class="cn-fs-head-copy">
+            <small class="cn-overline">YOUR 12-WEEK JOURNEY · {{ GRADE_META[grade].label }}</small>
+            <h1 id="cn-journey-view-title">🌱 12周阅读路线与成长</h1>
+          </div>
         </div>
       </div>
-    </dialog>
 
-    <!-- 弹窗 3：12 周阅读路线、今日 4 步伴读与能力成长 -->
-    <dialog
-      ref="journeyDialogRef"
-      class="cn-lesson-dialog"
-      closedby="any"
-      aria-labelledby="cn-journey-dialog-title"
-    >
-      <div class="dialog-panel cn-wide-panel">
-        <div class="dialog-head">
-          <div>
-            <small class="cn-overline">YOUR 12-WEEK JOURNEY · {{ GRADE_META[grade].label }}</small>
-            <h1 id="cn-journey-dialog-title">🌱 12周阅读路线与成长</h1>
-          </div>
-          <form method="dialog">
-            <button type="submit" class="btn btn-subtle" aria-label="关闭阅读路线弹窗" @click="closeJourneyDialog">
-              关闭
-            </button>
-          </form>
-        </div>
-
-        <div class="dialog-body">
+      <div class="cn-fs-body">
           <section class="cn-block" aria-labelledby="cn-daily-heading">
             <div class="cn-block-head">
               <div>
@@ -3068,9 +3122,8 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </section>
-        </div>
       </div>
-    </dialog>
+    </section>
 
     <!-- A4 清洁打印区：屏幕隐藏，打印听写单 / 作品页时呈现（纯 Vue 文本插值，零 v-html） -->
     <Teleport to="body">

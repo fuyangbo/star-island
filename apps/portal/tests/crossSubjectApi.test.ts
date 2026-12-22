@@ -251,7 +251,8 @@ describe('crossSubjectApi & entry routing', () => {
       pendingPapers: 1,
       dueReviews: 3,
       recentActivityDates: ['2026-12-07', '2026-12-08'],
-      topErrorReasons: []
+      topErrorReasons: [],
+      pendingUnitIds: []
     });
   });
 

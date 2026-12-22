@@ -76,7 +76,8 @@ function createFullMasteredState(): {
     ['think-', 11],
     ['dec-', 10],
     ['calc-', 12],
-    ['spatial-', 10]
+    ['spatial-', 10],
+    ['angcalc-', 10]
   ] as const;
   for (const [prefix, count] of labSpecs) {
     for (let i = 1; i <= count; i += 1) {
@@ -137,6 +138,16 @@ function createFullMasteredState(): {
     masteredIds: Array.from({ length: 20 }, (_, i) => `gc-4u-${String(i + 1).padStart(2, '0')}`),
     lastDate: '2026-12-22'
   };
+  state.chinese.mockExams = [
+    {
+      id: 'cme-full-1',
+      term: '4u',
+      score: 90,
+      total: 100,
+      durationSec: 720,
+      completedAt: now
+    }
+  ];
 
   const crossSubject: CrossSubjectOverview = {
     english: {

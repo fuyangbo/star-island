@@ -100,6 +100,15 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/chineseGardenCloze.ts')) {
             return 'chinese-garden-cloze-data';
           }
+          if (normalized.endsWith('/src/data/angleCalcLevels.ts')) {
+            return 'math-angle-calc-data';
+          }
+          if (
+            normalized.endsWith('/src/data/chineseMockExam.ts') ||
+            normalized.endsWith('/src/data/chineseRadioPlaylist.ts')
+          ) {
+            return 'chinese-mock-exam-data';
+          }
           return undefined;
         }
       }
