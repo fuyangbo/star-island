@@ -13,12 +13,23 @@ export type WeeklyPlanTaskTarget =
         | 'area-cutout'
         | 'equation-balance'
         | 'smart-calc'
+        | 'fraction-decimal'
+        | 'geometry-space'
         | 'math-mock-exam'
-        | 'science';
+        | 'science'
+        | 'culture';
     }
   | {
       type: 'chinese-tool';
-      tool: 'read' | 'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic';
+      tool:
+        | 'read'
+        | 'coach'
+        | 'drill'
+        | 'essay'
+        | 'classical'
+        | 'word-clinic'
+        | 'sentence-craft'
+        | 'recite-calendar';
     }
   | {
       type: 'submodule';
@@ -115,6 +126,22 @@ export const WEEKLY_TASK_CATALOG: readonly WeeklyPlanTaskItem[] = [
     target: { type: 'portal-route', route: 'smart-calc' }
   },
   {
+    code: 'math-fraction-decimal',
+    label: '分小桥梁实验室',
+    subject: 'math',
+    estimateMinutes: 8,
+    emoji: '🍕',
+    target: { type: 'portal-route', route: 'fraction-decimal' }
+  },
+  {
+    code: 'math-geometry-space',
+    label: '图形与空间观察',
+    subject: 'math',
+    estimateMinutes: 8,
+    emoji: '📐',
+    target: { type: 'portal-route', route: 'geometry-space' }
+  },
+  {
     code: 'math-mock',
     label: '模拟小测',
     subject: 'math',
@@ -183,6 +210,22 @@ export const WEEKLY_TASK_CATALOG: readonly WeeklyPlanTaskItem[] = [
     target: { type: 'chinese-tool', tool: 'word-clinic' }
   },
   {
+    code: 'chinese-sentence-craft',
+    label: '修辞与句式工坊',
+    subject: 'chinese',
+    estimateMinutes: 6,
+    emoji: '🪄',
+    target: { type: 'chinese-tool', tool: 'sentence-craft' }
+  },
+  {
+    code: 'chinese-recite-calendar',
+    label: '古诗抗遗忘背诵日历',
+    subject: 'chinese',
+    estimateMinutes: 6,
+    emoji: '📅',
+    target: { type: 'chinese-tool', tool: 'recite-calendar' }
+  },
+  {
     code: 'english-lesson',
     label: '英语校内课本',
     subject: 'english',
@@ -237,6 +280,14 @@ export const WEEKLY_TASK_CATALOG: readonly WeeklyPlanTaskItem[] = [
     estimateMinutes: 5,
     emoji: '🔬',
     target: { type: 'portal-route', route: 'science' }
+  },
+  {
+    code: 'culture-card',
+    label: '中华文化与古诗地理',
+    subject: 'science',
+    estimateMinutes: 5,
+    emoji: '🏯',
+    target: { type: 'portal-route', route: 'culture' }
   }
 ] as const;
 

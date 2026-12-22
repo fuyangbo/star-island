@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { CHINESE_STORY_CATALOG } from '../data/chineseCatalog';
 import {
   GRADE_META,
@@ -23,18 +23,31 @@ import {
   countValidCompletedStories,
   type RecentActivityDay
 } from '../engine/portalInsights';
+import { getBeijingWeekdayKey } from '../data/weeklyPlanTemplates';
+import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
+import { readStudyMinutesHistory } from '../../../../packages/shared/src/screenGuard';
 import type { GradeLevel, StarIslandState } from '../types/game';
 import type {
   EnglishConnectedSummary,
   EnglishLiveSummary,
   MathLiveSummary
 } from '../utils/crossSubjectApi';
-import { computeWeeklyGoalsAndBadges } from '../utils/weeklyGoalsAndBadges';
+import {
+  computeWeeklyGoalsAndBadges,
+  getRecentBeijingDateKeys
+} from '../utils/weeklyGoalsAndBadges';
+import {
+  downloadGrowthCardPng,
+  renderGrowthCardDataUrl,
+  type GrowthCardPosterPayload
+} from '../utils/growthCardCanvas';
+import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { formatMentalMathDuration } from '../engine/mentalMathEngine';
 import TabletIcons from './TabletIcons.vue';
 
 const props = defineProps<{
   state: StarIslandState;
+  activeChildId?: string;
   englishSummary?: EnglishLiveSummary;
   mathSummary?: MathLiveSummary;
   totalStars?: number;
@@ -57,7 +70,7 @@ const emit = defineEmits<{
 const totalLevels = TOTAL_LEVEL_COUNT + CURRICULUM_LEVEL_COUNT;
 const totalChineseStories = CHINESE_STORY_CATALOG.length;
 
-/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（严格排除 tape-*、dec-*、area-*、eq-*、calc-* 与口算等独立拓展关） */
+/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（严格排除 tape-*、dec-*、area-*、eq-*、calc-*、frac-*、gsp-* 与口算等独立拓展关） */
 const CORE_MATH_LEVEL_ID_SET = new Set<string>(
   ([4, 5, 6] as const).flatMap((g) => [
     ...getCurriculumCatalogForGrade(g).map((l) => l.id),
@@ -77,6 +90,8 @@ const totalDone = computed(
         !id.startsWith('area-') &&
         !id.startsWith('eq-') &&
         !id.startsWith('calc-') &&
+        !id.startsWith('frac-') &&
+        !id.startsWith('gsp-') &&
         CORE_MATH_LEVEL_ID_SET.has(id)
     ).length
 );
@@ -85,7 +100,11 @@ const DECIMAL_VERTICAL_TOTAL = 15;
 const AREA_CUTOUT_TOTAL = 12;
 const EQUATION_BALANCE_TOTAL = 15;
 const SMART_CALC_TOTAL = 18;
+const FRACTION_DECIMAL_TOTAL = 16;
+const GEOMETRY_SPACE_TOTAL = 20;
 const CLASSICAL_TEXT_TOTAL = 10;
+const RECITE_CALENDAR_TOTAL = 16;
+const CULTURE_CARD_TOTAL = 24;
 const decimalDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('dec-')).length
 );
@@ -98,7 +117,180 @@ const equationDoneCount = computed(
 const smartCalcDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('calc-')).length
 );
+const fractionDecimalDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('frac-')).length
+);
+const geometrySpaceDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('gsp-')).length
+);
 const classicalDoneCount = computed(() => props.state.chinese.classicalIds?.length ?? 0);
+const cultureDoneCount = computed(() => props.state.cultureCardIds?.length ?? 0);
+const sentenceCraftSummary = computed(() => {
+  const stats = props.state.chinese.sentenceCraftStats;
+  if (!stats || stats.sessions <= 0) {
+    return { sessions: 0, accuracy: null as number | null };
+  }
+  const accuracy =
+    stats.totalAnswered > 0
+      ? Math.min(100, Math.round((stats.totalCorrect / stats.totalAnswered) * 100))
+      : 0;
+  return { sessions: stats.sessions, accuracy };
+});
+const reciteCalendarSummary = computed(() => {
+  const map = props.state.chinese.reciteReviewMap ?? {};
+  const entries = Object.values(map).filter((e) => e && e.reviewCount > 0);
+  const mastered = entries.filter((e) => e.stage >= 5).length;
+  return { started: entries.length, mastered };
+});
+
+/* ==================== v13 近 7 天三端学习时长趋势图（北京时间） ==================== */
+const WEEKDAY_SHORT_MAP: Record<string, string> = {
+  '1': '周一',
+  '2': '周二',
+  '3': '周三',
+  '4': '周四',
+  '5': '周五',
+  '6': '周六',
+  '7': '周日'
+};
+
+const studyTrend7 = computed(() => {
+  const keys = getRecentBeijingDateKeys(7);
+  const cloudMap = props.state.studyMinutesByDate ?? {};
+  const localMap = readStudyMinutesHistory(props.activeChildId || 'guest');
+  const limitMinutes = props.state.screenGuard?.dailyLimitMinutes ?? 45;
+
+  const days = keys.map((dateKey, idx) => {
+    const cloudVal = Object.hasOwn(cloudMap, dateKey) ? Number(cloudMap[dateKey]) || 0 : 0;
+    const localVal = Object.hasOwn(localMap, dateKey) ? Number(localMap[dateKey]) || 0 : 0;
+    const minutes = Math.max(0, Math.min(480, Math.trunc(Math.max(cloudVal, localVal))));
+    const wdKey = getBeijingWeekdayKey(dateKey);
+    const weekday = WEEKDAY_SHORT_MAP[wdKey] ?? dateKey.slice(5);
+    const isToday = idx === keys.length - 1;
+    return {
+      dateKey,
+      shortDate: dateKey.slice(5).replace('-', '/'),
+      weekday,
+      axisLabel: isToday ? '今天' : weekday,
+      isToday,
+      minutes,
+      withinLimit: minutes <= limitMinutes
+    };
+  });
+
+  const totalMinutes = days.reduce((sum, d) => sum + d.minutes, 0);
+  const avgMinutes = Math.round(totalMinutes / 7);
+  const maxMinutes = Math.max(20, ...days.map((d) => d.minutes));
+  const activeDays = days.filter((d) => d.minutes > 0).length;
+  const overLimitDays = days.filter((d) => d.minutes > limitMinutes).length;
+  const eyeCareBadgeText =
+    totalMinutes === 0
+      ? '开启陪伴 · 护眼定时守护中'
+      : overLimitDays === 0
+        ? '🌿 每日适度用眼 · 护眼全达标'
+        : `🌿 近 7 天 ${7 - overLimitDays}/7 天护眼达标`;
+
+  return {
+    days: days.map((d) => ({
+      ...d,
+      heightPct: d.minutes > 0 ? Math.max(12, Math.round((d.minutes / maxMinutes) * 100)) : 6
+    })),
+    totalMinutes,
+    avgMinutes,
+    activeDays,
+    limitMinutes,
+    eyeCareBadgeText
+  };
+});
+
+/* ==================== v13 高清成长纪念卡 PNG 预览与下载 ==================== */
+const growthCardDialogRef = ref<HTMLDialogElement | null>(null);
+let cleanupGrowthCardDialog: (() => void) | null = null;
+const growthCardDataUrl = ref<string>('');
+const growthCardGenerating = ref(false);
+const growthCardError = ref('');
+
+function resolveAlpacaStyleLabel(): string {
+  const backdrop = props.state.alpacaRoom?.equipped?.backdrop;
+  if (backdrop === 'backdrop-sun-garden') return '暖阳花园 · 羊驼小屋';
+  if (backdrop === 'backdrop-star-library') return '星光图书馆 · 羊驼小屋';
+  return '薄荷书房 · 羊驼小屋';
+}
+
+function buildGrowthCardPayload(): GrowthCardPosterPayload {
+  const now = new Date();
+  const dateRangeLabel = `${now.getFullYear()}年${now.getMonth() + 1}月 · ${weekRangeLabel.value}`;
+  const englishSummaryText =
+    props.englishSummary?.status === 'connected'
+      ? `本周 ${props.englishSummary.weekTasks} 次 · 课内达标 ${props.englishSummary.masteredLessons} 课 · 绘本 ${props.englishSummary.readerCompletedCount} 本`
+      : '课本听读与生词宝盒持续打卡中';
+  const unlockedBadges = weeklyReport.value.badges
+    .filter((b) => b.unlocked)
+    .map((b) => `${b.emoji} ${b.title}`)
+    .slice(0, 4);
+  const highlightBadges =
+    unlockedBadges.length > 0
+      ? unlockedBadges
+      : [`${weekly.value.badge.emoji} ${weekly.value.badge.title}`];
+
+  return {
+    childName: props.state.childName,
+    gradeLabel: GRADE_META[props.state.currentGrade].label,
+    dateRangeLabel,
+    totalStars: props.totalStars ?? props.state.totalStars,
+    weekStudyMinutes: studyTrend7.value.totalMinutes,
+    dailyMinutes7: studyTrend7.value.days.map((d) => ({
+      date: d.dateKey,
+      label: d.axisLabel,
+      minutes: d.minutes
+    })),
+    mathSummary: `主线 ${totalDone.value}/${totalLevels} 关 · 分小 ${fractionDecimalDoneCount.value}/${FRACTION_DECIMAL_TOTAL} · 图形 ${geometrySpaceDoneCount.value}/${GEOMETRY_SPACE_TOTAL}`,
+    chineseSummary: `精读 ${validChineseCompletedCount.value} 课 · 背诵日历 ${reciteCalendarSummary.value.started}/${RECITE_CALENDAR_TOTAL} · 句式 ${sentenceCraftSummary.value.sessions} 轮`,
+    englishSummary: englishSummaryText,
+    cultureAndScienceSummary: `科学 ${v10Summary.value.scienceCardsMasteredCount}/${v10Summary.value.scienceCardsTotal} 卡 · 文化地理 ${cultureDoneCount.value}/${CULTURE_CARD_TOTAL} 卡`,
+    alpacaStyleLabel: resolveAlpacaStyleLabel(),
+    highlightBadges,
+    parentPraise: diagnosis.value.parentPraise
+  };
+}
+
+async function openGrowthCardPreview() {
+  growthCardError.value = '';
+  growthCardGenerating.value = true;
+  const dlg = growthCardDialogRef.value;
+  if (dlg && !dlg.open) {
+    dlg.showModal();
+  }
+  try {
+    growthCardDataUrl.value = await renderGrowthCardDataUrl(
+      buildGrowthCardPayload(),
+      '/icon-192.png'
+    );
+  } catch (err) {
+    growthCardError.value =
+      err instanceof Error && err.message ? err.message : '生成高清纪念图失败，请稍后重试。';
+  } finally {
+    growthCardGenerating.value = false;
+  }
+}
+
+function closeGrowthCardPreview() {
+  const dlg = growthCardDialogRef.value;
+  if (dlg?.open) dlg.close();
+}
+
+function handleDownloadGrowthCardPng() {
+  if (!growthCardDataUrl.value) return;
+  const safeChild = (props.state.childName || '小羊驼').trim();
+  const datePart = getBeijingDateKey();
+  downloadGrowthCardPng(growthCardDataUrl.value, `羊驼学习机-${safeChild}-成长纪念卡-${datePart}.png`);
+}
+
+onMounted(() => {
+  if (growthCardDialogRef.value) {
+    cleanupGrowthCardDialog = attachDialogLightDismissFallback(growthCardDialogRef.value);
+  }
+});
 const wordClinicSummary = computed(() => {
   const stats = props.state.chinese.wordClinicStats;
   if (!stats || stats.sessions <= 0) {
@@ -417,6 +609,8 @@ function printKeepsake() {
 onBeforeUnmount(() => {
   isUnmounted = true;
   cleanupParentReportPrintMode();
+  cleanupGrowthCardDialog?.();
+  cleanupGrowthCardDialog = null;
 });
 </script>
 
@@ -541,13 +735,24 @@ onBeforeUnmount(() => {
             <h2 id="v11-diagnosis-heading">🩺 本周跨科薄弱点 Top 3 诊断处方</h2>
             <p>{{ diagnosis.overallSummary }}</p>
           </div>
-          <button
-            type="button"
-            class="v11-parent-report-btn"
-            @click="printParentWeeklyReport"
-          >
-            <span aria-hidden="true">🖨️</span> 一键打印 A4 家长周报
-          </button>
+          <div class="v13-report-head-actions">
+            <button
+              type="button"
+              class="v13-poster-btn"
+              :disabled="growthCardGenerating"
+              @click="openGrowthCardPreview"
+            >
+              <span aria-hidden="true">📸</span>
+              {{ growthCardGenerating ? '正在绘制纪念图…' : '生成高清成长纪念图（PNG）' }}
+            </button>
+            <button
+              type="button"
+              class="v11-parent-report-btn"
+              @click="printParentWeeklyReport"
+            >
+              <span aria-hidden="true">🖨️</span> 一键打印 A4 家长周报
+            </button>
+          </div>
         </div>
 
         <div class="v11-rx-grid" role="list" aria-label="跨科薄弱点优先处方">
@@ -638,6 +843,49 @@ onBeforeUnmount(() => {
         </ol>
       </section>
 
+      <!-- ⏱️ v13 近 7 天三端学习时长趋势柱状图 -->
+      <section class="v13-study-chart-card" aria-labelledby="v13-study-trend-heading">
+        <div class="v13-study-chart-head">
+          <div>
+            <h2 id="v13-study-trend-heading" class="activity-strip-title">
+              ⏱️ 近 7 天三端学习时长趋势
+            </h2>
+            <p class="v13-study-chart-sub">
+              自动汇总主学习机、羊驼英语与数学错题本每日学习时长（北京时间）
+            </p>
+          </div>
+          <div class="v13-study-summary-pills">
+            <span class="v13-study-pill is-total">本周累计 {{ studyTrend7.totalMinutes }} 分钟</span>
+            <span class="v13-study-pill is-avg">日均 {{ studyTrend7.avgMinutes }} 分钟</span>
+            <span class="v13-study-pill is-eyecare">{{ studyTrend7.eyeCareBadgeText }}</span>
+          </div>
+        </div>
+
+        <div class="v13-study-bars" role="list" aria-label="近 7 天每日学习分钟数柱状图">
+          <div
+            v-for="day in studyTrend7.days"
+            :key="day.dateKey"
+            role="listitem"
+            class="v13-study-bar-col"
+            :class="{ 'is-today': day.isToday, 'has-data': day.minutes > 0 }"
+            :aria-label="`${day.dateKey}（${day.weekday}）学习 ${day.minutes} 分钟`"
+          >
+            <span class="v13-study-bar-val">
+              {{ day.minutes > 0 ? `${day.minutes}分` : '0' }}
+            </span>
+            <div class="v13-study-bar-track" aria-hidden="true">
+              <div
+                class="v13-study-bar-fill"
+                :class="{ 'is-today': day.isToday, 'is-empty': day.minutes === 0 }"
+                :style="{ height: `${day.heightPct}%` }"
+              ></div>
+            </div>
+            <span class="v13-study-bar-day">{{ day.axisLabel }}</span>
+            <span class="v13-study-bar-date">{{ day.shortDate }}</span>
+          </div>
+        </div>
+      </section>
+
       <!-- ⚡ 口算热身与 🌿 护眼专注跨端云端汇总（手机端家长可直接查看平板战绩） -->
       <section class="report-sync-duo" aria-labelledby="report-mm-focus-heading">
         <div class="report-sync-duo-head">
@@ -700,6 +948,8 @@ onBeforeUnmount(() => {
               </span>
               <span v-else>期中/期末限时 10 题实战诊断，薄弱题自动回流错题本</span>
               <span>线段图工坊 <b>{{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }}</b> 关</span>
+              <span>分小桥梁实验 <b>{{ fractionDecimalDoneCount }}/{{ FRACTION_DECIMAL_TOTAL }}</b> 关</span>
+              <span>图形空间观察 <b>{{ geometrySpaceDoneCount }}/{{ GEOMETRY_SPACE_TOTAL }}</b> 关</span>
               <span>小数竖式教练 <b>{{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }}</b> 关</span>
               <span>图形割补面积 <b>{{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }}</b> 关</span>
               <span>简易方程天平 <b>{{ equationDoneCount }}/{{ EQUATION_BALANCE_TOTAL }}</b> 关</span>
@@ -716,6 +966,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="report-sync-metrics">
               <span>阅读理解 6 大支架 <b>{{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }}</b> 篇</span>
+              <span>古诗背诵日历 <b>{{ reciteCalendarSummary.started }}/{{ RECITE_CALENDAR_TOTAL }}</b> 篇（已熟 {{ reciteCalendarSummary.mastered }}）</span>
               <span>小古文精读与断句 <b>{{ classicalDoneCount }}/{{ CLASSICAL_TEXT_TOTAL }}</b> 篇</span>
               <span>同步作文草稿 <b>{{ essayDraftCount }}</b> 篇</span>
             </div>
@@ -741,24 +992,26 @@ onBeforeUnmount(() => {
               <span v-if="wordClinicSummary.sessions > 0">
                 多音形近字诊所 <b>{{ wordClinicSummary.sessions }}</b> 轮（正确率 <b>{{ wordClinicSummary.accuracy ?? 0 }}%</b>）
               </span>
-              <span v-if="v10Summary.languageDrillSessions === 0 && wordClinicSummary.sessions === 0">
-                3 分钟轻刷多音字、形近字、成语与病句，错词一键入听写池
+              <span v-if="sentenceCraftSummary.sessions > 0">
+                修辞与句式工坊 <b>{{ sentenceCraftSummary.sessions }}</b> 轮（正确率 <b>{{ sentenceCraftSummary.accuracy ?? 0 }}%</b>）
+              </span>
+              <span v-if="v10Summary.languageDrillSessions === 0 && wordClinicSummary.sessions === 0 && sentenceCraftSummary.sessions === 0">
+                3 分钟轻刷多音字、形近字、修辞句式与成语病句，错词一键入听写池
               </span>
             </div>
           </article>
 
           <article class="report-sync-card is-lavender">
             <div class="report-sync-card-head">
-              <strong>🔬 科学百科与 🎁 家庭心愿兑换</strong>
+              <strong>🔬 科学文化探索与 🎁 家庭心愿兑换</strong>
               <span class="report-sync-badge">
-                科学 {{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }} 张 · 已兑 {{ recentRedeemedWishes.length }} 项
+                科学 {{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }} · 文化 {{ cultureDoneCount }}/{{ CULTURE_CARD_TOTAL }}
               </span>
             </div>
             <div class="report-sync-metrics">
-              <span v-if="v10Summary.scienceCardsMasteredCount > 0">
-                已收集 <b>{{ v10Summary.scienceCardsMasteredCount }}</b> 枚好奇探索科学徽章
-              </span>
-              <span v-else>24 张趣味图文科普卡 + 居家安全小实验等你点亮</span>
+              <span>小学科学图卡 <b>{{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }}</b> 张</span>
+              <span>中华文化与古诗地理 <b>{{ cultureDoneCount }}/{{ CULTURE_CARD_TOTAL }}</b> 张</span>
+              <span>已核销心愿 <b>{{ recentRedeemedWishes.length }}</b> 项</span>
             </div>
             <div v-if="recentRedeemedWishes.length > 0" class="v12-report-wish-list" role="list" aria-label="近期已核销家庭心愿">
               <span
@@ -1094,10 +1347,16 @@ onBeforeUnmount(() => {
           <p class="v11-pr-summary">{{ diagnosis.overallSummary }}</p>
           <ul class="v11-pr-stats">
             <li>本周活跃天数：{{ weekly.activeDays }} 天（近 14 天累计 {{ recentActivity.activeDaysCount }} 天，连续 {{ recentActivity.currentStreak }} 天）</li>
-            <li>数学常规通关：{{ totalDone }}/{{ totalLevels }} 关 · 小数竖式 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }} 关 · 割补面积 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }} 关 · 线段图 {{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }} 关</li>
-            <li>语文读写积累：精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇 · 阅读支架 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇 · 作文草稿 {{ essayDraftCount }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条</li>
+            <li>数学常规通关：{{ totalDone }}/{{ totalLevels }} 关 · 分小桥梁 {{ fractionDecimalDoneCount }}/{{ FRACTION_DECIMAL_TOTAL }} 关 · 图形空间 {{ geometrySpaceDoneCount }}/{{ GEOMETRY_SPACE_TOTAL }} 关 · 小数竖式 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }} 关 · 割补面积 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }} 关 · 线段图 {{ v10Summary.tapeDiagramMasteredCount }}/{{ v10Summary.tapeDiagramTotal }} 关</li>
+            <li>语文读写积累：精读 {{ validChineseCompletedCount }}/{{ totalChineseStories }} 篇 · 背诵日历 {{ reciteCalendarSummary.started }}/{{ RECITE_CALENDAR_TOTAL }} 篇 · 句式工坊 {{ sentenceCraftSummary.sessions }} 轮 · 阅读支架 {{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }} 篇 · 作文草稿 {{ essayDraftCount }} 篇 · 金句 {{ state.chinese.favoriteSentences.length }} 条</li>
+            <li>科学文化探索：小学科学 {{ v10Summary.scienceCardsMasteredCount }}/{{ v10Summary.scienceCardsTotal }} 卡 · 中华文化与古诗地理 {{ cultureDoneCount }}/{{ CULTURE_CARD_TOTAL }} 卡</li>
             <li>羊驼英语与错题本：{{ keepsakeEnglishLine }}；{{ keepsakeReviewLine }}</li>
             <li>口算与专注习惯：{{ keepsakeMentalFocusLine }}</li>
+            <li>
+              近 7 天学习时长明细（本周累计 {{ studyTrend7.totalMinutes }} 分钟，日均 {{ studyTrend7.avgMinutes }} 分钟）：{{
+                studyTrend7.days.map((d) => `${d.shortDate}(${d.weekday}) ${d.minutes}分`).join(' · ')
+              }}
+            </li>
           </ul>
         </section>
 
@@ -1130,5 +1389,64 @@ onBeforeUnmount(() => {
         </footer>
       </article>
     </Teleport>
+
+    <!-- v13 高清成长纪念卡 PNG 预览与下载原生弹窗（手机长按存图 / 桌面一键下载） -->
+    <dialog
+      ref="growthCardDialogRef"
+      class="v13-poster-dialog"
+      closedby="any"
+      aria-labelledby="v13-poster-dialog-title"
+    >
+      <div class="dialog-panel v13-poster-panel">
+        <div class="dialog-head">
+          <h2 id="v13-poster-dialog-title">📸 高清成长纪念卡（900 × 1280 PNG）</h2>
+          <button
+            type="button"
+            class="btn btn-subtle"
+            aria-label="关闭成长纪念卡预览"
+            @click="closeGrowthCardPreview"
+          >
+            关闭
+          </button>
+        </div>
+
+        <div class="dialog-body v13-poster-body">
+          <div v-if="growthCardGenerating" class="v13-poster-loading" role="status">
+            <span aria-hidden="true">🎨</span> 正在为 {{ state.childName }} 绘制薄荷粉彩高清成长纪念卡…
+          </div>
+          <div v-else-if="growthCardError" class="v13-poster-error" role="alert">
+            {{ growthCardError }}
+          </div>
+          <template v-else-if="growthCardDataUrl">
+            <p class="v13-poster-tip">
+              📱 手机端可直接<strong>长按下方图片保存</strong>发到家庭群；电脑 / iPad 也可点击下方按钮一键下载高清 PNG。
+            </p>
+            <div class="v13-poster-frame">
+              <img
+                :src="growthCardDataUrl"
+                :alt="`${state.childName}的羊驼学习机高清成长纪念卡`"
+                class="v13-poster-preview-img"
+              />
+            </div>
+            <div class="v13-poster-actions">
+              <button
+                type="button"
+                class="btn btn-primary v13-poster-download-btn"
+                @click="handleDownloadGrowthCardPng"
+              >
+                ⬇️ 下载高清 PNG 图片
+              </button>
+              <button
+                type="button"
+                class="btn btn-soft"
+                @click="closeGrowthCardPreview"
+              >
+                返回成长档案
+              </button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>

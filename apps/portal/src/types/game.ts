@@ -399,6 +399,20 @@ export interface PortalWordClinicStats {
   lastDate: string;
 }
 
+export interface PortalSentenceCraftStats {
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: number;
+  lastDate: string;
+}
+
+export interface PortalReciteReviewEntry {
+  stage: number;
+  nextReviewDate: string;
+  lastReviewedAt: string;
+  reviewCount: number;
+}
+
 export interface ChineseEssayDraft {
   id: string;
   topicId: string;
@@ -434,6 +448,10 @@ export interface ChineseReadingState {
   classicalIds?: string[];
   /** 多音形近字诊所累计训练统计 */
   wordClinicStats?: PortalWordClinicStats;
+  /** 四年级修辞与句式转换工坊累计训练统计 */
+  sentenceCraftStats?: PortalSentenceCraftStats;
+  /** 四年级古诗与小古文抗遗忘背诵日历复习进度 */
+  reciteReviewMap?: Record<string, PortalReciteReviewEntry>;
 }
 
 export interface CurriculumMistakeEntry {
@@ -474,6 +492,10 @@ export interface StarIslandState {
   examSprint?: PortalExamSprint;
   /** 家庭心愿兑换券配置与兑换记录 */
   wishRewards?: PortalWishRewards;
+  /** 三端近 14 天每日学习时长汇总（YYYY-MM-DD -> 0..480 分钟） */
+  studyMinutesByDate?: Record<string, number>;
+  /** 中华文化与古诗地理图卡已探索 ID（最多 48 张） */
+  cultureCardIds?: string[];
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;

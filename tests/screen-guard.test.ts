@@ -3,20 +3,25 @@ import {
   CROSS_APP_CHECKIN_KEY_PREFIX,
   DEFAULT_SCREEN_GUARD_CONFIG,
   SCREEN_GUARD_CFG_KEY_PREFIX,
+  SCREEN_USAGE_HISTORY_KEY_PREFIX,
   addDailyUsageSeconds,
   clearCrossAppCheckinStorage,
   clearScreenGuardStorage,
   evaluateScreenGuard,
+  getBeijingDateKey,
   grantTemporaryUnlock,
   isWithinBedtimeWindow,
   markCrossAppTaskDone,
   readCrossAppTasksDone,
   readDailyUsageSeconds,
   readScreenGuardConfig,
+  readStudyMinutesHistory,
   readTemporaryUnlockUntil,
+  recordStudyMinutesHistory,
   resolveCrossAppCheckinKey,
   resolveScreenGuardConfigKey,
   resolveScreenUnlockKey,
+  resolveScreenUsageHistoryKey,
   resolveScreenUsageKey,
   subscribeCrossAppCheckinSync,
   subscribeScreenGuardSync,
@@ -375,19 +380,21 @@ describe('screenGuard (@math/shared)', () => {
 
       emit(resolveScreenGuardConfigKey('child-a'));
       emit(resolveScreenUsageKey('child-a'));
+      emit(resolveScreenUsageHistoryKey('child-a'));
       emit(resolveScreenUnlockKey('child-a'));
       emit(null);
-      expect(onChange).toHaveBeenCalledTimes(4);
+      expect(onChange).toHaveBeenCalledTimes(5);
 
       // 其他孩子或无关 key 不应触发
       emit(resolveScreenGuardConfigKey('child-b'));
+      emit(resolveScreenUsageHistoryKey('child-b'));
       emit('star-os:eyecare');
-      expect(onChange).toHaveBeenCalledTimes(4);
+      expect(onChange).toHaveBeenCalledTimes(5);
 
       // 取消订阅后不再触发
       unsub();
       emit(resolveScreenGuardConfigKey('child-a'));
-      expect(onChange).toHaveBeenCalledTimes(4);
+      expect(onChange).toHaveBeenCalledTimes(5);
     } finally {
       if (prevWindow === undefined) {
         delete (globalThis as { window?: unknown }).window;
@@ -395,6 +402,93 @@ describe('screenGuard (@math/shared)', () => {
         (globalThis as { window?: unknown }).window = prevWindow;
       }
     }
+  });
+
+  it('tracks 14-day study minutes history automatically from addDailyUsageSeconds, prunes oldest days, merges today usage, and clears on logout', () => {
+    const storage = createMemoryStorage();
+    expect(SCREEN_USAGE_HISTORY_KEY_PREFIX).toBe(
+      'star-os:screen-usage-history',
+    );
+    expect(resolveScreenUsageHistoryKey()).toBe(
+      'star-os:screen-usage-history:guest',
+    );
+    expect(resolveScreenUsageHistoryKey('  ')).toBe(
+      'star-os:screen-usage-history:guest',
+    );
+    expect(resolveScreenUsageHistoryKey('child-a')).toBe(
+      'star-os:screen-usage-history:child-a',
+    );
+
+    // 累计不足 60 秒且当日无记录时不写入 0 分钟
+    addDailyUsageSeconds('child-a', 45, '2026-12-10', storage);
+    expect(readStudyMinutesHistory('child-a', storage)).toEqual({});
+
+    // 累计达到 60 秒后自动沉淀为 1 分钟，后续继续累加自动刷新较大值
+    addDailyUsageSeconds('child-a', 30, '2026-12-10', storage);
+    expect(readStudyMinutesHistory('child-a', storage)).toEqual({
+      '2026-12-10': 1,
+    });
+    addDailyUsageSeconds('child-a', 240, '2026-12-10', storage);
+    expect(readStudyMinutesHistory('child-a', storage)).toEqual({
+      '2026-12-10': 5,
+    });
+
+    // 同日写入更小值不会倒扣，超过 480 分钟上限会被钳制到 480
+    recordStudyMinutesHistory('2026-12-10', 2, 'child-a', storage);
+    expect(readStudyMinutesHistory('child-a', storage)['2026-12-10']).toBe(5);
+    recordStudyMinutesHistory('2026-12-11', 999, 'child-a', storage);
+    expect(readStudyMinutesHistory('child-a', storage)['2026-12-11']).toBe(480);
+
+    // 非法日期被忽略
+    recordStudyMinutesHistory('invalid-date', 30, 'child-a', storage);
+    expect(
+      Object.hasOwn(readStudyMinutesHistory('child-a', storage), 'invalid-date'),
+    ).toBe(false);
+
+    // 超过 14 天自动裁剪掉最旧日期，仅保留最近 14 天
+    for (let day = 1; day <= 17; day += 1) {
+      const dateKey = `2026-11-${String(day).padStart(2, '0')}`;
+      recordStudyMinutesHistory(dateKey, day * 2, 'child-b', storage);
+    }
+    const historyB = readStudyMinutesHistory('child-b', storage);
+    const keysB = Object.keys(historyB).sort();
+    expect(keysB).toHaveLength(14);
+    expect(keysB[0]).toBe('2026-11-04');
+    expect(keysB[keysB.length - 1]).toBe('2026-11-17');
+    expect(historyB['2026-11-01']).toBeUndefined();
+    expect(historyB['2026-11-03']).toBeUndefined();
+    expect(historyB['2026-11-17']).toBe(34);
+
+    // 兼容只写了当日 screen-usage 秒数、未直接写 history 的场景：readStudyMinutesHistory 实时合并当日分钟数
+    const todayKey = getBeijingDateKey();
+    storage.setItem(
+      resolveScreenUsageKey('child-today'),
+      JSON.stringify({ date: todayKey, usedSeconds: 185 }),
+    );
+    expect(readStudyMinutesHistory('child-today', storage)).toEqual({
+      [todayKey]: 3,
+    });
+    // 若历史已有更大值，取 Math.max 不被覆盖
+    recordStudyMinutesHistory(todayKey, 12, 'child-today', storage);
+    expect(readStudyMinutesHistory('child-today', storage)).toEqual({
+      [todayKey]: 12,
+    });
+
+    // clearScreenGuardStorage 一并清理所有 history 键，保留无关 key
+    storage.setItem('star-os:eyecare', '1');
+    clearScreenGuardStorage(storage);
+    expect(
+      storage.getItem(resolveScreenUsageHistoryKey('child-a')),
+    ).toBeNull();
+    expect(
+      storage.getItem(resolveScreenUsageHistoryKey('child-b')),
+    ).toBeNull();
+    expect(
+      storage.getItem(resolveScreenUsageHistoryKey('child-today')),
+    ).toBeNull();
+    expect(readStudyMinutesHistory('child-a', storage)).toEqual({});
+    expect(readStudyMinutesHistory('child-b', storage)).toEqual({});
+    expect(storage.getItem('star-os:eyecare')).toBe('1');
   });
 });
 

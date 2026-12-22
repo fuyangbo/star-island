@@ -2233,6 +2233,10 @@ body.eye-care .vocab-due-banner-cta {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.home-extend-actions.is-quad {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 @media (max-width: 599px) {
   .home-extend-actions.is-triple {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2261,7 +2265,15 @@ body.eye-care .vocab-due-banner-cta {
   margin: 0;
 }
 
-.curriculum-radio-btn {
+.term-switch-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.curriculum-radio-btn,
+.curriculum-mock-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   getBeijingDateString,
   LANGUAGE_DRILL_BANK,
@@ -8,22 +8,15 @@ import {
   type LanguageDrillCategory,
   type LanguageDrillQuestion
 } from '../data/chineseLanguageDrill';
+import type { ChineseLanguageDrillStats } from '../types/game';
 import { createChineseSpeaker } from '../utils/chineseSpeech';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { playCelebrationSound, playSoftNudgeSound, playTapSound } from '../utils/soundEngine';
 import '../styles/v10-chinese-science.css';
 
-export interface LanguageDrillStats {
-  sessions: number;
-  totalQuestions: number;
-  correctQuestions: number;
-  bestStreak: number;
-  lastDate: string;
-}
+export type LanguageDrillStats = ChineseLanguageDrillStats;
 
 const props = defineProps<{
-  open: boolean;
-  stats?: LanguageDrillStats;
+  stats?: ChineseLanguageDrillStats;
 }>();
 
 const emit = defineEmits<{
@@ -35,9 +28,6 @@ const emit = defineEmits<{
 
 const ROUND_SIZE = 6;
 const CHALLENGE_SECONDS = 180;
-
-const dialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupDialogFallback: (() => void) | null = null;
 
 type DrillPhase = 'lobby' | 'quiz' | 'summary';
 const phase = ref<DrillPhase>('lobby');
@@ -200,100 +190,54 @@ function returnToLobby(): void {
   phase.value = 'lobby';
 }
 
-function syncDialogState(isOpen: boolean): void {
-  const dialog = dialogRef.value;
-  if (!dialog) return;
-  if (isOpen) {
-    phase.value = 'lobby';
-    stopTimer();
-    stopSpeech();
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  } else {
-    stopTimer();
-    stopSpeech();
-    if (dialog.open) {
-      dialog.close();
-    }
-  }
-}
-
-function handleDialogClose(): void {
-  stopTimer();
-  stopSpeech();
-  if (props.open) {
-    emit('close');
-  }
-}
-
-function handleCloseClick(): void {
+function handleBackClick(): void {
   playTapSound();
   stopTimer();
   stopSpeech();
-  if (dialogRef.value?.open) {
-    dialogRef.value.close();
-  } else {
-    emit('close');
-  }
+  emit('close');
 }
 
-watch(
-  () => props.open,
-  (isOpen) => {
-    syncDialogState(isOpen);
-  }
-);
-
 onMounted(() => {
-  if (dialogRef.value) {
-    cleanupDialogFallback = attachDialogLightDismissFallback(dialogRef.value);
-    if (props.open) {
-      syncDialogState(true);
-    }
-  }
+  phase.value = 'lobby';
+  stopTimer();
+  stopSpeech();
 });
 
 onBeforeUnmount(() => {
   stopTimer();
-  cleanupDialogFallback?.();
+  stopSpeech();
   speaker.dispose();
 });
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="v10-cs-dialog v10-cs-dialog--medium"
-    closedby="any"
-    aria-labelledby="v10-ld-heading"
-    @close="handleDialogClose"
-  >
-    <div class="v10-cs-sheet">
-      <header class="v10-cs-header">
+  <section class="v10-cs-page" aria-label="语文基础 3 分钟快练">
+    <header class="v10-cs-header">
+      <div class="v10-cs-title-group">
+        <button
+          type="button"
+          class="v10-cs-btn v10-cs-btn--ghost v10-cs-back-btn"
+          @click="handleBackClick"
+        >
+          ← 返回语文
+        </button>
         <div class="v10-cs-header-copy">
-          <h2 id="v10-ld-heading">⚡ 语文基础「成语 · 病句 · 关联词 · 标点」3 分钟快练</h2>
+          <h1 id="v10-ld-heading">⚡ 语文基础「成语 · 病句 · 关联词 · 标点」3 分钟快练</h1>
           <p>精选 {{ LANGUAGE_DRILL_BANK.length }} 道四至六年级校内真题 · 每题附一句话口诀秒懂规则</p>
         </div>
-        <div class="v10-cs-header-actions">
-          <button
-            v-if="phase !== 'lobby'"
-            type="button"
-            class="v10-cs-btn v10-cs-btn--ghost"
-            @click="returnToLobby"
-          >
-            换专项
-          </button>
-          <button
-            type="button"
-            class="v10-cs-close-btn"
-            aria-label="关闭语文基础快练弹窗"
-            @click="handleCloseClick"
-          >
-            ✕ 关闭
-          </button>
-        </div>
-      </header>
+      </div>
+      <div v-if="phase !== 'lobby'" class="v10-cs-header-actions">
+        <button
+          type="button"
+          class="v10-cs-btn v10-cs-btn--ghost"
+          @click="returnToLobby"
+        >
+          换专项
+        </button>
+      </div>
+    </header>
+
+    <div class="v10-cs-sheet">
 
       <div class="v10-ld-body">
         <!-- 1. 模式选择大厅 -->
@@ -516,5 +460,5 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </div>
-  </dialog>
+  </section>
 </template>

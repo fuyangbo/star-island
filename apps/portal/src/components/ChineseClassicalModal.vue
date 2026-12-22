@@ -10,7 +10,6 @@ import {
   type ClassicalTextEntry
 } from '../data/chineseClassicalTexts';
 import { createChineseSpeaker } from '../utils/chineseSpeech';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import {
   playCelebrationSound,
   playMagicSound,
@@ -20,7 +19,6 @@ import {
 import '../styles/chinese-v12.css';
 
 const props = defineProps<{
-  open: boolean;
   completedIds: string[];
   activeChildName?: string;
 }>();
@@ -31,9 +29,6 @@ const emit = defineEmits<{
 }>();
 
 type ClassicalTab = 'read' | 'pause' | 'quiz';
-
-const dialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupDialogFallback: (() => void) | null = null;
 
 const activeTextId = ref<string>(CLASSICAL_TEXTS[0]!.id);
 const activeTab = ref<ClassicalTab>('read');
@@ -307,92 +302,46 @@ function pickInitialText(): void {
   resetPracticeForText(target);
 }
 
-function syncDialogState(isOpen: boolean): void {
-  const dialog = dialogRef.value;
-  if (!dialog) return;
-  if (isOpen) {
-    mobileDrawerOpen.value = false;
-    pickInitialText();
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  } else {
-    stopSpeech();
-    if (dialog.open) {
-      dialog.close();
-    }
-  }
-}
-
-function handleDialogClose(): void {
-  stopSpeech();
-  if (props.open) {
-    emit('close');
-  }
-}
-
-function handleCloseClick(): void {
+function handleBackClick(): void {
   playTapSound();
   stopSpeech();
-  if (dialogRef.value?.open) {
-    dialogRef.value.close();
-  } else {
-    emit('close');
-  }
+  emit('close');
 }
 
-watch(
-  () => props.open,
-  (isOpen) => {
-    syncDialogState(isOpen);
-  }
-);
-
 onMounted(() => {
-  if (dialogRef.value) {
-    cleanupDialogFallback = attachDialogLightDismissFallback(dialogRef.value);
-    if (props.open) {
-      syncDialogState(true);
-    }
-  }
+  mobileDrawerOpen.value = false;
+  pickInitialText();
 });
 
 onBeforeUnmount(() => {
-  cleanupDialogFallback?.();
+  stopSpeech();
   speaker.dispose();
 });
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="v12-dialog"
-    role="dialog"
-    aria-modal="true"
-    closedby="any"
-    aria-labelledby="v12-cls-heading"
-    @close="handleDialogClose"
-  >
-    <div class="v12-sheet">
-      <header class="v12-header">
-        <div class="v12-header-copy">
-          <h2 id="v12-cls-heading">📜 小学必考小古文精读与断句闯关</h2>
+  <section class="v12-page" aria-labelledby="v12-cls-heading">
+    <header class="v12-topbar">
+      <div class="v12-title-group">
+        <button
+          type="button"
+          class="v12-btn v12-btn--ghost v12-back-btn"
+          aria-label="返回语文学习页"
+          @click="handleBackClick"
+        >
+          ← 返回语文
+        </button>
+        <div class="v12-title-copy">
+          <h1 id="v12-cls-heading">📜 小学必考小古文精读与断句闯关</h1>
           <p>
             <template v-if="activeChildName">{{ activeChildName }} 的古文书房 · </template>
             三至五年级课内必背 {{ CLASSICAL_TEXTS.length }} 篇 · 已通关 {{ completedCount }} / {{ CLASSICAL_TEXTS.length }} 篇
           </p>
         </div>
-        <div class="v12-header-actions">
-          <button
-            type="button"
-            class="v12-close-btn"
-            aria-label="关闭小古文精读与断句弹窗"
-            @click="handleCloseClick"
-          >
-            ✕ 关闭
-          </button>
-        </div>
-      </header>
+      </div>
+    </header>
+
+    <div class="v12-surface">
 
       <!-- 顶部三步学习导航 + 移动端篇目抽屉开关 -->
       <div class="v12-cls-top-bar">
@@ -828,5 +777,5 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </div>
-  </dialog>
+  </section>
 </template>

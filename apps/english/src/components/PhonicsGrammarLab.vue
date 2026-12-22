@@ -3,6 +3,9 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import {
   BookmarkPlus,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Headphones,
   RotateCcw,
   Sparkles,
   Volume2
@@ -15,9 +18,23 @@ import {
   type GrammarQuestion,
   type PhonicsExampleWord
 } from '../phonicsGrammarData';
+import {
+  getWordFormQuestionsByCategory,
+  markWordFormRoundCompleted,
+  pickGrade4QuickDeck,
+  readWordFormsProgress,
+  recordWordFormAnswer,
+  wordFormCategories,
+  wordFormQuestions,
+  type WordFormCategory,
+  type WordFormQuestion,
+  type WordFormsProgress
+} from '../englishWordForms';
+import { localDate } from '../domain';
 import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
 
 export type LabMode = 'phonics' | 'grammar' | 'reading' | 'writing';
+export type GrammarSubMode = 'context' | 'word-forms';
 
 const EnglishReadingQuizLab = defineAsyncComponent(
   () => import('./EnglishReadingQuizLab.vue')
@@ -29,21 +46,31 @@ const EnglishWritingStudio = defineAsyncComponent(
 const props = defineProps<{
   vocabItems?: EnglishVocabItem[];
   initialMode?: LabMode;
+  initialGrammarSubMode?: GrammarSubMode;
   childId?: string;
   childName?: string;
 }>();
 
 const emit = defineEmits<{
   back: [];
+  'open-listening-mock': [];
   'toggle-vocab': [payload: { en: string; zh: string; source?: string }];
 }>();
 
 const mode = ref<LabMode>(props.initialMode ?? 'phonics');
+const grammarSubMode = ref<GrammarSubMode>(props.initialGrammarSubMode ?? 'context');
 
 watch(
   () => props.initialMode,
   (next) => {
     if (next) mode.value = next;
+  }
+);
+
+watch(
+  () => props.initialGrammarSubMode,
+  (next) => {
+    if (next) grammarSubMode.value = next;
   }
 );
 
@@ -355,6 +382,169 @@ const totalGrammarCorrect = computed(() =>
 const totalGrammarQuestions = computed(() =>
   grammarTopics.reduce((sum, t) => sum + t.questions.length, 0)
 );
+
+// ==================== 四年级核心词形变化 60 题快练状态 ====================
+type WordFormDeckFilter = 'quick10' | WordFormCategory;
+
+const wfProgress = ref<WordFormsProgress>(readWordFormsProgress(props.childId));
+const wfDeckFilter = ref<WordFormDeckFilter>('quick10');
+const wfQuickDeck = ref<WordFormQuestion[]>(pickGrade4QuickDeck(10));
+const wfAnswers = ref<Record<string, number>>({});
+const wfCurrentIndex = ref(0);
+const wfRetryWrongIds = ref<string[] | null>(null);
+const wfShowSummary = ref(false);
+const wfFormulaOpen = ref(false);
+const wfRoundCompletedFlag = ref(false);
+
+watch(
+  () => props.childId,
+  (nextId) => {
+    stopSpeech();
+    speechNotice.value = '';
+    wfProgress.value = readWordFormsProgress(nextId);
+    wfAnswers.value = {};
+    wfRetryWrongIds.value = null;
+    wfCurrentIndex.value = 0;
+    wfShowSummary.value = false;
+    wfRoundCompletedFlag.value = false;
+  }
+);
+
+const wfBaseList = computed<WordFormQuestion[]>(() => {
+  if (wfDeckFilter.value === 'quick10') return wfQuickDeck.value;
+  return getWordFormQuestionsByCategory(wfDeckFilter.value);
+});
+
+const wfActiveList = computed<WordFormQuestion[]>(() => {
+  if (!wfRetryWrongIds.value) return wfBaseList.value;
+  const set = new Set(wfRetryWrongIds.value);
+  const subset = wfBaseList.value.filter((q) => set.has(q.id));
+  return subset.length ? subset : wfBaseList.value;
+});
+
+const wfCurrentQuestion = computed<WordFormQuestion | undefined>(
+  () => wfActiveList.value[wfCurrentIndex.value] ?? wfActiveList.value[0]
+);
+
+const wfCurrentPicked = computed<number | undefined>(() =>
+  wfCurrentQuestion.value ? wfAnswers.value[wfCurrentQuestion.value.id] : undefined
+);
+
+const wfCurrentCategoryMeta = computed(() => {
+  const cat = wfCurrentQuestion.value?.category;
+  return wordFormCategories.find((c) => c.id === cat) ?? wordFormCategories[0]!;
+});
+
+const wfDeckStats = computed(() => {
+  let answered = 0;
+  let correct = 0;
+  const wrongIds: string[] = [];
+  for (const q of wfBaseList.value) {
+    const picked = wfAnswers.value[q.id];
+    if (picked !== undefined) {
+      answered += 1;
+      if (picked === q.answerIndex) correct += 1;
+      else wrongIds.push(q.id);
+    }
+  }
+  const total = wfBaseList.value.length;
+  return {
+    answered,
+    correct,
+    wrongIds,
+    total,
+    accuracy: answered > 0 ? Math.round((correct / answered) * 100) : null
+  };
+});
+
+const wfAllActiveAnswered = computed(
+  () =>
+    wfActiveList.value.length > 0 &&
+    wfActiveList.value.every((q) => wfAnswers.value[q.id] !== undefined)
+);
+
+const wfMasteredCount = computed(() => wfProgress.value.correctIds.length);
+const wfTotalCount = wordFormQuestions.length;
+
+function wfCategoryCorrectCount(cat: WordFormCategory): number {
+  const mastered = new Set(wfProgress.value.correctIds);
+  return getWordFormQuestionsByCategory(cat).filter((q) => mastered.has(q.id)).length;
+}
+
+function switchGrammarSubMode(sub: GrammarSubMode) {
+  if (grammarSubMode.value === sub) return;
+  stopSpeech();
+  speechNotice.value = '';
+  grammarSubMode.value = sub;
+}
+
+function selectWordFormDeck(filter: WordFormDeckFilter, forceRedraw = false) {
+  stopSpeech();
+  speechNotice.value = '';
+  if (filter === 'quick10' && (forceRedraw || wfDeckFilter.value !== 'quick10')) {
+    wfQuickDeck.value = pickGrade4QuickDeck(10);
+  }
+  wfDeckFilter.value = filter;
+  wfAnswers.value = {};
+  wfRetryWrongIds.value = null;
+  wfCurrentIndex.value = 0;
+  wfShowSummary.value = false;
+  wfRoundCompletedFlag.value = false;
+}
+
+function pickWordFormOption(question: WordFormQuestion, optionIndex: number) {
+  if (wfAnswers.value[question.id] !== undefined) return;
+  wfAnswers.value = {
+    ...wfAnswers.value,
+    [question.id]: optionIndex
+  };
+  const isRight = optionIndex === question.answerIndex;
+  wfProgress.value = recordWordFormAnswer(props.childId, question.id, isRight, localDate());
+  if (isRight) {
+    triggerStarMoment({ tier: 'tap', message: '词形变化答对啦！' });
+  }
+  const justFinishedRound =
+    !wfRoundCompletedFlag.value &&
+    wfActiveList.value.every((q) => wfAnswers.value[q.id] !== undefined);
+  if (justFinishedRound) {
+    wfRoundCompletedFlag.value = true;
+    wfProgress.value = markWordFormRoundCompleted(props.childId, localDate());
+    markCrossAppTaskDone(props.childId, 'english-lab');
+  }
+}
+
+function goNextWordFormQuestion() {
+  if (wfCurrentIndex.value < wfActiveList.value.length - 1) {
+    wfCurrentIndex.value += 1;
+  } else {
+    wfShowSummary.value = true;
+    markCrossAppTaskDone(props.childId, 'english-lab');
+  }
+}
+
+function startWordFormRetryWrong() {
+  const wrong = wfDeckStats.value.wrongIds;
+  if (!wrong.length) return;
+  const next = { ...wfAnswers.value };
+  for (const id of wrong) delete next[id];
+  wfAnswers.value = next;
+  wfRetryWrongIds.value = [...wrong];
+  wfCurrentIndex.value = 0;
+  wfShowSummary.value = false;
+}
+
+function resetCurrentWordFormDeck() {
+  wfAnswers.value = {};
+  wfRetryWrongIds.value = null;
+  wfCurrentIndex.value = 0;
+  wfShowSummary.value = false;
+  wfRoundCompletedFlag.value = false;
+}
+
+function buildResolvedWordFormSentence(q: WordFormQuestion): string {
+  const answer = q.options[q.answerIndex] ?? '';
+  return q.prompt.replace(/___\s*\([^)]*\)/, answer);
+}
 </script>
 
 <template>
@@ -395,7 +585,7 @@ const totalGrammarQuestions = computed(() =>
       >
         <span aria-hidden="true">🧩</span>
         <span>语法情景微练</span>
-        <small>{{ totalGrammarCorrect }}/{{ totalGrammarQuestions }}</small>
+        <small>{{ grammarSubMode === 'word-forms' ? `${wfMasteredCount}/${wfTotalCount}` : `${totalGrammarCorrect}/${totalGrammarQuestions}` }}</small>
       </button>
       <button
         type="button"
@@ -422,6 +612,18 @@ const totalGrammarQuestions = computed(() =>
         <small>8 题</small>
       </button>
     </div>
+
+    <section class="panel lab-listening-mock-banner" aria-label="跨单元综合听力模拟小测入口">
+      <div class="lab-listening-mock-copy">
+        <span class="lab-pill">四年级期中期末冲刺 · 复用 64 课真实原声</span>
+        <strong>🎧 跨单元综合听力模拟小测（默认 4A/4B · 每套 10 题）</strong>
+        <p>含听音选词、听句选意、听挑战句判正误三大考场题型，支持考场连播 2 遍与错题一键入宝盒。</p>
+      </div>
+      <button type="button" class="button lab-listening-mock-btn" @click="emit('open-listening-mock')">
+        <Headphones :size="17" aria-hidden="true" />
+        <span>开始综合听力模考 →</span>
+      </button>
+    </section>
 
     <p v-if="speechNotice" class="lab-speech-notice" role="status">{{ speechNotice }}</p>
 
@@ -590,8 +792,32 @@ const totalGrammarQuestions = computed(() =>
       </section>
     </template>
 
-    <!-- ==================== 语法情景微练视图 ==================== -->
+    <!-- ==================== 语法情景微练视图（双子模式：情景语法 30 题 | 四年级词形变化 60 题） ==================== -->
     <template v-else-if="mode === 'grammar'">
+      <div class="grammar-submode-bar" role="group" aria-label="语法子模式切换">
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: grammarSubMode === 'context' }"
+          :aria-pressed="grammarSubMode === 'context'"
+          @click="switchGrammarSubMode('context')"
+        >
+          <span>🧩 情景语法 30 题</span>
+          <small>{{ totalGrammarCorrect }}/{{ totalGrammarQuestions }}</small>
+        </button>
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: grammarSubMode === 'word-forms' }"
+          :aria-pressed="grammarSubMode === 'word-forms'"
+          @click="switchGrammarSubMode('word-forms')"
+        >
+          <span>✨ 四年级词形变化 60 题</span>
+          <small>已掌握 {{ wfMasteredCount }}/{{ wfTotalCount }}</small>
+        </button>
+      </div>
+
+      <template v-if="grammarSubMode === 'context'">
       <section class="grammar-topic-grid" aria-label="小学四五年级六大高频语法专题">
         <button
           v-for="topic in grammarTopics"
@@ -793,6 +1019,276 @@ const totalGrammarQuestions = computed(() =>
           </div>
         </article>
       </section>
+      </template>
+
+      <!-- ==================== 四年级核心词形变化 60 题快练子视图 ==================== -->
+      <template v-else>
+        <section class="panel wf-formula-card" aria-label="六大词形变化速查口诀卡">
+          <button
+            type="button"
+            class="wf-formula-toggle"
+            :aria-expanded="wfFormulaOpen"
+            @click="wfFormulaOpen = !wfFormulaOpen"
+          >
+            <div>
+              <span class="lab-pill">速查口诀卡 · 考前 1 分钟背熟</span>
+              <strong>四年级词形变化 6 大黄金变形口诀</strong>
+            </div>
+            <span class="wf-formula-chevron">
+              <span>{{ wfFormulaOpen ? '收起口诀' : '展开速查' }}</span>
+              <ChevronUp v-if="wfFormulaOpen" :size="18" aria-hidden="true" />
+              <ChevronDown v-else :size="18" aria-hidden="true" />
+            </span>
+          </button>
+
+          <div v-if="wfFormulaOpen" class="wf-formula-grid">
+            <article v-for="cat in wordFormCategories" :key="cat.id" class="wf-formula-item">
+              <div class="wf-formula-item-head">
+                <strong>{{ cat.title }}</strong>
+                <span class="wf-cat-badge" :class="{ 'is-ext': cat.isGrade5Ext }">{{ cat.badge }}</span>
+              </div>
+              <p class="wf-formula-short">{{ cat.formulaTitle }}</p>
+              <p class="wf-formula-detail">{{ cat.mnemonic }}</p>
+              <div class="wf-formula-examples">
+                <span v-for="ex in cat.examples" :key="ex" class="wf-example-chip">{{ ex }}</span>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="wf-deck-bar" aria-label="选择词形变化练习模式或专题">
+          <button
+            type="button"
+            class="wf-deck-chip is-quick"
+            :class="{ active: wfDeckFilter === 'quick10' }"
+            :aria-pressed="wfDeckFilter === 'quick10'"
+            @click="selectWordFormDeck('quick10', false)"
+          >
+            <strong>🔥 四年级高频 10 题快刷</strong>
+            <small>前 50 题 5 类均衡抽取</small>
+          </button>
+          <button
+            v-for="cat in wordFormCategories"
+            :key="cat.id"
+            type="button"
+            class="wf-deck-chip"
+            :class="{
+              active: wfDeckFilter === cat.id,
+              'is-ext': cat.isGrade5Ext
+            }"
+            :aria-pressed="wfDeckFilter === cat.id"
+            @click="selectWordFormDeck(cat.id)"
+          >
+            <span class="wf-deck-chip-top">
+              <strong>{{ cat.shortTitle }}</strong>
+              <span v-if="cat.isGrade5Ext" class="wf-ext-pill">升五拓展</span>
+            </span>
+            <small>已会 {{ wfCategoryCorrectCount(cat.id) }}/10</small>
+          </button>
+        </section>
+
+        <section class="panel grammar-workspace wf-workspace" aria-live="polite">
+          <div class="grammar-head">
+            <div>
+              <span class="lab-pill" :class="{ 'is-ext-pill': wfCurrentCategoryMeta.isGrade5Ext }">
+                {{
+                  wfDeckFilter === 'quick10'
+                    ? '四年级高频 10 题快刷 · ' + wfCurrentCategoryMeta.shortTitle
+                    : `${wfCurrentCategoryMeta.badge} · ${wfCurrentCategoryMeta.title}`
+                }}
+              </span>
+              <h2>
+                {{
+                  wfDeckFilter === 'quick10'
+                    ? '用所给词适当形式填空 · 四年级 10 题快刷'
+                    : `${wfCurrentCategoryMeta.title}（10 题专练）`
+                }}
+              </h2>
+            </div>
+            <div class="grammar-streak-box">
+              <span class="accuracy-pill">
+                本轮 {{ wfDeckStats.correct }}/{{ wfDeckStats.total }}
+              </span>
+              <span class="wf-total-pill">
+                总掌握 {{ wfMasteredCount }}/{{ wfTotalCount }}
+              </span>
+            </div>
+          </div>
+
+          <div v-if="wfShowSummary" class="grammar-summary-card">
+            <h3>
+              {{
+                wfDeckStats.wrongIds.length === 0
+                  ? '🌟 太厉害了！本轮词形变化全部答对！'
+                  : `本轮完成：答对 ${wfDeckStats.correct} / ${wfDeckStats.total} 题`
+              }}
+            </h3>
+            <p>
+              {{
+                wfDeckStats.wrongIds.length === 0
+                  ? `累计已稳稳掌握 ${wfMasteredCount}/${wfTotalCount} 道高频词形变化题，完成状态已同步今日学习打卡！`
+                  : `还有 ${wfDeckStats.wrongIds.length} 道易错变形题，趁热再刷一遍口诀记得更牢！`
+              }}
+            </p>
+            <div class="grammar-summary-actions">
+              <button
+                v-if="wfDeckFilter === 'quick10'"
+                type="button"
+                class="button"
+                @click="selectWordFormDeck('quick10', true)"
+              >
+                <Sparkles :size="16" aria-hidden="true" />
+                <span>再抽一组四年级 10 题</span>
+              </button>
+              <button
+                v-if="wfDeckStats.wrongIds.length > 0"
+                type="button"
+                class="button secondary"
+                @click="startWordFormRetryWrong"
+              >
+                错题重练（{{ wfDeckStats.wrongIds.length }} 题）
+              </button>
+              <button type="button" class="button secondary" @click="resetCurrentWordFormDeck">
+                <RotateCcw :size="16" aria-hidden="true" />
+                <span>本组重刷一遍</span>
+              </button>
+            </div>
+          </div>
+
+          <article v-else-if="wfCurrentQuestion" class="grammar-quiz-box">
+            <div class="grammar-quiz-meta">
+              <div class="wf-q-meta-left">
+                <strong>
+                  {{ wfRetryWrongIds ? '错题重练 · ' : '' }}第 {{ wfCurrentIndex + 1 }} / {{ wfActiveList.length }} 题
+                </strong>
+                <span class="wf-given-badge">所给词：{{ wfCurrentQuestion.givenWord }}</span>
+                <span v-if="wfCurrentQuestion.isGrade5Ext" class="wf-ext-pill">升五拓展</span>
+              </div>
+              <div class="grammar-q-dots" role="group" aria-label="词形题号跳转">
+                <button
+                  v-for="(q, idx) in wfActiveList"
+                  :key="q.id"
+                  type="button"
+                  class="grammar-q-dot"
+                  :class="{
+                    current: idx === wfCurrentIndex,
+                    correct: wfAnswers[q.id] === q.answerIndex,
+                    wrong: wfAnswers[q.id] !== undefined && wfAnswers[q.id] !== q.answerIndex
+                  }"
+                  :aria-label="'跳到第 ' + (idx + 1) + ' 题'"
+                  @click="wfCurrentIndex = idx"
+                >
+                  {{ idx + 1 }}
+                </button>
+              </div>
+            </div>
+
+            <p class="grammar-question-prompt">{{ wfCurrentQuestion.prompt }}</p>
+            <p class="wf-zh-hint">语境提示：{{ wfCurrentQuestion.zhHint }}</p>
+
+            <div class="lab-options-grid" role="group" aria-label="词形变化选项">
+              <button
+                v-for="(option, optIdx) in wfCurrentQuestion.options"
+                :key="option"
+                type="button"
+                class="lab-option-btn"
+                :class="{
+                  'is-correct':
+                    wfCurrentPicked !== undefined && optIdx === wfCurrentQuestion.answerIndex,
+                  'is-wrong':
+                    wfCurrentPicked === optIdx && optIdx !== wfCurrentQuestion.answerIndex
+                }"
+                :disabled="wfCurrentPicked !== undefined"
+                @click="pickWordFormOption(wfCurrentQuestion, optIdx)"
+              >
+                <span class="option-letter">{{ String.fromCharCode(65 + optIdx) }}</span>
+                <span>{{ option }}</span>
+              </button>
+            </div>
+
+            <div
+              v-if="wfCurrentPicked !== undefined"
+              class="lab-feedback"
+              :class="wfCurrentPicked === wfCurrentQuestion.answerIndex ? 'is-good' : 'is-warn'"
+              role="status"
+            >
+              <strong>
+                {{
+                  wfCurrentPicked === wfCurrentQuestion.answerIndex
+                    ? '✅ 答对啦！词形变形规则非常准确'
+                    : `💡 正确答案是 ${String.fromCharCode(65 + wfCurrentQuestion.answerIndex)}. ${wfCurrentQuestion.options[wfCurrentQuestion.answerIndex]}`
+                }}
+              </strong>
+              <p>{{ wfCurrentQuestion.ruleTip }}</p>
+              <div class="wf-feedback-tools">
+                <button
+                  type="button"
+                  class="button secondary wf-tool-btn"
+                  @click="speakEnglish(buildResolvedWordFormSentence(wfCurrentQuestion), 0.86)"
+                >
+                  <Volume2 :size="16" aria-hidden="true" />
+                  <span>{{ speakingText === buildResolvedWordFormSentence(wfCurrentQuestion) ? '停止朗读' : '朗读完整句' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="book-quick-btn wf-tool-btn"
+                  :class="{ done: isInVocab(wfCurrentQuestion.vocabWord.en) }"
+                  :aria-pressed="isInVocab(wfCurrentQuestion.vocabWord.en)"
+                  @click="
+                    emit('toggle-vocab', {
+                      en: wfCurrentQuestion.vocabWord.en,
+                      zh: wfCurrentQuestion.vocabWord.zh,
+                      source: `四年级词形变化 · ${wfCurrentCategoryMeta.shortTitle}`
+                    })
+                  "
+                >
+                  <Check v-if="isInVocab(wfCurrentQuestion.vocabWord.en)" :size="15" aria-hidden="true" />
+                  <BookmarkPlus v-else :size="15" aria-hidden="true" />
+                  <span>
+                    {{
+                      isInVocab(wfCurrentQuestion.vocabWord.en)
+                        ? `已收「${wfCurrentQuestion.vocabWord.en}」`
+                        : `收进生词宝盒（${wfCurrentQuestion.vocabWord.en}）`
+                    }}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="grammar-quiz-actions">
+              <button
+                v-if="wfCurrentPicked !== undefined"
+                type="button"
+                class="button"
+                @click="goNextWordFormQuestion"
+              >
+                {{
+                  wfCurrentIndex < wfActiveList.length - 1
+                    ? '下一题 →'
+                    : '查看本轮成绩小结'
+                }}
+              </button>
+              <button
+                v-if="wfAllActiveAnswered && wfDeckStats.wrongIds.length > 0"
+                type="button"
+                class="button secondary"
+                @click="startWordFormRetryWrong"
+              >
+                错题重练（{{ wfDeckStats.wrongIds.length }} 题）
+              </button>
+              <button
+                v-if="wfDeckFilter === 'quick10'"
+                type="button"
+                class="text-button"
+                @click="selectWordFormDeck('quick10', true)"
+              >
+                <RotateCcw :size="15" aria-hidden="true" />
+                <span>换一组四年级 10 题</span>
+              </button>
+            </div>
+          </article>
+        </section>
+      </template>
     </template>
 
     <!-- ==================== 考场阅读理解视图（懒加载） ==================== -->
@@ -1503,6 +1999,301 @@ const totalGrammarQuestions = computed(() =>
   margin: 0;
 }
 
+/* ==================== v13 综合听力入口与词形变化 60 题样式 ==================== */
+.lab-listening-mock-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px 20px;
+  background: linear-gradient(135deg, #e4fbf2 0%, #e7f6ff 100%);
+  border: 1.5px solid rgba(13, 148, 136, 0.26);
+}
+
+.lab-listening-mock-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.lab-listening-mock-copy strong {
+  font-size: 16px;
+  color: var(--star-ink, #1e2d48);
+}
+
+.lab-listening-mock-copy p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.lab-listening-mock-btn {
+  min-height: 46px;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.grammar-submode-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  align-self: flex-start;
+  border-radius: 18px;
+  background: var(--en-card-glass, rgba(255, 255, 255, 0.94));
+  border: 1.5px solid rgba(116, 174, 222, 0.26);
+}
+
+.grammar-submode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 13px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--star-ink-muted, #4b5f82);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.grammar-submode-btn small {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e4f4ff;
+  color: #075985;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.grammar-submode-btn.active {
+  background: linear-gradient(135deg, #e4fbf2 0%, #e7f6ff 100%);
+  border-color: rgba(13, 148, 136, 0.34);
+  color: var(--star-ink, #1e2d48);
+}
+
+.wf-formula-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  background: var(--en-card-apricot, linear-gradient(135deg, #fff4e6 0%, #fffbf5 100%));
+  border: 1.5px solid rgba(180, 83, 9, 0.22);
+}
+
+.wf-formula-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--star-ink, #1e2d48);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-formula-toggle > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.wf-formula-toggle strong {
+  font-size: 16px;
+}
+
+.wf-formula-chevron {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #92400e;
+}
+
+.wf-formula-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wf-formula-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(180, 83, 9, 0.18);
+}
+
+.wf-formula-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-cat-badge,
+.wf-ext-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: #e4fbf2;
+  color: #065f46;
+  white-space: nowrap;
+}
+
+.wf-cat-badge.is-ext,
+.wf-ext-pill,
+.lab-pill.is-ext-pill {
+  background: #f0ecff;
+  color: #5b21b6;
+}
+
+.wf-formula-short {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #92400e;
+}
+
+.wf-formula-detail {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--star-ink, #1e2d48);
+}
+
+.wf-formula-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wf-example-chip {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #f0f9ff;
+  color: #075985;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wf-deck-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wf-deck-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  min-height: 62px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(116, 174, 222, 0.24);
+  background: var(--en-card-glass, rgba(255, 255, 255, 0.94));
+  color: var(--star-ink, #1e2d48);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-deck-chip.is-quick {
+  grid-column: span 2;
+  background: linear-gradient(135deg, #fff5e8 0%, #f0fdf8 100%);
+  border-color: rgba(13, 148, 136, 0.3);
+}
+
+.wf-deck-chip.active {
+  background: var(--en-card-mint, linear-gradient(135deg, #e4fbf2 0%, #e7f6ff 100%));
+  border-color: #0d9488;
+  box-shadow: 0 6px 14px rgba(13, 148, 136, 0.14);
+}
+
+.wf-deck-chip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.wf-deck-chip strong {
+  font-size: 14px;
+}
+
+.wf-deck-chip small {
+  font-size: 12px;
+  color: var(--star-ink-muted, #4b5f82);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-total-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #e7f6ff;
+  color: #075985;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-q-meta-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wf-given-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.wf-zh-hint {
+  margin: -6px 0 0;
+  font-size: 14px;
+  color: var(--star-ink-muted, #4b5f82);
+}
+
+.wf-feedback-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.wf-tool-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
 /* ==================== 暖纸护眼模式适配 ==================== */
 :global(body.eye-care) .lab-mode-bar {
   background: rgba(252, 247, 235, 0.96);
@@ -1587,6 +2378,36 @@ const totalGrammarQuestions = computed(() =>
   color: #5c3a10;
 }
 
+:global(body.eye-care) .lab-listening-mock-banner,
+:global(body.eye-care) .grammar-submode-btn.active,
+:global(body.eye-care) .wf-deck-chip.active {
+  background: linear-gradient(135deg, #e7efde 0%, #f5f1e2 100%);
+  border-color: #3b5e3f;
+  color: #254129;
+}
+
+:global(body.eye-care) .grammar-submode-bar,
+:global(body.eye-care) .wf-deck-chip,
+:global(body.eye-care) .wf-formula-item {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.24);
+  color: #34291d;
+}
+
+:global(body.eye-care) .wf-formula-card {
+  background: #f5e9ce;
+  border-color: rgba(158, 115, 40, 0.35);
+}
+
+:global(body.eye-care) .grammar-submode-btn small,
+:global(body.eye-care) .wf-total-pill,
+:global(body.eye-care) .wf-example-chip,
+:global(body.eye-care) .wf-given-badge,
+:global(body.eye-care) .wf-ext-pill {
+  background: #efe5cc;
+  color: #4d3c23;
+}
+
 /* ==================== 响应式断点：1023px / 599px ==================== */
 @media (max-width: 1023px) {
   .phonics-grid {
@@ -1594,6 +2415,12 @@ const totalGrammarQuestions = computed(() =>
   }
   .grammar-topic-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wf-deck-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wf-formula-grid {
+    grid-template-columns: 1fr;
   }
   .phonics-detail-head {
     grid-template-columns: 1fr;
@@ -1604,14 +2431,31 @@ const totalGrammarQuestions = computed(() =>
 }
 
 @media (max-width: 599px) {
-  .lab-mode-bar {
+  .lab-mode-bar,
+  .grammar-submode-bar {
     display: flex;
     width: 100%;
   }
-  .lab-mode-tab {
+  .lab-mode-tab,
+  .grammar-submode-btn {
     flex: 1;
     padding: 8px 10px;
     font-size: 14px;
+    justify-content: center;
+  }
+  .lab-listening-mock-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .wf-deck-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wf-deck-chip.is-quick {
+    grid-column: 1 / -1;
+  }
+  .wf-tool-btn {
+    width: 100%;
+    justify-content: center;
   }
   .phonics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

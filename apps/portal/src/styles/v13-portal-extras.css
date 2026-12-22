@@ -1,0 +1,746 @@
+/* ==========================================================================
+   羊驼学习机 v13 Stage 3 专属样式
+   - AI 智学「最近练过」单行快捷胶囊条
+   - 科学百科馆 + 中华文化与古诗地理 双栏轻探索卡
+   - 数学工坊 & 语文工坊 三层清爽收纳 + 平滑受控折叠区
+   - 成长档案：近 7 天三端学习时长趋势柱状图 + 高清成长纪念卡 PNG 弹窗
+   设计体系：清透薄荷粉彩默认主题 + body.eye-care 护眼暖纸双模式
+   适配 1440px / 768px / 390px · 触控热区 >= 44px · 零横向溢出
+   ========================================================================== */
+
+/* ==================== 1. 首页「最近练过」单行快捷胶囊条 ==================== */
+.v13-recent-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid rgba(116, 174, 222, 0.28);
+  box-shadow: 0 8px 20px rgba(32, 62, 118, 0.06);
+  flex-wrap: wrap;
+}
+
+.v13-recent-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: #0f766e;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.v13-recent-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.v13-recent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(14, 165, 233, 0.28);
+  background: linear-gradient(135deg, #f2fbff 0%, #ffffff 100%);
+  color: #1b2d4f;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+  max-width: 100%;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.v13-recent-pill.is-chinese {
+  border-color: rgba(16, 185, 129, 0.3);
+  background: linear-gradient(135deg, #eefdf7 0%, #ffffff 100%);
+  color: #065f46;
+}
+
+.v13-recent-pill.is-explore {
+  border-color: rgba(245, 158, 11, 0.34);
+  background: linear-gradient(135deg, #fff9ec 0%, #ffffff 100%);
+  color: #92400e;
+}
+
+.v13-recent-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(32, 62, 118, 0.1);
+}
+
+body.eye-care .v13-recent-strip {
+  background: #f7efe0;
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+body.eye-care .v13-recent-label {
+  color: #2f5b37;
+}
+
+body.eye-care .v13-recent-pill {
+  background: #fbf5e8;
+  border-color: rgba(122, 92, 50, 0.3);
+  color: #3b2e1f;
+}
+
+/* ==================== 2. 科学百科馆 + 中华文化 双栏轻探索卡 ==================== */
+.v13-explore-duo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.v13-explore-card {
+  margin: 0 !important;
+  height: 100%;
+  min-width: 0;
+}
+
+.v13-explore-card.is-culture {
+  background: linear-gradient(135deg, rgba(255, 246, 232, 0.96) 0%, rgba(255, 239, 242, 0.94) 100%);
+  border-color: rgba(234, 88, 12, 0.28);
+}
+
+.os1-science-badge.is-culture {
+  background: #c2410c;
+  color: #ffffff;
+}
+
+.os1-science-stat.is-culture {
+  color: #9a3412;
+}
+
+.os1-science-cta.is-culture {
+  background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+  color: #ffffff;
+}
+
+body.eye-care .v13-explore-card.is-culture {
+  background: linear-gradient(135deg, #f5e9d4 0%, #f1e2c8 100%);
+  border-color: rgba(138, 90, 32, 0.34);
+}
+
+body.eye-care .os1-science-badge.is-culture,
+body.eye-care .os1-science-cta.is-culture {
+  background: #7c4a15;
+  color: #ffffff;
+}
+
+body.eye-care .os1-science-stat.is-culture {
+  color: #5c3b14;
+}
+
+/* ==================== 3. 数学 / 语文 三层清爽收纳与受控折叠区 ==================== */
+.v13-math-tier,
+.v13-cn-tier {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.v13-tier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.v13-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+
+.v13-tier-pill.is-primary {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.v13-tier-pill.is-mint {
+  background: #dcfce7;
+  color: #047857;
+}
+
+.v13-tier-sub {
+  font-size: 0.82rem;
+  color: var(--ink-muted, #4b5f82);
+  font-weight: 600;
+}
+
+.v13-tier-daily-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #f3faff 0%, #f1fdf8 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.28);
+}
+
+.v13-tier-daily-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.v13-tier-daily-copy strong {
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: var(--ink, #1d2f52);
+}
+
+.v13-tier-daily-copy span {
+  font-size: 0.82rem;
+  color: var(--ink-muted, #4b5f82);
+}
+
+.v13-tier-daily-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v13-daily-btn {
+  min-height: 44px;
+}
+
+.v13-lab-duo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.v13-collapse-box {
+  margin-bottom: 16px;
+  border-radius: 18px;
+  border: 1.5px dashed rgba(99, 102, 241, 0.34);
+  background: linear-gradient(135deg, rgba(246, 248, 255, 0.94) 0%, rgba(242, 252, 250, 0.94) 100%);
+  overflow: hidden;
+}
+
+.v13-collapse-trigger {
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 16px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v13-collapse-trigger-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.v13-collapse-trigger-copy strong {
+  font-size: 0.94rem;
+  font-weight: 900;
+  color: #3730a3;
+}
+
+.v13-collapse-trigger-copy span {
+  font-size: 0.8rem;
+  color: #4b5f82;
+}
+
+.v13-collapse-arrow {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(79, 70, 229, 0.1);
+  color: #4338ca;
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.v13-collapse-grid {
+  padding: 0 14px 14px;
+  margin-bottom: 0 !important;
+}
+
+/* 语文三层布局网格 */
+.v13-cn-daily-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.v13-cn-boost-grid,
+.v13-cn-extra-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.v13-cn-extra-grid {
+  padding: 0 14px 14px;
+}
+
+.v13-cn-card {
+  min-height: 82px;
+  width: 100%;
+}
+
+.v13-cn-card.is-sky {
+  border-color: rgba(56, 189, 248, 0.34);
+  background: linear-gradient(135deg, rgba(238, 249, 255, 0.96) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.v13-cn-card.is-amber {
+  border-color: rgba(245, 158, 11, 0.34);
+  background: linear-gradient(135deg, rgba(255, 250, 235, 0.96) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.v13-cn-card.is-violet {
+  border-color: rgba(139, 92, 246, 0.3);
+  background: linear-gradient(135deg, rgba(246, 242, 255, 0.96) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.v13-recite-due-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.v13-recite-due-badge.has-due {
+  background: rgba(245, 158, 11, 0.2);
+  color: #b45309;
+}
+
+body.eye-care .v13-tier-pill.is-primary,
+body.eye-care .v13-tier-pill.is-mint {
+  background: #e6dcc6;
+  color: #2f5b37;
+}
+
+body.eye-care .v13-tier-sub,
+body.eye-care .v13-tier-daily-copy span,
+body.eye-care .v13-collapse-trigger-copy span {
+  color: #664f33;
+}
+
+body.eye-care .v13-tier-daily-strip,
+body.eye-care .v13-collapse-box {
+  background: #f6eddc;
+  border-color: rgba(122, 92, 50, 0.3);
+}
+
+body.eye-care .v13-tier-daily-copy strong,
+body.eye-care .v13-collapse-trigger-copy strong {
+  color: #3b2e1f;
+}
+
+body.eye-care .v13-collapse-arrow {
+  background: rgba(47, 91, 55, 0.14);
+  color: #2f5b37;
+}
+
+body.eye-care .v13-cn-card.is-sky,
+body.eye-care .v13-cn-card.is-amber,
+body.eye-care .v13-cn-card.is-violet {
+  background: #f7efe0;
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+body.eye-care .v13-recite-due-badge.has-due {
+  background: rgba(161, 98, 7, 0.18);
+  color: #713f12;
+}
+
+/* ==================== 4. 成长档案：近 7 天学习时长趋势柱状图 ==================== */
+.v13-report-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.v13-poster-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(13, 148, 136, 0.35);
+  background: linear-gradient(135deg, #14b8a6 0%, #0ea5e9 100%);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px rgba(14, 165, 233, 0.2);
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.v13-poster-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+.v13-poster-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.v13-study-chart-card {
+  padding: 18px 20px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #f4fcff 0%, #f2fdf8 100%);
+  border: 1.5px solid rgba(116, 174, 222, 0.28);
+  box-shadow: 0 10px 24px rgba(32, 62, 118, 0.06);
+  margin-bottom: 18px;
+}
+
+.v13-study-chart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.v13-study-chart-sub {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-muted, #4b5f82);
+}
+
+.v13-study-summary-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v13-study-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.v13-study-pill.is-total {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.v13-study-pill.is-avg {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.v13-study-pill.is-eyecare {
+  background: #dcfce7;
+  color: #047857;
+}
+
+.v13-study-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 10px 6px 4px;
+}
+
+.v13-study-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.v13-study-bar-val {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #0f766e;
+  white-space: nowrap;
+}
+
+.v13-study-bar-col:not(.has-data) .v13-study-bar-val {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.v13-study-bar-track {
+  width: 100%;
+  max-width: 44px;
+  height: 112px;
+  border-radius: 14px;
+  background: rgba(203, 213, 225, 0.32);
+  display: flex;
+  align-items: flex-end;
+  padding: 3px;
+  box-sizing: border-box;
+}
+
+.v13-study-bar-fill {
+  width: 100%;
+  min-height: 6px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #14b8a6 0%, #38bdf8 100%);
+  transition: height 240ms ease;
+}
+
+.v13-study-bar-fill.is-today {
+  background: linear-gradient(180deg, #f59e0b 0%, #14b8a6 100%);
+}
+
+.v13-study-bar-fill.is-empty {
+  background: #cbd5e1;
+}
+
+.v13-study-bar-day {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink, #1d2f52);
+}
+
+.v13-study-bar-col.is-today .v13-study-bar-day {
+  color: #0f766e;
+}
+
+.v13-study-bar-date {
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+body.eye-care .v13-poster-btn {
+  background: #2f5b37;
+  border-color: #2f5b37;
+  color: #ffffff;
+}
+
+body.eye-care .v13-study-chart-card {
+  background: #f7efe0;
+  border-color: rgba(122, 92, 50, 0.28);
+}
+
+body.eye-care .v13-study-chart-sub,
+body.eye-care .v13-study-bar-date {
+  color: #664f33;
+}
+
+body.eye-care .v13-study-pill.is-total,
+body.eye-care .v13-study-pill.is-avg,
+body.eye-care .v13-study-pill.is-eyecare {
+  background: #e9dec8;
+  color: #2f5b37;
+}
+
+body.eye-care .v13-study-bar-fill {
+  background: linear-gradient(180deg, #3f7349 0%, #6f9e78 100%);
+}
+
+body.eye-care .v13-study-bar-fill.is-today {
+  background: linear-gradient(180deg, #a16207 0%, #3f7349 100%);
+}
+
+body.eye-care .v13-study-bar-val,
+body.eye-care .v13-study-bar-day {
+  color: #3b2e1f;
+}
+
+/* ==================== 5. 高清成长纪念卡 PNG 预览原生弹窗 ==================== */
+.v13-poster-dialog {
+  border: none;
+  padding: 0;
+  background: transparent;
+  max-width: min(94vw, 540px);
+  width: 100%;
+  margin: auto;
+}
+
+.v13-poster-dialog::backdrop {
+  background: rgba(18, 32, 58, 0.56);
+  backdrop-filter: blur(4px);
+}
+
+.v13-poster-panel {
+  border-radius: 24px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1.5px solid rgba(116, 174, 222, 0.3);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.26);
+}
+
+.v13-poster-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px 22px;
+  max-height: 82vh;
+  overflow-y: auto;
+}
+
+.v13-poster-tip {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #3c5174;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.v13-poster-frame {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 18px;
+  background: #f1f8fd;
+  border: 1px solid rgba(116, 174, 222, 0.26);
+}
+
+.v13-poster-preview-img {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgba(32, 62, 118, 0.14);
+}
+
+.v13-poster-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.v13-poster-download-btn {
+  min-height: 46px;
+  padding: 10px 22px;
+}
+
+.v13-poster-loading,
+.v13-poster-error {
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #0f766e;
+}
+
+.v13-poster-error {
+  color: #b91c1c;
+}
+
+body.eye-care .v13-poster-panel {
+  background: #fbf4e4;
+  border-color: rgba(122, 92, 50, 0.34);
+}
+
+body.eye-care .v13-poster-tip {
+  color: #5c4529;
+}
+
+body.eye-care .v13-poster-frame {
+  background: #f2e6cf;
+  border-color: rgba(122, 92, 50, 0.26);
+}
+
+/* ==================== 6. 响应式适配（1440px / 768px / 390px 零横向溢出） ==================== */
+@media (max-width: 960px) {
+  .v13-cn-daily-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .v13-explore-duo-grid,
+  .v13-lab-duo-grid,
+  .v13-cn-daily-grid,
+  .v13-cn-boost-grid,
+  .v13-cn-extra-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .v13-study-bars {
+    gap: 6px;
+  }
+
+  .v13-study-bar-track {
+    height: 92px;
+  }
+}
+
+@media (max-width: 480px) {
+  .v13-recent-strip {
+    padding: 9px 10px;
+  }
+
+  .v13-recent-pill {
+    font-size: 0.82rem;
+    padding: 6px 12px;
+  }
+
+  .v13-study-chart-card {
+    padding: 14px 12px;
+  }
+
+  .v13-study-bars {
+    gap: 4px;
+    padding: 8px 0 2px;
+  }
+
+  .v13-study-bar-val {
+    font-size: 0.72rem;
+  }
+
+  .v13-study-bar-day {
+    font-size: 0.75rem;
+  }
+
+  .v13-study-bar-date {
+    display: none;
+  }
+
+  .v13-report-head-actions {
+    width: 100%;
+  }
+
+  .v13-poster-btn {
+    width: 100%;
+  }
+}

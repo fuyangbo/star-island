@@ -3531,4 +3531,629 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       expect(badRes.statusCode).toBe(400);
     }
   });
+
+  it('test_v13_studyMinutesByDate_cultureCardIds_sentenceCraftStats_reciteReviewMap_sync_and_merge', async () => {
+    // 1. 老版本 payload（不含任何 v13 新增字段）100% 兼容
+    const legacyV12Payload = {
+      ...createEmptyPortalState(5),
+      totalStars: 36,
+    };
+    expect(portalCloudStateSchema.safeParse(legacyV12Payload).success).toBe(
+      true,
+    );
+
+    // 2. normalize + toPrismaData / rowToPortalCloudState 往返保真 & 隐藏槽位隔离
+    const fullV13State = normalizePortalCloudState({
+      ...createEmptyPortalState(5),
+      totalStars: 96,
+      studyMinutesByDate: {
+        '2026-12-18': 35,
+        '2026-12-19': 50,
+        '2026-12-20': 25,
+      },
+      cultureCardIds: ['  solar-terms-01  ', 'solar-terms-01', 'idiom-02'],
+      chinese: {
+        ...createEmptyPortalState(5).chinese,
+        sentenceCraftStats: {
+          totalCorrect: 28, // 故意大于 totalAnswered，归一化时应钳制到 20
+          totalAnswered: 20,
+          sessions: 4,
+          lastDate: '2026-12-20',
+        },
+        reciteReviewMap: {
+          '  poem-jingyesi  ': {
+            stage: 2,
+            nextReviewDate: '2026-12-23',
+            lastReviewedAt: '2026-12-20T08:00:00Z',
+            reviewCount: 3,
+          },
+          'cls-sima-guang': {
+            stage: 1,
+            nextReviewDate: '2026-12-22',
+            lastReviewedAt: '2026-12-19T12:00:00Z',
+            reviewCount: 1,
+          },
+        },
+      },
+    });
+
+    expect(fullV13State.studyMinutesByDate).toEqual({
+      '2026-12-20': 25,
+      '2026-12-19': 50,
+      '2026-12-18': 35,
+    });
+    expect(fullV13State.cultureCardIds).toEqual([
+      'solar-terms-01',
+      'idiom-02',
+    ]);
+    expect(fullV13State.chinese.sentenceCraftStats).toEqual({
+      totalCorrect: 20,
+      totalAnswered: 20,
+      sessions: 4,
+      lastDate: '2026-12-20',
+    });
+    expect(fullV13State.chinese.reciteReviewMap).toEqual({
+      'poem-jingyesi': {
+        stage: 2,
+        nextReviewDate: '2026-12-23',
+        lastReviewedAt: '2026-12-20T08:00:00Z',
+        reviewCount: 3,
+      },
+      'cls-sima-guang': {
+        stage: 1,
+        nextReviewDate: '2026-12-22',
+        lastReviewedAt: '2026-12-19T12:00:00Z',
+        reviewCount: 1,
+      },
+    });
+
+    const now = new Date('2026-12-20T09:00:00Z');
+    const prismaData = toPrismaData(fullV13State, 1, now);
+    const persistedPrefs = prismaData.preferences as Record<string, unknown>;
+    expect(persistedPrefs._studyMinutesByDate).toEqual(
+      fullV13State.studyMinutesByDate,
+    );
+    expect(persistedPrefs._cultureCardIds).toEqual(fullV13State.cultureCardIds);
+
+    const roundTripped = rowToPortalCloudState(
+      {
+        currentGrade: prismaData.currentGrade,
+        totalStars: prismaData.totalStars,
+        teacherRoundsCompleted: prismaData.teacherRoundsCompleted,
+        completedLevels: JSON.parse(
+          JSON.stringify(prismaData.completedLevels),
+        ) as never,
+        chineseState: JSON.parse(
+          JSON.stringify(prismaData.chineseState),
+        ) as never,
+        dailyPlayDates: prismaData.dailyPlayDates,
+        preferences: JSON.parse(
+          JSON.stringify(prismaData.preferences),
+        ) as never,
+        revision: prismaData.revision,
+        updatedAt: prismaData.updatedAt,
+      },
+      5,
+    );
+    expect(roundTripped).toEqual(fullV13State);
+    expect(Object.keys(roundTripped.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 3. 纯函数合并规则深度验证
+    // 3a. studyMinutesByDate：同日取 max，合并超 14 天裁剪最旧日期
+    const cloudStudy: Record<string, number> = {};
+    const incomingStudy: Record<string, number> = {};
+    for (let day = 1; day <= 10; day += 1) {
+      cloudStudy[`2026-12-${String(day).padStart(2, '0')}`] = day * 3;
+    }
+    for (let day = 8; day <= 18; day += 1) {
+      incomingStudy[`2026-12-${String(day).padStart(2, '0')}`] = 20;
+    }
+    // 12-09 云端 27 > 本地 20；12-08 云端 24 > 本地 20；12-10 云端 30 > 本地 20；12-18 仅本地 20
+    incomingStudy['2026-12-09'] = 42; // 本地 42 > 云端 27
+
+    // 3b. cultureCardIds：两端并集去重上限 48
+    const cloudCards = Array.from({ length: 30 }, (_, i) => `card-c-${i}`);
+    const incomingCards = [
+      'card-c-0',
+      'card-c-1',
+      ...Array.from({ length: 28 }, (_, i) => `card-i-${i}`),
+    ];
+
+    // 3c. sentenceCraftStats：各项取 max（且保证 totalCorrect <= totalAnswered），lastDate 取较新
+    // 3d. reciteReviewMap：同篇目 reviewCount 较大胜出；相同时 lastReviewedAt 较新胜出；上限 40 篇
+    const cloudRecite: Record<
+      string,
+      {
+        stage: number;
+        nextReviewDate: string;
+        lastReviewedAt: string;
+        reviewCount: number;
+      }
+    > = {
+      'poem-conflict-count': {
+        stage: 3,
+        nextReviewDate: '2026-12-27',
+        lastReviewedAt: '2026-12-18T10:00:00Z',
+        reviewCount: 5,
+      },
+      'poem-conflict-time': {
+        stage: 2,
+        nextReviewDate: '2026-12-23',
+        lastReviewedAt: '2026-12-19T08:00:00Z',
+        reviewCount: 3,
+      },
+    };
+    const incomingRecite: Record<
+      string,
+      {
+        stage: number;
+        nextReviewDate: string;
+        lastReviewedAt: string;
+        reviewCount: number;
+      }
+    > = {
+      'poem-conflict-count': {
+        stage: 2,
+        nextReviewDate: '2026-12-24',
+        lastReviewedAt: '2026-12-20T12:00:00Z',
+        reviewCount: 4, // 虽时间更新但 reviewCount 更小，应保留云端 5
+      },
+      'poem-conflict-time': {
+        stage: 3,
+        nextReviewDate: '2026-12-26',
+        lastReviewedAt: '2026-12-20T15:00:00Z',
+        reviewCount: 3, // reviewCount 相同但时间更新，应取本地
+      },
+    };
+    for (let i = 0; i < 24; i += 1) {
+      cloudRecite[`poem-c-${String(i).padStart(2, '0')}`] = {
+        stage: 1,
+        nextReviewDate: '2026-12-25',
+        lastReviewedAt: `2026-11-${String((i % 24) + 1).padStart(2, '0')}T10:00:00Z`,
+        reviewCount: 1,
+      };
+    }
+    for (let i = 0; i < 22; i += 1) {
+      incomingRecite[`poem-i-${String(i).padStart(2, '0')}`] = {
+        stage: 2,
+        nextReviewDate: '2026-12-28',
+        lastReviewedAt: `2026-12-${String((i % 22) + 1).padStart(2, '0')}T10:00:00Z`,
+        reviewCount: 2,
+      };
+    }
+
+    const v13Merged = mergePortalStates(
+      {
+        ...createEmptyPortalState(5),
+        studyMinutesByDate: cloudStudy,
+        cultureCardIds: cloudCards,
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          sentenceCraftStats: {
+            totalCorrect: 26,
+            totalAnswered: 30,
+            sessions: 8,
+            lastDate: '2026-12-20',
+          },
+          reciteReviewMap: cloudRecite,
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        studyMinutesByDate: incomingStudy,
+        cultureCardIds: incomingCards,
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          sentenceCraftStats: {
+            totalCorrect: 22,
+            totalAnswered: 35,
+            sessions: 6,
+            lastDate: '2026-12-19',
+          },
+          reciteReviewMap: incomingRecite,
+        },
+      },
+    );
+
+    // studyMinutesByDate：仅保留最近 14 天（2026-12-05..2026-12-18）
+    const mergedStudyKeys = Object.keys(
+      v13Merged.studyMinutesByDate ?? {},
+    ).sort();
+    expect(mergedStudyKeys).toHaveLength(14);
+    expect(mergedStudyKeys[0]).toBe('2026-12-05');
+    expect(mergedStudyKeys[mergedStudyKeys.length - 1]).toBe('2026-12-18');
+    expect(v13Merged.studyMinutesByDate?.['2026-12-08']).toBe(24);
+    expect(v13Merged.studyMinutesByDate?.['2026-12-09']).toBe(42);
+    expect(v13Merged.studyMinutesByDate?.['2026-12-10']).toBe(30);
+    expect(v13Merged.studyMinutesByDate?.['2026-12-18']).toBe(20);
+
+    // cultureCardIds：去重并集上限 48
+    expect(v13Merged.cultureCardIds).toHaveLength(48);
+    expect(v13Merged.cultureCardIds?.includes('card-c-0')).toBe(true);
+    expect(v13Merged.cultureCardIds?.includes('card-i-0')).toBe(true);
+
+    // sentenceCraftStats
+    expect(v13Merged.chinese.sentenceCraftStats).toEqual({
+      totalCorrect: 26,
+      totalAnswered: 35,
+      sessions: 8,
+      lastDate: '2026-12-20',
+    });
+
+    // reciteReviewMap：上限 40，冲突按 reviewCount / lastReviewedAt 裁决
+    expect(Object.keys(v13Merged.chinese.reciteReviewMap ?? {})).toHaveLength(
+      40,
+    );
+    expect(
+      v13Merged.chinese.reciteReviewMap?.['poem-conflict-count'],
+    ).toEqual({
+      stage: 3,
+      nextReviewDate: '2026-12-27',
+      lastReviewedAt: '2026-12-18T10:00:00Z',
+      reviewCount: 5,
+    });
+    expect(v13Merged.chinese.reciteReviewMap?.['poem-conflict-time']).toEqual({
+      stage: 3,
+      nextReviewDate: '2026-12-26',
+      lastReviewedAt: '2026-12-20T15:00:00Z',
+      reviewCount: 3,
+    });
+
+    // 4. HTTP 全链路测试：老客户端兼容、PUT/GET、POST merge、对外 preferences 干净、非法输入 400
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v13-sync@test.local',
+      '爸爸',
+      'v13云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼五年级v13',
+        grade: 5,
+      },
+    });
+    const session = await loginAs('dad-v13-sync@test.local', ownerPassword);
+
+    // 4a. 老客户端无 v13 字段 PUT 正常通过
+    const legacyPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: legacyV12Payload,
+    });
+    expect(legacyPut.status).toBe(200);
+    expect(legacyPut.data.revision).toBe(1);
+    expect(legacyPut.data.state.studyMinutesByDate).toBeUndefined();
+    expect(legacyPut.data.state.cultureCardIds).toBeUndefined();
+    expect(legacyPut.data.state.chinese.sentenceCraftStats).toBeUndefined();
+    expect(legacyPut.data.state.chinese.reciteReviewMap).toBeUndefined();
+
+    // 4b. 写入完整 v13 状态，对外 preferences 严禁泄露内部槽位
+    const putV13 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 1,
+      state: fullV13State,
+    });
+    expect(putV13.status).toBe(200);
+    expect(putV13.data.revision).toBe(2);
+    expect(putV13.data.state.studyMinutesByDate).toEqual(
+      fullV13State.studyMinutesByDate,
+    );
+    expect(putV13.data.state.cultureCardIds).toEqual(
+      fullV13State.cultureCardIds,
+    );
+    expect(putV13.data.state.chinese.sentenceCraftStats).toEqual(
+      fullV13State.chinese.sentenceCraftStats,
+    );
+    expect(putV13.data.state.chinese.reciteReviewMap).toEqual(
+      fullV13State.chinese.reciteReviewMap,
+    );
+    expect(Object.keys(putV13.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+    for (const secretSlot of ['_studyMinutesByDate', '_cultureCardIds']) {
+      expect(
+        Object.hasOwn(
+          putV13.data.state.preferences as unknown as Record<string, unknown>,
+          secretSlot,
+        ),
+      ).toBe(false);
+    }
+
+    // 4c. POST merge 跨设备合并
+    const mergeV13 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: {
+        ...createEmptyPortalState(5),
+        studyMinutesByDate: {
+          '2026-12-19': 40, // 小于云端 50，应保留 50
+          '2026-12-20': 65, // 大于云端 25，应更新为 65
+          '2026-12-21': 30,
+        },
+        cultureCardIds: ['idiom-02', 'festival-03'],
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          sentenceCraftStats: {
+            totalCorrect: 24,
+            totalAnswered: 28,
+            sessions: 3,
+            lastDate: '2026-12-21',
+          },
+          reciteReviewMap: {
+            'poem-jingyesi': {
+              stage: 3,
+              nextReviewDate: '2026-12-27',
+              lastReviewedAt: '2026-12-21T08:00:00Z',
+              reviewCount: 4,
+            },
+            'cls-sima-guang': {
+              stage: 1,
+              nextReviewDate: '2026-12-22',
+              lastReviewedAt: '2026-12-18T10:00:00Z',
+              reviewCount: 1, // 同 reviewCount 但比云端旧，保留云端
+            },
+            'poem-chunxiao': {
+              stage: 0,
+              nextReviewDate: '2026-12-22',
+              lastReviewedAt: '',
+              reviewCount: 0,
+            },
+          },
+        },
+      },
+    });
+    expect(mergeV13.status).toBe(200);
+    expect(mergeV13.data.revision).toBe(3);
+    expect(mergeV13.data.state.studyMinutesByDate).toEqual({
+      '2026-12-21': 30,
+      '2026-12-20': 65,
+      '2026-12-19': 50,
+      '2026-12-18': 35,
+    });
+    expect(mergeV13.data.state.cultureCardIds).toEqual([
+      'solar-terms-01',
+      'idiom-02',
+      'festival-03',
+    ]);
+    expect(mergeV13.data.state.chinese.sentenceCraftStats).toEqual({
+      totalCorrect: 24,
+      totalAnswered: 28,
+      sessions: 4,
+      lastDate: '2026-12-21',
+    });
+    expect(mergeV13.data.state.chinese.reciteReviewMap).toEqual({
+      'poem-jingyesi': {
+        stage: 3,
+        nextReviewDate: '2026-12-27',
+        lastReviewedAt: '2026-12-21T08:00:00Z',
+        reviewCount: 4,
+      },
+      'cls-sima-guang': {
+        stage: 1,
+        nextReviewDate: '2026-12-22',
+        lastReviewedAt: '2026-12-19T12:00:00Z',
+        reviewCount: 1,
+      },
+      'poem-chunxiao': {
+        stage: 0,
+        nextReviewDate: '2026-12-22',
+        lastReviewedAt: '',
+        reviewCount: 0,
+      },
+    });
+
+    // 4d. GET 确认落库一致且 preferences 干净
+    const getV13 = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getV13.status).toBe(200);
+    expect(getV13.data.state).toEqual(mergeV13.data.state);
+    expect(Object.keys(getV13.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 4e. 拒绝非法输入、超上限、危险键及外部传入内部槽位（400）
+    const fifteenDaysStudy: Record<string, number> = {};
+    for (let day = 1; day <= 15; day += 1) {
+      fifteenDaysStudy[`2026-12-${String(day).padStart(2, '0')}`] = 10;
+    }
+    const fortyOneRecite: Record<
+      string,
+      {
+        stage: number;
+        nextReviewDate: string;
+        lastReviewedAt: string;
+        reviewCount: number;
+      }
+    > = {};
+    for (let i = 0; i < 41; i += 1) {
+      fortyOneRecite[`poem-${i}`] = {
+        stage: 1,
+        nextReviewDate: '2026-12-25',
+        lastReviewedAt: '2026-12-20T08:00:00Z',
+        reviewCount: 1,
+      };
+    }
+
+    const badV13Payloads = [
+      // studyMinutesByDate 非法日期键 / 超 480 / 负数 / 超 14 天
+      {
+        ...createEmptyPortalState(5),
+        studyMinutesByDate: { '2026/12/20': 15 },
+      },
+      {
+        ...createEmptyPortalState(5),
+        studyMinutesByDate: { '2026-12-20': 481 },
+      },
+      {
+        ...createEmptyPortalState(5),
+        studyMinutesByDate: { '2026-12-20': -1 },
+      },
+      {
+        ...createEmptyPortalState(5),
+        studyMinutesByDate: fifteenDaysStudy,
+      },
+      // cultureCardIds 危险键 / 超 48 条 / 空字符串
+      {
+        ...createEmptyPortalState(5),
+        cultureCardIds: ['constructor'],
+      },
+      {
+        ...createEmptyPortalState(5),
+        cultureCardIds: Array.from({ length: 49 }, (_, i) => `card-${i}`),
+      },
+      {
+        ...createEmptyPortalState(5),
+        cultureCardIds: ['   '],
+      },
+      // chinese.sentenceCraftStats 超 100000 / 非法 lastDate / 多余字段
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          sentenceCraftStats: {
+            totalCorrect: 100_001,
+            totalAnswered: 100_001,
+            sessions: 1,
+            lastDate: '2026-12-20',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          sentenceCraftStats: {
+            totalCorrect: 5,
+            totalAnswered: 5,
+            sessions: 1,
+            lastDate: '2026/12/20',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          sentenceCraftStats: {
+            totalCorrect: 5,
+            totalAnswered: 5,
+            sessions: 1,
+            lastDate: '',
+            extraField: true,
+          },
+        },
+      },
+      // chinese.reciteReviewMap 非法 stage / reviewCount / nextReviewDate / 危险键 / 超 40 篇
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          reciteReviewMap: {
+            'poem-1': {
+              stage: 7,
+              nextReviewDate: '2026-12-25',
+              lastReviewedAt: '',
+              reviewCount: 1,
+            },
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          reciteReviewMap: {
+            'poem-1': {
+              stage: 1,
+              nextReviewDate: '2026-12-25',
+              lastReviewedAt: '',
+              reviewCount: 501,
+            },
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          reciteReviewMap: {
+            'poem-1': {
+              stage: 1,
+              nextReviewDate: 'invalid-date',
+              lastReviewedAt: '',
+              reviewCount: 1,
+            },
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          reciteReviewMap: {
+            constructor: {
+              stage: 1,
+              nextReviewDate: '2026-12-25',
+              lastReviewedAt: '',
+              reviewCount: 1,
+            },
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        chinese: {
+          ...createEmptyPortalState(5).chinese,
+          reciteReviewMap: fortyOneRecite,
+        },
+      },
+      // preferences 外部传入内部槽位 _studyMinutesByDate / _cultureCardIds 应被 strict schema 拒绝
+      {
+        ...createEmptyPortalState(5),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _studyMinutesByDate: { '2026-12-20': 10 },
+        },
+      },
+      {
+        ...createEmptyPortalState(5),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _cultureCardIds: ['card-1'],
+        },
+      },
+    ];
+
+    for (const badState of badV13Payloads) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({ baseRevision: 3, state: badState }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+  });
 });

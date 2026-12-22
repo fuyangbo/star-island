@@ -5,39 +5,33 @@
    ========================================================================== */
 
 /* ==================== 公共基础工具类（v10-cs-*） ==================== */
-.v10-cs-dialog {
-  width: min(1080px, calc(100vw - 24px));
-  max-width: min(1080px, calc(100vw - 24px));
-  max-height: calc(100dvh - 24px);
-  padding: 0;
-  border: none;
-  background: transparent;
-  overflow: visible;
-}
-
-.v10-cs-dialog--medium {
-  width: min(820px, calc(100vw - 24px));
-  max-width: min(820px, calc(100vw - 24px));
+.v10-cs-page {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
 }
 
 .v10-cs-sheet {
   width: 100%;
-  max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
   border-radius: var(--pt-radius-card, 24px);
   background: var(--pt-card-glass, rgba(255, 255, 255, 0.96));
   border: 1.5px solid var(--pt-card-border, rgba(255, 255, 255, 0.95));
-  box-shadow: 0 20px 48px rgba(32, 62, 118, 0.18);
+  box-shadow: var(--pt-shadow-soft, 0 12px 28px rgba(32, 62, 118, 0.1));
   color: var(--ink, #1d2f52);
-  overflow: hidden;
+  overflow-x: clip;
   min-width: 0;
 }
 
 body.eye-care .v10-cs-sheet {
   background: #fbf5e6;
-  border-color: rgba(122, 92, 50, 0.28);
-  box-shadow: 0 18px 42px rgba(90, 68, 36, 0.2);
+  border-color: rgba(122, 92, 50, 0.26);
+  box-shadow: var(--pt-shadow-soft, 0 12px 28px rgba(90, 68, 36, 0.14));
   color: var(--star-ink, #3b2e1f);
 }
 
@@ -46,15 +40,31 @@ body.eye-care .v10-cs-sheet {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 20px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: var(--pt-radius-card, 24px);
   background: var(--pt-hero-bg, linear-gradient(135deg, #e5f6ff 0%, #e7fbf2 55%, #fff4e6 100%));
-  border-bottom: 1px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.24));
-  flex-shrink: 0;
+  border: 1.5px solid var(--pt-hero-border, rgba(116, 174, 222, 0.28));
+  box-shadow: var(--pt-shadow-soft);
+  min-width: 0;
 }
 
 body.eye-care .v10-cs-header {
   background: linear-gradient(135deg, #f3e7ce 0%, #ece9d4 55%, #f6ebd4 100%);
-  border-bottom-color: rgba(122, 92, 50, 0.24);
+  border-color: rgba(122, 92, 50, 0.26);
+}
+
+.v10-cs-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.v10-cs-back-btn {
+  flex-shrink: 0;
 }
 
 .v10-cs-header-copy {
@@ -62,14 +72,17 @@ body.eye-care .v10-cs-header {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+  flex: 1 1 220px;
 }
 
+.v10-cs-header-copy h1,
 .v10-cs-header-copy h2 {
   margin: 0;
-  font-size: 1.24rem;
+  font-size: 1.3rem;
   font-weight: 900;
   line-height: 1.28;
   color: var(--ink, #1d2f52);
+  overflow-wrap: anywhere;
 }
 
 .v10-cs-header-copy p {
@@ -84,34 +97,6 @@ body.eye-care .v10-cs-header {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-}
-
-.v10-cs-close-btn {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 6px 14px;
-  border-radius: var(--radius-pill, 999px);
-  background: rgba(255, 255, 255, 0.9);
-  border: 1.5px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.28));
-  color: var(--ink, #1d2f52);
-  font-size: 0.92rem;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.v10-cs-close-btn:hover {
-  background: #ffffff;
-  border-color: rgba(59, 130, 246, 0.42);
-}
-
-body.eye-care .v10-cs-close-btn {
-  background: #fcf7eb;
-  border-color: rgba(122, 92, 50, 0.3);
-  color: #4a3518;
 }
 
 .v10-cs-btn {
@@ -249,13 +234,14 @@ body.eye-care .v10-cs-pill.is-active {
 
 /* ==================== 模块 1：语文阅读理解「6 大答题支架」 ==================== */
 .v10-rc-toolbar {
-  padding: 12px 20px;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.2));
   background: rgba(247, 252, 255, 0.84);
+  border-radius: var(--pt-radius-card, 24px) var(--pt-radius-card, 24px) 0 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 body.eye-care .v10-rc-toolbar {
@@ -268,6 +254,8 @@ body.eye-care .v10-rc-toolbar {
   align-items: center;
   gap: 8px;
   overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
   padding-bottom: 2px;
   -webkit-overflow-scrolling: touch;
 }
@@ -296,21 +284,20 @@ body.eye-care .v10-rc-toolbar {
 }
 
 .v10-rc-body {
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
-  overflow: hidden;
+  min-width: 0;
 }
 
 .v10-rc-sidebar {
   border-right: 1px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.22));
   background: rgba(244, 251, 255, 0.7);
+  border-bottom-left-radius: var(--pt-radius-card, 24px);
   padding: 12px;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
 body.eye-care .v10-rc-sidebar {
@@ -369,9 +356,7 @@ body.eye-care .v10-rc-passage-item.is-active {
 }
 
 .v10-rc-spread {
-  flex: 1;
   min-width: 0;
-  overflow-y: auto;
   padding: 18px 20px 24px;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
@@ -753,13 +738,11 @@ body.eye-care .v10-rc-model-head h4 {
 
 /* ==================== 模块 2：语文基础 3 分钟快练 ==================== */
 .v10-ld-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 20px 24px;
+  padding: 20px 22px 26px;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
 .v10-ld-stats-strip {
@@ -933,10 +916,13 @@ body.eye-care .v10-ld-question-box {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .v10-ld-prompt {
   margin: 0;
+  flex: 1 1 220px;
+  min-width: 0;
   font-size: 1.08rem;
   font-weight: 900;
   line-height: 1.65;
@@ -1553,7 +1539,7 @@ body.eye-care .v10-sci-badge-banner {
     display: none;
     border-right: none;
     border-bottom: 1px solid var(--pt-subcard-border, rgba(116, 174, 222, 0.24));
-    max-height: 240px;
+    border-bottom-left-radius: 0;
   }
 
   .v10-rc-sidebar.is-open {
@@ -1570,16 +1556,18 @@ body.eye-care .v10-sci-badge-banner {
 }
 
 @media (max-width: 560px) {
-  .v10-cs-dialog,
-  .v10-cs-dialog--medium {
-    width: calc(100vw - 12px);
-    max-width: calc(100vw - 12px);
-    max-height: calc(100dvh - 12px);
+  .v10-cs-header,
+  .v10-cs-sheet {
+    border-radius: 20px;
   }
 
-  .v10-cs-sheet {
-    max-height: calc(100dvh - 12px);
-    border-radius: 20px;
+  .v10-rc-toolbar {
+    border-radius: 20px 20px 0 0;
+  }
+
+  .v10-cs-header-copy h1,
+  .v10-cs-header-copy h2 {
+    font-size: 1.16rem;
   }
 
   .v10-cs-header,

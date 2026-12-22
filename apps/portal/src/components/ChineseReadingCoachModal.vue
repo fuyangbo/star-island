@@ -7,24 +7,20 @@ import {
   type ReadingCoachPassage,
   type ReadingCoachTemplateType
 } from '../data/chineseReadingCoach';
+import type { GradeLevel } from '../types/game';
 import { createChineseSpeaker } from '../utils/chineseSpeech';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { playCelebrationSound, playSoftNudgeSound, playTapSound } from '../utils/soundEngine';
 import '../styles/v10-chinese-science.css';
 
 const props = defineProps<{
-  open: boolean;
   completedIds: string[];
-  defaultGrade?: 4 | 5 | 6;
+  defaultGrade?: GradeLevel;
 }>();
 
 const emit = defineEmits<{
   close: [];
   complete: [passageId: string];
 }>();
-
-const dialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupDialogFallback: (() => void) | null = null;
 
 const selectedTemplate = ref<ReadingCoachTemplateType | 'all'>('all');
 const selectedGrade = ref<ReadingCoachGrade | 'all'>('all');
@@ -218,90 +214,45 @@ function pickInitialPassage(): void {
   activePassageId.value = (firstUnread ?? READING_COACH_PASSAGES[0]!).id;
 }
 
-function syncDialogState(isOpen: boolean): void {
-  const dialog = dialogRef.value;
-  if (!dialog) return;
-  if (isOpen) {
-    selectedTemplate.value = 'all';
-    selectedGrade.value = 'all';
-    mobileDrawerOpen.value = false;
-    pickInitialPassage();
-    resetPassagePractice();
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  } else {
-    stopSpeech();
-    if (dialog.open) {
-      dialog.close();
-    }
-  }
-}
-
-function handleDialogClose(): void {
-  stopSpeech();
-  if (props.open) {
-    emit('close');
-  }
-}
-
-function handleCloseClick(): void {
+function handleBackClick(): void {
   playTapSound();
   stopSpeech();
-  if (dialogRef.value?.open) {
-    dialogRef.value.close();
-  } else {
-    emit('close');
-  }
+  emit('close');
 }
 
-watch(
-  () => props.open,
-  (isOpen) => {
-    syncDialogState(isOpen);
-  }
-);
-
 onMounted(() => {
-  if (dialogRef.value) {
-    cleanupDialogFallback = attachDialogLightDismissFallback(dialogRef.value);
-    if (props.open) {
-      syncDialogState(true);
-    }
-  }
+  selectedTemplate.value = 'all';
+  selectedGrade.value = 'all';
+  mobileDrawerOpen.value = false;
+  pickInitialPassage();
+  resetPassagePractice();
 });
 
 onBeforeUnmount(() => {
-  cleanupDialogFallback?.();
+  stopSpeech();
   speaker.dispose();
 });
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="v10-cs-dialog"
-    closedby="any"
-    aria-labelledby="v10-rc-heading"
-    @close="handleDialogClose"
-  >
-    <div class="v10-cs-sheet">
-      <header class="v10-cs-header">
+  <section class="v10-cs-page" aria-label="阅读理解「6 大答题支架」互动精练">
+    <header class="v10-cs-header">
+      <div class="v10-cs-title-group">
+        <button
+          type="button"
+          class="v10-cs-btn v10-cs-btn--ghost v10-cs-back-btn"
+          @click="handleBackClick"
+        >
+          ← 返回语文
+        </button>
         <div class="v10-cs-header-copy">
-          <h2 id="v10-rc-heading">📖 阅读理解「6 大答题支架」互动精练</h2>
+          <h1 id="v10-rc-heading">📖 阅读理解「6 大答题支架」互动精练</h1>
           <p>跟着万能口诀一步步搭出规范答案 · 已掌握 {{ masteredCount }} / {{ READING_COACH_PASSAGES.length }} 篇</p>
         </div>
-        <div class="v10-cs-header-actions">
-          <button
-            type="button"
-            class="v10-cs-close-btn"
-            aria-label="关闭阅读理解精练弹窗"
-            @click="handleCloseClick"
-          >
-            ✕ 关闭
-          </button>
-        </div>
-      </header>
+      </div>
+    </header>
+
+    <div class="v10-cs-sheet">
 
       <div class="v10-rc-toolbar">
         <div class="v10-rc-filter-row" role="tablist" aria-label="按 6 大题型支架筛选">
@@ -543,5 +494,5 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </div>
-  </dialog>
+  </section>
 </template>

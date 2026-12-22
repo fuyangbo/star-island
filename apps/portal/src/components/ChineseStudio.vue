@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   computed,
-  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -41,8 +40,10 @@ import type {
   ChineseLanguageDrillStats,
   ChineseReadingState,
   CustomDictationList,
-  GradeLevel
+  GradeLevel,
+  PortalReciteReviewEntry
 } from '../types/game';
+import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
 import {
   deleteLessonRecording,
   listLessonRecordingMeta,
@@ -79,23 +80,7 @@ import {
   triggerStarMoment
 } from '../../../../packages/shared/src/starMoment';
 import TabletIcons from './TabletIcons.vue';
-
-// v10 阅读理解 6 大支架、3 分钟基础快练与 v11 同步作文工坊弹窗按需异步分包加载
-const ChineseReadingCoachModal = defineAsyncComponent(
-  () => import('./ChineseReadingCoachModal.vue')
-);
-const ChineseLanguageDrillModal = defineAsyncComponent(
-  () => import('./ChineseLanguageDrillModal.vue')
-);
-const ChineseEssayWorkshopModal = defineAsyncComponent(
-  () => import('./ChineseEssayWorkshopModal.vue')
-);
-const ChineseClassicalModal = defineAsyncComponent(
-  () => import('./ChineseClassicalModal.vue')
-);
-const ChineseWordClinicModal = defineAsyncComponent(
-  () => import('./ChineseWordClinicModal.vue')
-);
+import type { ChineseWorkshopTool } from '../utils/portalRouter';
 
 const props = defineProps<{
   activeChildId?: string;
@@ -106,7 +91,6 @@ const props = defineProps<{
   languageDrillStats?: ChineseLanguageDrillStats;
   totalStars?: number;
   autoOpenStoryId?: string | null;
-  autoOpenTool?: 'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic' | null;
 }>();
 
 const emit = defineEmits<{
@@ -119,40 +103,21 @@ const emit = defineEmits<{
   saveCustomDictationList: [payload: { id?: string; title: string; words: string[] }];
   deleteCustomDictationList: [id: string];
   completePoetryQuiz: [payload: { masteredIds: string[]; score: number; total: number }];
-  completeReadingCoach: [passageId: string];
-  recordLanguageDrillSession: [payload: { total: number; correct: number; bestStreak: number; date: string }];
-  saveEssayDraft: [draft: ChineseEssayDraft];
-  deleteEssayDraft: [draftId: string];
-  completeClassical: [payload: { id: string; title: string; firstPass: boolean }];
-  completeWordClinicSession: [payload: { correct: number; total: number; wrongWords: string[] }];
-  addWordClinicWrongWords: [words: string[]];
+  openChineseTool: [tool: ChineseWorkshopTool];
   consumedAutoOpen: [];
-  consumedAutoOpenTool: [];
 }>();
 
 const READING_COACH_TOTAL = 12;
 const CLASSICAL_TEXT_TOTAL = 10;
 const WORD_CLINIC_TOTAL = 48;
-const readingCoachMounted = ref(false);
-const readingCoachOpen = ref(false);
-const languageDrillMounted = ref(false);
-const languageDrillOpen = ref(false);
-const essayWorkshopMounted = ref(false);
-const essayWorkshopOpen = ref(false);
-const classicalMounted = ref(false);
-const classicalOpen = ref(false);
-const wordClinicMounted = ref(false);
-const wordClinicOpen = ref(false);
-const activeChildKey = computed(() => (props.activeChildId ?? '').trim() || 'guest');
+const SENTENCE_CRAFT_TOTAL = 40;
+const RECITE_CALENDAR_TOTAL = 16;
+const extraChineseToolsOpen = ref<boolean>(props.grade >= 5);
 
 watch(
-  activeChildKey,
-  () => {
-    readingCoachOpen.value = false;
-    languageDrillOpen.value = false;
-    essayWorkshopOpen.value = false;
-    classicalOpen.value = false;
-    wordClinicOpen.value = false;
+  () => props.grade,
+  (nextGrade) => {
+    extraChineseToolsOpen.value = nextGrade >= 5;
   }
 );
 
@@ -171,6 +136,46 @@ const resolvedClassicalIds = computed<string[]>(
 const resolvedWordClinicStats = computed(
   () => props.chineseState.wordClinicStats
 );
+const resolvedSentenceCraftStats = computed(
+  () => props.chineseState.sentenceCraftStats
+);
+const resolvedReciteReviewMap = computed<Record<string, PortalReciteReviewEntry>>(
+  () => props.chineseState.reciteReviewMap ?? {}
+);
+const reciteDueCount = computed(() => {
+  const today = getBeijingDateKey();
+  const entries = Object.values(resolvedReciteReviewMap.value);
+  let due = 0;
+  let started = 0;
+  let mastered = 0;
+  for (const entry of entries) {
+    if (!entry || entry.reviewCount <= 0) continue;
+    started += 1;
+    if (entry.stage >= 5) {
+      mastered += 1;
+    } else if (entry.nextReviewDate <= today) {
+      due += 1;
+    }
+  }
+  if (due > 0) return due;
+  if (mastered >= RECITE_CALENDAR_TOTAL) return 0;
+  return Math.min(2, Math.max(0, RECITE_CALENDAR_TOTAL - started));
+});
+const reciteBadgeText = computed(() => {
+  if (reciteDueCount.value > 0) {
+    return `今日待复背 ${reciteDueCount.value} 篇`;
+  }
+  return `已熟背 ${RECITE_CALENDAR_TOTAL}/${RECITE_CALENDAR_TOTAL} 篇 ✓`;
+});
+const sentenceCraftBadgeText = computed(() => {
+  const stats = resolvedSentenceCraftStats.value;
+  if (!stats || stats.sessions <= 0) return `共 ${SENTENCE_CRAFT_TOTAL} 题`;
+  const pct =
+    stats.totalAnswered > 0
+      ? Math.round((stats.totalCorrect / stats.totalAnswered) * 100)
+      : 0;
+  return `已练 ${stats.sessions} 轮 · ${pct}%`;
+});
 const wordClinicBadgeText = computed(() => {
   const stats = resolvedWordClinicStats.value;
   if (!stats || stats.sessions <= 0) return `共 ${WORD_CLINIC_TOTAL} 题`;
@@ -192,32 +197,37 @@ const languageDrillBadgeText = computed(() => {
 
 function openReadingCoachModal() {
   playTapSound();
-  readingCoachMounted.value = true;
-  readingCoachOpen.value = true;
+  emit('openChineseTool', 'coach');
 }
 
 function openLanguageDrillModal() {
   playTapSound();
-  languageDrillMounted.value = true;
-  languageDrillOpen.value = true;
+  emit('openChineseTool', 'drill');
 }
 
 function openEssayWorkshopModal() {
   playTapSound();
-  essayWorkshopMounted.value = true;
-  essayWorkshopOpen.value = true;
+  emit('openChineseTool', 'essay');
 }
 
 function openClassicalModal() {
   playTapSound();
-  classicalMounted.value = true;
-  classicalOpen.value = true;
+  emit('openChineseTool', 'classical');
 }
 
 function openWordClinicModal() {
   playTapSound();
-  wordClinicMounted.value = true;
-  wordClinicOpen.value = true;
+  emit('openChineseTool', 'word-clinic');
+}
+
+function openSentenceCraftModal() {
+  playTapSound();
+  emit('openChineseTool', 'sentence-craft');
+}
+
+function openReciteCalendarModal() {
+  playTapSound();
+  emit('openChineseTool', 'recite-calendar');
 }
 
 const sentenceScope = ref<'grade' | 'all'>('grade');
@@ -2012,24 +2022,6 @@ function consumeAutoOpen(storyId: string | null | undefined) {
   emit('consumedAutoOpen');
 }
 
-function consumeAutoOpenTool(
-  tool: 'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic' | null | undefined
-) {
-  if (!tool) return;
-  if (tool === 'coach') {
-    openReadingCoachModal();
-  } else if (tool === 'drill') {
-    openLanguageDrillModal();
-  } else if (tool === 'essay') {
-    openEssayWorkshopModal();
-  } else if (tool === 'classical') {
-    openClassicalModal();
-  } else if (tool === 'word-clinic') {
-    openWordClinicModal();
-  }
-  emit('consumedAutoOpenTool');
-}
-
 watch(recommendedStory, (nextStory) => {
   if (!lessonDialogRef.value?.open) {
     activeStory.value = nextStory;
@@ -2058,13 +2050,6 @@ watch(
   () => props.autoOpenStoryId,
   (storyId) => {
     consumeAutoOpen(storyId);
-  }
-);
-
-watch(
-  () => props.autoOpenTool,
-  (tool) => {
-    consumeAutoOpenTool(tool);
   }
 );
 
@@ -2390,7 +2375,6 @@ onMounted(() => {
   }
   void refreshSavedRecordingMeta();
   consumeAutoOpen(props.autoOpenStoryId);
-  consumeAutoOpenTool(props.autoOpenTool);
 });
 
 onBeforeUnmount(() => {
@@ -2423,64 +2407,6 @@ onBeforeUnmount(() => {
       <div class="cn-head-actions">
         <button
           type="button"
-          class="cn-portfolio-entry-btn"
-          @click="openEssayWorkshopModal"
-        >
-          <span aria-hidden="true">✍️</span>
-          <span>同步作文工坊</span>
-          <span class="cn-portfolio-entry-badge">{{ resolvedEssayDrafts.length }} 篇草稿</span>
-        </button>
-        <button
-          type="button"
-          class="cn-portfolio-entry-btn"
-          @click="openReadingCoachModal"
-        >
-          <span aria-hidden="true">🎯</span>
-          <span>阅读理解 6 大支架</span>
-          <span class="cn-portfolio-entry-badge">
-            {{ resolvedReadingCoachIds.length }}/{{ READING_COACH_TOTAL }}
-          </span>
-        </button>
-        <button
-          type="button"
-          class="cn-portfolio-entry-btn"
-          @click="openLanguageDrillModal"
-        >
-          <span aria-hidden="true">⚡</span>
-          <span>3 分钟基础快练</span>
-          <span class="cn-portfolio-entry-badge">{{ languageDrillBadgeText }}</span>
-        </button>
-        <button
-          type="button"
-          class="cn-portfolio-entry-btn"
-          @click="openPoetryQuizDialog"
-        >
-          <span aria-hidden="true">🏮</span>
-          <span>古诗/小古文闯关</span>
-          <span class="cn-portfolio-entry-badge">已掌握 {{ poetryMasteredCount }} 题</span>
-        </button>
-        <button
-          type="button"
-          class="cn-portfolio-entry-btn"
-          @click="openCustomDictationDialog"
-        >
-          <span aria-hidden="true">📝</span>
-          <span>自定义听写词表</span>
-          <span class="cn-portfolio-entry-badge">{{ customDictationLists.length }} 组</span>
-        </button>
-        <button
-          type="button"
-          class="cn-portfolio-entry-btn"
-          @click="openPortfolioDialog('imitations')"
-        >
-          <span aria-hidden="true">🗂️</span>
-          <span>我的词句作品集</span>
-          <span class="cn-portfolio-entry-badge">
-            仿写 {{ savedImitationCount }} · 易错 {{ totalWrongDictationCount }}
-          </span>
-        </button>
-        <button
-          type="button"
           class="os2-chamfer-btn mint"
           style="min-width: auto; padding: 9px 22px;"
           @click="openStoryLesson()"
@@ -2505,40 +2431,221 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- v12 语文双专项入口卡：小古文精读与断句 + 多音形近字诊所 -->
-    <div class="v12-cn-lab-grid" aria-label="小古文精读与多音形近字诊所">
+    <!-- v13 语文三层清爽收纳 -->
+    <!-- 第一层 · 四年级日常必做：课内精读 + 听写词表 + 古诗与小古文抗遗忘背诵日历 -->
+    <section class="v13-cn-tier" aria-label="第一层：语文日常必做">
+      <div class="v13-tier-head">
+        <span class="v13-tier-pill is-primary">🌟 第一层 · {{ GRADE_META[grade].label }}日常必做（3 项）</span>
+        <span class="v13-tier-sub">课内精读、报听写与抗遗忘古诗背诵，每日轻松 10 分钟</span>
+      </div>
+      <div class="v13-cn-daily-grid">
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card"
+          @click="openStoryLesson()"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">📖</span> 课内活页精读</strong>
+              <span class="v12-cn-lab-badge">
+                {{ isStoryCompleted(recommendedStory.id) ? '今日已读 ✓' : '待精读' }}
+              </span>
+            </div>
+            <p>推荐《{{ recommendedStory.title }}》· 朗读录音、找依据、写感想</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去精读 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-sky"
+          @click="openCustomDictationDialog"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">📝</span> 语音听写 & 词表</strong>
+              <span class="v12-cn-lab-badge">
+                {{ customDictationLists.length }} 组 · 易错 {{ totalWrongDictationCount }}
+              </span>
+            </div>
+            <p>同步字词与学校自建词表语音自动播报听写，易错字自动巩固</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去听写 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-amber"
+          @click="openReciteCalendarModal"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">📅</span> 古诗与小古文抗遗忘背诵日历</strong>
+              <span class="v13-recite-due-badge" :class="{ 'has-due': reciteDueCount > 0 }">
+                {{ reciteBadgeText }}
+              </span>
+            </div>
+            <p>16 篇四年级必背古诗/小古文，艾宾浩斯智能复背 + 遮罩默背</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去复背 ›</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 第二层 · 四年级提分专项：修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
+    <section class="v13-cn-tier" aria-label="第二层：语文提分专项">
+      <div class="v13-tier-head">
+        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（4 项）</span>
+        <span class="v13-tier-sub">直击考试扣分高频区：修辞句式、字词辨析、阅读支架与同步作文</span>
+      </div>
+      <div class="v13-cn-boost-grid">
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-violet"
+          @click="openSentenceCraftModal"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">🪄</span> 四年级修辞与句式转换工坊（{{ SENTENCE_CRAFT_TOTAL }} 题）</strong>
+              <span class="v12-cn-lab-badge">{{ sentenceCraftBadgeText }}</span>
+            </div>
+            <p>把/被字句、反问改陈述、直述转转述、缩句扩句与修辞辨析积木式精练</p>
+          </div>
+          <span class="v12-cn-lab-arrow">进工坊 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-rose"
+          @click="openWordClinicModal"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">🩺</span> 多音形近字诊所（{{ WORD_CLINIC_TOTAL }} 题）</strong>
+              <span class="v12-cn-lab-badge">{{ wordClinicBadgeText }}</span>
+            </div>
+            <p>语境定音 + 偏旁辨字 + 易错笔顺 3 分钟快刷，错词一键收入听写池</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去诊所 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card"
+          @click="openReadingCoachModal"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">🎯</span> 阅读理解 6 大答题支架（{{ READING_COACH_TOTAL }} 篇）</strong>
+              <span class="v12-cn-lab-badge">
+                已过 {{ resolvedReadingCoachIds.length }}/{{ READING_COACH_TOTAL }} 篇
+              </span>
+            </div>
+            <p>概括段意、品析词语、中心句提炼与联系生活答题模板步步拆解</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去精练 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-amber"
+          @click="openEssayWorkshopModal"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">✍️</span> 同步作文构思工坊</strong>
+              <span class="v12-cn-lab-badge">{{ resolvedEssayDrafts.length }} 篇草稿</span>
+            </div>
+            <p>审题选材 + 五感提纲 + 一键引用好词好句，支持 A4 作文稿纸打印</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去构思 ›</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 第三层 · 积累拓展与快练（可折叠，四年级默认收起轻巧展开条） -->
+    <section class="v13-collapse-box v13-cn-collapse" aria-label="第三层：积累拓展与快练">
       <button
         type="button"
-        class="v12-cn-lab-card"
-        @click="openClassicalModal"
+        class="v13-collapse-trigger"
+        :aria-expanded="extraChineseToolsOpen"
+        @click="extraChineseToolsOpen = !extraChineseToolsOpen"
       >
-        <div class="v12-cn-lab-copy">
-          <div class="v12-cn-lab-head">
-            <strong><span aria-hidden="true">📜</span> 小古文精读与断句（{{ CLASSICAL_TEXT_TOTAL }} 篇）</strong>
-            <span class="v12-cn-lab-badge">
-              已掌握 {{ resolvedClassicalIds.length }}/{{ CLASSICAL_TEXT_TOTAL }} 篇
-            </span>
-          </div>
-          <p>点词看古今异义 · 动手画斜线断句 · 文意三关轻松拿下小学必考文言文</p>
+        <div class="v13-collapse-trigger-copy">
+          <strong>📚 积累拓展与快练（4 项）</strong>
+          <span>小古文断句（10 篇）/ 成语病句 3 分钟快练 / 古诗接龙 / 词句作品集</span>
         </div>
-        <span class="v12-cn-lab-arrow">进入精读 ›</span>
+        <span class="v13-collapse-arrow" aria-hidden="true">
+          {{ extraChineseToolsOpen ? '收起 ▲' : '展开 ▼' }}
+        </span>
       </button>
 
-      <button
-        type="button"
-        class="v12-cn-lab-card is-rose"
-        @click="openWordClinicModal"
-      >
-        <div class="v12-cn-lab-copy">
-          <div class="v12-cn-lab-head">
-            <strong><span aria-hidden="true">🩺</span> 多音形近字诊所（{{ WORD_CLINIC_TOTAL }} 题）</strong>
-            <span class="v12-cn-lab-badge">{{ wordClinicBadgeText }}</span>
+      <div v-if="extraChineseToolsOpen" class="v13-cn-extra-grid">
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card"
+          @click="openClassicalModal"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">📜</span> 小古文精读与断句（{{ CLASSICAL_TEXT_TOTAL }} 篇）</strong>
+              <span class="v12-cn-lab-badge">
+                已掌握 {{ resolvedClassicalIds.length }}/{{ CLASSICAL_TEXT_TOTAL }} 篇
+              </span>
+            </div>
+            <p>点词看古今异义 · 动手画斜线断句 · 文意三关轻松拿下小学必考文言文</p>
           </div>
-          <p>语境定音 + 偏旁辨字 + 易错笔顺 3 分钟快刷，错词一键收入听写池</p>
-        </div>
-        <span class="v12-cn-lab-arrow">去诊所 ›</span>
-      </button>
-    </div>
+          <span class="v12-cn-lab-arrow">进入精读 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-sky"
+          @click="openLanguageDrillModal"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">⚡</span> 成语病句 3 分钟快练</strong>
+              <span class="v12-cn-lab-badge">{{ languageDrillBadgeText }}</span>
+            </div>
+            <p>成语运用、常见病句修改、关联词与标点 3 分钟高频快练</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去快练 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-amber"
+          @click="openPoetryQuizDialog"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">🏮</span> 古诗名句接龙闯关</strong>
+              <span class="v12-cn-lab-badge">已掌握 {{ poetryMasteredCount }} 题</span>
+            </div>
+            <p>名句上下联接龙与关键字词释义趣味闯关</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去接龙 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-violet"
+          @click="openPortfolioDialog('imitations')"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">🗂️</span> 我的词句作品集</strong>
+              <span class="v12-cn-lab-badge">
+                仿写 {{ savedImitationCount }} · 易错 {{ totalWrongDictationCount }}
+              </span>
+            </div>
+            <p>汇总金句微仿写作品、听写易错词与本机朗读录音</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去查看 ›</span>
+        </button>
+      </div>
+    </section>
 
     <!-- 三联马卡龙渐变竖卡：与英语三联、数学四联同源设计系统 -->
     <div class="os1-inline-three">
@@ -4656,63 +4763,5 @@ onBeforeUnmount(() => {
         </section>
       </article>
     </Teleport>
-
-    <!-- 弹窗 6：阅读理解 6 大支架互动精练（按需异步分包） -->
-    <ChineseReadingCoachModal
-      v-if="readingCoachMounted"
-      :key="activeChildKey"
-      :open="readingCoachOpen"
-      :completed-ids="resolvedReadingCoachIds"
-      :default-grade="grade"
-      @close="readingCoachOpen = false"
-      @complete="(passageId) => emit('completeReadingCoach', passageId)"
-    />
-
-    <!-- 弹窗 7：语文基础 3 分钟快练（成语/病句/关联词/标点，按需异步分包） -->
-    <ChineseLanguageDrillModal
-      v-if="languageDrillMounted"
-      :key="activeChildKey"
-      :open="languageDrillOpen"
-      :stats="resolvedLanguageDrillStats"
-      @close="languageDrillOpen = false"
-      @record-session="(payload) => emit('recordLanguageDrillSession', payload)"
-    />
-
-    <!-- 弹窗 8：同步作文构思工坊（12 题审题选材 + 五感提纲 + 金句引用 + A4 稿纸打印，按需异步分包） -->
-    <ChineseEssayWorkshopModal
-      v-if="essayWorkshopMounted"
-      :key="activeChildKey"
-      :open="essayWorkshopOpen"
-      :drafts="resolvedEssayDrafts"
-      :favorite-sentences="chineseState.favoriteSentences"
-      :imitations="chineseState.sentenceImitations ?? {}"
-      :child-name="childName"
-      @close="essayWorkshopOpen = false"
-      @save-draft="(draft) => emit('saveEssayDraft', draft)"
-      @delete-draft="(draftId) => emit('deleteEssayDraft', draftId)"
-    />
-
-    <!-- 弹窗 9：小古文精读与断句（10 篇课内必考，按需异步分包） -->
-    <ChineseClassicalModal
-      v-if="classicalMounted"
-      :key="activeChildKey"
-      :open="classicalOpen"
-      :completed-ids="resolvedClassicalIds"
-      :active-child-name="childName"
-      @close="classicalOpen = false"
-      @complete-classical="(payload) => emit('completeClassical', payload)"
-    />
-
-    <!-- 弹窗 10：多音形近字诊所（48 题快刷 + 错词一键入听写池，按需异步分包） -->
-    <ChineseWordClinicModal
-      v-if="wordClinicMounted"
-      :key="activeChildKey"
-      :open="wordClinicOpen"
-      :stats="resolvedWordClinicStats"
-      :active-child-name="childName"
-      @close="wordClinicOpen = false"
-      @complete-session="(payload) => emit('completeWordClinicSession', payload)"
-      @add-wrong-words="(words) => emit('addWordClinicWrongWords', words)"
-    />
   </section>
 </template>

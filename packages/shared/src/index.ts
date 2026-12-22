@@ -346,10 +346,12 @@ export type {
 
 export {
   SCREEN_USAGE_KEY_PREFIX,
+  SCREEN_USAGE_HISTORY_KEY_PREFIX,
   SCREEN_UNLOCK_KEY_PREFIX,
   SCREEN_GUARD_CFG_KEY_PREFIX,
   DEFAULT_SCREEN_GUARD_CONFIG,
   resolveScreenUsageKey,
+  resolveScreenUsageHistoryKey,
   resolveScreenUnlockKey,
   resolveScreenGuardConfigKey,
   readScreenGuardConfig,
@@ -359,6 +361,8 @@ export {
   getBeijingMinutesOfDay,
   normalizeScreenGuardConfig,
   readDailyUsageSeconds,
+  readStudyMinutesHistory,
+  recordStudyMinutesHistory,
   addDailyUsageSeconds,
   isWithinBedtimeWindow,
   grantTemporaryUnlock,

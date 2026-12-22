@@ -12,6 +12,9 @@ export default defineConfig({
           if (id.includes('phonicsGrammarData')) {
             return 'phonics-grammar-data';
           }
+          if (id.includes('englishWordForms')) {
+            return 'english-word-forms-data';
+          }
           if (id.includes('englishReadingPassages')) {
             return 'english-reading-quiz-data';
           }

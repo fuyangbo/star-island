@@ -19,8 +19,14 @@ import {
 } from '../engine/portalInsights';
 import { getBeijingDateKey, type FocusDailySnapshot } from '../../../../packages/shared/src/focusTimer';
 import { getLocalDateKey } from '../store/progressStore';
-import type { ChineseEssayDraft, GradeLevel, StarIslandState, WorkshopId } from '../types/game';
+import type {
+  GradeLevel,
+  StarIslandState,
+  WorkshopId
+} from '../types/game';
+import type { ChineseWorkshopTool } from '../utils/portalRouter';
 import type { BootMode } from '../utils/authClient';
+import type { RecentActivityItem } from '../utils/recentActivities';
 import {
   computeLocalStarsBreakdown,
   joinSubjectHash,
@@ -78,7 +84,7 @@ const props = defineProps<{
   bootMode?: BootMode;
   offlineMessage?: string;
   syncError?: string;
-  externalChineseTool?: 'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic' | null;
+  recentActivities?: RecentActivityItem[];
 }>();
 
 const emit = defineEmits<{
@@ -97,8 +103,13 @@ const emit = defineEmits<{
   openAreaCutout: [];
   openEquationBalance: [];
   openSmartCalc: [];
+  openFractionDecimal: [];
+  openGeometrySpace: [];
   openMathMockExam: [];
   openScience: [];
+  openCultureDiscovery: [];
+  openChineseTool: [tool: ChineseWorkshopTool];
+  openRecentActivity: [item: RecentActivityItem];
   openAlpacaRoom: [];
   openExamSprint: [];
   openWishRewards: [];
@@ -116,14 +127,6 @@ const emit = defineEmits<{
   saveCustomDictationList: [payload: { id?: string; title: string; words: string[] }];
   deleteCustomDictationList: [id: string];
   completePoetryQuiz: [payload: { masteredIds: string[]; score: number; total: number }];
-  completeReadingCoach: [passageId: string];
-  recordLanguageDrillSession: [payload: { total: number; correct: number; bestStreak: number; date: string }];
-  saveEssayDraft: [draft: ChineseEssayDraft];
-  deleteEssayDraft: [draftId: string];
-  completeClassical: [payload: { id: string; title: string; firstPass: boolean }];
-  completeWordClinicSession: [payload: { correct: number; total: number; wrongWords: string[] }];
-  addWordClinicWrongWords: [words: string[]];
-  consumedExternalChineseTool: [];
   recordFocusSnapshot: [snapshot: FocusDailySnapshot & { childId?: string }];
   retryOnline: [];
   retrySync: [];
@@ -134,7 +137,6 @@ const emit = defineEmits<{
 const quoteIdx = ref(0);
 const quoteExpanded = ref(false);
 const autoOpenChineseStory = ref<string | null>(null);
-const autoOpenChineseTool = ref<'coach' | 'drill' | 'essay' | 'classical' | 'word-clinic' | null>(null);
 const starPopoverOpen = ref(false);
 const starPopoverWrapRef = ref<HTMLElement | null>(null);
 const shortcutDialogRef = ref<HTMLDialogElement | null>(null);
@@ -334,7 +336,10 @@ const DECIMAL_VERTICAL_TOTAL = 15;
 const AREA_CUTOUT_TOTAL = 12;
 const EQUATION_BALANCE_TOTAL = 15;
 const SMART_CALC_TOTAL = 18;
+const FRACTION_DECIMAL_TOTAL = 16;
+const GEOMETRY_SPACE_TOTAL = 20;
 const SCIENCE_CARD_TOTAL = 24;
+const CULTURE_CARD_TOTAL = 24;
 
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
@@ -351,6 +356,13 @@ const equationDoneCount = computed(
 const smartCalcDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('calc-')).length
 );
+const fractionDecimalDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('frac-')).length
+);
+const geometrySpaceDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('gsp-')).length
+);
+const cultureMasteredCount = computed(() => props.state.cultureCardIds?.length ?? 0);
 const pendingWishCount = computed(
   () =>
     (props.state.wishRewards?.redemptions ?? []).filter((r) => r.status === 'pending').length
@@ -502,11 +514,20 @@ function openTaskTarget(target: TodayFirstStepTarget) {
       case 'smart-calc':
         emit('openSmartCalc');
         return;
+      case 'fraction-decimal':
+        emit('openFractionDecimal');
+        return;
+      case 'geometry-space':
+        emit('openGeometrySpace');
+        return;
       case 'math-mock-exam':
         emit('openMathMockExam');
         return;
       case 'science':
         emit('openScience');
+        return;
+      case 'culture':
+        emit('openCultureDiscovery');
         return;
     }
   }
@@ -516,9 +537,12 @@ function openTaskTarget(target: TodayFirstStepTarget) {
       target.tool === 'drill' ||
       target.tool === 'essay' ||
       target.tool === 'classical' ||
-      target.tool === 'word-clinic'
+      target.tool === 'word-clinic' ||
+      target.tool === 'sentence-craft' ||
+      target.tool === 'recite-calendar'
     ) {
-      autoOpenChineseTool.value = target.tool;
+      emit('openChineseTool', target.tool);
+      return;
     }
     setRail('chinese');
     return;
@@ -748,6 +772,29 @@ function getStarsLit(done: number, total: number): number {
       <button type="button" class="os1-first-step-cta" @click="runFirstStep">
         {{ firstStep.actionLabel }} <span aria-hidden="true">→</span>
       </button>
+    </section>
+
+    <!-- v13 最近练过：单行清爽快捷胶囊条（仅存在最近记录时展示，一键直达上次未完项目） -->
+    <section
+      v-if="railTab === 'ai' && recentActivities && recentActivities.length > 0"
+      class="v13-recent-strip"
+      aria-label="最近练过快捷入口"
+    >
+      <span class="v13-recent-label"><span aria-hidden="true">⏱️</span> 最近练过</span>
+      <div class="v13-recent-pills" role="list">
+        <button
+          v-for="item in recentActivities"
+          :key="item.id"
+          type="button"
+          role="listitem"
+          class="v13-recent-pill"
+          :class="`is-${item.subject}`"
+          @click="emit('openRecentActivity', item)"
+        >
+          <span aria-hidden="true">{{ item.icon }}</span>
+          <span>{{ item.title }}</span>
+        </button>
+      </div>
     </section>
 
     <!-- 家长今日陪学任务清单横向胶囊条 -->
@@ -987,7 +1034,6 @@ function getStarsLit(done: number, total: number): number {
         :language-drill-stats="state.chinese.languageDrillStats"
         :total-stars="resolvedStars.total"
         :auto-open-story-id="autoOpenChineseStory"
-        :auto-open-tool="autoOpenChineseTool || externalChineseTool || null"
         @save-story-note="(payload) => emit('saveChineseNote', payload)"
         @toggle-favorite="(title) => emit('toggleChineseFavorite', title)"
         @save-sentence-imitation="(payload) => emit('saveSentenceImitation', payload)"
@@ -997,15 +1043,8 @@ function getStarsLit(done: number, total: number): number {
         @save-custom-dictation-list="(payload) => emit('saveCustomDictationList', payload)"
         @delete-custom-dictation-list="(id) => emit('deleteCustomDictationList', id)"
         @complete-poetry-quiz="(payload) => emit('completePoetryQuiz', payload)"
-        @complete-reading-coach="(id) => emit('completeReadingCoach', id)"
-        @record-language-drill-session="(payload) => emit('recordLanguageDrillSession', payload)"
-        @save-essay-draft="(draft) => emit('saveEssayDraft', draft)"
-        @delete-essay-draft="(id) => emit('deleteEssayDraft', id)"
-        @complete-classical="(payload) => emit('completeClassical', payload)"
-        @complete-word-clinic-session="(payload) => emit('completeWordClinicSession', payload)"
-        @add-word-clinic-wrong-words="(words) => emit('addWordClinicWrongWords', words)"
+        @open-chinese-tool="(tool) => emit('openChineseTool', tool)"
         @consumed-auto-open="autoOpenChineseStory = null"
-        @consumed-auto-open-tool="autoOpenChineseTool = null; emit('consumedExternalChineseTool')"
       />
 
       <!-- TAB 3：数学（页内切换！顶部家长条直达数学错题本，确保手机端无须滚动即可找到） -->
@@ -1064,8 +1103,32 @@ function getStarsLit(done: number, total: number): number {
           </div>
         </div>
 
-        <!-- 线段图工坊 + 20 分钟模拟小测直达入口 -->
-        <div class="os1-math-v10-grid" aria-label="数学应用题画图与模拟小测">
+        <!-- 数学专项实验室直达入口 -->
+        <div class="os1-math-v10-grid" aria-label="数学专题实验室与模拟小测">
+          <button
+            type="button"
+            class="os1-math-v10-card is-teal"
+            @click="emit('openFractionDecimal')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">🍕</span> 分数与小数桥梁（{{ FRACTION_DECIMAL_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ fractionDecimalDoneCount }}/{{ FRACTION_DECIMAL_TOTAL }}</span>
+            </div>
+            <p>百格图与数轴直观建模，主攻四下小数意义与分小互化 →</p>
+          </button>
+
+          <button
+            type="button"
+            class="os1-math-v10-card is-sky"
+            @click="emit('openGeometrySpace')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">📐</span> 图形与空间观察（{{ GEOMETRY_SPACE_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ geometrySpaceDoneCount }}/{{ GEOMETRY_SPACE_TOTAL }}</span>
+            </div>
+            <p>量角器读角、四上梯形找高剪拼、三视图观察与展开图 →</p>
+          </button>
+
           <button
             type="button"
             class="os1-math-v10-card is-mint"
@@ -1328,6 +1391,7 @@ function getStarsLit(done: number, total: number): number {
         v-else
         embedded
         :state="state"
+        :active-child-id="activeChildId"
         :english-summary="englishSummary"
         :math-summary="mathSummary"
         :total-stars="resolvedStars.total"
@@ -1342,26 +1406,45 @@ function getStarsLit(done: number, total: number): number {
       />
     </main>
 
-    <!-- 小学科学百科馆轻探索直达条（仅 AI智学首页展示，清透薄荷粉彩不抢主线） -->
+    <!-- 科学百科馆 + 中华文化与古诗地理 双栏轻探索卡片（仅 AI智学首页展示，清透薄荷粉彩不抢主线） -->
     <section
       v-if="railTab === 'ai'"
-      class="os1-science-banner"
-      aria-labelledby="os1-science-heading"
+      class="v13-explore-duo-grid"
+      aria-label="科学百科与中华文化轻探索入口"
     >
-      <div class="os1-science-copy">
-        <div class="os1-science-head">
-          <span class="os1-science-badge">🔬 小学科学百科馆</span>
-          <span class="os1-science-stat">已探索 {{ scienceMasteredCount }}/{{ SCIENCE_CARD_TOTAL }} 张图卡</span>
+      <article class="os1-science-banner v13-explore-card is-science" aria-labelledby="os1-science-heading">
+        <div class="os1-science-copy">
+          <div class="os1-science-head">
+            <span class="os1-science-badge">🔬 小学科学百科馆</span>
+            <span class="os1-science-stat">已探索 {{ scienceMasteredCount }}/{{ SCIENCE_CARD_TOTAL }} 张图卡</span>
+          </div>
+          <h2 id="os1-science-heading">每天 3 分钟「十万个为什么」· 24 张科普图卡 + 居家实验</h2>
         </div>
-        <h2 id="os1-science-heading">每天 3 分钟「十万个为什么」· 24 张互动科普图卡 + 居家小实验</h2>
-      </div>
-      <button
-        type="button"
-        class="os1-science-cta"
-        @click="emit('openScience')"
-      >
-        去探索科学馆 <span aria-hidden="true">→</span>
-      </button>
+        <button
+          type="button"
+          class="os1-science-cta"
+          @click="emit('openScience')"
+        >
+          探索科学馆 <span aria-hidden="true">→</span>
+        </button>
+      </article>
+
+      <article class="os1-science-banner v13-explore-card is-culture" aria-labelledby="v13-culture-heading">
+        <div class="os1-science-copy">
+          <div class="os1-science-head">
+            <span class="os1-science-badge is-culture">🏯 中华文化与古诗地理</span>
+            <span class="os1-science-stat is-culture">已探索 {{ cultureMasteredCount }}/{{ CULTURE_CARD_TOTAL }} 张图卡</span>
+          </div>
+          <h2 id="v13-culture-heading">古诗名山大川 · 二十四节气 · 四大名著与中华发明 24 卡</h2>
+        </div>
+        <button
+          type="button"
+          class="os1-science-cta is-culture"
+          @click="emit('openCultureDiscovery')"
+        >
+          探索文化馆 <span aria-hidden="true">→</span>
+        </button>
+      </article>
     </section>
 
     <!-- 本周轻目标 & 羊驼勋章轻卡片（仅 AI智学首页展示，清透薄荷粉彩不臃肿） -->

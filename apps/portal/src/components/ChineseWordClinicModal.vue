@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   collectCleanedWrongWords,
   pickWordClinicRound,
@@ -9,7 +9,6 @@ import {
   type WordClinicQuestion
 } from '../data/chineseWordClinic';
 import { createChineseSpeaker } from '../utils/chineseSpeech';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import {
   playCelebrationSound,
   playMagicSound,
@@ -26,7 +25,6 @@ export interface WordClinicStats {
 }
 
 const props = defineProps<{
-  open: boolean;
   stats?: WordClinicStats;
   activeChildName?: string;
 }>();
@@ -39,9 +37,6 @@ const emit = defineEmits<{
 
 const ROUND_SIZE = 8;
 const CHALLENGE_SECONDS = 180;
-
-const dialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupDialogFallback: (() => void) | null = null;
 
 type ClinicPhase = 'lobby' | 'quiz' | 'summary';
 const phase = ref<ClinicPhase>('lobby');
@@ -220,106 +215,59 @@ function returnToLobby(): void {
   phase.value = 'lobby';
 }
 
-function syncDialogState(isOpen: boolean): void {
-  const dialog = dialogRef.value;
-  if (!dialog) return;
-  if (isOpen) {
-    phase.value = 'lobby';
-    wrongWordsAdded.value = false;
-    stopTimer();
-    stopSpeech();
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  } else {
-    stopTimer();
-    stopSpeech();
-    if (dialog.open) {
-      dialog.close();
-    }
-  }
-}
-
-function handleDialogClose(): void {
-  stopTimer();
-  stopSpeech();
-  if (props.open) {
-    emit('close');
-  }
-}
-
-function handleCloseClick(): void {
+function handleBackClick(): void {
   playTapSound();
   stopTimer();
   stopSpeech();
-  if (dialogRef.value?.open) {
-    dialogRef.value.close();
-  } else {
-    emit('close');
-  }
+  emit('close');
 }
 
-watch(
-  () => props.open,
-  (isOpen) => {
-    syncDialogState(isOpen);
-  }
-);
-
 onMounted(() => {
-  if (dialogRef.value) {
-    cleanupDialogFallback = attachDialogLightDismissFallback(dialogRef.value);
-    if (props.open) {
-      syncDialogState(true);
-    }
-  }
+  phase.value = 'lobby';
+  wrongWordsAdded.value = false;
+  stopTimer();
+  stopSpeech();
 });
 
 onBeforeUnmount(() => {
   stopTimer();
-  cleanupDialogFallback?.();
+  stopSpeech();
   speaker.dispose();
 });
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="v12-dialog v12-dialog--medium"
-    role="dialog"
-    aria-modal="true"
-    closedby="any"
-    aria-labelledby="v12-wc-heading"
-    @close="handleDialogClose"
-  >
-    <div class="v12-sheet">
-      <header class="v12-header">
-        <div class="v12-header-copy">
-          <h2 id="v12-wc-heading">🩺 多音字 · 形近字 · 易错笔顺诊所</h2>
+  <section class="v12-page" aria-labelledby="v12-wc-heading">
+    <header class="v12-topbar">
+      <div class="v12-title-group">
+        <button
+          type="button"
+          class="v12-btn v12-btn--ghost v12-back-btn"
+          aria-label="返回语文学习页"
+          @click="handleBackClick"
+        >
+          ← 返回语文
+        </button>
+        <div class="v12-title-copy">
+          <h1 id="v12-wc-heading">🩺 多音字 · 形近字 · 易错笔顺诊所</h1>
           <p>
             <template v-if="activeChildName">{{ activeChildName }} 的错字急救室 · </template>
             精选 {{ WORD_CLINIC_BANK.length }} 道四五年级高频易错题 · 错词可一键收入听写复习池
           </p>
         </div>
-        <div class="v12-header-actions">
-          <button
-            v-if="phase !== 'lobby'"
-            type="button"
-            class="v12-btn v12-btn--ghost"
-            @click="returnToLobby"
-          >
-            换专科
-          </button>
-          <button
-            type="button"
-            class="v12-close-btn"
-            aria-label="关闭易错字词诊所弹窗"
-            @click="handleCloseClick"
-          >
-            ✕ 关闭
-          </button>
-        </div>
-      </header>
+      </div>
+      <div v-if="phase !== 'lobby'" class="v12-topbar-actions">
+        <button
+          type="button"
+          class="v12-btn v12-btn--ghost"
+          @click="returnToLobby"
+        >
+          换专科
+        </button>
+      </div>
+    </header>
+
+    <div class="v12-surface">
 
       <div class="v12-wc-body">
         <!-- 1. 诊所大厅 -->
@@ -585,5 +533,5 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </div>
-  </dialog>
+  </section>
 </template>

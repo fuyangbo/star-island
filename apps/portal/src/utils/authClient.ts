@@ -223,6 +223,20 @@ export interface PortalCloudWordClinicStats {
   lastDate: string;
 }
 
+export interface PortalCloudSentenceCraftStats {
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: number;
+  lastDate: string;
+}
+
+export interface PortalCloudReciteReviewEntry {
+  stage: number;
+  nextReviewDate: string;
+  lastReviewedAt: string;
+  reviewCount: number;
+}
+
 export interface PortalCloudEssayDraft {
   id: string;
   topicId: string;
@@ -248,6 +262,8 @@ export interface PortalCloudChineseState {
   essayDrafts?: PortalCloudEssayDraft[];
   classicalIds?: string[];
   wordClinicStats?: PortalCloudWordClinicStats;
+  sentenceCraftStats?: PortalCloudSentenceCraftStats;
+  reciteReviewMap?: Record<string, PortalCloudReciteReviewEntry>;
 }
 
 export interface PortalCloudState {
@@ -265,6 +281,8 @@ export interface PortalCloudState {
   screenGuard?: PortalCloudScreenGuard;
   examSprint?: PortalCloudExamSprint;
   wishRewards?: PortalCloudWishRewards;
+  studyMinutesByDate?: Record<string, number>;
+  cultureCardIds?: string[];
   chinese: PortalCloudChineseState;
   dailyPlayDates: string[];
   preferences: {
@@ -477,6 +495,9 @@ export function wipeLocalAuthCaches(storage?: MinimalStorage): void {
         key.startsWith('star-os:english-vocab-dirty:') ||
         key.startsWith('star-os:english-reading-quiz:') ||
         key.startsWith('star-os:english-writing-drafts:') ||
+        key.startsWith('star-os:english-word-forms:') ||
+        key.startsWith('star-os:english-listening-mock:') ||
+        key.startsWith('star-os:recent-activities:') ||
         key.startsWith('star-os:mental-math:') ||
         key === 'star-os:focus-timer' ||
         key.startsWith('star-os:focus-timer:')

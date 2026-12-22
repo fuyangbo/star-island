@@ -155,6 +155,20 @@ export interface PortalWordClinicStats {
   lastDate: string;
 }
 
+export interface PortalSentenceCraftStats {
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: number;
+  lastDate: string;
+}
+
+export interface PortalReciteReviewEntry {
+  stage: number;
+  nextReviewDate: string;
+  lastReviewedAt: string;
+  reviewCount: number;
+}
+
 export interface PortalEssayDraft {
   id: string;
   topicId: string;
@@ -180,6 +194,8 @@ export interface PortalChineseState {
   essayDrafts?: PortalEssayDraft[];
   classicalIds?: string[];
   wordClinicStats?: PortalWordClinicStats;
+  sentenceCraftStats?: PortalSentenceCraftStats;
+  reciteReviewMap?: Record<string, PortalReciteReviewEntry>;
 }
 
 export interface PortalPreferences {
@@ -202,6 +218,8 @@ export interface PortalCloudState {
   screenGuard?: PortalScreenGuard;
   examSprint?: PortalExamSprint;
   wishRewards?: PortalWishRewards;
+  studyMinutesByDate?: Record<string, number>;
+  cultureCardIds?: string[];
   chinese: PortalChineseState;
   dailyPlayDates: string[];
   preferences: PortalPreferences;
@@ -402,6 +420,36 @@ const wordClinicStatsSchema = z
   })
   .strict();
 
+const optionalDateStringSchema = z
+  .string()
+  .trim()
+  .refine((v) => v === '' || DATE_STRING_PATTERN.test(v), '日期格式无效');
+
+const sentenceCraftStatsSchema = z
+  .object({
+    totalCorrect: z.number().int().min(0).max(100_000),
+    totalAnswered: z.number().int().min(0).max(100_000),
+    sessions: z.number().int().min(0).max(100_000),
+    lastDate: optionalDateStringSchema,
+  })
+  .strict();
+
+const reciteReviewEntrySchema = z
+  .object({
+    stage: z.number().int().min(0).max(6),
+    nextReviewDate: dateStringSchema,
+    lastReviewedAt: z.string().trim().max(40),
+    reviewCount: z.number().int().min(0).max(500),
+  })
+  .strict();
+
+const studyMinutesByDateSchema = z
+  .record(dateStringSchema, z.number().int().min(0).max(480))
+  .refine(
+    (days) => Object.keys(days).length <= 14,
+    '每日学习时长记录超出上限',
+  );
+
 const essayDraftIdSchema = z
   .string()
   .trim()
@@ -583,6 +631,14 @@ const chineseStateSchema = z
     essayDrafts: z.array(essayDraftSchema).max(24).optional(),
     classicalIds: z.array(safeKeySchema).max(32).optional(),
     wordClinicStats: wordClinicStatsSchema.optional(),
+    sentenceCraftStats: sentenceCraftStatsSchema.optional(),
+    reciteReviewMap: z
+      .record(safeKeySchema, reciteReviewEntrySchema)
+      .refine(
+        (items) => Object.keys(items).length <= 40,
+        '复背抗遗忘记录超出上限',
+      )
+      .optional(),
   })
   .strict();
 
@@ -620,6 +676,8 @@ export const portalCloudStateSchema = z
     screenGuard: screenGuardSchema.optional(),
     examSprint: examSprintSchema.optional(),
     wishRewards: wishRewardsSchema.optional(),
+    studyMinutesByDate: studyMinutesByDateSchema.optional(),
+    cultureCardIds: z.array(safeKeySchema).max(48).optional(),
     chinese: chineseStateSchema,
     dailyPlayDates: z.array(dateStringSchema).max(2000),
     preferences: preferencesSchema,
@@ -1805,6 +1863,222 @@ function mergeWordClinicStats(
   };
 }
 
+function normalizeStudyMinutesByDate(
+  record: Record<string, number> | undefined,
+): Record<string, number> {
+  if (!record || typeof record !== 'object') return {};
+  const validEntries: Array<[string, number]> = [];
+  for (const [rawDate, rawMinutes] of Object.entries(record)) {
+    const date = rawDate.trim();
+    if (!DATE_STRING_PATTERN.test(date) || !isSafeKey(date)) continue;
+    if (typeof rawMinutes !== 'number' || !Number.isFinite(rawMinutes)) {
+      continue;
+    }
+    validEntries.push([date, clampInt(rawMinutes, 0, 480)]);
+  }
+  const deduped = new Map<string, number>();
+  for (const [date, minutes] of validEntries) {
+    const prev = deduped.get(date);
+    deduped.set(date, prev === undefined ? minutes : Math.max(prev, minutes));
+  }
+  const sortedDates = [...deduped.keys()]
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 14);
+  const out: Record<string, number> = {};
+  for (const date of sortedDates) {
+    setSafeOwnProperty(out, date, deduped.get(date)!);
+  }
+  return out;
+}
+
+function mergeStudyMinutesByDate(
+  cloud: Record<string, number> | undefined,
+  incoming: Record<string, number> | undefined,
+): Record<string, number> {
+  const c = normalizeStudyMinutesByDate(cloud);
+  const i = normalizeStudyMinutesByDate(incoming);
+  const allDates = [...new Set([...Object.keys(c), ...Object.keys(i)])]
+    .filter((date) => DATE_STRING_PATTERN.test(date) && isSafeKey(date))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 14);
+  const out: Record<string, number> = {};
+  for (const date of allDates) {
+    const cVal = getOwnRecordValue(c, date);
+    const iVal = getOwnRecordValue(i, date);
+    if (cVal !== undefined && iVal !== undefined) {
+      setSafeOwnProperty(out, date, Math.max(cVal, iVal));
+    } else if (cVal !== undefined) {
+      setSafeOwnProperty(out, date, cVal);
+    } else if (iVal !== undefined) {
+      setSafeOwnProperty(out, date, iVal);
+    }
+  }
+  return out;
+}
+
+function normalizeSentenceCraftStats(
+  stats: PortalSentenceCraftStats | undefined,
+): PortalSentenceCraftStats | undefined {
+  if (!stats) return undefined;
+  const sessions = clampInt(stats.sessions, 0, 100_000);
+  const totalAnswered = clampInt(stats.totalAnswered, 0, 100_000);
+  const totalCorrect = Math.min(
+    totalAnswered,
+    clampInt(stats.totalCorrect, 0, 100_000),
+  );
+  const rawDate = typeof stats.lastDate === 'string' ? stats.lastDate.trim() : '';
+  const lastDate = DATE_STRING_PATTERN.test(rawDate) ? rawDate : '';
+
+  if (sessions === 0 && totalAnswered === 0 && totalCorrect === 0 && !lastDate) {
+    return undefined;
+  }
+
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions,
+    lastDate,
+  };
+}
+
+function mergeSentenceCraftStats(
+  cloud: PortalSentenceCraftStats | undefined,
+  incoming: PortalSentenceCraftStats | undefined,
+): PortalSentenceCraftStats | undefined {
+  const c = normalizeSentenceCraftStats(cloud);
+  const i = normalizeSentenceCraftStats(incoming);
+  if (!c && !i) return undefined;
+  if (!c) return i;
+  if (!i) return c;
+
+  const lastDate = !c.lastDate
+    ? i.lastDate
+    : !i.lastDate
+      ? c.lastDate
+      : c.lastDate >= i.lastDate
+        ? c.lastDate
+        : i.lastDate;
+  const totalAnswered = Math.max(c.totalAnswered, i.totalAnswered);
+  const totalCorrect = Math.min(
+    totalAnswered,
+    Math.max(c.totalCorrect, i.totalCorrect),
+  );
+
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions: Math.max(c.sessions, i.sessions),
+    lastDate,
+  };
+}
+
+function normalizeReciteReviewEntry(
+  entry: PortalReciteReviewEntry,
+): PortalReciteReviewEntry | null {
+  const nextReviewDate =
+    typeof entry.nextReviewDate === 'string' ? entry.nextReviewDate.trim() : '';
+  if (!DATE_STRING_PATTERN.test(nextReviewDate)) return null;
+  if (
+    typeof entry.stage !== 'number' ||
+    !Number.isFinite(entry.stage) ||
+    typeof entry.reviewCount !== 'number' ||
+    !Number.isFinite(entry.reviewCount)
+  ) {
+    return null;
+  }
+  const lastReviewedAt =
+    typeof entry.lastReviewedAt === 'string'
+      ? entry.lastReviewedAt.trim().slice(0, 40)
+      : '';
+  return {
+    stage: clampInt(entry.stage, 0, 6),
+    nextReviewDate,
+    lastReviewedAt,
+    reviewCount: clampInt(entry.reviewCount, 0, 500),
+  };
+}
+
+function pickWinningReciteReview(
+  existing: PortalReciteReviewEntry,
+  candidate: PortalReciteReviewEntry,
+): PortalReciteReviewEntry {
+  if (candidate.reviewCount > existing.reviewCount) return { ...candidate };
+  if (existing.reviewCount > candidate.reviewCount) return { ...existing };
+  return candidate.lastReviewedAt >= existing.lastReviewedAt
+    ? { ...candidate }
+    : { ...existing };
+}
+
+function capReciteReviewEntries(
+  byId: Map<string, PortalReciteReviewEntry>,
+): Record<string, PortalReciteReviewEntry> {
+  const entries = [...byId.entries()];
+  const selected =
+    entries.length > 40
+      ? entries
+          .sort((a, b) =>
+            a[1].lastReviewedAt < b[1].lastReviewedAt
+              ? 1
+              : a[1].lastReviewedAt > b[1].lastReviewedAt
+                ? -1
+                : a[1].reviewCount < b[1].reviewCount
+                  ? 1
+                  : a[1].reviewCount > b[1].reviewCount
+                    ? -1
+                    : a[0] < b[0]
+                      ? -1
+                      : a[0] > b[0]
+                        ? 1
+                        : 0,
+          )
+          .slice(0, 40)
+      : entries;
+  const out: Record<string, PortalReciteReviewEntry> = {};
+  for (const [id, entry] of selected) {
+    setSafeOwnProperty(out, id, entry);
+  }
+  return out;
+}
+
+function normalizeReciteReviewMap(
+  map: Record<string, PortalReciteReviewEntry> | undefined,
+): Record<string, PortalReciteReviewEntry> {
+  if (!map || typeof map !== 'object') return {};
+  const byId = new Map<string, PortalReciteReviewEntry>();
+  for (const [rawId, rawEntry] of Object.entries(map)) {
+    const cleanId = rawId.trim().slice(0, 64);
+    if (!cleanId || !isSafeKey(cleanId) || !rawEntry) continue;
+    const clean = normalizeReciteReviewEntry(rawEntry);
+    if (!clean) continue;
+    const existing = byId.get(cleanId);
+    byId.set(
+      cleanId,
+      existing ? pickWinningReciteReview(existing, clean) : clean,
+    );
+  }
+  return capReciteReviewEntries(byId);
+}
+
+function mergeReciteReviewMap(
+  cloud: Record<string, PortalReciteReviewEntry> | undefined,
+  incoming: Record<string, PortalReciteReviewEntry> | undefined,
+): Record<string, PortalReciteReviewEntry> {
+  const c = normalizeReciteReviewMap(cloud);
+  const i = normalizeReciteReviewMap(incoming);
+  const byId = new Map<string, PortalReciteReviewEntry>();
+  for (const [id, entry] of Object.entries(c)) {
+    byId.set(id, { ...entry });
+  }
+  for (const [id, entry] of Object.entries(i)) {
+    const existing = byId.get(id);
+    byId.set(
+      id,
+      existing ? pickWinningReciteReview(existing, entry) : { ...entry },
+    );
+  }
+  return capReciteReviewEntries(byId);
+}
+
 function normalizeEssayDraft(
   item: PortalEssayDraft,
 ): PortalEssayDraft | null {
@@ -1972,6 +2246,12 @@ export function normalizePortalCloudState(
   const wordClinicStats = normalizeWordClinicStats(
     state.chinese.wordClinicStats,
   );
+  const sentenceCraftStats = normalizeSentenceCraftStats(
+    state.chinese.sentenceCraftStats,
+  );
+  const reciteReviewMap = normalizeReciteReviewMap(
+    state.chinese.reciteReviewMap,
+  );
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
   const mathMockExams = normalizeMathMockExams(state.mathMockExams);
@@ -1981,6 +2261,10 @@ export function normalizePortalCloudState(
   const screenGuard = normalizeScreenGuard(state.screenGuard);
   const examSprint = normalizeExamSprint(state.examSprint);
   const wishRewards = normalizeWishRewards(state.wishRewards);
+  const studyMinutesByDate = normalizeStudyMinutesByDate(
+    state.studyMinutesByDate,
+  );
+  const cultureCardIds = normalizeSafeIdList(state.cultureCardIds, 48);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -1999,6 +2283,10 @@ export function normalizePortalCloudState(
     ...(screenGuard ? { screenGuard } : {}),
     ...(examSprint ? { examSprint } : {}),
     ...(wishRewards ? { wishRewards } : {}),
+    ...(Object.keys(studyMinutesByDate).length > 0
+      ? { studyMinutesByDate }
+      : {}),
+    ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
     chinese: {
       completedStoryIds: dedupeStrings(state.chinese.completedStoryIds),
       storyNotes,
@@ -2018,6 +2306,8 @@ export function normalizePortalCloudState(
       ...(essayDrafts.length > 0 ? { essayDrafts } : {}),
       ...(classicalIds.length > 0 ? { classicalIds } : {}),
       ...(wordClinicStats ? { wordClinicStats } : {}),
+      ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
     },
     dailyPlayDates: dedupeSortedDates(state.dailyPlayDates),
     preferences: {
@@ -2297,6 +2587,30 @@ export function mergePortalStates(
     incoming.chinese.wordClinicStats,
   );
 
+  // 近 14 天每日学习时长：按日期键取较大值并保留最近 14 天
+  const studyMinutesByDate = mergeStudyMinutesByDate(
+    cloud.studyMinutesByDate,
+    incoming.studyMinutesByDate,
+  );
+
+  // 国学/文化探索卡片 ID：集合去重并集，最多 48 个
+  const cultureCardIds = normalizeSafeIdList(
+    [...(cloud.cultureCardIds ?? []), ...(incoming.cultureCardIds ?? [])],
+    48,
+  );
+
+  // 造句/句子工坊统计：累计值取 max（保证 totalCorrect <= totalAnswered），lastDate 取较晚值
+  const sentenceCraftStats = mergeSentenceCraftStats(
+    cloud.chinese.sentenceCraftStats,
+    incoming.chinese.sentenceCraftStats,
+  );
+
+  // 古诗/小古文艾宾浩斯抗遗忘复背记录：按篇目保留 reviewCount 较大者（相同时取 lastReviewedAt 较新者），最多 40 篇
+  const reciteReviewMap = mergeReciteReviewMap(
+    cloud.chinese.reciteReviewMap,
+    incoming.chinese.reciteReviewMap,
+  );
+
   return {
     currentGrade: incoming.currentGrade,
     totalStars,
@@ -2314,6 +2628,10 @@ export function mergePortalStates(
     ...(screenGuard ? { screenGuard } : {}),
     ...(examSprint ? { examSprint } : {}),
     ...(wishRewards ? { wishRewards } : {}),
+    ...(Object.keys(studyMinutesByDate).length > 0
+      ? { studyMinutesByDate }
+      : {}),
+    ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -2333,6 +2651,8 @@ export function mergePortalStates(
       ...(essayDrafts.length > 0 ? { essayDrafts } : {}),
       ...(classicalIds.length > 0 ? { classicalIds } : {}),
       ...(wordClinicStats ? { wordClinicStats } : {}),
+      ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
     },
     dailyPlayDates,
     preferences: {

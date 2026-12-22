@@ -24,7 +24,9 @@ import {
   type PortalMentalMathDayStat,
   type PortalMentalMathStats,
   type PortalReciteProgress,
+  type PortalReciteReviewEntry,
   type PortalScreenGuard,
+  type PortalSentenceCraftStats,
   type PortalWeeklyPlan,
   type PortalWeeklyPlanTemplateId,
   type PortalWishItem,
@@ -532,6 +534,74 @@ function parseRawWordClinicStats(
   };
 }
 
+function parseRawStudyMinutesByDate(raw: unknown): Record<string, number> {
+  if (!isPlainObject(raw)) return {};
+  const deduped = new Map<string, number>();
+  for (const [rawDate, val] of Object.entries(raw)) {
+    const date = rawDate.trim();
+    if (!DATE_KEY_PATTERN.test(date) || !isSafeKey(date)) continue;
+    if (typeof val !== 'number' || !Number.isFinite(val)) continue;
+    const minutes = Math.min(480, Math.max(0, Math.trunc(val)));
+    const prev = deduped.get(date);
+    deduped.set(date, prev === undefined ? minutes : Math.max(prev, minutes));
+  }
+  const sortedDates = [...deduped.keys()]
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 14);
+  const out: Record<string, number> = {};
+  for (const date of sortedDates) {
+    setSafeOwnProperty(out, date, deduped.get(date)!);
+  }
+  return out;
+}
+
+function parseRawSentenceCraftStats(
+  raw: unknown,
+): PortalSentenceCraftStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const rawDate = typeof raw.lastDate === 'string' ? raw.lastDate.trim() : '';
+  const lastDate = DATE_KEY_PATTERN.test(rawDate) ? rawDate : '';
+  return {
+    totalCorrect: Math.min(100_000, toFiniteNonNegativeInt(raw.totalCorrect)),
+    totalAnswered: Math.min(100_000, toFiniteNonNegativeInt(raw.totalAnswered)),
+    sessions: Math.min(100_000, toFiniteNonNegativeInt(raw.sessions)),
+    lastDate,
+  };
+}
+
+function parseRawReciteReviewMap(
+  raw: unknown,
+): Record<string, PortalReciteReviewEntry> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, PortalReciteReviewEntry> = {};
+  for (const [rawId, val] of Object.entries(raw)) {
+    const cleanId = rawId.trim().slice(0, 64);
+    if (!cleanId || !isSafeKey(cleanId) || !isPlainObject(val)) continue;
+    if (
+      typeof val.stage !== 'number' ||
+      !Number.isFinite(val.stage) ||
+      typeof val.reviewCount !== 'number' ||
+      !Number.isFinite(val.reviewCount) ||
+      typeof val.nextReviewDate !== 'string'
+    ) {
+      continue;
+    }
+    const nextReviewDate = val.nextReviewDate.trim();
+    if (!DATE_KEY_PATTERN.test(nextReviewDate)) continue;
+    const lastReviewedAt =
+      typeof val.lastReviewedAt === 'string'
+        ? val.lastReviewedAt.trim().slice(0, 40)
+        : '';
+    setSafeOwnProperty(out, cleanId, {
+      stage: Math.min(6, Math.max(0, Math.trunc(val.stage))),
+      nextReviewDate,
+      lastReviewedAt,
+      reviewCount: Math.min(500, Math.max(0, Math.trunc(val.reviewCount))),
+    });
+  }
+  return out;
+}
+
 function parseRawEssayDrafts(raw: unknown): PortalEssayDraft[] {
   if (!Array.isArray(raw)) return [];
   const out: PortalEssayDraft[] = [];
@@ -744,6 +814,10 @@ export function rowToPortalCloudState(
   const essayDrafts = parseRawEssayDrafts(rawChinese.essayDrafts);
   const classicalIds = parseRawSafeIdList(rawChinese.classicalIds, 32);
   const wordClinicStats = parseRawWordClinicStats(rawChinese.wordClinicStats);
+  const sentenceCraftStats = parseRawSentenceCraftStats(
+    rawChinese.sentenceCraftStats,
+  );
+  const reciteReviewMap = parseRawReciteReviewMap(rawChinese.reciteReviewMap);
 
   const rawPrefs = isPlainObject(row.preferences) ? row.preferences : {};
 
@@ -808,6 +882,14 @@ export function rowToPortalCloudState(
   const wishRewards = parseRawWishRewards(
     rawPrefs._wishRewards ?? rawPrefs.wishRewards,
   );
+  // 零 Prisma 迁移方案：studyMinutesByDate / cultureCardIds 持久化在 preferences JSONB 内部槽位
+  const studyMinutesByDate = parseRawStudyMinutesByDate(
+    rawPrefs._studyMinutesByDate ?? rawPrefs.studyMinutesByDate,
+  );
+  const cultureCardIds = parseRawSafeIdList(
+    rawPrefs._cultureCardIds ?? rawPrefs.cultureCardIds,
+    48,
+  );
 
   return normalizePortalCloudState({
     currentGrade: clampPortalGrade(row.currentGrade ?? empty.currentGrade),
@@ -826,6 +908,10 @@ export function rowToPortalCloudState(
     ...(screenGuard ? { screenGuard } : {}),
     ...(examSprint ? { examSprint } : {}),
     ...(wishRewards ? { wishRewards } : {}),
+    ...(Object.keys(studyMinutesByDate).length > 0
+      ? { studyMinutesByDate }
+      : {}),
+    ...(cultureCardIds.length > 0 ? { cultureCardIds } : {}),
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -845,6 +931,8 @@ export function rowToPortalCloudState(
       ...(essayDrafts.length > 0 ? { essayDrafts } : {}),
       ...(classicalIds.length > 0 ? { classicalIds } : {}),
       ...(wordClinicStats ? { wordClinicStats } : {}),
+      ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
     },
     dailyPlayDates: toStringArray(row.dailyPlayDates),
     preferences: {
@@ -879,6 +967,13 @@ export function toPrismaData(
     ...(state.screenGuard ? { _screenGuard: state.screenGuard } : {}),
     ...(state.examSprint ? { _examSprint: state.examSprint } : {}),
     ...(state.wishRewards ? { _wishRewards: state.wishRewards } : {}),
+    ...(state.studyMinutesByDate &&
+    Object.keys(state.studyMinutesByDate).length > 0
+      ? { _studyMinutesByDate: state.studyMinutesByDate }
+      : {}),
+    ...(state.cultureCardIds && state.cultureCardIds.length > 0
+      ? { _cultureCardIds: state.cultureCardIds }
+      : {}),
   };
   return {
     currentGrade: state.currentGrade,

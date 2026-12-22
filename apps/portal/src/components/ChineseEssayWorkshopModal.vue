@@ -10,12 +10,10 @@ import {
   type ChineseEssayTopic,
   type EssayCategory
 } from '../data/chineseEssayTopics';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { playCelebrationSound, playMagicSound, playTapSound } from '../utils/soundEngine';
 import '../styles/v11-portal-extras.css';
 
 const props = defineProps<{
-  open: boolean;
   drafts: ChineseEssayDraft[];
   favoriteSentences: string[];
   imitations: Record<string, string>;
@@ -32,8 +30,6 @@ const TARGET_CHARS = 400;
 const GRID_COLS = 20;
 const MIN_GRID_ROWS = 20;
 
-const dialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupDialogFallback: (() => void) | null = null;
 let isUnmounted = false;
 let afterPrintCleanup: (() => void) | null = null;
 
@@ -419,46 +415,12 @@ async function triggerPrintEssay(source?: {
   }
 }
 
-function syncDialogState(isOpen: boolean): void {
-  const dialog = dialogRef.value;
-  if (!dialog) return;
-  if (isOpen) {
-    resetTemporaryState();
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  } else {
-    cleanupPrintMode();
-    if (dialog.open) {
-      dialog.close();
-    }
-  }
-}
-
-function handleDialogClose(): void {
-  cleanupPrintMode();
-  resetTemporaryState();
-  if (props.open) {
-    emit('close');
-  }
-}
-
-function handleCloseClick(): void {
+function handleBackClick(): void {
   playTapSound();
   cleanupPrintMode();
-  if (dialogRef.value?.open) {
-    dialogRef.value.close();
-  } else if (props.open) {
-    emit('close');
-  }
+  resetTemporaryState();
+  emit('close');
 }
-
-watch(
-  () => props.open,
-  (isOpen) => {
-    syncDialogState(isOpen);
-  }
-);
 
 watch(
   () => props.childName,
@@ -468,49 +430,47 @@ watch(
 );
 
 onMounted(() => {
-  if (dialogRef.value) {
-    cleanupDialogFallback = attachDialogLightDismissFallback(dialogRef.value);
-    if (props.open) {
-      syncDialogState(true);
-    }
-  }
+  resetTemporaryState();
 });
 
 onBeforeUnmount(() => {
   isUnmounted = true;
   cleanupPrintMode();
-  cleanupDialogFallback?.();
 });
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="v11-dialog"
-    closedby="any"
-    aria-labelledby="v11-essay-heading"
-    @close="handleDialogClose"
-  >
-    <div class="v11-sheet">
-      <header class="v11-header">
-        <div class="v11-header-copy">
-          <h2 id="v11-essay-heading">✍️ 语文「同步作文构思工坊」</h2>
+  <section class="v11-essay-page" aria-labelledby="v11-essay-heading">
+    <header class="v11-essay-topbar">
+      <div class="v11-essay-title-group">
+        <button
+          type="button"
+          class="v11-btn v11-btn--ghost v11-essay-back-btn"
+          aria-label="返回语文学习页"
+          @click="handleBackClick"
+        >
+          ← 返回语文
+        </button>
+        <div class="v11-essay-title-copy">
+          <h1 id="v11-essay-heading">✍️ 语文「同步作文构思工坊」</h1>
           <p>
             审题选材 → 五感提纲 → 引用我的金句与仿写 → A4 方格稿纸打印
             <span v-if="childName"> · {{ childName }} 的习作台</span>
           </p>
         </div>
-        <div class="v11-header-actions">
-          <button
-            type="button"
-            class="v11-close-btn"
-            aria-label="关闭同步作文构思工坊"
-            @click="handleCloseClick"
-          >
-            ✕ 关闭
-          </button>
-        </div>
-      </header>
+      </div>
+      <div v-if="activeTab === 'compose'" class="v11-essay-topbar-actions">
+        <button
+          type="button"
+          class="v11-btn v11-btn--soft"
+          @click="triggerPrintEssay()"
+        >
+          🖨️ 打印 A4 稿纸
+        </button>
+      </div>
+    </header>
+
+    <div class="v11-essay-surface">
 
       <!-- 顶部模式切换栏 -->
       <div class="v11-essay-top-tabs" role="tablist" aria-label="作文工坊视图切换">
@@ -602,7 +562,7 @@ onBeforeUnmount(() => {
         </aside>
 
         <!-- 右侧四步构思工作台 -->
-        <main class="v11-essay-workspace">
+        <div class="v11-essay-workspace">
           <p v-if="statusNotice" class="v11-inline-notice" role="status" aria-live="polite">
             {{ statusNotice }}
           </p>
@@ -874,7 +834,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </section>
-        </main>
+        </div>
       </div>
 
       <!-- 视图 B：我的作文草稿箱 -->
@@ -983,7 +943,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
-  </dialog>
+  </section>
 
   <!-- A4 作文方格稿纸清洁打印区（屏幕隐藏，仅 body.is-v11-essay-printing 打印时展现） -->
   <Teleport to="body">

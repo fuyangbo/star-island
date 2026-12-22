@@ -312,6 +312,9 @@ describe('authClient', () => {
       'star-os:english-vocab-dirty:c1': '1',
       'star-os:english-reading-quiz:c1': '{"my-new-teachers":{"bestScore":4,"total":4}}',
       'star-os:english-writing-drafts:c1': '{"writing-01":{"text":"My weekend is fun."}}',
+      'star-os:english-word-forms:c1': '{"wf-1":{"correct":5}}',
+      'star-os:english-listening-mock:c1': '{"lm-1":{"score":90}}',
+      'star-os:recent-activities:c1': '[{"id":"math-fraction-decimal","title":"分小桥梁"}]',
       'star-os:screen-usage:c1': '{"date":"2026-12-16","usedSeconds":600}',
       'star-os:screen-unlock:c1': '{"untilMs":9999999999999}',
       'star-os:screen-guard-cfg:c1': '{"enabled":true,"dailyLimitMinutes":30}',
@@ -335,6 +338,9 @@ describe('authClient', () => {
     expect(storage.getItem('star-os:english-vocab-dirty:c1')).toBeNull();
     expect(storage.getItem('star-os:english-reading-quiz:c1')).toBeNull();
     expect(storage.getItem('star-os:english-writing-drafts:c1')).toBeNull();
+    expect(storage.getItem('star-os:english-word-forms:c1')).toBeNull();
+    expect(storage.getItem('star-os:english-listening-mock:c1')).toBeNull();
+    expect(storage.getItem('star-os:recent-activities:c1')).toBeNull();
     expect(storage.getItem('star-os:screen-usage:c1')).toBeNull();
     expect(storage.getItem('star-os:screen-unlock:c1')).toBeNull();
     expect(storage.getItem('star-os:screen-guard-cfg:c1')).toBeNull();

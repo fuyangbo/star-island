@@ -133,6 +133,9 @@ export function wipeSharedAuthCaches() {
         key.startsWith('star-os:mental-math:') ||
         key.startsWith('star-os:english-reading-quiz:') ||
         key.startsWith('star-os:english-writing-drafts:') ||
+        key.startsWith('star-os:english-word-forms:') ||
+        key.startsWith('star-os:english-listening-mock:') ||
+        key.startsWith('star-os:recent-activities:') ||
         key === 'star-os:focus-timer' ||
         key.startsWith('star-os:focus-timer:')
       ) {

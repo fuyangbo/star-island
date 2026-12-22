@@ -13,7 +13,7 @@ import {
 import { isLessonQuizSupported, type TaskKind, type LessonRecord } from '../domain';
 import { hasVocabItem, resolveWordAudioPath, type EnglishVocabItem } from '../vocabBox';
 const props = defineProps<{ nextAction?: 'listen' | 'read' | 'quiz' | 'daily'; selected: string; lessonRecords: LessonRecord[]; saving: boolean; selectChapter: (id: string) => Promise<void>; vocabItems?: EnglishVocabItem[] }>();
-const emit = defineEmits<{ study: [kind: TaskKind, bookId: string]; games: [bookId: string]; quiz: [bookId: string]; review: []; daily: [id:string]; 'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }]; 'open-radio': [channel: CurriculumTerm] }>();
+const emit = defineEmits<{ study: [kind: TaskKind, bookId: string]; games: [bookId: string]; quiz: [bookId: string]; review: []; daily: [id:string]; 'toggle-vocab': [payload: { en: string; zh: string; audio?: string; source?: string }]; 'open-radio': [channel: CurriculumTerm]; 'open-listening-mock': [scope: CurriculumTerm] }>();
 const error = ref(''); const choosing = ref('');
 const current = computed(() => chapters.find(chapter => chapter.id === props.selected));
 const initialChapter = chapters.find(chapter => chapter.id === props.selected);
@@ -93,14 +93,24 @@ async function choose(id: string) {
           <span>{{ item.meta }}</span>
         </button>
       </div>
-      <button
-        type="button"
-        class="button secondary curriculum-radio-btn"
-        @click="emit('open-radio', activeTerm)"
-      >
-        <span aria-hidden="true">🎧</span>
-        <span>磨耳朵电台（{{ activeTerm }} 连播）</span>
-      </button>
+      <div class="term-switch-actions">
+        <button
+          type="button"
+          class="button secondary curriculum-radio-btn"
+          @click="emit('open-radio', activeTerm)"
+        >
+          <span aria-hidden="true">🎧</span>
+          <span>磨耳朵电台（{{ activeTerm }} 连播）</span>
+        </button>
+        <button
+          type="button"
+          class="button curriculum-mock-btn"
+          @click="emit('open-listening-mock', activeTerm)"
+        >
+          <span aria-hidden="true">🎯</span>
+          <span>{{ activeTerm }} 综合听力模考</span>
+        </button>
+      </div>
     </div>
     <p v-if="!selected || nextAction==='daily' || nextAction==='read' || nextAction==='quiz'" class="account-notice" role="status">请选择一课，接着{{ nextAction==='daily'?'按听、读、测验和复习的顺序学习':nextAction==='read'?'阅读本课':nextAction==='quiz'?'进入本课测验':'收听本课' }}。</p>
     <section v-if="current" class="panel current-chapter">

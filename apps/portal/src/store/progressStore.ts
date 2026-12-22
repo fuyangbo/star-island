@@ -20,6 +20,8 @@ import type {
   MentalMathDayStat,
   MentalMathStats,
   PortalExamSprint,
+  PortalReciteReviewEntry,
+  PortalSentenceCraftStats,
   PortalWishItem,
   PortalWishRedemption,
   PortalWishRedemptionStatus,
@@ -33,7 +35,10 @@ import type {
 } from '../types/game';
 import type { PortalCloudMathMockExam, PortalCloudState } from '../utils/authClient';
 import { readSharedEyeCare, writeSharedEyeCare } from '../utils/eyeCareSync';
-import { writeScreenGuardConfig } from '../../../../packages/shared/src/screenGuard';
+import {
+  recordStudyMinutesHistory,
+  writeScreenGuardConfig
+} from '../../../../packages/shared/src/screenGuard';
 
 export const STORAGE_KEY = 'star-island:v1';
 
@@ -104,6 +109,10 @@ export const MAX_CHINESE_ESSAY_DRAFTS = 24;
 export const MAX_CLASSICAL_IDS = 32;
 export const MAX_WISH_ITEMS = 12;
 export const MAX_WISH_REDEMPTIONS = 40;
+export const MAX_STUDY_MINUTES_DAYS = 14;
+export const MAX_STUDY_MINUTES_PER_DAY = 480;
+export const MAX_CULTURE_CARD_IDS = 48;
+export const MAX_RECITE_REVIEW_ITEMS = 40;
 
 const EXAM_SPRINT_SUBJECTS = ['math', 'chinese', 'english'] as const;
 const WISH_REDEMPTION_STATUSES: readonly PortalWishRedemptionStatus[] = [
@@ -291,6 +300,94 @@ export function normalizeReadingCoachIds(raw: unknown): string[] | undefined {
 
 export function normalizeClassicalIds(raw: unknown): string[] | undefined {
   return normalizeSafeIdArray(raw, MAX_CLASSICAL_IDS);
+}
+
+export function normalizeCultureCardIds(raw: unknown): string[] | undefined {
+  return normalizeSafeIdArray(raw, MAX_CULTURE_CARD_IDS);
+}
+
+export function normalizeStudyMinutesByDate(
+  raw: unknown
+): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const deduped = new Map<string, number>();
+  for (const [rawDate, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanedDate = rawDate.trim();
+    if (!DATE_RE.test(cleanedDate) || UNSAFE_IMITATION_KEYS.has(cleanedDate)) continue;
+    if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
+    const safeMinutes = clampInt(rawVal, 0, MAX_STUDY_MINUTES_PER_DAY);
+    const prev = deduped.get(cleanedDate);
+    deduped.set(
+      cleanedDate,
+      prev === undefined ? safeMinutes : Math.max(prev, safeMinutes)
+    );
+  }
+  if (deduped.size === 0) return undefined;
+  const sortedDates = [...deduped.keys()]
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, MAX_STUDY_MINUTES_DAYS);
+  const out: Record<string, number> = {};
+  for (const dateKey of sortedDates) {
+    out[dateKey] = deduped.get(dateKey)!;
+  }
+  return out;
+}
+
+export function normalizeSentenceCraftStats(
+  raw: unknown
+): PortalSentenceCraftStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const sessions = clampInt(obj.sessions, 0, 100_000);
+  const totalAnswered = clampInt(obj.totalAnswered, 0, 100_000);
+  const totalCorrect = Math.min(totalAnswered, clampInt(obj.totalCorrect, 0, 100_000));
+  const rawLastDate = typeof obj.lastDate === 'string' ? obj.lastDate.trim() : '';
+  const lastDate = DATE_RE.test(rawLastDate) ? rawLastDate : '';
+  if (sessions === 0 && totalAnswered === 0 && totalCorrect === 0 && !lastDate) {
+    return undefined;
+  }
+  return {
+    totalCorrect,
+    totalAnswered,
+    sessions,
+    lastDate
+  };
+}
+
+export function normalizeReciteReviewEntry(raw: unknown): PortalReciteReviewEntry | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const nextReviewDate =
+    typeof obj.nextReviewDate === 'string' ? obj.nextReviewDate.trim() : '';
+  if (!DATE_RE.test(nextReviewDate)) return null;
+  const stage = clampInt(obj.stage, 0, 6);
+  const lastReviewedAt =
+    typeof obj.lastReviewedAt === 'string' ? obj.lastReviewedAt.trim().slice(0, 40) : '';
+  const reviewCount = clampInt(obj.reviewCount, 0, 500);
+  return {
+    stage,
+    nextReviewDate,
+    lastReviewedAt,
+    reviewCount
+  };
+}
+
+export function normalizeReciteReviewMap(
+  raw: unknown
+): Record<string, PortalReciteReviewEntry> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, PortalReciteReviewEntry> = {};
+  let count = 0;
+  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= MAX_RECITE_REVIEW_ITEMS) break;
+    const key = cleanImitationKey(rawKey);
+    if (!key) continue;
+    const clean = normalizeReciteReviewEntry(rawVal);
+    if (!clean) continue;
+    result[key] = clean;
+    count += 1;
+  }
+  return count > 0 ? result : undefined;
 }
 
 export function normalizeWordClinicStats(raw: unknown): PortalWordClinicStats | undefined {
@@ -2462,6 +2559,175 @@ export function cancelWishRedemption(
 }
 
 /**
+ * 将本地三端 14 天学习时长历史与状态中的 studyMinutesByDate 按日取较大值合并，最多保留最近 14 天。
+ * 若合并后与当前状态完全一致，返回原引用以避免无谓云端脏写。
+ */
+export function mergeStudyMinutesByDate(
+  state: StarIslandState,
+  localHistoryMap: Record<string, number> | null | undefined
+): StarIslandState {
+  const prevMap = normalizeStudyMinutesByDate(state.studyMinutesByDate) ?? {};
+  const incomingMap = normalizeStudyMinutesByDate(localHistoryMap) ?? {};
+  const combinedRaw: Record<string, number> = { ...prevMap };
+  for (const [dateKey, mins] of Object.entries(incomingMap)) {
+    const existing = Object.hasOwn(combinedRaw, dateKey) ? combinedRaw[dateKey]! : 0;
+    combinedRaw[dateKey] = Math.max(existing, mins);
+  }
+  const merged = normalizeStudyMinutesByDate(combinedRaw);
+  const prevKeys = Object.keys(prevMap);
+  const mergedKeys = merged ? Object.keys(merged) : [];
+  if (
+    prevKeys.length === mergedKeys.length &&
+    mergedKeys.every((k) => Object.hasOwn(prevMap, k) && prevMap[k] === merged![k])
+  ) {
+    return state;
+  }
+  if (!merged) {
+    if (!state.studyMinutesByDate) return state;
+    const nextState: StarIslandState = { ...state };
+    delete nextState.studyMinutesByDate;
+    return nextState;
+  }
+  return {
+    ...state,
+    studyMinutesByDate: merged
+  };
+}
+
+/**
+ * 将中华文化与古诗地理图卡标记为已探索（去重最多 48 张，首通奖 +2 颗星，并计入 dailyPlayDates）。
+ */
+export function markCultureCardCompleted(
+  state: StarIslandState,
+  cardId: string,
+  dateKey: string = getLocalDateKey()
+): StarIslandState {
+  const key = cleanImitationKey(cardId);
+  if (!key) return state;
+  const existing = normalizeCultureCardIds(state.cultureCardIds) ?? [];
+  const safeDate = DATE_RE.test(dateKey.trim()) ? dateKey.trim() : getLocalDateKey();
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  if (existing.includes(key)) {
+    if (hasDailyDate) return state;
+    return {
+      ...state,
+      dailyPlayDates: [...state.dailyPlayDates, safeDate]
+    };
+  }
+
+  if (existing.length >= MAX_CULTURE_CARD_IDS) return state;
+
+  return {
+    ...state,
+    totalStars: state.totalStars + 2,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    cultureCardIds: [...existing, key]
+  };
+}
+
+/**
+ * 累加一次四年级修辞与句式转换工坊战绩：更新 chinese.sentenceCraftStats，当轮答对 >= 50% 奖 +1 颗星。
+ */
+export function recordChineseSentenceCraftSession(
+  state: StarIslandState,
+  correct: number,
+  total: number,
+  todayKey: string = getLocalDateKey()
+): StarIslandState {
+  const safeTotal = clampInt(total, 0, 1000);
+  if (safeTotal <= 0) return state;
+  const safeCorrect = clampInt(correct, 0, safeTotal);
+  const safeDate =
+    typeof todayKey === 'string' && DATE_RE.test(todayKey.trim())
+      ? todayKey.trim()
+      : getLocalDateKey();
+
+  const prev = normalizeSentenceCraftStats(state.chinese.sentenceCraftStats);
+  const nextLastDate = prev?.lastDate && prev.lastDate > safeDate ? prev.lastDate : safeDate;
+  const nextStats: PortalSentenceCraftStats = {
+    totalCorrect: clampInt((prev?.totalCorrect ?? 0) + safeCorrect, 0, 100_000),
+    totalAnswered: clampInt((prev?.totalAnswered ?? 0) + safeTotal, 0, 100_000),
+    sessions: clampInt((prev?.sessions ?? 0) + 1, 0, 100_000),
+    lastDate: nextLastDate
+  };
+
+  const starsEarned = safeCorrect * 2 >= safeTotal ? 1 : 0;
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  return {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      sentenceCraftStats: nextStats
+    }
+  };
+}
+
+/**
+ * 写入一次古诗与小古文抗遗忘背诵日历打卡记录：更新 chinese.reciteReviewMap，当 result === 'fluent' 时奖 +1 颗星。
+ */
+export function recordChineseReciteReview(
+  state: StarIslandState,
+  itemId: string,
+  result: 'fluent' | 'fuzzy',
+  nextEntry: PortalReciteReviewEntry,
+  todayKey: string = getLocalDateKey()
+): StarIslandState {
+  const key = cleanImitationKey(itemId);
+  const cleanEntry = normalizeReciteReviewEntry(nextEntry);
+  if (!key || !cleanEntry) return state;
+
+  const safeDate =
+    typeof todayKey === 'string' && DATE_RE.test(todayKey.trim())
+      ? todayKey.trim()
+      : getLocalDateKey();
+
+  const currentMap = normalizeReciteReviewMap(state.chinese.reciteReviewMap) ?? {};
+  const prevEntry = Object.hasOwn(currentMap, key) ? currentMap[key] : undefined;
+  // 同日同篇目幂等保护：避免连点重复加星或跳过艾宾浩斯记忆阶梯
+  if (prevEntry?.lastReviewedAt === safeDate) {
+    return state;
+  }
+
+  if (
+    !Object.hasOwn(currentMap, key) &&
+    Object.keys(currentMap).length >= MAX_RECITE_REVIEW_ITEMS
+  ) {
+    return state;
+  }
+
+  const nextMap = normalizeReciteReviewMap({
+    ...currentMap,
+    [key]: cleanEntry
+  });
+  if (!nextMap) return state;
+
+  const starsEarned = result === 'fluent' ? 1 : 0;
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  return {
+    ...state,
+    totalStars: state.totalStars + starsEarned,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      reciteReviewMap: nextMap
+    }
+  };
+}
+
+/**
  * 将小古文精读篇目 ID 标记为已掌握（去重最多 32 篇，记录 readingDates 与 dailyPlayDates，首通 +2 星）。
  */
 export function markChineseClassicalCompleted(
@@ -2718,6 +2984,8 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const essayDrafts = normalizeChineseEssayDrafts(obj.essayDrafts);
   const classicalIds = normalizeClassicalIds(obj.classicalIds);
   const wordClinicStats = normalizeWordClinicStats(obj.wordClinicStats);
+  const sentenceCraftStats = normalizeSentenceCraftStats(obj.sentenceCraftStats);
+  const reciteReviewMap = normalizeReciteReviewMap(obj.reciteReviewMap);
   return {
     completedStoryIds,
     storyNotes,
@@ -2732,7 +3000,9 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     ...(languageDrillStats ? { languageDrillStats } : {}),
     ...(essayDrafts ? { essayDrafts } : {}),
     ...(classicalIds ? { classicalIds } : {}),
-    ...(wordClinicStats ? { wordClinicStats } : {})
+    ...(wordClinicStats ? { wordClinicStats } : {}),
+    ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+    ...(reciteReviewMap ? { reciteReviewMap } : {})
   };
 }
 
@@ -2788,6 +3058,8 @@ export function importStateJson(
     const screenGuard = normalizeScreenGuard(obj.screenGuard);
     const examSprint = normalizeExamSprint(obj.examSprint);
     const wishRewards = normalizeWishRewards(obj.wishRewards);
+    const studyMinutesByDate = normalizeStudyMinutesByDate(obj.studyMinutesByDate);
+    const cultureCardIds = normalizeCultureCardIds(obj.cultureCardIds);
 
     const restored: StarIslandState = {
       version: 1,
@@ -2808,6 +3080,8 @@ export function importStateJson(
       ...(screenGuard ? { screenGuard } : {}),
       ...(examSprint ? { examSprint } : {}),
       ...(wishRewards ? { wishRewards } : {}),
+      ...(studyMinutesByDate ? { studyMinutesByDate } : {}),
+      ...(cultureCardIds ? { cultureCardIds } : {}),
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -2958,6 +3232,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const essayDrafts = normalizeChineseEssayDrafts(state.chinese.essayDrafts);
   const classicalIds = normalizeClassicalIds(state.chinese.classicalIds);
   const wordClinicStats = normalizeWordClinicStats(state.chinese.wordClinicStats);
+  const sentenceCraftStats = normalizeSentenceCraftStats(state.chinese.sentenceCraftStats);
+  const reciteReviewMap = normalizeReciteReviewMap(state.chinese.reciteReviewMap);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
   const mentalMath = normalizeMentalMathStats(state.mentalMath);
   const focusStats = normalizeFocusStats(state.focusStats);
@@ -2980,6 +3256,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const screenGuard = normalizeScreenGuard(state.screenGuard);
   const examSprint = normalizeExamSprint(state.examSprint);
   const wishRewards = normalizeWishRewards(state.wishRewards);
+  const studyMinutesByDate = normalizeStudyMinutesByDate(state.studyMinutesByDate);
+  const cultureCardIds = normalizeCultureCardIds(state.cultureCardIds);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -2999,6 +3277,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     ...(screenGuard ? { screenGuard } : {}),
     ...(examSprint ? { examSprint } : {}),
     ...(wishRewards ? { wishRewards } : {}),
+    ...(studyMinutesByDate ? { studyMinutesByDate } : {}),
+    ...(cultureCardIds ? { cultureCardIds } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -3013,7 +3293,9 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       ...(languageDrillStats ? { languageDrillStats } : {}),
       ...(essayDrafts ? { essayDrafts } : {}),
       ...(classicalIds ? { classicalIds } : {}),
-      ...(wordClinicStats ? { wordClinicStats } : {})
+      ...(wordClinicStats ? { wordClinicStats } : {}),
+      ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(reciteReviewMap ? { reciteReviewMap } : {})
     },
     dailyPlayDates: dedupeValidDates(state.dailyPlayDates),
     preferences: {
@@ -3040,6 +3322,8 @@ export function applyPortalCloudState(
   const cloudEssayDrafts = normalizeChineseEssayDrafts(cloud.chinese.essayDrafts);
   const cloudClassicalIds = normalizeClassicalIds(cloud.chinese.classicalIds);
   const cloudWordClinicStats = normalizeWordClinicStats(cloud.chinese.wordClinicStats);
+  const cloudSentenceCraftStats = normalizeSentenceCraftStats(cloud.chinese.sentenceCraftStats);
+  const cloudReciteReviewMap = normalizeReciteReviewMap(cloud.chinese.reciteReviewMap);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
   const cloudMentalMath = normalizeMentalMathStats(cloud.mentalMath);
   const cloudFocusStats = normalizeFocusStats(cloud.focusStats);
@@ -3050,6 +3334,8 @@ export function applyPortalCloudState(
   const cloudScreenGuard = normalizeScreenGuard(cloud.screenGuard);
   const cloudExamSprint = normalizeExamSprint(cloud.examSprint);
   const cloudWishRewards = normalizeWishRewards(cloud.wishRewards);
+  const cloudStudyMinutes = normalizeStudyMinutesByDate(cloud.studyMinutesByDate);
+  const cloudCultureCardIds = normalizeCultureCardIds(cloud.cultureCardIds);
   const nextState: StarIslandState = {
     ...base,
     version: 1,
@@ -3072,7 +3358,9 @@ export function applyPortalCloudState(
       ...(cloudLanguageDrill ? { languageDrillStats: cloudLanguageDrill } : {}),
       ...(cloudEssayDrafts ? { essayDrafts: cloudEssayDrafts } : {}),
       ...(cloudClassicalIds ? { classicalIds: cloudClassicalIds } : {}),
-      ...(cloudWordClinicStats ? { wordClinicStats: cloudWordClinicStats } : {})
+      ...(cloudWordClinicStats ? { wordClinicStats: cloudWordClinicStats } : {}),
+      ...(cloudSentenceCraftStats ? { sentenceCraftStats: cloudSentenceCraftStats } : {}),
+      ...(cloudReciteReviewMap ? { reciteReviewMap: cloudReciteReviewMap } : {})
     },
     dailyPlayDates: [...cloud.dailyPlayDates],
     soundEnabled: cloud.preferences.soundEnabled !== false,
@@ -3127,6 +3415,22 @@ export function applyPortalCloudState(
     nextState.wishRewards = cloudWishRewards;
   } else {
     delete nextState.wishRewards;
+  }
+  if (cloudStudyMinutes) {
+    nextState.studyMinutesByDate = cloudStudyMinutes;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const targetChild = resolveActiveChildKeyForStorage(childId);
+      for (const [dateKey, mins] of Object.entries(cloudStudyMinutes)) {
+        recordStudyMinutesHistory(dateKey, mins, targetChild);
+      }
+    }
+  } else {
+    delete nextState.studyMinutesByDate;
+  }
+  if (cloudCultureCardIds) {
+    nextState.cultureCardIds = cloudCultureCardIds;
+  } else {
+    delete nextState.cultureCardIds;
   }
   syncScreenGuardToSharedStorage(cloudScreenGuard, childId);
   return nextState;

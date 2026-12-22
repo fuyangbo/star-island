@@ -48,6 +48,8 @@ const emit = defineEmits<{
   openAreaCutout: [];
   openEquationBalance: [];
   openSmartCalc: [];
+  openFractionDecimal: [];
+  openGeometrySpace: [];
   openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
@@ -349,6 +351,8 @@ const DECIMAL_VERTICAL_TOTAL = 15;
 const AREA_CUTOUT_TOTAL = 12;
 const EQUATION_BALANCE_TOTAL = 15;
 const SMART_CALC_TOTAL = 18;
+const FRACTION_DECIMAL_TOTAL = 16;
+const GEOMETRY_SPACE_TOTAL = 20;
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
 );
@@ -363,6 +367,21 @@ const equationDoneCount = computed(
 );
 const smartCalcDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('calc-')).length
+);
+const fractionDecimalDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('frac-')).length
+);
+const geometrySpaceDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('gsp-')).length
+);
+
+// 第三层：考前冲刺 & 五年级衔接拓展（四年级默认收起，五/六年级默认展开）
+const advancedToolsOpen = ref<boolean>(props.activeGrade >= 5);
+watch(
+  () => props.activeGrade,
+  (nextGrade) => {
+    advancedToolsOpen.value = nextGrade >= 5;
+  }
 );
 const mockExamCount = computed(() => props.state.mathMockExams?.length ?? 0);
 const mockExamBestScore = computed<number | null>(() => {
@@ -498,166 +517,271 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
 
       <!-- 右侧纯白超大圆角主体画布 -->
       <main class="os2-sheet" aria-label="人教版数学同步与思维工坊">
-        <!-- 顶部醒目粉彩入口：每日 3 分钟口算热身营 -->
-        <section class="mm-hub-banner" aria-label="每日 3 分钟口算热身营入口">
-          <div class="mm-hub-banner-main">
-            <div class="mm-hub-banner-head">
-              <span class="mm-hub-badge">⚡ 每日 3 分钟口算热身营</span>
-              <span class="mm-hub-stat">
-                今日 {{ mentalMathRecord.todayRounds }} 局
-                <template v-if="mentalMathRecord.bestAccuracy > 0">
-                  · 最佳 {{ mentalMathRecord.bestAccuracy }}%
-                </template>
-                <template v-if="mentalMathRecord.bestTimeMs">
-                  · {{ formatMentalMathDuration(mentalMathRecord.bestTimeMs) }}
-                </template>
-              </span>
-            </div>
-            <h2 class="mm-hub-title">
-              {{ GRADE_META[activeGrade].label }}速算 10 题 · 错题当场巧算回炉
-            </h2>
-            <p class="mm-hub-desc">
-              {{ mentalMathHighlight }} · 正确率 ≥ 60% 奖 2 颗星，满分 3 颗星！
-            </p>
+        <!-- 第一层 · 日常必做（置顶）：每日 3 分钟口算热身营 + 同步单元闯关 / 错题回炉 -->
+        <section class="v13-math-tier" aria-label="第一层：日常必做">
+          <div class="v13-tier-head">
+            <span class="v13-tier-pill is-primary">🌟 第一层 · {{ GRADE_META[activeGrade].label }}日常必做</span>
+            <span class="v13-tier-sub">每天 5–8 分钟口算热身 + 同步巩固，稳住基础不掉队</span>
           </div>
-          <button
-            type="button"
-            class="mm-hub-cta"
-            @click="emit('openMentalMath')"
-          >
-            开始 3 分钟热身 →
-          </button>
-        </section>
 
-        <!-- v10 数学双特色工具卡：线段图应用题工坊 + 20 分钟期中/期末模拟小测 -->
-        <section class="m10-hub-tools-grid" aria-label="线段图应用题工坊与 20 分钟模拟小测">
-          <article class="m10-hub-tool-card is-mint">
-            <div class="m10-hub-tool-main">
-              <div class="m10-hub-tool-head">
-                <span class="m10-hub-tool-badge is-mint">📐 线段图应用题工坊</span>
-                <span class="mm-hub-stat">已过 {{ tapeDoneCount }}/{{ TAPE_DIAGRAM_TOTAL }} 关</span>
-              </div>
-              <h3 class="m10-hub-tool-title">动手画线段图 · 一眼看透和差倍与行程</h3>
-              <p class="m10-hub-tool-desc">
-                覆盖和差、和倍、差倍、归一、相遇与衔接 6 大应用题模型，先搭图再列式。
-              </p>
-            </div>
-            <button
-              type="button"
-              class="m10-hub-tool-cta is-mint"
-              @click="emit('openTapeDiagram')"
-            >
-              进入线段图工坊 →
-            </button>
-          </article>
-
-          <article class="m10-hub-tool-card is-sky">
-            <div class="m10-hub-tool-main">
-              <div class="m10-hub-tool-head">
-                <span class="m10-hub-tool-badge is-sky">📝 20 分钟期中/期末模拟小测</span>
+          <div class="mm-hub-banner" aria-label="每日 3 分钟口算热身营入口">
+            <div class="mm-hub-banner-main">
+              <div class="mm-hub-banner-head">
+                <span class="mm-hub-badge">⚡ 每日 3 分钟口算热身营</span>
                 <span class="mm-hub-stat">
-                  {{
-                    mockExamBestScore !== null
-                      ? `最近最高 ${mockExamBestScore} 分 · 共 ${mockExamCount} 次`
-                      : '满分 100 分 · 支持 A4 打印'
-                  }}
+                  今日 {{ mentalMathRecord.todayRounds }} 局
+                  <template v-if="mentalMathRecord.bestAccuracy > 0">
+                    · 最佳 {{ mentalMathRecord.bestAccuracy }}%
+                  </template>
+                  <template v-if="mentalMathRecord.bestTimeMs">
+                    · {{ formatMentalMathDuration(mentalMathRecord.bestTimeMs) }}
+                  </template>
                 </span>
               </div>
-              <h3 class="m10-hub-tool-title">
-                {{ GRADE_META[activeGrade].label }}限时 10 题实战诊断
-              </h3>
-              <p class="m10-hub-tool-desc">
-                口算 + 概念填空 + 应用题 3 大题型自动批改，薄弱题自动回流同步错题本。
+              <h2 class="mm-hub-title">
+                {{ GRADE_META[activeGrade].label }}速算 10 题 · 错题当场巧算回炉
+              </h2>
+              <p class="mm-hub-desc">
+                {{ mentalMathHighlight }} · 正确率 ≥ 60% 奖 2 颗星，满分 3 颗星！
               </p>
             </div>
             <button
               type="button"
-              class="m10-hub-tool-cta is-sky"
-              @click="emit('openMathMockExam')"
+              class="mm-hub-cta"
+              @click="emit('openMentalMath')"
             >
-              开始模拟小测 →
+              开始 3 分钟热身 →
             </button>
-          </article>
+          </div>
 
-          <article class="m10-hub-tool-card is-amber">
-            <div class="m10-hub-tool-main">
-              <div class="m10-hub-tool-head">
-                <span class="m10-hub-tool-badge is-amber">🔢 小数竖式教练</span>
-                <span class="mm-hub-stat">已过 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }} 关</span>
-              </div>
-              <h3 class="m10-hub-tool-title">方格纸对位补 0 · 攻克小数加减与乘法</h3>
-              <p class="m10-hub-tool-desc">
-                四下加减小数点对齐与末尾补 0，平滑衔接五上小数乘法末位对齐数小数位。
-              </p>
+          <div class="v13-tier-daily-strip" aria-label="同步单元闯关与错题回炉快捷入口">
+            <div class="v13-tier-daily-copy">
+              <strong>📘 同步单元闯关 & 错题回炉</strong>
+              <span>
+                已掌握 {{ syncDoneCount }}/{{ syncCatalogForGrade.length }} 关
+                <template v-if="activeMistakesForGrade.length > 0">
+                  · 待回炉错题 {{ activeMistakesForGrade.length }} 道
+                </template>
+                <template v-else>· 同步错题已清零 ✓</template>
+              </span>
             </div>
-            <button
-              type="button"
-              class="m10-hub-tool-cta is-amber"
-              @click="emit('openDecimalVertical')"
-            >
-              进入小数竖式教练 →
-            </button>
-          </article>
+            <div class="v13-tier-daily-actions">
+              <button
+                v-if="activeMistakesForGrade.length > 0"
+                type="button"
+                class="btn btn-soft v13-daily-btn"
+                @click="startMistakeReview()"
+              >
+                🔁 错题回炉（{{ activeMistakesForGrade.length }}）
+              </button>
+              <button
+                v-if="nextSyncLevel"
+                type="button"
+                class="btn btn-primary v13-daily-btn"
+                @click="openNormalCurriculumLevel(nextSyncLevel.id)"
+              >
+                继续 {{ nextSyncLevel.unitCode }} 闯关 →
+              </button>
+            </div>
+          </div>
+        </section>
 
-          <article class="m10-hub-tool-card is-violet">
-            <div class="m10-hub-tool-main">
-              <div class="m10-hub-tool-head">
-                <span class="m10-hub-tool-badge is-violet">🧩 图形割补面积实验室</span>
-                <span class="mm-hub-stat">已过 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }} 关</span>
-              </div>
-              <h3 class="m10-hub-tool-title">动手剪拼旋转 180° · 看懂多边形面积推导</h3>
-              <p class="m10-hub-tool-desc">
-                亲手割补平行四边形、三角形与梯形，一眼识别干扰斜边，告别死记公式。
-              </p>
-            </div>
-            <button
-              type="button"
-              class="m10-hub-tool-cta is-violet"
-              @click="emit('openAreaCutout')"
-            >
-              进入割补面积实验 →
-            </button>
-          </article>
+        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 5 大高频专题） -->
+        <section class="v13-math-tier" aria-label="第二层：专题视觉实验室">
+          <div class="v13-tier-head">
+            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（5 项）</span>
+            <span class="v13-tier-sub">看得见的直观模型，专攻分小互化、量角空间、竖式对位、巧算与线段图</span>
+          </div>
 
-          <article class="m10-hub-tool-card is-teal">
-            <div class="m10-hub-tool-main">
-              <div class="m10-hub-tool-head">
-                <span class="m10-hub-tool-badge is-teal">⚖️ 简易方程天平建模实验室</span>
-                <span class="mm-hub-stat">已过 {{ equationDoneCount }}/{{ EQUATION_BALANCE_TOTAL }} 关</span>
+          <div class="m10-hub-tools-grid v13-lab-duo-grid">
+            <article class="m10-hub-tool-card is-teal">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-teal">🍕 分数与小数桥梁实验室</span>
+                  <span class="mm-hub-stat">已过 {{ fractionDecimalDoneCount }}/{{ FRACTION_DECIMAL_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">百格图 + 数轴 · 看透小数意义与分小互化</h3>
+                <p class="m10-hub-tool-desc">
+                  16 关主攻四下小数的意义、性质比较、单位换算与常用分数小数互化。
+                </p>
               </div>
-              <h3 class="m10-hub-tool-title">看天平建式 · 代入验算攻克简易方程</h3>
-              <p class="m10-hub-tool-desc">
-                15 关覆盖天平写方程、一步与两步解方程、应用题设 x 建模，告别移项丢符号。
-              </p>
-            </div>
-            <button
-              type="button"
-              class="m10-hub-tool-cta is-teal"
-              @click="emit('openEquationBalance')"
-            >
-              进入方程天平实验室 →
-            </button>
-          </article>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-teal"
+                @click="emit('openFractionDecimal')"
+              >
+                进入分小桥梁实验 →
+              </button>
+            </article>
 
-          <article class="m10-hub-tool-card is-coral">
-            <div class="m10-hub-tool-main">
-              <div class="m10-hub-tool-head">
-                <span class="m10-hub-tool-badge is-coral">🧠 运算律简便计算巧算教练</span>
-                <span class="mm-hub-stat">已过 {{ smartCalcDoneCount }}/{{ SMART_CALC_TOTAL }} 关</span>
+            <article class="m10-hub-tool-card is-sky">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-sky">📐 四年级图形与空间观察</span>
+                  <span class="mm-hub-stat">已过 {{ geometrySpaceDoneCount }}/{{ GEOMETRY_SPACE_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">量角器 · 梯形 · 三视图 · 三角形与展开图</h3>
+                <p class="m10-hub-tool-desc">
+                  20 关动手读量角器、找梯形的高与剪拼、看 3D 三视图、判三角形边角与找对面。
+                </p>
               </div>
-              <h3 class="m10-hub-tool-title">18 关拆式巧算 + 3 分钟挑战 + A4 卷</h3>
-              <p class="m10-hub-tool-desc">
-                凑整好朋友、乘法分配律、连减连除与小数巧算专项，省步提速不列长竖式。
-              </p>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-sky"
+                @click="emit('openGeometrySpace')"
+              >
+                进入图形空间观察 →
+              </button>
+            </article>
+
+            <article class="m10-hub-tool-card is-amber">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-amber">🔢 小数竖式对位教练</span>
+                  <span class="mm-hub-stat">已过 {{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">方格纸对位补 0 · 攻克小数加减与乘法</h3>
+                <p class="m10-hub-tool-desc">
+                  四下加减小数点对齐与末尾补 0，平滑衔接五上小数乘法末位对齐数小数位。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-amber"
+                @click="emit('openDecimalVertical')"
+              >
+                进入小数竖式教练 →
+              </button>
+            </article>
+
+            <article class="m10-hub-tool-card is-coral">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-coral">🧠 运算律巧算教练</span>
+                  <span class="mm-hub-stat">已过 {{ smartCalcDoneCount }}/{{ SMART_CALC_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">18 关拆式巧算 + 3 分钟挑战 + A4 卷</h3>
+                <p class="m10-hub-tool-desc">
+                  凑整好朋友、乘法分配律、连减连除与小数巧算专项，省步提速不列长竖式。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-coral"
+                @click="emit('openSmartCalc')"
+              >
+                进入巧算教练 →
+              </button>
+            </article>
+
+            <article class="m10-hub-tool-card is-mint">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-mint">📐 线段图应用题工坊</span>
+                  <span class="mm-hub-stat">已过 {{ tapeDoneCount }}/{{ TAPE_DIAGRAM_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">动手画线段图 · 一眼看透和差倍与行程</h3>
+                <p class="m10-hub-tool-desc">
+                  覆盖和差、和倍、差倍、归一、相遇与衔接 6 大应用题模型，先搭图再列式。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-mint"
+                @click="emit('openTapeDiagram')"
+              >
+                进入线段图工坊 →
+              </button>
+            </article>
+          </div>
+        </section>
+
+        <!-- 第三层 · 考前冲刺 & 五年级衔接拓展（可折叠受控区，四年级默认收起，五/六年级默认展开） -->
+        <section class="v13-collapse-box" aria-label="第三层：考前模拟与五年级衔接拓展">
+          <button
+            type="button"
+            class="v13-collapse-trigger"
+            :aria-expanded="advancedToolsOpen"
+            @click="advancedToolsOpen = !advancedToolsOpen"
+          >
+            <div class="v13-collapse-trigger-copy">
+              <strong>🚀 考前模拟 & 五年级衔接拓展（3 项）</strong>
+              <span>20 分钟模考 / 多边形割补面积 / 简易方程天平</span>
             </div>
-            <button
-              type="button"
-              class="m10-hub-tool-cta is-coral"
-              @click="emit('openSmartCalc')"
-            >
-              进入巧算教练 →
-            </button>
-          </article>
+            <span class="v13-collapse-arrow" aria-hidden="true">
+              {{ advancedToolsOpen ? '收起 ▲' : '展开 ▼' }}
+            </span>
+          </button>
+
+          <div v-if="advancedToolsOpen" class="m10-hub-tools-grid v13-collapse-grid">
+            <article class="m10-hub-tool-card is-sky">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-sky">📝 20 分钟期中/期末模拟小测</span>
+                  <span class="mm-hub-stat">
+                    {{
+                      mockExamBestScore !== null
+                        ? `最近最高 ${mockExamBestScore} 分 · 共 ${mockExamCount} 次`
+                        : '满分 100 分 · 支持 A4 打印'
+                    }}
+                  </span>
+                </div>
+                <h3 class="m10-hub-tool-title">
+                  {{ GRADE_META[activeGrade].label }}限时 10 题实战诊断
+                </h3>
+                <p class="m10-hub-tool-desc">
+                  口算 + 概念填空 + 应用题 3 大题型自动批改，薄弱题自动回流同步错题本。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-sky"
+                @click="emit('openMathMockExam')"
+              >
+                开始模拟小测 →
+              </button>
+            </article>
+
+            <article class="m10-hub-tool-card is-violet">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-violet">🧩 多边形割补面积实验室</span>
+                  <span class="mm-hub-stat">已过 {{ areaDoneCount }}/{{ AREA_CUTOUT_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">动手剪拼旋转 180° · 看懂多边形面积推导</h3>
+                <p class="m10-hub-tool-desc">
+                  亲手割补平行四边形、三角形与梯形，一眼识别干扰斜边，告别死记公式。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-violet"
+                @click="emit('openAreaCutout')"
+              >
+                进入割补面积实验 →
+              </button>
+            </article>
+
+            <article class="m10-hub-tool-card is-teal">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-teal">⚖️ 简易方程天平建模实验室</span>
+                  <span class="mm-hub-stat">已过 {{ equationDoneCount }}/{{ EQUATION_BALANCE_TOTAL }} 关</span>
+                </div>
+                <h3 class="m10-hub-tool-title">看天平建式 · 代入验算攻克简易方程</h3>
+                <p class="m10-hub-tool-desc">
+                  15 关覆盖天平写方程、一步与两步解方程、应用题设 x 建模，告别移项丢符号。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-teal"
+                @click="emit('openEquationBalance')"
+              >
+                进入方程天平实验室 →
+              </button>
+            </article>
+          </div>
         </section>
 
         <!-- 顶部双轨切换：人教版教材同步（主线） / 趣味思维工坊 -->

@@ -75,6 +75,7 @@ import { assetUrl } from './paths';
 import { useLearning } from './useLearning';
 import { summarizeVocabBox, type VocabFilter } from './vocabBox';
 import type { RadioChannel } from './listeningRadio';
+import type { ListeningMockScope } from './englishListeningMock';
 
 const AsyncViewSkeleton = defineComponent({
   name: 'AsyncViewSkeleton',
@@ -133,13 +134,20 @@ const PhonicsGrammarLab = defineAsyncComponent({
   loader: () => import('./components/PhonicsGrammarLab.vue'),
   ...asyncViewOpts
 });
+const EnglishListeningMockPage = defineAsyncComponent({
+  loader: () => import('./components/EnglishListeningMockPage.vue'),
+  ...asyncViewOpts
+});
 const ListeningRadioModal = defineAsyncComponent({
   loader: () => import('./components/ListeningRadioModal.vue')
 });
 
-type Page = 'today' | 'reading' | 'vocab' | 'growth' | 'parent' | 'games' | 'curriculum' | 'review' | 'lab';
+type Page = 'today' | 'reading' | 'vocab' | 'growth' | 'parent' | 'games' | 'curriculum' | 'review' | 'lab' | 'listening-mock';
 const page = ref<Page>('today');
 const labInitialMode = ref<'phonics' | 'grammar' | 'reading' | 'writing'>('phonics');
+const labInitialGrammarSubMode = ref<'context' | 'word-forms'>('context');
+const listeningMockInitialScope = ref<ListeningMockScope | undefined>(undefined);
+const listeningMockReturnPage = ref<Page>('today');
 const radioLoaded = ref(false);
 const radioOpen = ref(false);
 const radioChannel = ref<RadioChannel>('all');
@@ -154,8 +162,19 @@ function closeListeningRadio() {
   radioOpen.value = false;
 }
 
-function openLabTab(tab: 'phonics' | 'grammar' | 'reading' | 'writing') {
-  window.location.hash = '/lab?tab=' + tab;
+function openLabTab(tab: 'phonics' | 'grammar' | 'reading' | 'writing', sub?: 'context' | 'word-forms') {
+  const qs = new URLSearchParams({ tab });
+  if (tab === 'grammar' && sub) qs.set('sub', sub);
+  window.location.hash = '/lab?' + qs.toString();
+  applyRoute();
+  window.scrollTo(0, 0);
+}
+
+function openListeningMock(scope?: ListeningMockScope, fromPage: Page = page.value) {
+  listeningMockReturnPage.value = fromPage === 'listening-mock' ? 'today' : fromPage;
+  window.location.hash = scope
+    ? '/listening-mock?' + new URLSearchParams({ scope }).toString()
+    : '/listening-mock';
   applyRoute();
   window.scrollTo(0, 0);
 }
@@ -783,8 +802,17 @@ function applyRoute() {
             : tab === 'writing'
               ? 'writing'
               : 'phonics';
+      labInitialGrammarSubMode.value =
+        params.get('sub') === 'word-forms' ? 'word-forms' : 'context';
     }
-    page.value = ['today', 'reading', 'vocab', 'growth', 'parent', 'games', 'curriculum', 'review', 'lab'].includes(path?.slice(1) ?? '')
+    if (path === '/listening-mock') {
+      const rawScope = params.get('scope');
+      listeningMockInitialScope.value =
+        rawScope === '4A' || rawScope === '4B' || rawScope === '4A+4B' || rawScope === '5A' || rawScope === '5B'
+          ? rawScope
+          : undefined;
+    }
+    page.value = ['today', 'reading', 'vocab', 'growth', 'parent', 'games', 'curriculum', 'review', 'lab', 'listening-mock'].includes(path?.slice(1) ?? '')
       ? (path!.slice(1) as Page)
       : 'today';
   }
@@ -1048,7 +1076,7 @@ onBeforeUnmount(() => {
     :style="trailArtStyle"
     :class="{
       'home-view': page === 'today' && !activeTask,
-      'focus-view': !!activeTask || !!activeGame || !!activeQuiz || page === 'review'
+      'focus-view': !!activeTask || !!activeGame || !!activeQuiz || page === 'review' || page === 'listening-mock'
     }"
   >
     <header class="app-header">
@@ -1150,7 +1178,7 @@ onBeforeUnmount(() => {
     </header>
 
     <div
-      v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review'"
+      v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review' && page !== 'listening-mock'"
       class="english-subnav"
     >
       <nav class="desktop-nav" aria-label="主导航">
@@ -1182,7 +1210,7 @@ onBeforeUnmount(() => {
 
     <main>
       <div
-        v-if="account.authenticated.value && !activeTask && !activeGame && !activeQuiz && page !== 'review'"
+        v-if="account.authenticated.value && !activeTask && !activeGame && !activeQuiz && page !== 'review' && page !== 'listening-mock'"
         class="account-banner"
       >
         <span>
@@ -1296,6 +1324,7 @@ onBeforeUnmount(() => {
         @review="navigate('review')"
         @toggle-vocab="handleToggleVocab"
         @open-radio="openListeningRadio"
+        @open-listening-mock="(scope) => openListeningMock(scope, 'curriculum')"
       />
 
       <GamePage
@@ -1352,12 +1381,27 @@ onBeforeUnmount(() => {
 
       <PhonicsGrammarLab
         v-else-if="page === 'lab'"
+        :key="account.child.value?.id || 'guest'"
         :vocab-items="vocabBox"
         :initial-mode="labInitialMode"
+        :initial-grammar-sub-mode="labInitialGrammarSubMode"
         :child-id="account.child.value?.id || ''"
         :child-name="account.child.value?.name || ''"
         @toggle-vocab="handleToggleVocab"
+        @open-listening-mock="openListeningMock(undefined, 'lab')"
         @back="navigate('today')"
+      />
+
+      <EnglishListeningMockPage
+        v-else-if="page === 'listening-mock'"
+        :key="(account.child.value?.id || 'guest') + '-' + (listeningMockInitialScope || 'default')"
+        :child-id="account.child.value?.id || ''"
+        :child-name="account.child.value?.name || ''"
+        :school-lesson="profile.schoolLesson ?? ''"
+        :initial-scope="listeningMockInitialScope"
+        :vocab-items="vocabBox"
+        @toggle-vocab="handleToggleVocab"
+        @back="navigate(listeningMockReturnPage)"
       />
 
       <template v-else-if="page === 'today'">
@@ -1521,12 +1565,15 @@ onBeforeUnmount(() => {
           <section class="panel home-extend-card is-lab">
             <span class="home-game-icon" aria-hidden="true">🔤</span>
             <div>
-              <h2>拼读 · 语法 · 阅读 &amp; 写话</h2>
-              <p>12 组自然拼读 + 6 大语法微练 + 8 篇考场阅读 + 8 大高频英语看图情景写话。</p>
+              <h2>拼读 · 词形 · 阅读 &amp; 写话</h2>
+              <p>12 组自然拼读 + 四年级词形变化 60 题 + 8 篇考场阅读 + 8 大高频英语写话。</p>
             </div>
-            <div class="home-extend-actions is-triple">
+            <div class="home-extend-actions is-quad">
               <button type="button" class="button secondary" @click="openLabTab('phonics')">
                 拼读语法 →
+              </button>
+              <button type="button" class="button" @click="openLabTab('grammar', 'word-forms')">
+                ✨ 词形 60 题 →
               </button>
               <button type="button" class="button secondary" @click="openLabTab('reading')">
                 📖 考场阅读 →
@@ -1540,12 +1587,17 @@ onBeforeUnmount(() => {
           <section class="panel home-extend-card is-radio">
             <span class="home-game-icon" aria-hidden="true">🎧</span>
             <div>
-              <h2>磨耳朵连播电台</h2>
-              <p>76 首 4A/4B/5A/5B 与绘本真实原声连播，支持熄屏省眼与睡眠定时。</p>
+              <h2>磨耳朵电台 &amp; 听力模拟小测</h2>
+              <p>76 首真音频免看屏连播 + 4A/4B 跨单元 10 题考场听力模拟（自动连播 2 遍）。</p>
             </div>
-            <button type="button" class="button secondary" @click="openListeningRadio('all')">
-              打开磨耳朵电台 →
-            </button>
+            <div class="home-extend-actions">
+              <button type="button" class="button" @click="openListeningMock(undefined, 'today')">
+                🎯 听力模考 →
+              </button>
+              <button type="button" class="button secondary" @click="openListeningRadio('all')">
+                🎧 磨耳朵电台 →
+              </button>
+            </div>
           </section>
         </div>
       </template>
@@ -1705,7 +1757,7 @@ onBeforeUnmount(() => {
       <footer class="app-footer">家庭学习记录由服务器保存 · 与羊驼学习机全科同步</footer>
     </main>
 
-    <nav v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review'" class="mobile-nav" aria-label="手机主导航">
+    <nav v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review' && page !== 'listening-mock'" class="mobile-nav" aria-label="手机主导航">
       <button
         v-for="item in nav"
         :key="item.id"
@@ -1720,7 +1772,7 @@ onBeforeUnmount(() => {
     </nav>
 
     <button
-      v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review'"
+      v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review' && page !== 'listening-mock'"
       type="button"
       class="mobile-radio-fab"
       aria-label="打开免看屏磨耳朵连播电台"

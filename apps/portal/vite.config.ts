@@ -70,6 +70,21 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/chineseWordClinic.ts')) {
             return 'chinese-word-clinic-data';
           }
+          if (normalized.endsWith('/src/data/fractionDecimalLevels.ts')) {
+            return 'fraction-decimal-data';
+          }
+          if (normalized.endsWith('/src/data/geometrySpaceLevels.ts')) {
+            return 'geometry-space-data';
+          }
+          if (normalized.endsWith('/src/data/chineseSentenceCraft.ts')) {
+            return 'chinese-sentence-craft-data';
+          }
+          if (normalized.endsWith('/src/data/chineseRecitePlan.ts')) {
+            return 'chinese-recite-plan-data';
+          }
+          if (normalized.endsWith('/src/data/cultureCards.ts')) {
+            return 'culture-cards-data';
+          }
           return undefined;
         }
       }
