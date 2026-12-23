@@ -123,8 +123,8 @@ describe('羊驼学习机 v14 全站集成护栏', () => {
 
   it('sw.js 已升级至 v14+ 缓存桶，vite.config.ts 包含 3 个新独立数据分包', () => {
     const swSrc = readPortalFile('public/sw.js');
-    expect(swSrc).toMatch(/star-island-pages-v1[4567]/);
-    expect(swSrc).toMatch(/star-island-assets-v1[4567]/);
+    expect(swSrc).toMatch(/star-island-pages-v1[4-8]/);
+    expect(swSrc).toMatch(/star-island-assets-v1[4-8]/);
     expect(swSrc).not.toContain("star-island-pages-v13");
     expect(swSrc).not.toContain("star-island-assets-v13");
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   GRADE_META,
   TOTAL_LEVEL_COUNT,
@@ -18,6 +18,13 @@ import {
   type TodayFirstStepTarget
 } from '../engine/portalInsights';
 import { getBeijingDateKey, type FocusDailySnapshot } from '../../../../packages/shared/src/focusTimer';
+import {
+  OVERLAY_BASE_Z_INDEX,
+  getActiveOverlayStack,
+  isTopOverlay,
+  popOverlay,
+  pushOverlay
+} from '../../../../packages/shared/src/overlayStack';
 import { getLocalDateKey } from '../store/progressStore';
 import type {
   GradeLevel,
@@ -35,9 +42,9 @@ import {
   type ResolvedUnifiedStars
 } from '../utils/crossSubjectApi';
 import { computeWeeklyGoalsAndBadges } from '../utils/weeklyGoalsAndBadges';
+import { evaluateAlpacaBadgeHall } from '../utils/alpacaBadges';
 import TabletIcons from './TabletIcons.vue';
 import FocusTimerWidget from './FocusTimerWidget.vue';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import '../styles/focus-mode-v16.css';
 
 // 非首屏面板按需分包；使用共享 .star-skeleton 结构骨架（>=300ms 才显示，避免闪烁）
@@ -112,6 +119,8 @@ const emit = defineEmits<{
   openSpatialStrategy: [];
   openAngleCalc: [];
   openMulChart: [];
+  openSpeedSprint: [];
+  openBadges: [];
   openMistakeSprint: [];
   openGuidedCompanion: [];
   openWeekendPack: [];
@@ -158,8 +167,14 @@ function handleConsumedAutoOpenChineseStory() {
 }
 const starPopoverOpen = ref(false);
 const starPopoverWrapRef = ref<HTMLElement | null>(null);
-const shortcutDialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupShortcutDialogFallback: (() => void) | null = null;
+const shortcutDialogOpen = ref(false);
+const shortcutOverlayRef = ref<HTMLElement | null>(null);
+const shortcutPanelRef = ref<HTMLElement | null>(null);
+const shortcutCloseBtnRef = ref<HTMLButtonElement | null>(null);
+const SHORTCUT_OVERLAY_ID = 'portal-shortcut-help';
+const overlayZIndex = ref(OVERLAY_BASE_Z_INDEX);
+let isShortcutKeyListening = false;
+let shortcutPreviousFocus: HTMLElement | null = null;
 
 const RAIL_SHORTCUT_TABS: readonly DesktopRailTab[] = ['ai', 'chinese', 'math', 'english', 'report'];
 
@@ -282,31 +297,86 @@ function isEditableElement(node: EventTarget | null): boolean {
   return Boolean(node.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
 }
 
-function hasOtherModalOpen(selfDialog: HTMLDialogElement | null): boolean {
+function hasOtherModalOpen(selfEl: HTMLElement | null): boolean {
   if (typeof document === 'undefined') return false;
-  const openDialogs = document.querySelectorAll('dialog[open]');
-  for (const dlg of openDialogs) {
-    if (dlg !== selfDialog) return true;
-  }
   const ariaModals = document.querySelectorAll('[aria-modal="true"]');
   for (const el of ariaModals) {
-    if (el !== selfDialog && !selfDialog?.contains(el)) return true;
+    if (el !== selfEl && !selfEl?.contains(el)) return true;
   }
   return false;
 }
 
-function toggleShortcutDialog() {
-  const dlg = shortcutDialogRef.value;
-  if (!dlg) return;
-  if (dlg.open) {
-    dlg.close();
+function lockShortcutBodyScroll(): void {
+  overlayZIndex.value = pushOverlay(SHORTCUT_OVERLAY_ID);
+}
+
+function unlockShortcutBodyScroll(): void {
+  popOverlay(SHORTCUT_OVERLAY_ID);
+}
+
+function handleShortcutEscKeyDown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && shortcutDialogOpen.value && isTopOverlay(SHORTCUT_OVERLAY_ID)) {
+    event.preventDefault();
+    closeShortcutDialog();
+  }
+}
+
+function attachShortcutKeyListener(): void {
+  if (typeof window === 'undefined' || isShortcutKeyListening) return;
+  window.addEventListener('keydown', handleShortcutEscKeyDown);
+  isShortcutKeyListening = true;
+}
+
+function detachShortcutKeyListener(): void {
+  if (typeof window === 'undefined' || !isShortcutKeyListening) return;
+  window.removeEventListener('keydown', handleShortcutEscKeyDown);
+  isShortcutKeyListening = false;
+}
+
+function openShortcutDialog(): void {
+  if (shortcutDialogOpen.value) return;
+  starPopoverOpen.value = false;
+  if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+    shortcutPreviousFocus = document.activeElement;
+  }
+  shortcutDialogOpen.value = true;
+  lockShortcutBodyScroll();
+  attachShortcutKeyListener();
+  void nextTick(() => {
+    (shortcutCloseBtnRef.value ?? shortcutPanelRef.value)?.focus({ preventScroll: true });
+  });
+}
+
+function closeShortcutDialog(): void {
+  if (!shortcutDialogOpen.value) return;
+  shortcutDialogOpen.value = false;
+  detachShortcutKeyListener();
+  unlockShortcutBodyScroll();
+  if (shortcutPreviousFocus && typeof shortcutPreviousFocus.focus === 'function') {
+    shortcutPreviousFocus.focus({ preventScroll: true });
+  }
+  shortcutPreviousFocus = null;
+}
+
+function toggleShortcutDialog(): void {
+  if (shortcutDialogOpen.value) {
+    closeShortcutDialog();
   } else {
-    starPopoverOpen.value = false;
-    dlg.showModal();
+    openShortcutDialog();
   }
 }
 
 function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && shortcutDialogOpen.value) {
+    if (isTopOverlay(SHORTCUT_OVERLAY_ID)) {
+      event.preventDefault();
+      closeShortcutDialog();
+    }
+    return;
+  }
+  if (event.key === 'Escape' && getActiveOverlayStack().length > 0) {
+    return;
+  }
   if (event.key === 'Escape' && pinPadOpen.value) {
     closePinPad();
     return;
@@ -325,8 +395,8 @@ function handleDocumentKeydown(event: KeyboardEvent) {
     return;
   }
 
-  const selfDialog = shortcutDialogRef.value;
-  if (hasOtherModalOpen(selfDialog)) {
+  const selfOverlay = shortcutOverlayRef.value;
+  if (hasOtherModalOpen(selfOverlay)) {
     return;
   }
 
@@ -337,7 +407,7 @@ function handleDocumentKeydown(event: KeyboardEvent) {
     return;
   }
 
-  if (selfDialog?.open || pinPadOpen.value || event.shiftKey) {
+  if (shortcutDialogOpen.value || pinPadOpen.value || event.shiftKey) {
     return;
   }
 
@@ -356,14 +426,12 @@ onMounted(() => {
     document.addEventListener('mousedown', handleDocumentPointerDown);
     document.addEventListener('keydown', handleDocumentKeydown);
   }
-  if (shortcutDialogRef.value) {
-    cleanupShortcutDialogFallback = attachDialogLightDismissFallback(shortcutDialogRef.value);
-  }
 });
 
 onBeforeUnmount(() => {
-  cleanupShortcutDialogFallback?.();
-  cleanupShortcutDialogFallback = null;
+  detachShortcutKeyListener();
+  unlockShortcutBodyScroll();
+  shortcutPreviousFocus = null;
   if (typeof document !== 'undefined') {
     document.removeEventListener('mousedown', handleDocumentPointerDown);
     document.removeEventListener('keydown', handleDocumentKeydown);
@@ -482,6 +550,15 @@ const angleCalcDoneCount = computed(
 );
 const mulChartDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('mulchart-')).length
+);
+const speedSprintBestScore = computed(() => props.state.speedSprintStats?.bestScore ?? 0);
+const speedSprintBestStreak = computed(() => props.state.speedSprintStats?.bestStreak ?? 0);
+const speedSprintTotalRounds = computed(() => props.state.speedSprintStats?.totalRounds ?? 0);
+const badgeHallReport = computed(() =>
+  evaluateAlpacaBadgeHall(props.state, {
+    english: props.englishSummary,
+    math: props.mathSummary
+  })
 );
 const guidedSessionDaysCount = computed(() => props.state.guidedSessionDates?.length ?? 0);
 const guidedSessionDoneToday = computed(() =>
@@ -1233,6 +1310,24 @@ function getStarsLit(done: number, total: number): number {
     </section>
 
     <div v-if="!isChildFocusMode && railTab === 'ai'" class="os1-teacher-sublink-row">
+      <button
+        type="button"
+        class="os1-teacher-sublink v18-badge-hall-sublink"
+        :class="{ 'has-claimable': badgeHallReport.claimableCount > 0 }"
+        @click="emit('openBadges')"
+      >
+        <span aria-hidden="true">🏆</span>
+        <span>
+          羊驼四年级探险勋章馆 & 连胜日历（已点亮 {{ badgeHallReport.unlockedCount }} / {{ badgeHallReport.totalCount }} 枚）›
+        </span>
+        <span
+          v-if="badgeHallReport.claimableCount > 0"
+          class="v18-claimable-pill"
+          :aria-label="`有 ${badgeHallReport.claimableCount} 枚待领星勋章，共 +${badgeHallReport.claimableStars} 颗星`"
+        >
+          待领 {{ badgeHallReport.claimableCount }} 枚 +{{ badgeHallReport.claimableStars }}★
+        </span>
+      </button>
       <button type="button" class="os1-teacher-sublink is-alpaca-room" @click="emit('openAlpacaRoom')">
         <span aria-hidden="true">🦙</span>
         <span>羊驼小屋（可用 {{ availableAlpacaStars }}★）· {{ alpacaThemeBadge }} ›</span>
@@ -1347,6 +1442,34 @@ function getStarsLit(done: number, total: number): number {
             <span>{{ item.title }}</span>
           </button>
         </div>
+      </section>
+
+      <!-- v18 专注桌面轻激励打卡入口：探险勋章馆 & 连胜日历 -->
+      <section class="v18-focus-badge-strip" aria-label="羊驼四年级探险勋章馆与连胜日历入口">
+        <button
+          type="button"
+          class="v18-focus-badge-btn"
+          :class="{ 'has-claimable': badgeHallReport.claimableCount > 0 }"
+          @click="emit('openBadges')"
+        >
+          <span class="v18-focus-badge-copy">
+            <strong>
+              <span aria-hidden="true">🏆</span> 羊驼四年级探险勋章馆 & 连胜日历
+            </strong>
+            <span>
+              已点亮 {{ badgeHallReport.unlockedCount }} / {{ badgeHallReport.totalCount }} 枚
+              <template v-if="badgeHallReport.streak.currentStreak > 0">
+                · 连胜 {{ badgeHallReport.streak.currentStreak }} 天
+              </template>
+            </span>
+          </span>
+          <span class="v18-focus-badge-tail">
+            <span v-if="badgeHallReport.claimableCount > 0" class="v18-claimable-pill">
+              待领 {{ badgeHallReport.claimableCount }} 枚 +{{ badgeHallReport.claimableStars }}★
+            </span>
+            <span v-else class="v18-focus-badge-go">打卡领星 →</span>
+          </span>
+        </button>
       </section>
 
       <!-- 温和折叠提示 -->
@@ -1642,6 +1765,23 @@ function getStarsLit(done: number, total: number): number {
 
         <!-- 数学专项实验室直达入口 -->
         <div class="os1-math-v10-grid" aria-label="数学专题实验室与模拟小测">
+          <button
+            type="button"
+            class="os1-math-v10-card is-amber"
+            @click="emit('openSpeedSprint')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">⚡</span> 计算 & 单位换算 2 分钟满分冲关</strong>
+              <span class="os1-live-pill">
+                {{
+                  speedSprintTotalRounds > 0
+                    ? `最高 ${speedSprintBestScore} 分 · 连对 ${speedSprintBestStreak}`
+                    : '含草稿纸 + A4 速算单'
+                }}
+              </span>
+            </div>
+            <p>乘除竖式、简便运算、单位换算与小数速算，零键盘直答 + A4 打印 →</p>
+          </button>
           <button
             type="button"
             class="os1-math-v10-card is-coral"
@@ -2227,58 +2367,309 @@ function getStarsLit(done: number, total: number): number {
       </button>
     </nav>
 
-    <!-- 桌面键盘快捷键小提示（原生 dialog，支持 Esc / 点击遮罩 / 按钮关闭） -->
-    <dialog
-      ref="shortcutDialogRef"
-      class="os1-shortcut-dialog"
-      closedby="any"
-      aria-labelledby="os1-shortcut-title"
-    >
-      <div class="dialog-panel os1-shortcut-panel">
-        <div class="dialog-head">
-          <h1 id="os1-shortcut-title">⌨️ 桌面键盘快捷键</h1>
-          <form method="dialog">
-            <button type="submit" class="btn btn-subtle" autofocus>关闭</button>
-          </form>
-        </div>
-        <div class="dialog-body os1-shortcut-body">
-          <ul class="os1-shortcut-list">
-            <li class="os1-shortcut-row">
-              <span class="os1-shortcut-keys">
-                <kbd>1</kbd> – <kbd>5</kbd>
-              </span>
-              <span class="os1-shortcut-desc">
-                切换左侧 5 个学科栏（1 AI智学 · 2 语文 · 3 数学 · 4 英语 · 5 成长档案）
-              </span>
-            </li>
-            <li class="os1-shortcut-row">
-              <span class="os1-shortcut-keys">
-                <kbd>空格</kbd> / <kbd>←</kbd> / <kbd>→</kbd>
-              </span>
-              <span class="os1-shortcut-desc">
-                英语闪卡翻面、切换上一张 / 下一张词卡
-              </span>
-            </li>
-            <li class="os1-shortcut-row">
-              <span class="os1-shortcut-keys">
-                <kbd>?</kbd>
-              </span>
-              <span class="os1-shortcut-desc">
-                打开或关闭本快捷键提示面板（亦可用 <kbd>Shift</kbd> + <kbd>/</kbd>）
-              </span>
-            </li>
-            <li class="os1-shortcut-row">
-              <span class="os1-shortcut-keys">
-                <kbd>Esc</kbd>
-              </span>
-              <span class="os1-shortcut-desc">
-                关闭当前提示面板或浮层
-              </span>
-            </li>
-          </ul>
-          <p class="os1-shortcut-foot">在输入框中打字时快捷键会自动暂停，不会打断输入。</p>
+    <!-- 桌面键盘快捷键小提示（全屏/大画布覆盖视图，支持 Esc / 点击遮罩 / 按钮关闭） -->
+    <Teleport to="body">
+      <div
+        v-if="shortcutDialogOpen"
+        ref="shortcutOverlayRef"
+        class="v18-overlay-backdrop v18-shortcut-backdrop"
+        :style="{ zIndex: overlayZIndex }"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="os1-shortcut-title"
+        @click.self="closeShortcutDialog"
+      >
+        <div
+          ref="shortcutPanelRef"
+          class="dialog-panel os1-shortcut-panel v18-overlay-sheet v18-shortcut-sheet"
+          tabindex="-1"
+        >
+          <div class="dialog-head">
+            <h1 id="os1-shortcut-title">⌨️ 桌面键盘快捷键</h1>
+            <button
+              ref="shortcutCloseBtnRef"
+              type="button"
+              class="btn btn-subtle"
+              aria-label="关闭桌面键盘快捷键提示"
+              @click="closeShortcutDialog"
+            >
+              ✕ 关闭
+            </button>
+          </div>
+          <div class="dialog-body os1-shortcut-body">
+            <ul class="os1-shortcut-list">
+              <li class="os1-shortcut-row">
+                <span class="os1-shortcut-keys">
+                  <kbd>1</kbd> – <kbd>5</kbd>
+                </span>
+                <span class="os1-shortcut-desc">
+                  切换左侧 5 个学科栏（1 AI智学 · 2 语文 · 3 数学 · 4 英语 · 5 成长档案）
+                </span>
+              </li>
+              <li class="os1-shortcut-row">
+                <span class="os1-shortcut-keys">
+                  <kbd>空格</kbd> / <kbd>←</kbd> / <kbd>→</kbd>
+                </span>
+                <span class="os1-shortcut-desc">
+                  英语闪卡翻面、切换上一张 / 下一张词卡
+                </span>
+              </li>
+              <li class="os1-shortcut-row">
+                <span class="os1-shortcut-keys">
+                  <kbd>?</kbd>
+                </span>
+                <span class="os1-shortcut-desc">
+                  打开或关闭本快捷键提示面板（亦可用 <kbd>Shift</kbd> + <kbd>/</kbd>）
+                </span>
+              </li>
+              <li class="os1-shortcut-row">
+                <span class="os1-shortcut-keys">
+                  <kbd>Esc</kbd>
+                </span>
+                <span class="os1-shortcut-desc">
+                  关闭当前提示面板或浮层
+                </span>
+              </li>
+            </ul>
+            <p class="os1-shortcut-foot">在输入框中打字时快捷键会自动暂停，不会打断输入。</p>
+          </div>
         </div>
       </div>
-    </dialog>
+    </Teleport>
   </div>
 </template>
+
+<style>
+/* ==================== v18 全屏/大画布平滑覆盖视图（桌面键盘快捷键提示） ==================== */
+.v18-shortcut-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  background: rgba(24, 38, 66, 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+body.eye-care .v18-shortcut-backdrop,
+html.eye-care .v18-shortcut-backdrop {
+  background: rgba(58, 44, 24, 0.48);
+}
+
+.v18-shortcut-sheet {
+  width: min(520px, 100%);
+  max-width: 520px;
+  max-height: 92dvh;
+  border-radius: 24px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+body.eye-care .v18-shortcut-sheet,
+html.eye-care .v18-shortcut-sheet {
+  background: #fbf5e6;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #3b2e1f;
+}
+
+@media (max-width: 639px) {
+  .v18-shortcut-backdrop {
+    padding: 0;
+    align-items: stretch;
+    justify-content: stretch;
+    background: var(--pt-card-glass, #ffffff);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  body.eye-care .v18-shortcut-backdrop,
+  html.eye-care .v18-shortcut-backdrop {
+    background: #fbf5e6;
+  }
+
+  .v18-shortcut-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .v18-shortcut-sheet .dialog-head {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    flex-shrink: 0;
+    border-radius: 0;
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+    gap: 10px;
+    box-sizing: border-box;
+  }
+
+  body.eye-care .v18-shortcut-sheet .dialog-head,
+  html.eye-care .v18-shortcut-sheet .dialog-head {
+    background: linear-gradient(135deg, #f3e7ce 0%, #ece9d4 55%, #f6ebd4 100%);
+    border-bottom-color: rgba(122, 92, 50, 0.24);
+  }
+
+  .v18-shortcut-sheet .dialog-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 14px calc(22px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+}
+
+@media print {
+  .v18-shortcut-backdrop {
+    display: none !important;
+  }
+}
+
+/* ==================== v18 羊驼探险勋章馆首页与专注桌面入口样式 ==================== */
+.v18-badge-hall-sublink {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v18-badge-hall-sublink.has-claimable {
+  border-color: rgba(245, 158, 11, 0.52);
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  color: #854d0e;
+}
+
+body.eye-care .v18-badge-hall-sublink.has-claimable,
+html.eye-care .v18-badge-hall-sublink.has-claimable {
+  border-color: rgba(180, 119, 32, 0.48);
+  background: linear-gradient(135deg, #f9eed2 0%, #f3dfae 100%);
+  color: #5c3a0d;
+}
+
+.v18-claimable-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+body.eye-care .v18-claimable-pill,
+html.eye-care .v18-claimable-pill {
+  background: linear-gradient(135deg, #b47720 0%, #925c14 100%);
+  color: #fffdf6;
+}
+
+.v18-focus-badge-strip {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.v18-focus-badge-btn {
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  border: 1.5px solid rgba(116, 174, 222, 0.34);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(235, 250, 245, 0.94) 100%);
+  color: var(--ink, #1e2d48);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  text-align: left;
+  box-shadow: 0 6px 16px rgba(38, 86, 148, 0.08);
+  box-sizing: border-box;
+}
+
+.v18-focus-badge-btn.has-claimable {
+  border-color: rgba(245, 158, 11, 0.56);
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 65%, #fff7ed 100%);
+}
+
+body.eye-care .v18-focus-badge-btn,
+html.eye-care .v18-focus-badge-btn {
+  border-color: rgba(122, 92, 50, 0.28);
+  background: linear-gradient(135deg, #fbf5e6 0%, #f1ebd4 100%);
+  color: #3b2e1f;
+}
+
+body.eye-care .v18-focus-badge-btn.has-claimable,
+html.eye-care .v18-focus-badge-btn.has-claimable {
+  border-color: rgba(180, 119, 32, 0.5);
+  background: linear-gradient(135deg, #f9eed2 0%, #f3dfae 100%);
+}
+
+.v18-focus-badge-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.v18-focus-badge-copy strong {
+  font-size: 0.96rem;
+  font-weight: 900;
+  overflow-wrap: anywhere;
+}
+
+.v18-focus-badge-copy span {
+  font-size: 0.84rem;
+  color: var(--ink-muted, #4b5f82);
+}
+
+body.eye-care .v18-focus-badge-copy span,
+html.eye-care .v18-focus-badge-copy span {
+  color: #664f33;
+}
+
+.v18-focus-badge-tail {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.v18-focus-badge-go {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
+  font-size: 0.84rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+body.eye-care .v18-focus-badge-go,
+html.eye-care .v18-focus-badge-go {
+  background: rgba(75, 119, 70, 0.14);
+  color: #2f552b;
+}
+</style>

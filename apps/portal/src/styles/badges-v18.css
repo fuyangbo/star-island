@@ -1,0 +1,857 @@
+/* ==========================================================================
+   羊驼学习机 v18 · 羊驼四年级探险勋章馆 & 每日连胜日历专有样式
+   设计体系：清透薄荷粉彩默认主题 + body.eye-care / html.eye-care 护眼暖纸双模式
+   适配 1440px / 768px / 390px · 触控热区 >= 44px · 零横向溢出 · WCAG AA 对比度
+   ========================================================================== */
+
+:root {
+  --b18-ink: var(--ink, #1d2f52);
+  --b18-muted: var(--ink-muted, #4b5f82);
+  --b18-surface: rgba(255, 255, 255, 0.94);
+  --b18-surface-soft: rgba(244, 251, 255, 0.92);
+  --b18-border: rgba(116, 174, 222, 0.28);
+  --b18-shadow: 0 12px 28px rgba(38, 86, 148, 0.1);
+  --b18-hero-bg: linear-gradient(135deg, #e5f6ff 0%, #e5fbf1 52%, #fff5e3 100%);
+  --b18-hero-border: rgba(255, 255, 255, 0.96);
+
+  /* 连胜日历 4 档清透薄荷渐变 */
+  --b18-cal-0-bg: #f1f5f9;
+  --b18-cal-0-bd: rgba(148, 163, 184, 0.34);
+  --b18-cal-0-ink: #64748b;
+  --b18-cal-1-bg: #d1fae5;
+  --b18-cal-1-bd: rgba(16, 185, 129, 0.42);
+  --b18-cal-1-ink: #065f46;
+  --b18-cal-2-bg: #6ee7b7;
+  --b18-cal-2-bd: rgba(5, 150, 105, 0.56);
+  --b18-cal-2-ink: #064e3b;
+  --b18-cal-3-bg: #10b981;
+  --b18-cal-3-bd: #047857;
+  --b18-cal-3-ink: #ffffff;
+  --b18-cal-today-ring: #0284c7;
+
+  /* 勋章卡 3 态语义配色 */
+  --b18-claimable-bg: linear-gradient(145deg, #fffbeb 0%, #fef3c7 55%, #fff7ed 100%);
+  --b18-claimable-bd: #f59e0b;
+  --b18-claimable-ink: #92400e;
+  --b18-claimable-btn-bg: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  --b18-claimable-btn-ink: #ffffff;
+
+  --b18-claimed-bg: linear-gradient(145deg, #ecfdf5 0%, #f0fdfa 100%);
+  --b18-claimed-bd: rgba(16, 185, 129, 0.45);
+  --b18-claimed-ink: #065f46;
+
+  --b18-locked-bg: rgba(255, 255, 255, 0.92);
+  --b18-locked-bd: rgba(148, 163, 184, 0.32);
+
+  --b18-bar-track: #e2e8f0;
+  --b18-bar-fill: linear-gradient(90deg, #14b8a6 0%, #0ea5e9 100%);
+  --b18-bar-fill-done: linear-gradient(90deg, #10b981 0%, #059669 100%);
+  --b18-toast-bg: #ecfdf5;
+  --b18-toast-bd: #10b981;
+  --b18-toast-ink: #065f46;
+}
+
+body.eye-care,
+html.eye-care {
+  --b18-ink: #3b2e1f;
+  --b18-muted: #664f33;
+  --b18-surface: #fcf7eb;
+  --b18-surface-soft: #f5ecd8;
+  --b18-border: rgba(122, 92, 50, 0.28);
+  --b18-shadow: 0 8px 20px rgba(92, 68, 36, 0.08);
+  --b18-hero-bg: linear-gradient(135deg, #f3e7ce 0%, #eae9d3 54%, #f7ebd3 100%);
+  --b18-hero-border: rgba(122, 92, 50, 0.26);
+
+  /* 护眼暖纸模式：柔和橄榄绿连胜日历 */
+  --b18-cal-0-bg: #efe6d1;
+  --b18-cal-0-bd: rgba(122, 92, 50, 0.26);
+  --b18-cal-0-ink: #735c3f;
+  --b18-cal-1-bg: #dde8cf;
+  --b18-cal-1-bd: rgba(74, 117, 68, 0.42);
+  --b18-cal-1-ink: #274a24;
+  --b18-cal-2-bg: #b8d2a4;
+  --b18-cal-2-bd: rgba(54, 97, 50, 0.56);
+  --b18-cal-2-ink: #1e3d1c;
+  --b18-cal-3-bg: #4b7746;
+  --b18-cal-3-bd: #2f552b;
+  --b18-cal-3-ink: #fdf9ee;
+  --b18-cal-today-ring: #8b5a1e;
+
+  --b18-claimable-bg: linear-gradient(145deg, #f9eed2 0%, #f3dfae 55%, #f7e6c2 100%);
+  --b18-claimable-bd: #b47720;
+  --b18-claimable-ink: #5c3a0d;
+  --b18-claimable-btn-bg: linear-gradient(135deg, #b47720 0%, #925c14 100%);
+  --b18-claimable-btn-ink: #fffdf6;
+
+  --b18-claimed-bg: linear-gradient(145deg, #e7edd9 0%, #eff2e0 100%);
+  --b18-claimed-bd: rgba(65, 108, 60, 0.44);
+  --b18-claimed-ink: #234721;
+
+  --b18-locked-bg: #faf4e6;
+  --b18-locked-bd: rgba(122, 92, 50, 0.26);
+
+  --b18-bar-track: #e6dac2;
+  --b18-bar-fill: linear-gradient(90deg, #5d8b56 0%, #4b758c 100%);
+  --b18-bar-fill-done: linear-gradient(90deg, #4b7746 0%, #375e33 100%);
+  --b18-toast-bg: #e6edd9;
+  --b18-toast-bd: #4b7746;
+  --b18-toast-ink: #1f421d;
+}
+
+/* ==================== 页面主容器 ==================== */
+.b18-page {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  color: var(--b18-ink);
+  box-sizing: border-box;
+  overflow-x: clip;
+  padding-bottom: 24px;
+}
+
+.b18-page *,
+.b18-page *::before,
+.b18-page *::after {
+  box-sizing: border-box;
+}
+
+/* ==================== 顶部导航栏 ==================== */
+.b18-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--b18-hero-bg);
+  border: 1.5px solid var(--b18-hero-border);
+  box-shadow: var(--b18-shadow);
+  min-width: 0;
+}
+
+.b18-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 280px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.b18-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.b18-title-wrap h1 {
+  margin: 0;
+  font-size: 1.28rem;
+  font-weight: 900;
+  line-height: 1.28;
+  color: var(--b18-ink);
+}
+
+.b18-title-wrap p {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--b18-muted);
+}
+
+.b18-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* ==================== 按钮与胶囊 ==================== */
+.b18-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.b18-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.b18-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.b18-btn:focus-visible {
+  outline: 3px solid var(--b18-cal-today-ring);
+  outline-offset: 2px;
+}
+
+.b18-btn--ghost {
+  background: var(--b18-surface);
+  border-color: var(--b18-border);
+  color: var(--b18-ink);
+}
+
+.b18-btn--mint {
+  background: var(--pt-pill-mint-bg, #dff7ec);
+  border-color: var(--pt-pill-mint-border, rgba(4, 120, 87, 0.3));
+  color: var(--pt-pill-mint-ink, #065f46);
+}
+
+body.eye-care .b18-btn--mint {
+  background: #dde8cf;
+  border-color: rgba(47, 91, 55, 0.34);
+  color: #1f421d;
+}
+
+.b18-btn--sky {
+  background: var(--pt-pill-sky-bg, #e4f4ff);
+  border-color: var(--pt-pill-sky-border, rgba(2, 132, 199, 0.28));
+  color: var(--pt-pill-sky-ink, #075985);
+}
+
+body.eye-care .b18-btn--sky {
+  background: #ece3cc;
+  border-color: rgba(122, 92, 50, 0.3);
+  color: #4a3518;
+}
+
+.b18-btn--claim {
+  background: var(--b18-claimable-btn-bg);
+  color: var(--b18-claimable-btn-ink);
+  box-shadow: 0 8px 18px rgba(217, 119, 6, 0.28);
+  animation: b18ClaimPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes b18ClaimPulse {
+  0%, 100% {
+    box-shadow: 0 6px 14px rgba(217, 119, 6, 0.24);
+  }
+  50% {
+    box-shadow: 0 8px 22px rgba(245, 158, 11, 0.44);
+  }
+}
+
+/* ==================== 领星提示横幅 ==================== */
+.b18-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--b18-toast-bg);
+  border: 1.5px solid var(--b18-toast-bd);
+  color: var(--b18-toast-ink);
+  font-size: 0.92rem;
+  font-weight: 800;
+  flex-wrap: wrap;
+}
+
+/* ==================== 顶部英雄概览卡 ==================== */
+.b18-hero-card {
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--b18-surface);
+  border: 1.5px solid var(--b18-border);
+  box-shadow: var(--b18-shadow);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.b18-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.b18-hero-greeting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.b18-mascot-badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  background: var(--b18-hero-bg);
+  border: 1.5px solid var(--b18-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  flex-shrink: 0;
+}
+
+.b18-greeting-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.b18-greeting-copy h2 {
+  margin: 0;
+  font-size: 1.14rem;
+  font-weight: 900;
+  color: var(--b18-ink);
+}
+
+.b18-greeting-copy p {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--b18-muted);
+  line-height: 1.45;
+}
+
+.b18-streak-nudge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1.5px solid rgba(234, 88, 12, 0.34);
+  color: #9a3412;
+  font-size: 0.82rem;
+  font-weight: 800;
+  width: fit-content;
+  margin-top: 2px;
+}
+
+body.eye-care .b18-streak-nudge {
+  background: #f5e5c4;
+  border-color: rgba(154, 98, 26, 0.4);
+  color: #5e380d;
+}
+
+.b18-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.b18-metric-tile {
+  padding: 14px 14px;
+  border-radius: 18px;
+  background: var(--b18-surface-soft);
+  border: 1.5px solid var(--b18-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.b18-metric-tile.is-highlight {
+  background: var(--b18-claimable-bg);
+  border-color: var(--b18-claimable-bd);
+}
+
+.b18-metric-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--b18-muted);
+}
+
+.b18-metric-value {
+  font-size: 1.42rem;
+  font-weight: 900;
+  line-height: 1.2;
+  color: var(--b18-ink);
+}
+
+.b18-metric-tile.is-highlight .b18-metric-value {
+  color: var(--b18-claimable-ink);
+}
+
+.b18-metric-sub {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--b18-muted);
+}
+
+/* ==================== 近 30 天跨三端连胜日历 ==================== */
+.b18-calendar-card {
+  border-radius: var(--pt-radius-card, 24px);
+  background: var(--b18-surface);
+  border: 1.5px solid var(--b18-border);
+  box-shadow: var(--b18-shadow);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.b18-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.b18-section-title h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 900;
+  color: var(--b18-ink);
+}
+
+.b18-section-title p {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--b18-muted);
+}
+
+.b18-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--b18-muted);
+}
+
+.b18-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.b18-legend-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  display: inline-block;
+}
+
+.b18-legend-swatch.lv-0 {
+  background: var(--b18-cal-0-bg);
+  border-color: var(--b18-cal-0-bd);
+}
+
+.b18-legend-swatch.lv-1 {
+  background: var(--b18-cal-1-bg);
+  border-color: var(--b18-cal-1-bd);
+}
+
+.b18-legend-swatch.lv-2 {
+  background: var(--b18-cal-2-bg);
+  border-color: var(--b18-cal-2-bd);
+}
+
+.b18-legend-swatch.lv-3 {
+  background: var(--b18-cal-3-bg);
+  border-color: var(--b18-cal-3-bd);
+}
+
+.b18-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.b18-cal-cell {
+  min-height: 52px;
+  padding: 6px 4px;
+  border-radius: 14px;
+  border: 1.5px solid var(--b18-cal-0-bd);
+  background: var(--b18-cal-0-bg);
+  color: var(--b18-cal-0-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 130ms ease, box-shadow 130ms ease;
+  min-width: 0;
+}
+
+.b18-cal-cell:hover {
+  transform: translateY(-1px);
+}
+
+.b18-cal-cell.is-lv-1 {
+  background: var(--b18-cal-1-bg);
+  border-color: var(--b18-cal-1-bd);
+  color: var(--b18-cal-1-ink);
+}
+
+.b18-cal-cell.is-lv-2 {
+  background: var(--b18-cal-2-bg);
+  border-color: var(--b18-cal-2-bd);
+  color: var(--b18-cal-2-ink);
+}
+
+.b18-cal-cell.is-lv-3 {
+  background: var(--b18-cal-3-bg);
+  border-color: var(--b18-cal-3-bd);
+  color: var(--b18-cal-3-ink);
+}
+
+.b18-cal-cell.is-today {
+  box-shadow: 0 0 0 2.5px var(--b18-cal-today-ring);
+}
+
+.b18-cal-cell.is-selected {
+  outline: 2.5px solid var(--b18-ink);
+  outline-offset: 1px;
+}
+
+.b18-cal-day {
+  font-size: 0.82rem;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.b18-cal-mark {
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.b18-cal-detail {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--b18-surface-soft);
+  border: 1.5px solid var(--b18-border);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--b18-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ==================== 12 枚徽章展示墙 ==================== */
+.b18-wall-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.b18-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.b18-filter-pill {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--b18-border);
+  background: var(--b18-surface);
+  color: var(--b18-muted);
+  font-size: 0.88rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 130ms ease, border-color 130ms ease, background-color 130ms ease;
+}
+
+.b18-filter-pill.is-active {
+  background: linear-gradient(135deg, #dffaf0 0%, #e4f4ff 100%);
+  border-color: #0f766e;
+  color: #065f46;
+}
+
+body.eye-care .b18-filter-pill.is-active {
+  background: linear-gradient(135deg, #e0e8cf 0%, #f1e4c6 100%);
+  border-color: #2f5b37;
+  color: #1f421d;
+}
+
+.b18-filter-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 900;
+  background: rgba(15, 118, 110, 0.12);
+}
+
+body.eye-care .b18-filter-count {
+  background: rgba(75, 119, 70, 0.16);
+}
+
+.b18-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+}
+
+.b18-badge-card {
+  border-radius: 22px;
+  padding: 16px;
+  border: 1.5px solid var(--b18-locked-bd);
+  background: var(--b18-locked-bg);
+  box-shadow: var(--b18-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+
+.b18-badge-card.is-claimable {
+  background: var(--b18-claimable-bg);
+  border-color: var(--b18-claimable-bd);
+}
+
+.b18-badge-card.is-claimed {
+  background: var(--b18-claimed-bg);
+  border-color: var(--b18-claimed-bd);
+}
+
+.b18-badge-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.b18-badge-icon-wrap {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1.5px solid var(--b18-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.85rem;
+  flex-shrink: 0;
+}
+
+body.eye-care .b18-badge-icon-wrap {
+  background: #fdf9ee;
+}
+
+.b18-badge-card.is-locked .b18-badge-icon-wrap {
+  filter: grayscale(0.35);
+  opacity: 0.86;
+}
+
+.b18-badge-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.b18-cat-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--b18-muted);
+}
+
+.b18-star-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 900;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+body.eye-care .b18-star-chip {
+  background: #f2dfb7;
+  color: #5c3a0d;
+}
+
+.b18-badge-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 auto;
+}
+
+.b18-badge-body h3 {
+  margin: 0;
+  font-size: 1.04rem;
+  font-weight: 900;
+  color: var(--b18-ink);
+}
+
+.b18-badge-body p {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--b18-muted);
+  line-height: 1.48;
+}
+
+.b18-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.b18-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--b18-muted);
+}
+
+.b18-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--b18-bar-track);
+  overflow: hidden;
+}
+
+.b18-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--b18-bar-fill);
+  transition: width 260ms ease;
+}
+
+.b18-badge-card.is-claimed .b18-progress-fill,
+.b18-badge-card.is-claimable .b18-progress-fill {
+  background: var(--b18-bar-fill-done);
+}
+
+.b18-badge-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.b18-badge-foot .b18-btn {
+  width: 100%;
+}
+
+.b18-claimed-seal {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1.5px dashed var(--b18-claimed-bd);
+  color: var(--b18-claimed-ink);
+  font-size: 0.86rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* ==================== 响应式断点：768px 平板 & 390px 手机 ==================== */
+@media (max-width: 1024px) {
+  .b18-badges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .b18-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .b18-cal-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .b18-topbar,
+  .b18-hero-card,
+  .b18-calendar-card {
+    padding: 14px 14px;
+  }
+}
+
+@media (max-width: 520px) {
+  .b18-badges-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .b18-cal-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .b18-cal-cell {
+    min-height: 46px;
+    padding: 4px 2px;
+    border-radius: 12px;
+  }
+
+  .b18-topbar-actions {
+    width: 100%;
+  }
+
+  .b18-topbar-actions .b18-btn {
+    flex: 1 1 auto;
+  }
+
+  .b18-title-wrap h1 {
+    font-size: 1.14rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .b18-btn--claim {
+    animation: none;
+  }
+
+  .b18-btn,
+  .b18-cal-cell,
+  .b18-badge-card,
+  .b18-progress-fill {
+    transition: none;
+  }
+}

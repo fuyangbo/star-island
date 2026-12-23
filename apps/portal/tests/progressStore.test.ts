@@ -3,6 +3,7 @@ import type { StarIslandState } from '../src/types/game';
 import {
   applyPortalCloudState,
   CHILD_FOCUS_MODE_STORAGE_KEY,
+  claimAlpacaBadgeReward,
   createDefaultState,
   deleteChineseEssayDraft,
   deleteCustomDictationList,
@@ -17,11 +18,14 @@ import {
   normalizeAlpacaRoom,
   normalizeChineseEssayDrafts,
   normalizeClassicBookStats,
+  normalizeClaimedBadgeIds,
   normalizeLanguageDrillStats,
   normalizeMathMockExams,
   normalizeReadingCoachIds,
+  normalizeReciteDictationStats,
   normalizeScienceCardIds,
   normalizeScreenGuard,
+  normalizeSpeedSprintStats,
   normalizeWeeklyPlan,
   parseCustomDictationWords,
   recordChineseLanguageDrillSession,
@@ -32,6 +36,8 @@ import {
   recordLevelCompletion,
   recordMathMockExam,
   recordMentalMathRound,
+  recordReciteDictationResult,
+  recordSpeedSprintResult,
   recordTeacherRound,
   sanitizeSubjectUrl,
   saveChineseEssayDraft,
@@ -1144,5 +1150,269 @@ describe('progressStore', () => {
       roundsCompleted: 2,
       updatedAt: '2026-12-22'
     });
+  });
+
+  it('v18: records reciteDictationStats, speedSprintStats, idempotent claimAlpacaBadgeReward, cloud roundtrip, and backup merge', () => {
+    const s0 = createDefaultState();
+
+    // 1. 古诗/课文背诵默写填空：错题入池、后续答对自动从 wrongBlankIds 移除
+    const d1 = recordReciteDictationResult(s0, {
+      masteredBlankIds: ['poem-1-b1', 'poem-1-b1', '__proto__'],
+      wrongBlankIds: ['poem-1-b2', 'poem-1-b3', 'constructor'],
+      correctCount: 1,
+      totalCount: 3,
+      dateStr: '2026-12-22'
+    });
+    expect(d1.starsEarned).toBe(0); // 1/3 < 50%
+    expect(d1.state.dailyPlayDates).toContain('2026-12-22');
+    expect(d1.state.chinese.readingDates).toContain('2026-12-22');
+    expect(d1.stats).toEqual({
+      masteredBlankIds: ['poem-1-b1'],
+      wrongBlankIds: ['poem-1-b2', 'poem-1-b3'],
+      totalAnswered: 3,
+      totalCorrect: 1,
+      roundsCompleted: 1,
+      updatedAt: '2026-12-22'
+    });
+
+    // 第二轮答对 poem-1-b2，应自动从 wrongBlankIds 移除并累加 +2 星（4/5 >= 80%）
+    const d2 = recordReciteDictationResult(d1.state, {
+      masteredBlankIds: ['poem-1-b2', 'poem-2-b1'],
+      wrongBlankIds: ['poem-1-b2', 'poem-2-b2'],
+      correctCount: 4,
+      totalCount: 5,
+      dateStr: '2026-12-23'
+    });
+    expect(d2.starsEarned).toBe(2);
+    expect(d2.state.totalStars).toBe(2);
+    expect(d2.stats).toEqual({
+      masteredBlankIds: ['poem-1-b1', 'poem-1-b2', 'poem-2-b1'],
+      wrongBlankIds: ['poem-1-b3', 'poem-2-b2'],
+      totalAnswered: 8,
+      totalCorrect: 5,
+      roundsCompleted: 2,
+      updatedAt: '2026-12-23'
+    });
+
+    // 2. 极速冲刺：刷新 bestScore/bestStreak，累加局数与答题数，更新最近薄弱类
+    const sp1 = recordSpeedSprintResult(d2.state, {
+      score: 78,
+      streak: 6,
+      correctCount: 8,
+      totalCount: 10,
+      weakCategoryIds: ['decimal-sub', '__proto__', 'unit-convert'],
+      dateStr: '2026-12-23'
+    });
+    expect(sp1.starsEarned).toBe(1);
+    expect(sp1.state.totalStars).toBe(3);
+    expect(sp1.stats).toEqual({
+      bestScore: 78,
+      bestStreak: 6,
+      totalRounds: 1,
+      totalAnswered: 10,
+      totalCorrect: 8,
+      weakCategoryIds: ['decimal-sub', 'unit-convert'],
+      updatedAt: '2026-12-23'
+    });
+
+    const sp2 = recordSpeedSprintResult(sp1.state, {
+      score: 92,
+      streak: 11,
+      correctCount: 9,
+      totalCount: 10,
+      weakCategoryIds: ['angle-measure'],
+      starsEarned: 3,
+      dateStr: '2026-12-24'
+    });
+    expect(sp2.starsEarned).toBe(3);
+    expect(sp2.state.totalStars).toBe(6);
+    expect(sp2.state.dailyPlayDates).toContain('2026-12-24');
+    expect(sp2.stats).toEqual({
+      bestScore: 92,
+      bestStreak: 11,
+      totalRounds: 2,
+      totalAnswered: 20,
+      totalCorrect: 17,
+      weakCategoryIds: ['angle-measure'],
+      updatedAt: '2026-12-24'
+    });
+
+    // 3. 羊驼勋章领星幂等防刷
+    const b1 = claimAlpacaBadgeReward(sp2.state, 'badge-streak-7', 5);
+    expect(b1.claimed).toBe(true);
+    expect(b1.alreadyClaimed).toBe(false);
+    expect(b1.starsEarned).toBe(5);
+    expect(b1.state.totalStars).toBe(11);
+    expect(b1.state.claimedBadgeIds).toEqual(['badge-streak-7']);
+
+    // 重复领取幂等返回原引用，绝不重复加星
+    const b1Dup = claimAlpacaBadgeReward(b1.state, 'badge-streak-7', 5);
+    expect(b1Dup.claimed).toBe(false);
+    expect(b1Dup.alreadyClaimed).toBe(true);
+    expect(b1Dup.starsEarned).toBe(0);
+    expect(b1Dup.state).toBe(b1.state);
+
+    // 危险键拒收
+    const bBad = claimAlpacaBadgeReward(b1.state, '__proto__', 10);
+    expect(bBad.claimed).toBe(false);
+    expect(bBad.alreadyClaimed).toBe(false);
+    expect(bBad.starsEarned).toBe(0);
+    expect(bBad.state).toBe(b1.state);
+
+    // 4. 归一化上限与 clamp 校验
+    const normDict = normalizeReciteDictationStats({
+      masteredBlankIds: Array.from({ length: 170 }, (_, i) => `m-${i}`),
+      wrongBlankIds: Array.from({ length: 130 }, (_, i) => `w-${i}`),
+      totalAnswered: 10,
+      totalCorrect: 99,
+      roundsCompleted: 2,
+      updatedAt: '2026-12-24'
+    });
+    expect(normDict?.masteredBlankIds).toHaveLength(160);
+    expect(normDict?.wrongBlankIds).toHaveLength(120);
+    expect(normDict?.totalCorrect).toBe(10);
+
+    const normSprint = normalizeSpeedSprintStats({
+      bestScore: 150,
+      bestStreak: 999,
+      totalRounds: 3,
+      totalAnswered: 10,
+      totalCorrect: 20,
+      weakCategoryIds: Array.from({ length: 20 }, (_, i) => `cat-${i}`),
+      updatedAt: '2026-12-24'
+    });
+    expect(normSprint?.bestScore).toBe(100);
+    expect(normSprint?.bestStreak).toBe(200);
+    expect(normSprint?.totalCorrect).toBe(10);
+    expect(normSprint?.weakCategoryIds).toHaveLength(12);
+
+    expect(
+      normalizeClaimedBadgeIds([
+        '__proto__',
+        ...Array.from({ length: 40 }, (_, i) => `b-${i}`)
+      ])
+    ).toHaveLength(32);
+
+    // 5. 云端转换 + JSON 导出导入 + 切孩子彻底清理
+    const cloud = toPortalCloudState(b1.state);
+    expect(cloud.chinese.reciteDictationStats).toEqual(d2.stats);
+    expect(cloud.speedSprintStats).toEqual(sp2.stats);
+    expect(cloud.claimedBadgeIds).toEqual(['badge-streak-7']);
+
+    const fromCloud = applyPortalCloudState(createDefaultState(), cloud, '小羊驼');
+    expect(fromCloud.chinese.reciteDictationStats).toEqual(d2.stats);
+    expect(fromCloud.speedSprintStats).toEqual(sp2.stats);
+    expect(fromCloud.claimedBadgeIds).toEqual(['badge-streak-7']);
+
+    const switched = applyPortalCloudState(
+      fromCloud,
+      toPortalCloudState(createDefaultState()),
+      '二宝'
+    );
+    expect(switched.chinese.reciteDictationStats).toBeUndefined();
+    expect(switched.speedSprintStats).toBeUndefined();
+    expect(switched.claimedBadgeIds).toBeUndefined();
+
+    const jsonRes = importStateJson(exportStateJson(b1.state));
+    expect(jsonRes.ok).toBe(true);
+    if (jsonRes.ok) {
+      expect(jsonRes.state.chinese.reciteDictationStats).toEqual(d2.stats);
+      expect(jsonRes.state.speedSprintStats).toEqual(sp2.stats);
+      expect(jsonRes.state.claimedBadgeIds).toEqual(['badge-streak-7']);
+    }
+
+    // 6. 非破坏性备份合并 importMergedBackupState 无损合并 3 个新字段
+    const merged = importMergedBackupState(b1.state, {
+      speedSprintStats: {
+        bestScore: 96,
+        bestStreak: 9,
+        totalRounds: 4,
+        totalAnswered: 35,
+        totalCorrect: 30,
+        weakCategoryIds: ['fraction-cmp'],
+        updatedAt: '2026-12-25'
+      },
+      claimedBadgeIds: ['badge-streak-7', 'badge-math-king'],
+      chinese: {
+        completedStoryIds: [],
+        storyNotes: {},
+        favoriteSentences: [],
+        readingDates: [],
+        reciteDictationStats: {
+          masteredBlankIds: ['poem-1-b3', 'poem-3-b1'],
+          wrongBlankIds: ['poem-3-b2'],
+          totalAnswered: 12,
+          totalCorrect: 10,
+          roundsCompleted: 3,
+          updatedAt: '2026-12-25'
+        }
+      }
+    });
+    expect(merged.mergedKeys).toEqual(
+      expect.arrayContaining(['chinese', 'speedSprintStats', 'claimedBadgeIds'])
+    );
+    expect(merged.state.chinese.reciteDictationStats).toEqual({
+      masteredBlankIds: ['poem-1-b1', 'poem-1-b2', 'poem-2-b1', 'poem-1-b3', 'poem-3-b1'],
+      wrongBlankIds: ['poem-3-b2', 'poem-2-b2'],
+      totalAnswered: 12,
+      totalCorrect: 10,
+      roundsCompleted: 3,
+      updatedAt: '2026-12-25'
+    });
+    expect(merged.state.speedSprintStats).toEqual({
+      bestScore: 96,
+      bestStreak: 11,
+      totalRounds: 4,
+      totalAnswered: 35,
+      totalCorrect: 30,
+      weakCategoryIds: ['fraction-cmp'],
+      updatedAt: '2026-12-25'
+    });
+    expect(merged.state.claimedBadgeIds).toEqual(['badge-streak-7', 'badge-math-king']);
+
+    // 7. 复错回流 & 严格互斥：已掌握字再次答错时移出 masteredBlankIds 并回到 wrongBlankIds
+    const relapse = recordReciteDictationResult(d2.state, {
+      masteredBlankIds: [],
+      wrongBlankIds: ['poem-1-b1'],
+      correctCount: 0,
+      totalCount: 1,
+      dateStr: '2026-12-24'
+    });
+    expect(relapse.stats.masteredBlankIds).not.toContain('poem-1-b1');
+    expect(relapse.stats.wrongBlankIds).toContain('poem-1-b1');
+
+    // normalizeReciteDictationStats 对重叠脏数据保证严格互斥（wrong 优先防错字被吞）
+    const normOverlap = normalizeReciteDictationStats({
+      masteredBlankIds: ['b-1', 'b-2'],
+      wrongBlankIds: ['b-2', 'b-3'],
+      totalAnswered: 3,
+      totalCorrect: 2,
+      roundsCompleted: 1,
+      updatedAt: '2026-12-24'
+    });
+    expect(normOverlap?.masteredBlankIds).toEqual(['b-1']);
+    expect(normOverlap?.wrongBlankIds).toEqual(['b-2', 'b-3']);
+
+    // 备份合并中较新一方复错回流时，同步将该字从合并后的 masteredBlankIds 剔除
+    const mergedRelapse = importMergedBackupState(d2.state, {
+      chinese: {
+        completedStoryIds: [],
+        storyNotes: {},
+        favoriteSentences: [],
+        readingDates: [],
+        reciteDictationStats: {
+          masteredBlankIds: ['poem-1-b2'],
+          wrongBlankIds: ['poem-1-b1'],
+          totalAnswered: 9,
+          totalCorrect: 5,
+          roundsCompleted: 3,
+          updatedAt: '2026-12-25'
+        }
+      }
+    });
+    expect(mergedRelapse.state.chinese.reciteDictationStats?.masteredBlankIds).not.toContain(
+      'poem-1-b1'
+    );
+    expect(mergedRelapse.state.chinese.reciteDictationStats?.wrongBlankIds).toContain('poem-1-b1');
   });
 });

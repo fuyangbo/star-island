@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { apiUrl } from '../api/client';
+import MathScratchpadOverlay from '../components/MathScratchpadOverlay.vue';
 import SkeletonBlock from '../components/SkeletonBlock.vue';
 import {
   useReviewsToday,
@@ -122,6 +123,13 @@ const peekingIds = ref<string[]>([]);
 
 // 标记「彻底掌握」后给出一句温和的四年级热力图同步提示
 const heatmapSyncNotice = ref('');
+
+// 当前复习题上下文标识，供悬浮手写草稿纸在切题时温和提示是否清空
+const scratchpadContextKey = computed(() =>
+  isChildMode.value
+    ? (childCurrentItem.value?.id ?? '')
+    : (currentItem.value?.id ?? ''),
+);
 
 // v17 同源变式举一反三检验状态（按错题 ID 独立维护，页内嵌入式展开）
 type VariantCheckState = {
@@ -1673,6 +1681,9 @@ watch(
       <RouterLink :to="`/mistakes/${item.id}`">复习记录与题面</RouterLink>
     </article>
   </div>
+
+  <!-- 复习页右下角一键呼出手写草稿纸（复用 @math/shared 共享笔迹引擎） -->
+  <MathScratchpadOverlay :context-key="scratchpadContextKey" />
 </template>
 
 <style scoped>

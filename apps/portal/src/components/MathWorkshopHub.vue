@@ -55,6 +55,7 @@ const emit = defineEmits<{
   openSpatialStrategy: [];
   openAngleCalc: [];
   openMulChart: [];
+  openSpeedSprint: [];
   openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
@@ -399,6 +400,9 @@ const angleCalcDoneCount = computed(
 const mulChartDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('mulchart-')).length
 );
+const speedSprintBestScore = computed(() => props.state.speedSprintStats?.bestScore ?? 0);
+const speedSprintBestStreak = computed(() => props.state.speedSprintStats?.bestStreak ?? 0);
+const speedSprintTotalRounds = computed(() => props.state.speedSprintStats?.totalRounds ?? 0);
 
 // 第三层：考前冲刺 & 五年级衔接拓展（四年级默认收起，五/六年级默认展开）
 const advancedToolsOpen = ref<boolean>(props.activeGrade >= 5);
@@ -576,6 +580,35 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
               @click="emit('openMentalMath')"
             >
               开始 3 分钟热身 →
+            </button>
+          </div>
+
+          <div class="mm-hub-banner" aria-label="四年级计算与单位换算 2 分钟满分冲关入口">
+            <div class="mm-hub-banner-main">
+              <div class="mm-hub-banner-head">
+                <span class="mm-hub-badge">⚡ 四年级计算 & 单位换算 2 分钟满分冲关（含 A4 速算单）</span>
+                <span class="mm-hub-stat">
+                  <template v-if="speedSprintTotalRounds > 0">
+                    最高 {{ speedSprintBestScore }} 分 · 最佳连对 {{ speedSprintBestStreak }} 题（共 {{ speedSprintTotalRounds }} 轮）
+                  </template>
+                  <template v-else>
+                    乘除竖式 · 简便运算 · 单位换算 · 小数速算
+                  </template>
+                </span>
+              </div>
+              <h2 class="mm-hub-title">
+                四年级计算 & 单位换算 2 分钟满分冲关 · 自带手写草稿纸 + A4 每日速算单
+              </h2>
+              <p class="mm-hub-desc">
+                稳扎稳打 10 题与 2 分钟满分冲关双模式切换，零键盘大数字键盘作答，一键打印每日 20 题 A4 速算单！
+              </p>
+            </div>
+            <button
+              type="button"
+              class="mm-hub-cta"
+              @click="emit('openSpeedSprint')"
+            >
+              开始 2 分钟冲关 →
             </button>
           </div>
 

@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import {
+  OVERLAY_BASE_Z_INDEX,
+  isTopOverlay,
+  popOverlay,
+  pushOverlay
+} from '../../../../packages/shared/src/overlayStack';
 import alpacaLogoUrl from '../assets/alpaca-logo.webp';
 import {
   ALPACA_ROOM_CATALOG,
@@ -14,7 +20,6 @@ import {
   type AlpacaRoomItem,
   type AlpacaRoomState
 } from '../data/alpacaRoomCatalog';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { playCelebrationSound, playMagicSound, playSoftNudgeSound, playTapSound } from '../utils/soundEngine';
 import '../styles/v11-portal-extras.css';
 import '../styles/mobile-fullscreen-v15.css';
@@ -32,8 +37,12 @@ const emit = defineEmits<{
   equip: [payload: { slot: AlpacaItemSlot; itemId: string | '' }];
 }>();
 
-const dialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupDialogFallback: (() => void) | null = null;
+const panelRef = ref<HTMLElement | null>(null);
+const closeBtnRef = ref<HTMLButtonElement | null>(null);
+const OVERLAY_ID = 'portal-alpaca-room';
+const overlayZIndex = ref(OVERLAY_BASE_Z_INDEX);
+let isKeyListening = false;
+let previousFocusedEl: HTMLElement | null = null;
 
 const activeSlot = ref<AlpacaItemSlot>('hat');
 /** 试穿未解锁装扮的临时覆盖映射，仅用于左侧大舞台预览，不会修改真实存档 */
@@ -223,33 +232,36 @@ function confirmUnlockItem(item: AlpacaRoomItem): void {
   feedbackNotice.value = `🎉 兑换成功！「${item.name}」已经立刻穿在小羊驼身上啦～`;
 }
 
-function syncDialogState(isOpen: boolean): void {
-  const dialog = dialogRef.value;
-  if (!dialog) return;
-  if (isOpen) {
-    resetTemporaryState();
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  } else {
-    if (dialog.open) {
-      dialog.close();
-    }
+function lockBodyScroll(): void {
+  overlayZIndex.value = pushOverlay(OVERLAY_ID);
+}
+
+function unlockBodyScroll(): void {
+  popOverlay(OVERLAY_ID);
+}
+
+function handleKeyDown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && props.open && isTopOverlay(OVERLAY_ID)) {
+    event.preventDefault();
+    handleCloseClick();
   }
 }
 
-function handleDialogClose(): void {
-  resetTemporaryState();
-  if (props.open) {
-    emit('close');
-  }
+function attachKeyListener(): void {
+  if (typeof window === 'undefined' || isKeyListening) return;
+  window.addEventListener('keydown', handleKeyDown);
+  isKeyListening = true;
+}
+
+function detachKeyListener(): void {
+  if (typeof window === 'undefined' || !isKeyListening) return;
+  window.removeEventListener('keydown', handleKeyDown);
+  isKeyListening = false;
 }
 
 function handleCloseClick(): void {
   playTapSound();
-  if (dialogRef.value?.open) {
-    dialogRef.value.close();
-  } else if (props.open) {
+  if (props.open) {
     emit('close');
   }
 }
@@ -257,8 +269,27 @@ function handleCloseClick(): void {
 watch(
   () => props.open,
   (isOpen) => {
-    syncDialogState(isOpen);
-  }
+    if (isOpen) {
+      resetTemporaryState();
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        previousFocusedEl = document.activeElement;
+      }
+      lockBodyScroll();
+      attachKeyListener();
+      void nextTick(() => {
+        (closeBtnRef.value ?? panelRef.value)?.focus({ preventScroll: true });
+      });
+    } else {
+      detachKeyListener();
+      unlockBodyScroll();
+      resetTemporaryState();
+      if (previousFocusedEl && typeof previousFocusedEl.focus === 'function') {
+        previousFocusedEl.focus({ preventScroll: true });
+      }
+      previousFocusedEl = null;
+    }
+  },
+  { immediate: true }
 );
 
 watch(
@@ -268,29 +299,25 @@ watch(
   }
 );
 
-onMounted(() => {
-  if (dialogRef.value) {
-    cleanupDialogFallback = attachDialogLightDismissFallback(dialogRef.value);
-    if (props.open) {
-      syncDialogState(true);
-    }
-  }
-});
-
 onBeforeUnmount(() => {
-  cleanupDialogFallback?.();
+  detachKeyListener();
+  unlockBodyScroll();
+  previousFocusedEl = null;
 });
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="v11-dialog"
-    closedby="any"
-    aria-labelledby="v11-room-heading"
-    @close="handleDialogClose"
-  >
-    <div class="v11-sheet">
+  <Teleport to="body">
+    <div
+      v-if="props.open"
+      class="v18-overlay-backdrop v18-room-backdrop"
+      :style="{ zIndex: overlayZIndex }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="v11-room-heading"
+      @click.self="handleCloseClick"
+    >
+      <div ref="panelRef" class="v11-sheet v18-overlay-sheet v18-room-sheet" tabindex="-1">
       <header class="v11-header">
         <div class="v11-header-copy">
           <h2 id="v11-room-heading">🦙 星星兑换「羊驼装扮小屋」</h2>
@@ -306,6 +333,7 @@ onBeforeUnmount(() => {
             <small class="v11-wallet-total">语文 / 数学 / 科学荣誉星余额 · 累计 {{ totalStars }} 星（不扣减）</small>
           </div>
           <button
+            ref="closeBtnRef"
             type="button"
             class="v11-close-btn"
             aria-label="关闭羊驼装扮小屋"
@@ -854,5 +882,119 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </div>
-  </dialog>
+    </div>
+  </Teleport>
 </template>
+
+<style>
+/* ==================== v18 全屏/大画布平滑覆盖视图（羊驼装扮小屋） ==================== */
+.v18-room-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  background: rgba(24, 44, 78, 0.44);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+body.eye-care .v18-room-backdrop,
+html.eye-care .v18-room-backdrop {
+  background: rgba(58, 44, 24, 0.48);
+}
+
+.v18-room-sheet {
+  width: min(960px, 100%);
+  max-width: 960px;
+  max-height: 92dvh;
+  border-radius: 24px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+@media (max-width: 639px) {
+  .v18-room-backdrop {
+    padding: 0;
+    align-items: stretch;
+    justify-content: stretch;
+    background: var(--pt-card-glass, #ffffff);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  body.eye-care .v18-room-backdrop,
+  html.eye-care .v18-room-backdrop {
+    background: #fbf5e6;
+  }
+
+  .v18-room-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .v18-room-sheet .v11-header {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    flex-shrink: 0;
+    border-radius: 0;
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+    gap: 10px;
+    box-sizing: border-box;
+  }
+
+  .v18-room-sheet .v11-header-copy h2 {
+    font-size: 1.06rem;
+    line-height: 1.3;
+  }
+
+  .v18-room-sheet .v11-header-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .v18-room-sheet .v11-room-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+
+  .v18-room-sheet .v11-room-stage-col,
+  .v18-room-sheet .v11-room-shelf-col {
+    flex: 0 0 auto;
+    overflow: visible;
+    max-height: none;
+    padding: 12px 14px;
+    box-sizing: border-box;
+  }
+}
+
+@media print {
+  .v18-room-backdrop {
+    display: none !important;
+  }
+}
+</style>

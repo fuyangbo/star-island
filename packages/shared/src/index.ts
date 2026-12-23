@@ -385,3 +385,36 @@ export {
   subscribeCrossAppCheckinSync,
 } from './crossAppCheckin.js';
 export type { CrossAppTaskCode } from './crossAppCheckin.js';
+
+export {
+  DEFAULT_SCRATCHPAD_MAX_STROKES,
+  SCRATCHPAD_MIN_POINT_DISTANCE,
+  resolveScratchpadInkColor,
+  resolveScratchpadLineWidth,
+  createScratchpadController,
+  renderScratchpadStrokes,
+} from './scratchpadEngine.js';
+export type {
+  ScratchpadPaperMode,
+  ScratchpadTool,
+  ScratchpadColorId,
+  ScratchpadWidthId,
+  ScratchpadPoint,
+  ScratchpadStroke,
+  ScratchpadStrokeOptions,
+  ScratchpadRenderOptions,
+  ScratchpadCanvasContext,
+  ScratchpadController,
+} from './scratchpadEngine.js';
+
+export {
+  OVERLAY_BASE_Z_INDEX,
+  OVERLAY_Z_STEP,
+  OVERLAY_MAX_Z_INDEX,
+  pushOverlay,
+  popOverlay,
+  isTopOverlay,
+  getOverlayZIndex,
+  getActiveOverlayStack,
+  resetOverlayStackForTests,
+} from './overlayStack.js';

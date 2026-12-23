@@ -6,6 +6,7 @@
     ".": "./dist/index.js",
     "./eye-care": "./dist/eyeCare.js",
     "./focus-timer": "./dist/focusTimer.js",
+    "./overlay-stack": "./dist/overlayStack.js",
     "./read-size": "./dist/readSize.js",
     "./star-moment": "./dist/starMoment.js",
     "./styles/star-tokens.css": "./styles/star-tokens.css"

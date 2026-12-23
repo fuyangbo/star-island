@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { CHINESE_STORY_CATALOG } from '../data/chineseCatalog';
 import {
   GRADE_META,
@@ -25,6 +25,12 @@ import {
 } from '../engine/portalInsights';
 import { getBeijingWeekdayKey } from '../data/weeklyPlanTemplates';
 import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
+import {
+  OVERLAY_BASE_Z_INDEX,
+  isTopOverlay,
+  popOverlay,
+  pushOverlay
+} from '../../../../packages/shared/src/overlayStack';
 import { readStudyMinutesHistory } from '../../../../packages/shared/src/screenGuard';
 import type { GradeLevel, StarIslandState } from '../types/game';
 import type {
@@ -45,7 +51,6 @@ import {
   buildWechatWeeklyBrief,
   copyTextToClipboard
 } from '../utils/parentReportBackup';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { formatMentalMathDuration } from '../engine/mentalMathEngine';
 import Grade4HeatmapSection from './Grade4HeatmapSection.vue';
 import TabletIcons from './TabletIcons.vue';
@@ -277,12 +282,44 @@ const studyTrend7 = computed(() => {
   };
 });
 
-/* ==================== v13 高清成长纪念卡 PNG 预览与下载 ==================== */
-const growthCardDialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupGrowthCardDialog: (() => void) | null = null;
+/* ==================== v13 高清成长纪念卡 PNG 预览与下载（全屏/大画布覆盖视图） ==================== */
+const growthCardOpen = ref(false);
+const growthCardPanelRef = ref<HTMLElement | null>(null);
+const growthCardCloseBtnRef = ref<HTMLButtonElement | null>(null);
+const POSTER_OVERLAY_ID = 'portal-growth-poster';
+const overlayZIndex = ref(OVERLAY_BASE_Z_INDEX);
+let isPosterKeyListening = false;
+let posterPreviousFocus: HTMLElement | null = null;
 const growthCardDataUrl = ref<string>('');
 const growthCardGenerating = ref(false);
 const growthCardError = ref('');
+
+function lockPosterBodyScroll(): void {
+  overlayZIndex.value = pushOverlay(POSTER_OVERLAY_ID);
+}
+
+function unlockPosterBodyScroll(): void {
+  popOverlay(POSTER_OVERLAY_ID);
+}
+
+function handlePosterKeyDown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && growthCardOpen.value && isTopOverlay(POSTER_OVERLAY_ID)) {
+    event.preventDefault();
+    closeGrowthCardPreview();
+  }
+}
+
+function attachPosterKeyListener(): void {
+  if (typeof window === 'undefined' || isPosterKeyListening) return;
+  window.addEventListener('keydown', handlePosterKeyDown);
+  isPosterKeyListening = true;
+}
+
+function detachPosterKeyListener(): void {
+  if (typeof window === 'undefined' || !isPosterKeyListening) return;
+  window.removeEventListener('keydown', handlePosterKeyDown);
+  isPosterKeyListening = false;
+}
 
 function resolveAlpacaStyleLabel(): string {
   const backdrop = props.state.alpacaRoom?.equipped?.backdrop;
@@ -331,9 +368,16 @@ function buildGrowthCardPayload(): GrowthCardPosterPayload {
 async function openGrowthCardPreview() {
   growthCardError.value = '';
   growthCardGenerating.value = true;
-  const dlg = growthCardDialogRef.value;
-  if (dlg && !dlg.open) {
-    dlg.showModal();
+  if (!growthCardOpen.value) {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      posterPreviousFocus = document.activeElement;
+    }
+    growthCardOpen.value = true;
+    lockPosterBodyScroll();
+    attachPosterKeyListener();
+    void nextTick(() => {
+      (growthCardCloseBtnRef.value ?? growthCardPanelRef.value)?.focus({ preventScroll: true });
+    });
   }
   try {
     growthCardDataUrl.value = await renderGrowthCardDataUrl(
@@ -349,8 +393,13 @@ async function openGrowthCardPreview() {
 }
 
 function closeGrowthCardPreview() {
-  const dlg = growthCardDialogRef.value;
-  if (dlg?.open) dlg.close();
+  growthCardOpen.value = false;
+  detachPosterKeyListener();
+  unlockPosterBodyScroll();
+  if (posterPreviousFocus && typeof posterPreviousFocus.focus === 'function') {
+    posterPreviousFocus.focus({ preventScroll: true });
+  }
+  posterPreviousFocus = null;
 }
 
 function handleDownloadGrowthCardPng() {
@@ -359,12 +408,6 @@ function handleDownloadGrowthCardPng() {
   const datePart = getBeijingDateKey();
   downloadGrowthCardPng(growthCardDataUrl.value, `羊驼学习机-${safeChild}-成长纪念卡-${datePart}.png`);
 }
-
-onMounted(() => {
-  if (growthCardDialogRef.value) {
-    cleanupGrowthCardDialog = attachDialogLightDismissFallback(growthCardDialogRef.value);
-  }
-});
 const wordClinicSummary = computed(() => {
   const stats = props.state.chinese.wordClinicStats;
   if (!stats || stats.sessions <= 0) {
@@ -717,8 +760,9 @@ onBeforeUnmount(() => {
   isUnmounted = true;
   clearWechatCopyTimer();
   cleanupParentReportPrintMode();
-  cleanupGrowthCardDialog?.();
-  cleanupGrowthCardDialog = null;
+  detachPosterKeyListener();
+  unlockPosterBodyScroll();
+  posterPreviousFocus = null;
 });
 </script>
 
@@ -1605,64 +1649,74 @@ onBeforeUnmount(() => {
       </article>
     </Teleport>
 
-    <!-- v13 高清成长纪念卡 PNG 预览与下载原生弹窗（手机长按存图 / 桌面一键下载） -->
-    <dialog
-      ref="growthCardDialogRef"
-      class="v13-poster-dialog"
-      closedby="any"
-      aria-labelledby="v13-poster-dialog-title"
-    >
-      <div class="dialog-panel v13-poster-panel">
-        <div class="dialog-head">
-          <h2 id="v13-poster-dialog-title">📸 高清成长纪念卡（900 × 1280 PNG）</h2>
-          <button
-            type="button"
-            class="btn btn-subtle"
-            aria-label="关闭成长纪念卡预览"
-            @click="closeGrowthCardPreview"
-          >
-            关闭
-          </button>
-        </div>
+    <!-- v13 高清成长纪念卡 PNG 预览与下载全屏覆盖视图（手机长按存图 / 桌面一键下载） -->
+    <Teleport to="body">
+      <div
+        v-if="growthCardOpen"
+        class="v18-overlay-backdrop v18-poster-backdrop"
+        :style="{ zIndex: overlayZIndex }"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="v13-poster-dialog-title"
+        @click.self="closeGrowthCardPreview"
+      >
+        <div
+          ref="growthCardPanelRef"
+          class="dialog-panel v13-poster-panel v18-overlay-sheet v18-poster-sheet"
+          tabindex="-1"
+        >
+          <div class="dialog-head">
+            <h2 id="v13-poster-dialog-title">📸 高清成长纪念卡（900 × 1280 PNG）</h2>
+            <button
+              ref="growthCardCloseBtnRef"
+              type="button"
+              class="btn btn-subtle"
+              aria-label="关闭成长纪念卡预览"
+              @click="closeGrowthCardPreview"
+            >
+              ✕ 关闭
+            </button>
+          </div>
 
-        <div class="dialog-body v13-poster-body">
-          <div v-if="growthCardGenerating" class="v13-poster-loading" role="status">
-            <span aria-hidden="true">🎨</span> 正在为 {{ state.childName }} 绘制薄荷粉彩高清成长纪念卡…
-          </div>
-          <div v-else-if="growthCardError" class="v13-poster-error" role="alert">
-            {{ growthCardError }}
-          </div>
-          <template v-else-if="growthCardDataUrl">
-            <p class="v13-poster-tip">
-              📱 手机端可直接<strong>长按下方图片保存</strong>发到家庭群；电脑 / iPad 也可点击下方按钮一键下载高清 PNG。
-            </p>
-            <div class="v13-poster-frame">
-              <img
-                :src="growthCardDataUrl"
-                :alt="`${state.childName}的羊驼学习机高清成长纪念卡`"
-                class="v13-poster-preview-img"
-              />
+          <div class="dialog-body v13-poster-body">
+            <div v-if="growthCardGenerating" class="v13-poster-loading" role="status">
+              <span aria-hidden="true">🎨</span> 正在为 {{ state.childName }} 绘制薄荷粉彩高清成长纪念卡…
             </div>
-            <div class="v13-poster-actions">
-              <button
-                type="button"
-                class="btn btn-primary v13-poster-download-btn"
-                @click="handleDownloadGrowthCardPng"
-              >
-                ⬇️ 下载高清 PNG 图片
-              </button>
-              <button
-                type="button"
-                class="btn btn-soft"
-                @click="closeGrowthCardPreview"
-              >
-                返回成长档案
-              </button>
+            <div v-else-if="growthCardError" class="v13-poster-error" role="alert">
+              {{ growthCardError }}
             </div>
-          </template>
+            <template v-else-if="growthCardDataUrl">
+              <p class="v13-poster-tip">
+                📱 手机端可直接<strong>长按下方图片保存</strong>发到家庭群；电脑 / iPad 也可点击下方按钮一键下载高清 PNG。
+              </p>
+              <div class="v13-poster-frame">
+                <img
+                  :src="growthCardDataUrl"
+                  :alt="`${state.childName}的羊驼学习机高清成长纪念卡`"
+                  class="v13-poster-preview-img"
+                />
+              </div>
+              <div class="v13-poster-actions">
+                <button
+                  type="button"
+                  class="btn btn-primary v13-poster-download-btn"
+                  @click="handleDownloadGrowthCardPng"
+                >
+                  ⬇️ 下载高清 PNG 图片
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-soft"
+                  @click="closeGrowthCardPreview"
+                >
+                  返回成长档案
+                </button>
+              </div>
+            </template>
+          </div>
         </div>
       </div>
-    </dialog>
+    </Teleport>
   </div>
 </template>
 
@@ -1851,6 +1905,114 @@ html.eye-care .v17-wechat-brief-pre {
   .v17-wechat-copy-btn,
   .v17-wechat-toggle-btn {
     width: 100%;
+  }
+}
+
+/* ==================== v18 全屏/大画布平滑覆盖视图（高清成长纪念卡预览） ==================== */
+.v18-poster-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  background: rgba(18, 32, 58, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+body.eye-care .v18-poster-backdrop,
+html.eye-care .v18-poster-backdrop {
+  background: rgba(58, 44, 24, 0.54);
+}
+
+.v18-poster-sheet {
+  width: min(560px, 100%);
+  max-width: 560px;
+  max-height: 92dvh;
+  border-radius: 24px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+body.eye-care .v18-poster-sheet,
+html.eye-care .v18-poster-sheet {
+  background: #fbf5e6;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #3b2e1f;
+}
+
+@media (max-width: 639px) {
+  .v18-poster-backdrop {
+    padding: 0;
+    align-items: stretch;
+    justify-content: stretch;
+    background: var(--pt-card-glass, #ffffff);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  body.eye-care .v18-poster-backdrop,
+  html.eye-care .v18-poster-backdrop {
+    background: #fbf5e6;
+  }
+
+  .v18-poster-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .v18-poster-sheet .dialog-head {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    flex-shrink: 0;
+    border-radius: 0;
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+    gap: 10px;
+    box-sizing: border-box;
+  }
+
+  body.eye-care .v18-poster-sheet .dialog-head,
+  html.eye-care .v18-poster-sheet .dialog-head {
+    background: linear-gradient(135deg, #f3e7ce 0%, #ece9d4 55%, #f6ebd4 100%);
+    border-bottom-color: rgba(122, 92, 50, 0.24);
+  }
+
+  .v18-poster-sheet .dialog-head h2 {
+    font-size: 1.04rem;
+    line-height: 1.3;
+    margin: 0;
+  }
+
+  .v18-poster-sheet .v13-poster-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 14px calc(22px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+}
+
+@media print {
+  .v18-poster-backdrop {
+    display: none !important;
   }
 }
 </style>

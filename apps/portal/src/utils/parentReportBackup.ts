@@ -234,7 +234,11 @@ function buildSanitizedBackupPayload(state: StarIslandState): Partial<StarIsland
       : {}),
     ...(state.cultureCardIds ? { cultureCardIds: [...state.cultureCardIds] } : {}),
     ...(state.mistakeClearDates ? { mistakeClearDates: [...state.mistakeClearDates] } : {}),
-    ...(state.guidedSessionDates ? { guidedSessionDates: [...state.guidedSessionDates] } : {})
+    ...(state.guidedSessionDates ? { guidedSessionDates: [...state.guidedSessionDates] } : {}),
+    ...(state.speedSprintStats
+      ? { speedSprintStats: JSON.parse(JSON.stringify(state.speedSprintStats)) }
+      : {}),
+    ...(state.claimedBadgeIds ? { claimedBadgeIds: [...state.claimedBadgeIds] } : {})
   };
 
   return payload;

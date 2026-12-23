@@ -198,8 +198,8 @@ describe('羊驼学习机 v16 全站集成护栏', () => {
     expect(viteSrc).toContain('chineseRadioPlaylist');
 
     const swSrc = readPortalFile('public/sw.js');
-    expect(swSrc).toMatch(/star-island-pages-v1[67]/);
-    expect(swSrc).toMatch(/star-island-assets-v1[67]/);
+    expect(swSrc).toMatch(/star-island-pages-v1[6-8]/);
+    expect(swSrc).toMatch(/star-island-assets-v1[6-8]/);
     expect(swSrc).not.toContain('star-island-pages-v15');
     expect(swSrc).not.toContain('star-island-assets-v15');
 

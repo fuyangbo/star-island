@@ -14,6 +14,9 @@ import TabletIcons from './components/TabletIcons.vue';
 import TabletTopBar from './components/TabletTopBar.vue';
 
 // 非首屏重量级视图按需异步分包加载，降低首屏 JS 解析与下载体积
+const AlpacaBadgeHallPage = defineAsyncComponent(
+  () => import('./components/AlpacaBadgeHallPage.vue')
+);
 const AlpacaRoomModal = defineAsyncComponent(() => import('./components/AlpacaRoomModal.vue'));
 const AngleCalcLab = defineAsyncComponent(() => import('./components/AngleCalcLab.vue'));
 const AreaCutoutLab = defineAsyncComponent(() => import('./components/AreaCutoutLab.vue'));
@@ -60,6 +63,9 @@ const ChineseReadingCoachModal = defineAsyncComponent(
 const ChineseReciteCalendarModal = defineAsyncComponent(
   () => import('./components/ChineseReciteCalendarModal.vue')
 );
+const ChineseReciteDictationPage = defineAsyncComponent(
+  () => import('./components/ChineseReciteDictationPage.vue')
+);
 const ChineseSentenceCraftModal = defineAsyncComponent(
   () => import('./components/ChineseSentenceCraftModal.vue')
 );
@@ -82,6 +88,12 @@ const GuidedCompanionPage = defineAsyncComponent(
 );
 const LogicWorkshop = defineAsyncComponent(() => import('./components/LogicWorkshop.vue'));
 const MathMockExam = defineAsyncComponent(() => import('./components/MathMockExam.vue'));
+const MathScratchpadOverlay = defineAsyncComponent(
+  () => import('./components/MathScratchpadOverlay.vue')
+);
+const MathSpeedSprintPage = defineAsyncComponent(
+  () => import('./components/MathSpeedSprintPage.vue')
+);
 const MathWorkshopHub = defineAsyncComponent(() => import('./components/MathWorkshopHub.vue'));
 const MentalMathCamp = defineAsyncComponent(() => import('./components/MentalMathCamp.vue'));
 const MistakeSprintPage = defineAsyncComponent(() => import('./components/MistakeSprintPage.vue'));
@@ -107,6 +119,7 @@ import {
   addChineseDictationWrongWords,
   applyPortalCloudState,
   cancelWishRedemption,
+  claimAlpacaBadgeReward,
   clampPortalGrade,
   createDefaultState,
   deleteChineseEssayDraft,
@@ -140,6 +153,8 @@ import {
   recordMathMockExam,
   recordMentalMathRound,
   recordMistakeSprintClear,
+  recordReciteDictationResult,
+  recordSpeedSprintResult,
   recordTeacherRound,
   redeemWishRequest,
   removeSentenceImitation,
@@ -528,6 +543,15 @@ function trackRecentForRoute(nextRoute: ViewRoute) {
         routeOrAction: '#/math/mul-chart'
       });
       return;
+    case 'speed-sprint':
+      recordPortalRecentActivity({
+        id: 'math-speed-sprint',
+        title: '2分钟计算满分冲关',
+        subject: 'math',
+        icon: '⚡',
+        routeOrAction: '#/math/speed-sprint'
+      });
+      return;
     case 'decimal-vertical':
       recordPortalRecentActivity({
         id: 'math-decimal',
@@ -742,6 +766,24 @@ function trackRecentForRoute(nextRoute: ViewRoute) {
         subject: 'chinese',
         icon: '✍️',
         routeOrAction: '#/chinese/pinyin-sheet'
+      });
+      return;
+    case 'chinese-recite-dictation':
+      recordPortalRecentActivity({
+        id: 'chinese-recite-dictation',
+        title: '古诗小古文关键字默写',
+        subject: 'chinese',
+        icon: '🖋️',
+        routeOrAction: '#/chinese/recite-dictation'
+      });
+      return;
+    case 'badges':
+      recordPortalRecentActivity({
+        id: 'alpaca-badges',
+        title: '羊驼探险勋章馆',
+        subject: 'explore',
+        icon: '🏆',
+        routeOrAction: '#/badges'
       });
       return;
     case 'mistake-sprint':
@@ -1784,6 +1826,45 @@ watch(
   { deep: true }
 );
 
+const GLOBAL_MATH_SCRATCHPAD_ROUTES = new Set<ViewRoute['name']>([
+  'curriculum',
+  'mental-math',
+  'tape-diagram',
+  'decimal-vertical',
+  'area-cutout',
+  'equation-balance',
+  'smart-calc',
+  'fraction-decimal',
+  'geometry-space',
+  'number-division',
+  'thinking-models',
+  'spatial-strategy',
+  'angle-calc',
+  'mul-chart',
+  'math-mock-exam',
+  'balance',
+  'potion',
+  'geometry',
+  'logic'
+]);
+
+/**
+ * 数学全站悬浮草稿纸：覆盖 19 个数学做题视图，严格排除 speed-sprint（其内部已自带一块草稿纸，防止双实例叠层）。
+ */
+const showGlobalMathScratchpad = computed(
+  () =>
+    route.value.name !== 'speed-sprint' &&
+    GLOBAL_MATH_SCRATCHPAD_ROUTES.has(route.value.name)
+);
+
+const mathScratchpadContextKey = computed(() => {
+  const current = route.value;
+  if ('levelId' in current && current.levelId) {
+    return `${current.name}:${current.levelId}`;
+  }
+  return current.name;
+});
+
 const isGameStage = computed(
   () =>
     route.value.name === 'mental-math' ||
@@ -2517,6 +2598,108 @@ function handleCompleteClassicBook(payload: {
   maybeCelebrateDayComplete(prev, outcome.state, outcome.state.totalStars - prev.totalStars);
 }
 
+function handleCompleteSpeedSprint(payload: {
+  score: number;
+  streak: number;
+  correctCount: number;
+  totalCount: number;
+  weakCategoryIds: string[];
+  starsEarned: number;
+}) {
+  const prev = state.value;
+  const outcome = recordSpeedSprintResult(prev, payload);
+  state.value = outcome.state;
+  recordPortalRecentActivity({
+    id: 'math-speed-sprint',
+    title: '2分钟计算满分冲关',
+    subject: 'math',
+    icon: '⚡',
+    routeOrAction: '#/math/speed-sprint'
+  });
+  const earned = outcome.starsEarned;
+  const toastMsg =
+    earned > 0
+      ? `计算满分冲关得分 ${payload.score} 分（连对 ${payload.streak} 题），收获 +${earned}★！`
+      : `已完成本轮计算冲关（答对 ${payload.correctCount}/${payload.totalCount} 题），继续保持手感！`;
+  showEyeCareToast(toastMsg);
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, outcome.state).total,
+      message:
+        payload.score >= 90
+          ? `计算满分冲关 ${payload.score} 分，连对 ${payload.streak} 题！`
+          : `完成计算与单位换算冲关（${payload.correctCount}/${payload.totalCount} 题）！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, outcome.state, outcome.state.totalStars - prev.totalStars);
+}
+
+function handleCompleteReciteDictation(payload: {
+  masteredBlankIds: string[];
+  wrongBlankIds: string[];
+  correctCount: number;
+  totalCount: number;
+  starsEarned: number;
+}) {
+  const prev = state.value;
+  const outcome = recordReciteDictationResult(prev, payload);
+  state.value = outcome.state;
+  recordPortalRecentActivity({
+    id: 'chinese-recite-dictation',
+    title: '古诗小古文关键字默写',
+    subject: 'chinese',
+    icon: '🖋️',
+    routeOrAction: '#/chinese/recite-dictation'
+  });
+  const earned = outcome.starsEarned;
+  const masteredTotal = outcome.stats.masteredBlankIds.length;
+  const toastMsg =
+    earned > 0
+      ? `古诗默写答对 ${payload.correctCount}/${payload.totalCount} 字，已攻克 ${masteredTotal}/96 字，+${earned}★！`
+      : `古诗默写本轮答对 ${payload.correctCount}/${payload.totalCount} 字，已攻克 ${masteredTotal}/96 字！`;
+  showEyeCareToast(toastMsg);
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, outcome.state).total,
+      message:
+        payload.correctCount === payload.totalCount && payload.totalCount > 0
+          ? `古诗小古文关键字默写 ${payload.correctCount}/${payload.totalCount} 满分通关！`
+          : `古诗小古文关键字默写答对 ${payload.correctCount}/${payload.totalCount} 字！`
+    });
+  }
+  maybeCelebrateDayComplete(prev, outcome.state, outcome.state.totalStars - prev.totalStars);
+}
+
+function handleClaimAlpacaBadge(payload: {
+  badgeId: string;
+  rewardStars: number;
+  title: string;
+}) {
+  const prev = state.value;
+  const outcome = claimAlpacaBadgeReward(prev, payload.badgeId, payload.rewardStars);
+  if (!outcome.claimed) {
+    return;
+  }
+  state.value = outcome.state;
+  const earned = outcome.starsEarned;
+  showEyeCareToast(`恭喜领取「${payload.title}」勋章奖励 +${earned}★！`);
+  if (earned > 0) {
+    playCelebrationSound();
+    triggerStarMoment({
+      tier: 'task',
+      stars: earned,
+      totalStars: resolveUnifiedStars(unifiedStars.value, outcome.state).total,
+      message: `点亮并领取「${payload.title}」探险勋章，收获 +${earned} 颗荣誉星！`
+    });
+  }
+}
+
 function handleCompleteChineseMockExam(payload: PortalChineseMockExam) {
   const prev = state.value;
   const outcome = recordChineseMockExam(prev, payload);
@@ -2984,8 +3167,15 @@ function handleNavigateHeatmapTarget(targetAction: string) {
     navigatePortal({ name: 'portal' }, { tab: 'chinese' });
     return;
   }
-  if (action === 'external:english') {
+  if (action === 'external:english' || action === 'open:english') {
     void handleOpenSubmodule(state.value.subjectLinks.english || '/english/', '羊驼英语');
+    return;
+  }
+  if (action === 'external:math-paper' || action === 'open:math-paper') {
+    void handleOpenSubmodule(
+      state.value.subjectLinks.mathMistakes || '/math-paper/',
+      '数学整卷错题本'
+    );
     return;
   }
   if (action.startsWith('route:')) {
@@ -3011,6 +3201,9 @@ function handleNavigateHeatmapTarget(targetAction: string) {
         return;
       case 'mul-chart':
         navigatePortal({ name: 'mul-chart' }, { tab: 'math' });
+        return;
+      case 'speed-sprint':
+        navigatePortal({ name: 'speed-sprint' }, { tab: 'math' });
         return;
       case 'decimal-vertical':
         navigatePortal({ name: 'decimal-vertical' }, { tab: 'math' });
@@ -3066,6 +3259,9 @@ function handleNavigateHeatmapTarget(targetAction: string) {
       case 'chinese-pinyin-sheet':
         navigatePortal({ name: 'chinese-pinyin-sheet' }, { tab: 'chinese' });
         return;
+      case 'chinese-recite-dictation':
+        navigatePortal({ name: 'chinese-recite-dictation' }, { tab: 'chinese' });
+        return;
       case 'mistake-sprint':
         navigatePortal({ name: 'mistake-sprint' }, { tab: 'ai' });
         return;
@@ -3074,6 +3270,9 @@ function handleNavigateHeatmapTarget(targetAction: string) {
         return;
       case 'weekend-pack':
         navigatePortal({ name: 'weekend-pack' }, { tab: 'report' });
+        return;
+      case 'badges':
+        navigatePortal({ name: 'badges' }, { tab: 'report' });
         return;
     }
   }
@@ -3087,7 +3286,8 @@ function handleNavigateDiagnosisTarget(rawTarget: string) {
     target.startsWith('curriculum:') ||
     target.startsWith('route:') ||
     target.startsWith('tab:') ||
-    target.startsWith('external:')
+    target.startsWith('external:') ||
+    target.startsWith('open:')
   ) {
     handleNavigateHeatmapTarget(target);
     return;
@@ -3123,7 +3323,8 @@ function handleNavigateDiagnosisTarget(rawTarget: string) {
       tool === 'radio' ||
       tool === 'mock-exam' ||
       tool === 'classic-books' ||
-      tool === 'pinyin-sheet'
+      tool === 'pinyin-sheet' ||
+      tool === 'recite-dictation'
     ) {
       handleOpenChineseTool(tool);
       return;
@@ -3546,6 +3747,8 @@ async function handleResyncFromCloud() {
       @open-spatial-strategy="navigatePortal({ name: 'spatial-strategy' }, { tab: 'math' })"
       @open-angle-calc="navigatePortal({ name: 'angle-calc' }, { tab: 'math' })"
       @open-mul-chart="navigatePortal({ name: 'mul-chart' }, { tab: 'math' })"
+      @open-speed-sprint="navigatePortal({ name: 'speed-sprint' }, { tab: 'math' })"
+      @open-badges="navigatePortal({ name: 'badges' }, { tab: 'report' })"
       @open-mistake-sprint="navigatePortal({ name: 'mistake-sprint' }, { tab: 'ai' })"
       @open-guided-companion="navigatePortal({ name: 'guided-companion' }, { tab: 'ai' })"
       @open-weekend-pack="navigatePortal({ name: 'weekend-pack' }, { tab: 'report' })"
@@ -3601,6 +3804,7 @@ async function handleResyncFromCloud() {
       @open-spatial-strategy="navigatePortal({ name: 'spatial-strategy' }, { tab: 'math' })"
       @open-angle-calc="navigatePortal({ name: 'angle-calc' }, { tab: 'math' })"
       @open-mul-chart="navigatePortal({ name: 'mul-chart' }, { tab: 'math' })"
+      @open-speed-sprint="navigatePortal({ name: 'speed-sprint' }, { tab: 'math' })"
       @open-math-mock-exam="navigatePortal({ name: 'math-mock-exam' }, { tab: 'math' })"
       @open-curriculum-level="(id) => navigatePortal({ name: 'curriculum', levelId: id })"
       @open-balance-level="(id) => navigatePortal({ name: 'balance', levelId: id })"
@@ -3768,6 +3972,16 @@ async function handleResyncFromCloud() {
       :active-child-name="state.childName"
       @complete="handleCompleteMulChartLevel"
       @mistake="handleMathLabMistake"
+      @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
+    />
+
+    <MathSpeedSprintPage
+      v-else-if="route.name === 'speed-sprint'"
+      :key="activeChildId || 'guest'"
+      :stats="state.speedSprintStats"
+      :sound-enabled="state.soundEnabled"
+      :child-name="state.childName"
+      @complete="handleCompleteSpeedSprint"
       @back="navigatePortal({ name: 'math-hub', track: 'sync' })"
     />
 
@@ -3957,6 +4171,16 @@ async function handleResyncFromCloud() {
       @back="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
     />
 
+    <ChineseReciteDictationPage
+      v-else-if="route.name === 'chinese-recite-dictation'"
+      :key="activeChildId || 'guest'"
+      :stats="state.chinese.reciteDictationStats"
+      :sound-enabled="state.soundEnabled"
+      :child-name="state.childName"
+      @complete="handleCompleteReciteDictation"
+      @back="navigatePortal({ name: 'portal' }, { tab: 'chinese' })"
+    />
+
     <MistakeSprintPage
       v-else-if="route.name === 'mistake-sprint'"
       :key="activeChildId || 'guest'"
@@ -3988,6 +4212,18 @@ async function handleResyncFromCloud() {
       :cross-subject="crossSubjectOverview"
       :child-name="state.childName"
       @exit="navigatePortal({ name: 'portal' }, { tab: 'report' })"
+    />
+
+    <AlpacaBadgeHallPage
+      v-else-if="route.name === 'badges'"
+      :key="activeChildId || 'guest'"
+      :state="state"
+      :cross-subject="crossSubjectOverview"
+      :sound-enabled="state.soundEnabled"
+      @claim-badge="handleClaimAlpacaBadge"
+      @open-alpaca-room="handleOpenAlpacaRoom"
+      @navigate-action="handleNavigateHeatmapTarget"
+      @back="navigatePortal({ name: 'portal' }, { tab: 'ai' })"
     />
 
     <CurriculumChallenge
@@ -4127,6 +4363,13 @@ async function handleResyncFromCloud() {
       :grade="activeGrade"
       @back="navigatePortal({ name: 'math-hub' })"
       @complete-round="handleCompleteTeacherRound"
+    />
+
+    <!-- v18 数学全站悬浮手写草稿纸（严格单实例，已排除 speed-sprint，切孩子自动重建清画布） -->
+    <MathScratchpadOverlay
+      v-if="showGlobalMathScratchpad"
+      :key="activeChildId || 'guest'"
+      :context-key="mathScratchpadContextKey"
     />
 
     <ParentCornerDialog

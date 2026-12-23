@@ -54,12 +54,17 @@ describe('portalRouter hash history sync', () => {
         hash: '#/math/mul-chart',
         expected: { route: { name: 'mul-chart' }, tab: 'math' }
       },
+      {
+        hash: '#/math/speed-sprint',
+        expected: { route: { name: 'speed-sprint' }, tab: 'math' }
+      },
       { hash: '#/math/mock-exam', expected: { route: { name: 'math-mock-exam' }, tab: 'math' } },
       { hash: '#/science', expected: { route: { name: 'science' }, tab: 'ai' } },
       { hash: '#/culture', expected: { route: { name: 'culture' }, tab: 'ai' } },
       { hash: '#/mistake-sprint', expected: { route: { name: 'mistake-sprint' }, tab: 'ai' } },
       { hash: '#/guided-companion', expected: { route: { name: 'guided-companion' }, tab: 'ai' } },
       { hash: '#/weekend-pack', expected: { route: { name: 'weekend-pack' }, tab: 'report' } },
+      { hash: '#/badges', expected: { route: { name: 'badges' }, tab: 'report' } },
       {
         hash: '#/chinese/char-annotation',
         expected: { route: { name: 'chinese-char-annotation' }, tab: 'chinese' }
@@ -91,6 +96,10 @@ describe('portalRouter hash history sync', () => {
       {
         hash: '#/chinese/pinyin-sheet',
         expected: { route: { name: 'chinese-pinyin-sheet' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/recite-dictation',
+        expected: { route: { name: 'chinese-recite-dictation' }, tab: 'chinese' }
       },
       {
         hash: '#/chinese/portfolio',
@@ -223,6 +232,7 @@ describe('portalRouter hash history sync', () => {
     expect(chineseToolToRouteName('mock-exam')).toBe('chinese-mock-exam');
     expect(chineseToolToRouteName('classic-books')).toBe('chinese-classic-books');
     expect(chineseToolToRouteName('pinyin-sheet')).toBe('chinese-pinyin-sheet');
+    expect(chineseToolToRouteName('recite-dictation')).toBe('chinese-recite-dictation');
     expect(
       isSamePortalLocation(
         { route: { name: 'chinese-portfolio' }, tab: 'chinese' },

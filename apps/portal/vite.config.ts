@@ -109,6 +109,12 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/chineseClassicBooks.ts')) {
             return 'chinese-classic-books-data';
           }
+          if (normalized.endsWith('/src/data/mathSpeedSprint.ts')) {
+            return 'math-speed-sprint-data';
+          }
+          if (normalized.endsWith('/src/data/chineseReciteDictation.ts')) {
+            return 'chinese-recite-dictation-data';
+          }
           if (
             normalized.endsWith('/src/data/chineseMockExam.ts') ||
             normalized.endsWith('/src/data/chineseRadioPlaylist.ts')

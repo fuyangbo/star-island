@@ -27,10 +27,12 @@ import {
   type PortalMathMockExam,
   type PortalMentalMathDayStat,
   type PortalMentalMathStats,
+  type PortalReciteDictationStats,
   type PortalReciteProgress,
   type PortalReciteReviewEntry,
   type PortalScreenGuard,
   type PortalSentenceCraftStats,
+  type PortalSpeedSprintStats,
   type PortalWeeklyPlan,
   type PortalWeeklyPlanTemplateId,
   type PortalWishItem,
@@ -740,6 +742,97 @@ function parseRawClassicBookStats(
   };
 }
 
+function parseRawReciteDictationStats(
+  raw: unknown,
+): PortalReciteDictationStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const totalAnswered = Math.min(
+    100_000,
+    toFiniteNonNegativeInt(raw.totalAnswered),
+  );
+  const totalCorrect = Math.min(
+    totalAnswered,
+    Math.min(100_000, toFiniteNonNegativeInt(raw.totalCorrect)),
+  );
+  const roundsCompleted = Math.min(
+    100_000,
+    toFiniteNonNegativeInt(raw.roundsCompleted),
+  );
+  const masteredBlankIds = parseRawSafeShortCodeList(
+    raw.masteredBlankIds,
+    160,
+    64,
+  );
+  const wrongBlankIds = parseRawSafeShortCodeList(raw.wrongBlankIds, 120, 64);
+  const updatedAt =
+    typeof raw.updatedAt === 'string' ? raw.updatedAt.trim().slice(0, 40) : '';
+  if (
+    roundsCompleted === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    masteredBlankIds.length === 0 &&
+    wrongBlankIds.length === 0 &&
+    !updatedAt
+  ) {
+    return undefined;
+  }
+  return {
+    masteredBlankIds,
+    wrongBlankIds,
+    totalAnswered,
+    totalCorrect,
+    roundsCompleted,
+    updatedAt,
+  };
+}
+
+function parseRawSpeedSprintStats(
+  raw: unknown,
+): PortalSpeedSprintStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const bestScore = Math.min(100, toFiniteNonNegativeInt(raw.bestScore));
+  const bestStreak = Math.min(200, toFiniteNonNegativeInt(raw.bestStreak));
+  const totalRounds = Math.min(
+    100_000,
+    toFiniteNonNegativeInt(raw.totalRounds),
+  );
+  const totalAnswered = Math.min(
+    100_000,
+    toFiniteNonNegativeInt(raw.totalAnswered),
+  );
+  const totalCorrect = Math.min(
+    totalAnswered,
+    Math.min(100_000, toFiniteNonNegativeInt(raw.totalCorrect)),
+  );
+  const weakCategoryIds = parseRawSafeShortCodeList(
+    raw.weakCategoryIds,
+    12,
+    64,
+  );
+  const updatedAt =
+    typeof raw.updatedAt === 'string' ? raw.updatedAt.trim().slice(0, 40) : '';
+  if (
+    bestScore === 0 &&
+    bestStreak === 0 &&
+    totalRounds === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    weakCategoryIds.length === 0 &&
+    !updatedAt
+  ) {
+    return undefined;
+  }
+  return {
+    bestScore,
+    bestStreak,
+    totalRounds,
+    totalAnswered,
+    totalCorrect,
+    weakCategoryIds,
+    updatedAt,
+  };
+}
+
 function parseRawGuidedSessionDates(raw: unknown): string[] {
   return parseRawMistakeClearDates(raw);
 }
@@ -1001,6 +1094,9 @@ export function rowToPortalCloudState(
   const classicBookStats = parseRawClassicBookStats(
     rawChinese.classicBookStats,
   );
+  const reciteDictationStats = parseRawReciteDictationStats(
+    rawChinese.reciteDictationStats,
+  );
   const reciteReviewMap = parseRawReciteReviewMap(rawChinese.reciteReviewMap);
   const chineseMockExams = parseRawChineseMockExams(rawChinese.mockExams);
 
@@ -1081,13 +1177,20 @@ export function rowToPortalCloudState(
   const guidedSessionDates = parseRawGuidedSessionDates(
     rawPrefs._guidedSessionDates ?? rawPrefs.guidedSessionDates,
   );
-  // 零 Prisma 迁移方案：childFocusMode 持久化在 preferences JSONB 内部槽位 `_childFocusMode`，对外严格剥离并映射到顶层
+  // 零 Prisma 迁移方案：childFocusMode / speedSprintStats / claimedBadgeIds 持久化在 preferences JSONB 内部槽位，对外严格剥离并映射到顶层
   const childFocusMode =
     typeof rawPrefs._childFocusMode === 'boolean'
       ? rawPrefs._childFocusMode
       : typeof rawPrefs.childFocusMode === 'boolean'
         ? rawPrefs.childFocusMode
         : false;
+  const speedSprintStats = parseRawSpeedSprintStats(
+    rawPrefs._speedSprintStats ?? rawPrefs.speedSprintStats,
+  );
+  const claimedBadgeIds = parseRawSafeIdList(
+    rawPrefs._claimedBadgeIds ?? rawPrefs.claimedBadgeIds,
+    32,
+  );
 
   return normalizePortalCloudState({
     currentGrade: clampPortalGrade(row.currentGrade ?? empty.currentGrade),
@@ -1113,6 +1216,8 @@ export function rowToPortalCloudState(
     ...(mistakeClearDates.length > 0 ? { mistakeClearDates } : {}),
     ...(guidedSessionDates.length > 0 ? { guidedSessionDates } : {}),
     childFocusMode,
+    ...(speedSprintStats ? { speedSprintStats } : {}),
+    ...(claimedBadgeIds.length > 0 ? { claimedBadgeIds } : {}),
     chinese: {
       completedStoryIds: toStringArray(rawChinese.completedStoryIds),
       storyNotes,
@@ -1136,6 +1241,7 @@ export function rowToPortalCloudState(
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
       ...(classicBookStats ? { classicBookStats } : {}),
+      ...(reciteDictationStats ? { reciteDictationStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
       ...(chineseMockExams.length > 0 ? { mockExams: chineseMockExams } : {}),
     },
@@ -1185,6 +1291,12 @@ export function toPrismaData(
       : {}),
     ...(state.guidedSessionDates && state.guidedSessionDates.length > 0
       ? { _guidedSessionDates: state.guidedSessionDates }
+      : {}),
+    ...(state.speedSprintStats
+      ? { _speedSprintStats: state.speedSprintStats }
+      : {}),
+    ...(state.claimedBadgeIds && state.claimedBadgeIds.length > 0
+      ? { _claimedBadgeIds: state.claimedBadgeIds }
       : {}),
   };
   return {

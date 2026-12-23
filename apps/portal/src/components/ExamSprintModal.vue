@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import {
+  OVERLAY_BASE_Z_INDEX,
+  isTopOverlay,
+  popOverlay,
+  pushOverlay
+} from '../../../../packages/shared/src/overlayStack';
 import {
   buildExamSprintHandcard,
   buildExamSprintSchedule,
   computeExamSprintCountdown
 } from '../engine/examSprintEngine';
 import type { PortalExamSprint, StarIslandState } from '../types/game';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { playTapSound } from '../utils/soundEngine';
 import { getBeijingDateKey } from '../../../../packages/shared/src/focusTimer';
 import '../styles/mobile-fullscreen-v15.css';
@@ -24,8 +29,12 @@ const emit = defineEmits<{
   openParentCorner: [];
 }>();
 
-const dialogRef = ref<HTMLDialogElement | null>(null);
-let cleanupDialogFallback: (() => void) | null = null;
+const panelRef = ref<HTMLElement | null>(null);
+const closeBtnRef = ref<HTMLButtonElement | null>(null);
+const OVERLAY_ID = 'portal-exam-sprint';
+const overlayZIndex = ref(OVERLAY_BASE_Z_INDEX);
+let isKeyListening = false;
+let previousFocusedEl: HTMLElement | null = null;
 const isPrinting = ref(false);
 let cleanupPrintListeners: (() => void) | null = null;
 let isUnmounted = false;
@@ -132,74 +141,113 @@ async function handlePrintHandcard() {
   }
 }
 
+function lockBodyScroll(): void {
+  overlayZIndex.value = pushOverlay(OVERLAY_ID);
+}
+
+function unlockBodyScroll(): void {
+  popOverlay(OVERLAY_ID);
+}
+
+function handleKeyDown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && props.open && isTopOverlay(OVERLAY_ID)) {
+    event.preventDefault();
+    handleCloseClick();
+  }
+}
+
+function attachKeyListener(): void {
+  if (typeof window === 'undefined' || isKeyListening) return;
+  window.addEventListener('keydown', handleKeyDown);
+  isKeyListening = true;
+}
+
+function detachKeyListener(): void {
+  if (typeof window === 'undefined' || !isKeyListening) return;
+  window.removeEventListener('keydown', handleKeyDown);
+  isKeyListening = false;
+}
+
+function handleCloseClick(): void {
+  playTapSound();
+  if (props.open) {
+    emit('close');
+  }
+}
+
 watch(
   () => props.open,
   (isOpen) => {
-    const el = dialogRef.value;
-    if (!el) return;
-    if (isOpen && !el.open) {
-      el.showModal();
-    } else if (!isOpen && el.open) {
-      el.close();
+    if (isOpen) {
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        previousFocusedEl = document.activeElement;
+      }
+      lockBodyScroll();
+      attachKeyListener();
+      void nextTick(() => {
+        (closeBtnRef.value ?? panelRef.value)?.focus({ preventScroll: true });
+      });
+    } else {
+      detachKeyListener();
+      unlockBodyScroll();
+      if (previousFocusedEl && typeof previousFocusedEl.focus === 'function') {
+        previousFocusedEl.focus({ preventScroll: true });
+      }
+      previousFocusedEl = null;
     }
-  }
+  },
+  { immediate: true }
 );
-
-onMounted(() => {
-  if (dialogRef.value) {
-    cleanupDialogFallback = attachDialogLightDismissFallback(dialogRef.value);
-    if (props.open && !dialogRef.value.open) {
-      dialogRef.value.showModal();
-    }
-  }
-});
 
 onBeforeUnmount(() => {
   isUnmounted = true;
   cleanupPrintMode();
-  cleanupDialogFallback?.();
-  cleanupDialogFallback = null;
+  detachKeyListener();
+  unlockBodyScroll();
+  previousFocusedEl = null;
 });
-
-function handleNativeClose() {
-  if (dialogRef.value) {
-    dialogRef.value.returnValue = '';
-  }
-  emit('close');
-}
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="v12-dialog"
-    closedby="any"
-    aria-labelledby="v12-sprint-modal-title"
-    @close="handleNativeClose"
-  >
-    <div class="v12-sheet">
-      <header class="v12-header">
-        <div class="v12-header-copy">
-          <h2 id="v12-sprint-modal-title">🎯 考前 7 天冲刺日程 · {{ activeSprint.examTitle }}</h2>
-          <p>每天 15–20 分钟精准查漏，考前轻松过关不焦虑</p>
-        </div>
-        <div class="v12-header-actions">
-          <button
-            type="button"
-            class="v12-btn v12-btn--primary"
-            @click="handlePrintHandcard"
-          >
-            <span aria-hidden="true">🖨️</span>
-            <span>一键打印考前 A4 三科精华复习手卡</span>
-          </button>
-          <button type="button" class="v12-btn v12-btn--soft" @click="handleOpenSettings">
-            调整冲刺设置
-          </button>
-          <form method="dialog">
-            <button type="submit" class="v12-btn v12-btn--ghost" autofocus>关闭</button>
-          </form>
-        </div>
-      </header>
+  <Teleport to="body">
+    <div
+      v-if="props.open"
+      class="v18-overlay-backdrop v18-sprint-backdrop"
+      :style="{ zIndex: overlayZIndex }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="v12-sprint-modal-title"
+      @click.self="handleCloseClick"
+    >
+      <div ref="panelRef" class="v12-sheet v18-overlay-sheet v18-sprint-sheet" tabindex="-1">
+        <header class="v12-header">
+          <div class="v12-header-copy">
+            <h2 id="v12-sprint-modal-title">🎯 考前 7 天冲刺日程 · {{ activeSprint.examTitle }}</h2>
+            <p>每天 15–20 分钟精准查漏，考前轻松过关不焦虑</p>
+          </div>
+          <div class="v12-header-actions">
+            <button
+              type="button"
+              class="v12-btn v12-btn--primary"
+              @click="handlePrintHandcard"
+            >
+              <span aria-hidden="true">🖨️</span>
+              <span>一键打印考前 A4 三科精华复习手卡</span>
+            </button>
+            <button type="button" class="v12-btn v12-btn--soft" @click="handleOpenSettings">
+              调整冲刺设置
+            </button>
+            <button
+              ref="closeBtnRef"
+              type="button"
+              class="v12-btn v12-btn--ghost"
+              aria-label="关闭考前 7 天冲刺日程"
+              @click="handleCloseClick"
+            >
+              ✕ 关闭
+            </button>
+          </div>
+        </header>
 
       <div class="v12-body">
         <!-- 倒计时状态头卡 -->
@@ -352,8 +400,9 @@ function handleNativeClose() {
           </div>
         </section>
       </div>
+      </div>
     </div>
-  </dialog>
+  </Teleport>
 
   <!-- 专用 A4 双栏可裁切折页打印纸（仅打印时可见） -->
   <Teleport to="body">
@@ -443,3 +492,111 @@ function handleNativeClose() {
     </article>
   </Teleport>
 </template>
+
+<style>
+/* ==================== v18 全屏/大画布平滑覆盖视图（考前 7 天冲刺日程） ==================== */
+.v18-sprint-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  background: rgba(24, 44, 78, 0.44);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+body.eye-care .v18-sprint-backdrop,
+html.eye-care .v18-sprint-backdrop {
+  background: rgba(58, 44, 24, 0.48);
+}
+
+.v18-sprint-sheet {
+  width: min(960px, 100%);
+  max-width: 960px;
+  max-height: 92dvh;
+  border-radius: 24px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+@media (max-width: 639px) {
+  .v18-sprint-backdrop {
+    padding: 0;
+    align-items: stretch;
+    justify-content: stretch;
+    background: var(--pt-card-glass, #ffffff);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  body.eye-care .v18-sprint-backdrop,
+  html.eye-care .v18-sprint-backdrop {
+    background: #fbf5e6;
+  }
+
+  .v18-sprint-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .v18-sprint-sheet .v12-header {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    flex-shrink: 0;
+    border-radius: 0;
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+    gap: 10px;
+    box-sizing: border-box;
+  }
+
+  .v18-sprint-sheet .v12-header-copy h2 {
+    font-size: 1.06rem;
+    line-height: 1.3;
+  }
+
+  .v18-sprint-sheet .v12-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .v18-sprint-sheet .v12-header-actions .v12-btn {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+  }
+
+  .v18-sprint-sheet .v12-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 14px calc(20px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+}
+
+@media print {
+  .v18-sprint-backdrop {
+    display: none !important;
+  }
+}
+</style>

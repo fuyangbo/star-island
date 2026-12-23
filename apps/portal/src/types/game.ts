@@ -442,6 +442,25 @@ export interface PortalClassicBookStats {
   updatedAt: string;
 }
 
+export interface PortalReciteDictationStats {
+  masteredBlankIds: string[];
+  wrongBlankIds: string[];
+  totalAnswered: number;
+  totalCorrect: number;
+  roundsCompleted: number;
+  updatedAt: string;
+}
+
+export interface PortalSpeedSprintStats {
+  bestScore: number;
+  bestStreak: number;
+  totalRounds: number;
+  totalAnswered: number;
+  totalCorrect: number;
+  weakCategoryIds: string[];
+  updatedAt: string;
+}
+
 export interface PortalReciteReviewEntry {
   stage: number;
   nextReviewDate: string;
@@ -492,6 +511,8 @@ export interface ChineseReadingState {
   gardenClozeStats?: PortalGardenClozeStats;
   /** 快乐读书吧（神话/十万个为什么等经典名著导读）闯关进度统计 */
   classicBookStats?: PortalClassicBookStats;
+  /** 古诗/课文背诵默写填空闯关统计 */
+  reciteDictationStats?: PortalReciteDictationStats;
   /** 四年级古诗与小古文抗遗忘背诵日历复习进度 */
   reciteReviewMap?: Record<string, PortalReciteReviewEntry>;
   /** 语文 20 分钟期末模拟卷历史记录（最多 20 条） */
@@ -546,6 +567,10 @@ export interface StarIslandState {
   guidedSessionDates?: string[];
   /** 孩子极简专注桌面偏好（默认 false） */
   childFocusMode?: boolean;
+  /** 速算/学科极速冲刺闯关统计 */
+  speedSprintStats?: PortalSpeedSprintStats;
+  /** 已领取星星奖励的羊驼勋章 ID 列表（防跨设备重复领星，最多 32 枚） */
+  claimedBadgeIds?: string[];
   teacherRoundsCompleted: number;
   subjectLinks: SubjectLinks;
   chinese: ChineseReadingState;
@@ -692,6 +717,7 @@ declare module '../utils/authClient' {
     charAnnotationStats?: PortalCharAnnotationStats;
     gardenClozeStats?: PortalGardenClozeStats;
     classicBookStats?: PortalClassicBookStats;
+    reciteDictationStats?: PortalReciteDictationStats;
     mockExams?: PortalChineseMockExam[];
   }
 
@@ -699,5 +725,7 @@ declare module '../utils/authClient' {
     mistakeClearDates?: string[];
     guidedSessionDates?: string[];
     childFocusMode?: boolean;
+    speedSprintStats?: PortalSpeedSprintStats;
+    claimedBadgeIds?: string[];
   }
 }

@@ -123,8 +123,8 @@ describe('羊驼学习机 v15 全站集成护栏', () => {
     expect(viteSrc).toContain('chineseGardenCloze');
 
     const swSrc = readPortalFile('public/sw.js');
-    expect(swSrc).toMatch(/star-island-pages-v1[567]/);
-    expect(swSrc).toMatch(/star-island-assets-v1[567]/);
+    expect(swSrc).toMatch(/star-island-pages-v1[5-8]/);
+    expect(swSrc).toMatch(/star-island-assets-v1[5-8]/);
     expect(swSrc).not.toContain('star-island-pages-v14');
     expect(swSrc).not.toContain('star-island-assets-v14');
   });

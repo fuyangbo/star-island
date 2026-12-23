@@ -179,8 +179,8 @@ describe('羊驼学习机 v17 全站集成护栏（四年级终极收官 44 格�
     expect(viteSrc).toContain("'chinese-classic-books-data'");
 
     const swSrc = readPortalFile('public/sw.js');
-    expect(swSrc).toContain('star-island-pages-v17');
-    expect(swSrc).toContain('star-island-assets-v17');
+    expect(swSrc).toMatch(/star-island-pages-v1[78]/);
+    expect(swSrc).toMatch(/star-island-assets-v1[78]/);
     expect(swSrc).not.toContain('star-island-pages-v16');
     expect(swSrc).not.toContain('star-island-assets-v16');
   });

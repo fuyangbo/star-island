@@ -24,8 +24,10 @@ import type {
   PortalClassicBookStats,
   PortalExamSprint,
   PortalGardenClozeStats,
+  PortalReciteDictationStats,
   PortalReciteReviewEntry,
   PortalSentenceCraftStats,
+  PortalSpeedSprintStats,
   PortalWishItem,
   PortalWishRedemption,
   PortalWishRedemptionStatus,
@@ -137,6 +139,10 @@ export const MAX_GARDEN_CLOZE_MASTERED_IDS = 120;
 export const MAX_GARDEN_CLOZE_ID_LENGTH = 64;
 export const MAX_CLASSIC_BOOK_MASTERED_IDS = 80;
 export const MAX_CLASSIC_BOOK_ID_LENGTH = 64;
+export const MAX_RECITE_DICTATION_MASTERED_IDS = 160;
+export const MAX_RECITE_DICTATION_WRONG_IDS = 120;
+export const MAX_SPEED_SPRINT_WEAK_CATEGORIES = 12;
+export const MAX_CLAIMED_BADGE_IDS = 32;
 export const MAX_GUIDED_SESSION_DATES = 60;
 export const MAX_CHINESE_MOCK_EXAMS = 20;
 
@@ -534,6 +540,107 @@ export function normalizeClassicBookStats(
     roundsCompleted,
     updatedAt
   };
+}
+
+function normalizeBoundedSafeIds(
+  raw: unknown,
+  maxCount: number,
+  maxLength = 64
+): string[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (out.length >= maxCount) break;
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().slice(0, maxLength);
+    if (!cleaned || UNSAFE_IMITATION_KEYS.has(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+export function normalizeReciteDictationStats(
+  raw: unknown
+): PortalReciteDictationStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const totalAnswered = clampInt(obj.totalAnswered, 0, 100_000);
+  const totalCorrect = Math.min(totalAnswered, clampInt(obj.totalCorrect, 0, 100_000));
+  const roundsCompleted = clampInt(obj.roundsCompleted, 0, 100_000);
+  const wrongBlankIds = normalizeBoundedSafeIds(
+    obj.wrongBlankIds,
+    MAX_RECITE_DICTATION_WRONG_IDS,
+    64
+  );
+  const wrongSet = new Set(wrongBlankIds);
+  const masteredBlankIds = normalizeBoundedSafeIds(
+    obj.masteredBlankIds,
+    MAX_RECITE_DICTATION_MASTERED_IDS,
+    64
+  ).filter((id) => !wrongSet.has(id));
+  const updatedAt = typeof obj.updatedAt === 'string' ? obj.updatedAt.trim().slice(0, 40) : '';
+  if (
+    roundsCompleted === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    masteredBlankIds.length === 0 &&
+    wrongBlankIds.length === 0 &&
+    !updatedAt
+  ) {
+    return undefined;
+  }
+  return {
+    masteredBlankIds,
+    wrongBlankIds,
+    totalAnswered,
+    totalCorrect,
+    roundsCompleted,
+    updatedAt
+  };
+}
+
+export function normalizeSpeedSprintStats(
+  raw: unknown
+): PortalSpeedSprintStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const bestScore = clampInt(obj.bestScore, 0, 100);
+  const bestStreak = clampInt(obj.bestStreak, 0, 200);
+  const totalRounds = clampInt(obj.totalRounds, 0, 100_000);
+  const totalAnswered = clampInt(obj.totalAnswered, 0, 100_000);
+  const totalCorrect = Math.min(totalAnswered, clampInt(obj.totalCorrect, 0, 100_000));
+  const weakCategoryIds = normalizeBoundedSafeIds(
+    obj.weakCategoryIds,
+    MAX_SPEED_SPRINT_WEAK_CATEGORIES,
+    64
+  );
+  const updatedAt = typeof obj.updatedAt === 'string' ? obj.updatedAt.trim().slice(0, 40) : '';
+  if (
+    bestScore === 0 &&
+    bestStreak === 0 &&
+    totalRounds === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    weakCategoryIds.length === 0 &&
+    !updatedAt
+  ) {
+    return undefined;
+  }
+  return {
+    bestScore,
+    bestStreak,
+    totalRounds,
+    totalAnswered,
+    totalCorrect,
+    weakCategoryIds,
+    updatedAt
+  };
+}
+
+export function normalizeClaimedBadgeIds(raw: unknown): string[] | undefined {
+  return normalizeSafeIdArray(raw, MAX_CLAIMED_BADGE_IDS);
 }
 
 export function normalizeGuidedSessionDates(raw: unknown): string[] | undefined {
@@ -3202,6 +3309,253 @@ export function recordClassicBookResult(
 }
 
 /**
+ * 累加一次古诗/课文背诵默写填空闯关战绩：
+ * - 更新 chinese.reciteDictationStats（并集去重 masteredBlankIds 上限 160；本轮已答对的 ID 自动从 wrongBlankIds 移除，错题上限 120；安全递增答题计数与局数）；
+ * - 写入今日活跃日期（dailyPlayDates 与 chinese.readingDates 去重）并累加星星。
+ */
+export function recordReciteDictationResult(
+  state: StarIslandState,
+  payload: {
+    masteredBlankIds: readonly string[];
+    wrongBlankIds: readonly string[];
+    correctCount: number;
+    totalCount: number;
+    starsEarned?: number;
+    dateStr?: string;
+  }
+): {
+  state: StarIslandState;
+  starsEarned: number;
+  stats: PortalReciteDictationStats;
+} {
+  const safeTotal = clampInt(payload.totalCount, 0, 100_000);
+  const safeCorrect = clampInt(payload.correctCount, 0, safeTotal);
+  const safeDate =
+    typeof payload.dateStr === 'string' && DATE_RE.test(payload.dateStr.trim())
+      ? payload.dateStr.trim()
+      : getBeijingDateKey();
+
+  const prev = normalizeReciteDictationStats(state.chinese.reciteDictationStats);
+  const cleanMastered = normalizeBoundedSafeIds(
+    payload.masteredBlankIds,
+    MAX_RECITE_DICTATION_MASTERED_IDS,
+    64
+  );
+  const masteredNowSet = new Set(cleanMastered);
+  const cleanWrong = normalizeBoundedSafeIds(
+    payload.wrongBlankIds,
+    MAX_RECITE_DICTATION_WRONG_IDS,
+    64
+  ).filter((id) => !masteredNowSet.has(id));
+  const wrongNowSet = new Set(cleanWrong);
+
+  // 复错回流，严格互斥：本轮新答错的移出 mastered，本轮新答对的移出 wrong
+  const prevMasteredKept = (prev?.masteredBlankIds ?? []).filter(
+    (id) => !wrongNowSet.has(id)
+  );
+  const nextMasteredBlankIds = normalizeBoundedSafeIds(
+    [...prevMasteredKept, ...cleanMastered],
+    MAX_RECITE_DICTATION_MASTERED_IDS,
+    64
+  );
+  const prevWrongKept = (prev?.wrongBlankIds ?? []).filter(
+    (id) => !masteredNowSet.has(id)
+  );
+  const nextWrongBlankIds = normalizeBoundedSafeIds(
+    [...prevWrongKept, ...cleanWrong],
+    MAX_RECITE_DICTATION_WRONG_IDS,
+    64
+  );
+
+  const nextTotalAnswered = clampInt((prev?.totalAnswered ?? 0) + safeTotal, 0, 100_000);
+  const nextTotalCorrect = Math.min(
+    nextTotalAnswered,
+    clampInt((prev?.totalCorrect ?? 0) + safeCorrect, 0, 100_000)
+  );
+  const nextRoundsCompleted = clampInt((prev?.roundsCompleted ?? 0) + 1, 0, 100_000);
+  const nextUpdatedAt = prev?.updatedAt && prev.updatedAt > safeDate ? prev.updatedAt : safeDate;
+
+  const nextStats: PortalReciteDictationStats = {
+    masteredBlankIds: nextMasteredBlankIds,
+    wrongBlankIds: nextWrongBlankIds,
+    totalAnswered: nextTotalAnswered,
+    totalCorrect: nextTotalCorrect,
+    roundsCompleted: nextRoundsCompleted,
+    updatedAt: nextUpdatedAt
+  };
+
+  const resolvedStars =
+    typeof payload.starsEarned === 'number' && Number.isFinite(payload.starsEarned)
+      ? clampInt(payload.starsEarned, 0, 10)
+      : safeTotal > 0
+        ? safeCorrect / safeTotal >= 0.8
+          ? 2
+          : safeCorrect / safeTotal >= 0.5
+            ? 1
+            : 0
+        : 0;
+
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  const nextState: StarIslandState = {
+    ...state,
+    totalStars: state.totalStars + resolvedStars,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      reciteDictationStats: nextStats
+    }
+  };
+
+  return {
+    state: nextState,
+    starsEarned: resolvedStars,
+    stats: nextStats
+  };
+}
+
+/**
+ * 累加一次极速冲刺挑战战绩：
+ * - 更新 speedSprintStats（刷新最高分/最高连击、累加轮数与答题计数、更新最近薄弱分类列表）；
+ * - 写入今日活跃日期（dailyPlayDates 去重）并累加星星。
+ */
+export function recordSpeedSprintResult(
+  state: StarIslandState,
+  payload: {
+    score: number;
+    streak: number;
+    correctCount: number;
+    totalCount: number;
+    weakCategoryIds: readonly string[];
+    starsEarned?: number;
+    dateStr?: string;
+  }
+): {
+  state: StarIslandState;
+  starsEarned: number;
+  stats: PortalSpeedSprintStats;
+} {
+  const safeScore = clampInt(payload.score, 0, 100);
+  const safeStreak = clampInt(payload.streak, 0, 200);
+  const safeTotal = clampInt(payload.totalCount, 0, 100_000);
+  const safeCorrect = clampInt(payload.correctCount, 0, safeTotal);
+  const safeDate =
+    typeof payload.dateStr === 'string' && DATE_RE.test(payload.dateStr.trim())
+      ? payload.dateStr.trim()
+      : getBeijingDateKey();
+
+  const prev = normalizeSpeedSprintStats(state.speedSprintStats);
+  const cleanWeak = normalizeBoundedSafeIds(
+    payload.weakCategoryIds,
+    MAX_SPEED_SPRINT_WEAK_CATEGORIES,
+    64
+  );
+  const nextTotalAnswered = clampInt((prev?.totalAnswered ?? 0) + safeTotal, 0, 100_000);
+  const nextTotalCorrect = Math.min(
+    nextTotalAnswered,
+    clampInt((prev?.totalCorrect ?? 0) + safeCorrect, 0, 100_000)
+  );
+  const nextUpdatedAt = prev?.updatedAt && prev.updatedAt > safeDate ? prev.updatedAt : safeDate;
+
+  const nextStats: PortalSpeedSprintStats = {
+    bestScore: Math.max(prev?.bestScore ?? 0, safeScore),
+    bestStreak: Math.max(prev?.bestStreak ?? 0, safeStreak),
+    totalRounds: clampInt((prev?.totalRounds ?? 0) + 1, 0, 100_000),
+    totalAnswered: nextTotalAnswered,
+    totalCorrect: nextTotalCorrect,
+    weakCategoryIds: cleanWeak,
+    updatedAt: nextUpdatedAt
+  };
+
+  const resolvedStars =
+    typeof payload.starsEarned === 'number' && Number.isFinite(payload.starsEarned)
+      ? clampInt(payload.starsEarned, 0, 10)
+      : safeScore >= 85
+        ? 2
+        : safeScore >= 60 || (safeTotal > 0 && safeCorrect / safeTotal >= 0.5)
+          ? 1
+          : 0;
+
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+  const nextState: StarIslandState = {
+    ...state,
+    totalStars: state.totalStars + resolvedStars,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    speedSprintStats: nextStats
+  };
+
+  return {
+    state: nextState,
+    starsEarned: resolvedStars,
+    stats: nextStats
+  };
+}
+
+/**
+ * 幂等领取羊驼成长勋章星星奖励（防跨设备或重复点击刷星）：
+ * - 首次领取合法 badgeId 时写入 claimedBadgeIds（上限 32）并累加 totalStars；
+ * - 重复领取返回 alreadyClaimed: true, claimed: false, starsEarned: 0 且保持原 state 引用。
+ */
+export function claimAlpacaBadgeReward(
+  state: StarIslandState,
+  badgeId: string,
+  rewardStars: number
+): {
+  state: StarIslandState;
+  claimed: boolean;
+  alreadyClaimed: boolean;
+  starsEarned: number;
+} {
+  const key = cleanImitationKey(badgeId);
+  if (!key) {
+    return {
+      state,
+      claimed: false,
+      alreadyClaimed: false,
+      starsEarned: 0
+    };
+  }
+
+  const existing = normalizeClaimedBadgeIds(state.claimedBadgeIds) ?? [];
+  if (existing.includes(key)) {
+    return {
+      state,
+      claimed: false,
+      alreadyClaimed: true,
+      starsEarned: 0
+    };
+  }
+
+  if (existing.length >= MAX_CLAIMED_BADGE_IDS) {
+    return {
+      state,
+      claimed: false,
+      alreadyClaimed: false,
+      starsEarned: 0
+    };
+  }
+
+  const safeStars = clampInt(rewardStars, 0, 100);
+  const nextClaimedIds = [...existing, key];
+  const nextState: StarIslandState = {
+    ...state,
+    totalStars: state.totalStars + safeStars,
+    claimedBadgeIds: nextClaimedIds
+  };
+
+  return {
+    state: nextState,
+    claimed: true,
+    alreadyClaimed: false,
+    starsEarned: safeStars
+  };
+}
+
+/**
  * 记录一次每日 15 分钟领学伴读完成日期（当日幂等）：
  * - 默认使用当前北京时间 YYYY-MM-DD；
  * - 若当日不在 guidedSessionDates 中：加入日期（升序保留最近 60 天）、奖励 +3 星星、写入 dailyPlayDates（去重）；
@@ -3647,6 +4001,7 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const charAnnotationStats = normalizeCharAnnotationStats(obj.charAnnotationStats);
   const gardenClozeStats = normalizeGardenClozeStats(obj.gardenClozeStats);
   const classicBookStats = normalizeClassicBookStats(obj.classicBookStats);
+  const reciteDictationStats = normalizeReciteDictationStats(obj.reciteDictationStats);
   const reciteReviewMap = normalizeReciteReviewMap(obj.reciteReviewMap);
   const mockExams = normalizeChineseMockExams(obj.mockExams);
   return {
@@ -3668,6 +4023,7 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     ...(charAnnotationStats ? { charAnnotationStats } : {}),
     ...(gardenClozeStats ? { gardenClozeStats } : {}),
     ...(classicBookStats ? { classicBookStats } : {}),
+    ...(reciteDictationStats ? { reciteDictationStats } : {}),
     ...(reciteReviewMap ? { reciteReviewMap } : {}),
     ...(mockExams ? { mockExams } : {})
   };
@@ -3729,6 +4085,8 @@ export function importStateJson(
     const cultureCardIds = normalizeCultureCardIds(obj.cultureCardIds);
     const mistakeClearDates = normalizeMistakeClearDates(obj.mistakeClearDates);
     const guidedSessionDates = normalizeGuidedSessionDates(obj.guidedSessionDates) ?? [];
+    const speedSprintStats = normalizeSpeedSprintStats(obj.speedSprintStats);
+    const claimedBadgeIds = normalizeClaimedBadgeIds(obj.claimedBadgeIds);
 
     const restored: StarIslandState = {
       version: 1,
@@ -3754,6 +4112,8 @@ export function importStateJson(
       ...(mistakeClearDates ? { mistakeClearDates } : {}),
       guidedSessionDates,
       childFocusMode: obj.childFocusMode === true,
+      ...(speedSprintStats ? { speedSprintStats } : {}),
+      ...(claimedBadgeIds ? { claimedBadgeIds } : {}),
       teacherRoundsCompleted:
         typeof obj.teacherRoundsCompleted === 'number' && obj.teacherRoundsCompleted >= 0
           ? Math.floor(obj.teacherRoundsCompleted)
@@ -4135,6 +4495,67 @@ export function importMergedBackupState(
           })()
         : (curClassic ?? incClassic);
 
+    const curReciteDict = normalizeReciteDictationStats(curC.reciteDictationStats);
+    const incReciteDict = normalizeReciteDictationStats(incC.reciteDictationStats);
+    const reciteDictationStats: PortalReciteDictationStats | undefined =
+      curReciteDict && incReciteDict
+        ? (() => {
+            const incNewer =
+              curReciteDict.updatedAt && incReciteDict.updatedAt
+                ? incReciteDict.updatedAt >= curReciteDict.updatedAt
+                : incReciteDict.updatedAt
+                  ? true
+                  : !curReciteDict.updatedAt;
+            const newer = incNewer ? incReciteDict : curReciteDict;
+            const older = incNewer ? curReciteDict : incReciteDict;
+            const newerWrongSet = new Set(newer.wrongBlankIds);
+            const newerMasteredSet = new Set(newer.masteredBlankIds);
+
+            const masteredBlankIds = normalizeBoundedSafeIds(
+              [...curReciteDict.masteredBlankIds, ...incReciteDict.masteredBlankIds].filter(
+                (id) => !newerWrongSet.has(id)
+              ),
+              MAX_RECITE_DICTATION_MASTERED_IDS,
+              64
+            );
+            const masteredSet = new Set(masteredBlankIds);
+            const wrongBlankIds = normalizeBoundedSafeIds(
+              [
+                ...newer.wrongBlankIds,
+                ...older.wrongBlankIds.filter(
+                  (id) => !newerMasteredSet.has(id) && !masteredSet.has(id)
+                )
+              ],
+              MAX_RECITE_DICTATION_WRONG_IDS,
+              64
+            );
+            const totalAnswered = clampInt(
+              Math.max(curReciteDict.totalAnswered, incReciteDict.totalAnswered),
+              0,
+              100_000
+            );
+            return {
+              masteredBlankIds,
+              wrongBlankIds,
+              totalAnswered,
+              totalCorrect: Math.min(
+                totalAnswered,
+                clampInt(
+                  Math.max(curReciteDict.totalCorrect, incReciteDict.totalCorrect),
+                  0,
+                  100_000
+                )
+              ),
+              roundsCompleted: clampInt(
+                Math.max(curReciteDict.roundsCompleted, incReciteDict.roundsCompleted),
+                0,
+                100_000
+              ),
+              updatedAt: incNewer ? incReciteDict.updatedAt : curReciteDict.updatedAt
+            };
+          })()
+        : (curReciteDict ?? incReciteDict);
+
     // reciteReviewMap
     const reviewRaw: Record<string, PortalReciteReviewEntry> = {
       ...(curC.reciteReviewMap ?? {})
@@ -4175,6 +4596,7 @@ export function importMergedBackupState(
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
       ...(classicBookStats ? { classicBookStats } : {}),
+      ...(reciteDictationStats ? { reciteDictationStats } : {}),
       ...(reciteReviewMap ? { reciteReviewMap } : {}),
       ...(mockExams ? { mockExams } : {})
     };
@@ -4479,6 +4901,58 @@ export function importMergedBackupState(
     mergedKeys.push('screenGuard');
   }
 
+  // speedSprintStats
+  const curSpeedSprint = normalizeSpeedSprintStats(current.speedSprintStats);
+  const incSpeedSprint = normalizeSpeedSprintStats(incoming.speedSprintStats);
+  const nextSpeedSprintStats: PortalSpeedSprintStats | undefined =
+    curSpeedSprint && incSpeedSprint
+      ? (() => {
+          const incNewer =
+            curSpeedSprint.updatedAt && incSpeedSprint.updatedAt
+              ? incSpeedSprint.updatedAt >= curSpeedSprint.updatedAt
+              : incSpeedSprint.updatedAt
+                ? true
+                : !curSpeedSprint.updatedAt;
+          const totalAnswered = clampInt(
+            Math.max(curSpeedSprint.totalAnswered, incSpeedSprint.totalAnswered),
+            0,
+            100_000
+          );
+          return {
+            bestScore: Math.max(curSpeedSprint.bestScore, incSpeedSprint.bestScore),
+            bestStreak: Math.max(curSpeedSprint.bestStreak, incSpeedSprint.bestStreak),
+            totalRounds: Math.max(curSpeedSprint.totalRounds, incSpeedSprint.totalRounds),
+            totalAnswered,
+            totalCorrect: Math.min(
+              totalAnswered,
+              Math.max(curSpeedSprint.totalCorrect, incSpeedSprint.totalCorrect)
+            ),
+            weakCategoryIds: incNewer
+              ? [...incSpeedSprint.weakCategoryIds]
+              : [...curSpeedSprint.weakCategoryIds],
+            updatedAt: incNewer ? incSpeedSprint.updatedAt : curSpeedSprint.updatedAt
+          };
+        })()
+      : (curSpeedSprint ?? incSpeedSprint);
+  if (
+    JSON.stringify(nextSpeedSprintStats ?? null) !==
+    JSON.stringify(current.speedSprintStats ?? null)
+  ) {
+    mergedKeys.push('speedSprintStats');
+  }
+
+  // claimedBadgeIds 并集去重上限 32
+  const nextClaimedBadgeIds = normalizeClaimedBadgeIds([
+    ...(current.claimedBadgeIds ?? []),
+    ...(Array.isArray(incoming.claimedBadgeIds) ? incoming.claimedBadgeIds : [])
+  ]);
+  if (
+    JSON.stringify(nextClaimedBadgeIds ?? null) !==
+    JSON.stringify(current.claimedBadgeIds ?? null)
+  ) {
+    mergedKeys.push('claimedBadgeIds');
+  }
+
   const nextState: StarIslandState = {
     ...current,
     totalStars: nextTotalStars,
@@ -4502,6 +4976,8 @@ export function importMergedBackupState(
   if (nextExamSprint) nextState.examSprint = nextExamSprint;
   if (nextWishRewards) nextState.wishRewards = nextWishRewards;
   if (nextScreenGuard) nextState.screenGuard = nextScreenGuard;
+  if (nextSpeedSprintStats) nextState.speedSprintStats = nextSpeedSprintStats;
+  if (nextClaimedBadgeIds) nextState.claimedBadgeIds = nextClaimedBadgeIds;
 
   return {
     state: nextState,
@@ -4637,6 +5113,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const charAnnotationStats = normalizeCharAnnotationStats(state.chinese.charAnnotationStats);
   const gardenClozeStats = normalizeGardenClozeStats(state.chinese.gardenClozeStats);
   const classicBookStats = normalizeClassicBookStats(state.chinese.classicBookStats);
+  const reciteDictationStats = normalizeReciteDictationStats(state.chinese.reciteDictationStats);
   const reciteReviewMap = normalizeReciteReviewMap(state.chinese.reciteReviewMap);
   const chineseMockExams = normalizeChineseMockExams(state.chinese.mockExams);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
@@ -4665,6 +5142,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const cultureCardIds = normalizeCultureCardIds(state.cultureCardIds);
   const mistakeClearDates = normalizeMistakeClearDates(state.mistakeClearDates);
   const guidedSessionDates = normalizeGuidedSessionDates(state.guidedSessionDates);
+  const speedSprintStats = normalizeSpeedSprintStats(state.speedSprintStats);
+  const claimedBadgeIds = normalizeClaimedBadgeIds(state.claimedBadgeIds);
 
   return {
     currentGrade: clampPortalGrade(state.currentGrade),
@@ -4689,6 +5168,8 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
     ...(mistakeClearDates ? { mistakeClearDates } : {}),
     ...(guidedSessionDates ? { guidedSessionDates } : {}),
     childFocusMode: state.childFocusMode === true,
+    ...(speedSprintStats ? { speedSprintStats } : {}),
+    ...(claimedBadgeIds ? { claimedBadgeIds } : {}),
     chinese: {
       completedStoryIds,
       storyNotes,
@@ -4708,6 +5189,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
       ...(classicBookStats ? { classicBookStats } : {}),
+      ...(reciteDictationStats ? { reciteDictationStats } : {}),
       ...(reciteReviewMap ? { reciteReviewMap } : {}),
       ...(chineseMockExams ? { mockExams: chineseMockExams } : {})
     },
@@ -4740,6 +5222,9 @@ export function applyPortalCloudState(
   const cloudCharAnnotationStats = normalizeCharAnnotationStats(cloud.chinese.charAnnotationStats);
   const cloudGardenClozeStats = normalizeGardenClozeStats(cloud.chinese.gardenClozeStats);
   const cloudClassicBookStats = normalizeClassicBookStats(cloud.chinese.classicBookStats);
+  const cloudReciteDictationStats = normalizeReciteDictationStats(
+    cloud.chinese.reciteDictationStats
+  );
   const cloudReciteReviewMap = normalizeReciteReviewMap(cloud.chinese.reciteReviewMap);
   const cloudChineseMockExams = normalizeChineseMockExams(cloud.chinese.mockExams);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
@@ -4756,6 +5241,8 @@ export function applyPortalCloudState(
   const cloudCultureCardIds = normalizeCultureCardIds(cloud.cultureCardIds);
   const cloudMistakeClearDates = normalizeMistakeClearDates(cloud.mistakeClearDates);
   const cloudGuidedSessionDates = normalizeGuidedSessionDates(cloud.guidedSessionDates);
+  const cloudSpeedSprintStats = normalizeSpeedSprintStats(cloud.speedSprintStats);
+  const cloudClaimedBadgeIds = normalizeClaimedBadgeIds(cloud.claimedBadgeIds);
   const nextState: StarIslandState = {
     ...base,
     version: 1,
@@ -4783,6 +5270,7 @@ export function applyPortalCloudState(
       ...(cloudCharAnnotationStats ? { charAnnotationStats: cloudCharAnnotationStats } : {}),
       ...(cloudGardenClozeStats ? { gardenClozeStats: cloudGardenClozeStats } : {}),
       ...(cloudClassicBookStats ? { classicBookStats: cloudClassicBookStats } : {}),
+      ...(cloudReciteDictationStats ? { reciteDictationStats: cloudReciteDictationStats } : {}),
       ...(cloudReciteReviewMap ? { reciteReviewMap: cloudReciteReviewMap } : {}),
       ...(cloudChineseMockExams ? { mockExams: cloudChineseMockExams } : {})
     },
@@ -4861,6 +5349,16 @@ export function applyPortalCloudState(
     nextState.mistakeClearDates = cloudMistakeClearDates;
   } else {
     delete nextState.mistakeClearDates;
+  }
+  if (cloudSpeedSprintStats) {
+    nextState.speedSprintStats = cloudSpeedSprintStats;
+  } else {
+    delete nextState.speedSprintStats;
+  }
+  if (cloudClaimedBadgeIds) {
+    nextState.claimedBadgeIds = cloudClaimedBadgeIds;
+  } else {
+    delete nextState.claimedBadgeIds;
   }
   nextState.guidedSessionDates = cloudGuidedSessionDates ?? [];
   syncScreenGuardToSharedStorage(cloudScreenGuard, childId);

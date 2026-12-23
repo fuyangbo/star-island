@@ -27,6 +27,7 @@ import {
 import { fetchMathSummary } from '../apps/portal/src/utils/crossSubjectApi';
 import {
   applyPortalCloudState,
+  claimAlpacaBadgeReward,
   createDefaultState,
   exportStateJson,
   importStateJson,
@@ -35,6 +36,8 @@ import {
   recordGardenClozeSession,
   recordGuidedSessionComplete,
   recordMistakeSprintClear,
+  recordReciteDictationResult,
+  recordSpeedSprintResult,
   setChildFocusMode,
   toPortalCloudState,
 } from '../apps/portal/src/store/progressStore';
@@ -6400,5 +6403,372 @@ describe('portal cloud state sync (/api/portal/*)', () => {
     );
     expect(dirtyParsed.chinese.classicBookStats?.masteredIds).toHaveLength(80);
     expect(dirtyParsed.chinese.classicBookStats?.totalCorrect).toBe(5);
+  });
+
+  it('v18: syncs reciteDictationStats, speedSprintStats, and claimedBadgeIds with zero Prisma migration, strict preference stripping, and lossless cloud merge', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v18-sync@test.local',
+      '爸爸',
+      'v18 零迁移云同步之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '小羊驼v18',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-v18-sync@test.local', ownerPassword);
+
+    // 1. PUT 写入 reciteDictationStats（chinese_state JSONB）与 speedSprintStats / claimedBadgeIds（preferences JSONB 内部键）
+    const firstState: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      totalStars: 12,
+      speedSprintStats: {
+        bestScore: 82,
+        bestStreak: 7,
+        totalRounds: 2,
+        totalAnswered: 20,
+        totalCorrect: 16,
+        weakCategoryIds: ['decimal-sub', 'unit-convert'],
+        updatedAt: '2026-12-22',
+      },
+      claimedBadgeIds: ['badge-first-star', 'badge-streak-3'],
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        reciteDictationStats: {
+          masteredBlankIds: ['poem-1-b1'],
+          wrongBlankIds: ['poem-1-b2', 'poem-1-b3'],
+          totalAnswered: 6,
+          totalCorrect: 4,
+          roundsCompleted: 1,
+          updatedAt: '2026-12-22',
+        },
+      },
+    };
+
+    const put1 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: firstState,
+    });
+    expect(put1.status).toBe(200);
+    expect(put1.data.revision).toBe(1);
+    expect(put1.data.state.chinese.reciteDictationStats).toEqual(
+      firstState.chinese.reciteDictationStats,
+    );
+    expect(put1.data.state.speedSprintStats).toEqual(
+      firstState.speedSprintStats,
+    );
+    expect(put1.data.state.claimedBadgeIds).toEqual([
+      'badge-first-star',
+      'badge-streak-3',
+    ]);
+    // 严格校验对外返回的 preferences 不包含内部槽位键
+    expect(put1.data.state.preferences).toEqual({
+      soundEnabled: true,
+      eyeCareMode: false,
+    });
+    expect(Object.keys(put1.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 验证数据库行实际写入了 _speedSprintStats 和 _claimedBadgeIds，且未修改表结构
+    const rawRow = await env.db.portalState.findUnique({
+      where: { childId: child.id },
+    });
+    const rawPrefs = rawRow?.preferences as Record<string, unknown>;
+    expect(rawPrefs._speedSprintStats).toBeDefined();
+    expect(rawPrefs._claimedBadgeIds).toEqual([
+      'badge-first-star',
+      'badge-streak-3',
+    ]);
+
+    // 2. POST merge 跨设备无损合并
+    const incomingState: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      totalStars: 15,
+      speedSprintStats: {
+        bestScore: 94,
+        bestStreak: 5,
+        totalRounds: 3,
+        totalAnswered: 30,
+        totalCorrect: 26,
+        weakCategoryIds: ['angle-measure'],
+        updatedAt: '2026-12-23',
+      },
+      claimedBadgeIds: ['badge-streak-3', 'badge-speed-ace'],
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        reciteDictationStats: {
+          masteredBlankIds: ['poem-1-b2', 'poem-2-b1'],
+          wrongBlankIds: ['poem-2-b2'],
+          totalAnswered: 10,
+          totalCorrect: 9,
+          roundsCompleted: 2,
+          updatedAt: '2026-12-23',
+        },
+      },
+    };
+
+    const mergeRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: incomingState,
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.data.revision).toBe(2);
+    // masteredBlankIds 取并集；poem-1-b2 已被掌握，从 wrongBlankIds 自动剔除
+    expect(mergeRes.data.state.chinese.reciteDictationStats).toEqual({
+      masteredBlankIds: ['poem-1-b1', 'poem-1-b2', 'poem-2-b1'],
+      wrongBlankIds: ['poem-2-b2', 'poem-1-b3'],
+      totalAnswered: 10,
+      totalCorrect: 9,
+      roundsCompleted: 2,
+      updatedAt: '2026-12-23',
+    });
+    // speedSprintStats 成绩/连击/计数取 max，weakCategoryIds 取较新记录
+    expect(mergeRes.data.state.speedSprintStats).toEqual({
+      bestScore: 94,
+      bestStreak: 7,
+      totalRounds: 3,
+      totalAnswered: 30,
+      totalCorrect: 26,
+      weakCategoryIds: ['angle-measure'],
+      updatedAt: '2026-12-23',
+    });
+    // claimedBadgeIds 取并集去重防跨设备重复领星
+    expect(mergeRes.data.state.claimedBadgeIds).toEqual([
+      'badge-first-star',
+      'badge-streak-3',
+      'badge-speed-ace',
+    ]);
+    expect(mergeRes.data.state.preferences).toEqual({
+      soundEnabled: true,
+      eyeCareMode: false,
+    });
+
+    // 3. GET 校验读取结果与偏好严格剥离
+    const getRes = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.data.state.chinese.reciteDictationStats).toEqual(
+      mergeRes.data.state.chinese.reciteDictationStats,
+    );
+    expect(getRes.data.state.speedSprintStats).toEqual(
+      mergeRes.data.state.speedSprintStats,
+    );
+    expect(getRes.data.state.claimedBadgeIds).toEqual([
+      'badge-first-star',
+      'badge-streak-3',
+      'badge-speed-ace',
+    ]);
+    expect(Object.keys(getRes.data.state.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 4. Zod 校验：拒绝非法 payload（totalCorrect > totalAnswered、超上限、原型污染键、透传内部键到 preferences）
+    const badPayloads = [
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          reciteDictationStats: {
+            masteredBlankIds: ['b1'],
+            wrongBlankIds: [],
+            totalAnswered: 3,
+            totalCorrect: 5,
+            roundsCompleted: 1,
+            updatedAt: '2026-12-23',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          reciteDictationStats: {
+            masteredBlankIds: ['__proto__'],
+            wrongBlankIds: [],
+            totalAnswered: 1,
+            totalCorrect: 1,
+            roundsCompleted: 1,
+            updatedAt: '2026-12-23',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        speedSprintStats: {
+          bestScore: 101,
+          bestStreak: 5,
+          totalRounds: 1,
+          totalAnswered: 5,
+          totalCorrect: 5,
+          weakCategoryIds: [],
+          updatedAt: '2026-12-23',
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        speedSprintStats: {
+          bestScore: 80,
+          bestStreak: 5,
+          totalRounds: 1,
+          totalAnswered: 5,
+          totalCorrect: 6,
+          weakCategoryIds: [],
+          updatedAt: '2026-12-23',
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        claimedBadgeIds: Array.from({ length: 33 }, (_, i) => `b-${i}`),
+      },
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _speedSprintStats: {},
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        preferences: {
+          soundEnabled: true,
+          eyeCareMode: false,
+          _claimedBadgeIds: ['b1'],
+        },
+      },
+    ];
+    for (const badState of badPayloads) {
+      const badRes = await app.inject({
+        method: 'PUT',
+        url: `/api/portal/children/${child.id}/state`,
+        headers: {
+          cookie: session.cookie,
+          origin,
+          'x-csrf-token': session.csrfToken,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({ baseRevision: 2, state: badState }),
+      });
+      expect(badRes.statusCode).toBe(400);
+    }
+
+    // 5. 前端 progressStore -> toPortalCloudState 必须通过后端 portalCloudStateSchema 严格校验
+    let local = createDefaultState();
+    local = recordReciteDictationResult(local, {
+      masteredBlankIds: ['p1-1'],
+      wrongBlankIds: ['p1-2'],
+      correctCount: 1,
+      totalCount: 2,
+      dateStr: '2026-12-23',
+    }).state;
+    local = recordSpeedSprintResult(local, {
+      score: 90,
+      streak: 8,
+      correctCount: 9,
+      totalCount: 10,
+      weakCategoryIds: ['decimal-mul'],
+      dateStr: '2026-12-23',
+    }).state;
+    local = claimAlpacaBadgeReward(local, 'badge-v18-hero', 4).state;
+
+    const cloudPayload = toPortalCloudState(local);
+    expect(portalCloudStateSchema.safeParse(cloudPayload).success).toBe(true);
+    const prismaData = toPrismaData(cloudPayload, 1, new Date());
+    const roundtripped = rowToPortalCloudState(
+      {
+        currentGrade: prismaData.currentGrade,
+        totalStars: prismaData.totalStars,
+        teacherRoundsCompleted: prismaData.teacherRoundsCompleted,
+        completedLevels: prismaData.completedLevels as never,
+        chineseState: prismaData.chineseState as never,
+        dailyPlayDates: prismaData.dailyPlayDates,
+        preferences: prismaData.preferences as never,
+        revision: 1,
+        updatedAt: new Date(),
+      },
+      4,
+    );
+    expect(roundtripped.chinese.reciteDictationStats).toEqual(
+      cloudPayload.chinese.reciteDictationStats,
+    );
+    expect(roundtripped.speedSprintStats).toEqual(cloudPayload.speedSprintStats);
+    expect(roundtripped.claimedBadgeIds).toEqual(['badge-v18-hero']);
+    expect(Object.keys(roundtripped.preferences)).toEqual([
+      'soundEnabled',
+      'eyeCareMode',
+    ]);
+
+    // 6. 复错回流 & 严格互斥回归：PUT 与 POST /merge 保持 100% 一致
+    const relapseIncoming: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        reciteDictationStats: {
+          masteredBlankIds: ['poem-1-b2'],
+          wrongBlankIds: ['poem-1-b1'], // poem-1-b1 曾在云端 masteredBlankIds 中，较新设备再次答错回流
+          totalAnswered: 12,
+          totalCorrect: 10,
+          roundsCompleted: 3,
+          updatedAt: '2026-12-25',
+        },
+      },
+    };
+    const relapseMerge = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: relapseIncoming,
+    });
+    expect(relapseMerge.status).toBe(200);
+    expect(
+      relapseMerge.data.state.chinese.reciteDictationStats?.masteredBlankIds,
+    ).not.toContain('poem-1-b1');
+    expect(
+      relapseMerge.data.state.chinese.reciteDictationStats?.wrongBlankIds,
+    ).toContain('poem-1-b1');
+
+    // PUT /state 若误传入重叠 masteredBlankIds 与 wrongBlankIds，归一化后亦严格互斥
+    const overlapPut = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: relapseMerge.data.revision,
+      state: {
+        ...relapseMerge.data.state,
+        chinese: {
+          ...relapseMerge.data.state.chinese,
+          reciteDictationStats: {
+            masteredBlankIds: ['poem-1-b1', 'poem-1-b2'],
+            wrongBlankIds: ['poem-1-b1'],
+            totalAnswered: 12,
+            totalCorrect: 10,
+            roundsCompleted: 3,
+            updatedAt: '2026-12-26',
+          },
+        },
+      },
+    });
+    expect(overlapPut.status).toBe(200);
+    expect(
+      overlapPut.data.state.chinese.reciteDictationStats?.masteredBlankIds,
+    ).toEqual(['poem-1-b2']);
+    expect(
+      overlapPut.data.state.chinese.reciteDictationStats?.wrongBlankIds,
+    ).toEqual(['poem-1-b1']);
   });
 });

@@ -102,6 +102,7 @@ const SENTENCE_CRAFT_TOTAL = 40;
 const RECITE_CALENDAR_TOTAL = 16;
 const GARDEN_CLOZE_TOTAL = 48;
 const CLASSIC_BOOKS_TOTAL = 36;
+const RECITE_DICTATION_TOTAL = 96;
 const extraChineseToolsOpen = ref<boolean>(props.grade >= 5);
 
 watch(
@@ -140,6 +141,9 @@ const gardenClozeMasteredCount = computed(
 );
 const classicBooksMasteredCount = computed(
   () => props.chineseState.classicBookStats?.masteredIds?.length ?? 0
+);
+const reciteDictationMasteredCount = computed(
+  () => props.chineseState.reciteDictationStats?.masteredBlankIds?.length ?? 0
 );
 const customDictationListCount = computed(
   () => props.chineseState.customDictationLists?.length ?? 0
@@ -298,6 +302,11 @@ function openClassicBooksPage() {
 function openPinyinSheetPage() {
   playTapSound();
   emit('openChineseTool', 'pinyin-sheet');
+}
+
+function openReciteDictationPage() {
+  playTapSound();
+  emit('openChineseTool', 'recite-dictation');
 }
 
 const sentenceScope = ref<'grade' | 'all'>('grade');
@@ -1786,13 +1795,30 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 第二层 · 四年级提分专项：快乐读书吧名著闯关 + 分单元看拼音写词语田字格 + 磨耳朵电台 + 20 分钟期末模拟小测 + 16 单元日积月累 + 易错字部件批注 + 修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
+    <!-- 第二层 · 四年级提分专项：16 篇古诗小古文关键字默写验收台 + 快乐读书吧名著闯关 + 分单元看拼音写词语田字格 + 磨耳朵电台 + 20 分钟期末模拟小测 + 16 单元日积月累 + 易错字部件批注 + 修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
     <section class="v13-cn-tier" aria-label="第二层：语文提分专项">
       <div class="v13-tier-head">
-        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（10 项）</span>
-        <span class="v13-tier-sub">直击考试扣分高频区：快乐读书吧必考名著、16 单元看拼音写词语田字格、免看屏磨耳朵电台、20 分钟期末模拟卷、日积月累填空、易错字部件批注、修辞句式、字词辨析、阅读支架与同步作文</span>
+        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（11 项）</span>
+        <span class="v13-tier-sub">直击考试扣分高频区：16 篇古诗小古文关键字默写、快乐读书吧必考名著、16 单元看拼音写词语田字格、免看屏磨耳朵电台、20 分钟期末模拟卷、日积月累填空、易错字部件批注、修辞句式、字词辨析、阅读支架与同步作文</span>
       </div>
       <div class="v13-cn-boost-grid">
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-rose"
+          @click="openReciteDictationPage"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">🖋️</span> 16 篇古诗/小古文关键字默写验收台（96 易错字 + A4 巩固纸）</strong>
+              <span class="v12-cn-lab-badge">
+                已攻克 {{ reciteDictationMasteredCount }} / {{ RECITE_DICTATION_TOTAL }} 字
+              </span>
+            </div>
+            <p>四上/四下 16 篇必背古诗与小古文 96 个高频易错字挖空排雷，零键盘 4 选 1 验收 + 一键打印 A4 巩固纸</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去验收 ›</span>
+        </button>
+
         <button
           type="button"
           class="v12-cn-lab-card v13-cn-card is-violet"

@@ -36,9 +36,15 @@ import EnglishSpellDialogueLab from './EnglishSpellDialogueLab.vue';
 import EnglishSentenceOrderLab from './EnglishSentenceOrderLab.vue';
 import EnglishSpeakingSprintLab from './EnglishSpeakingSprintLab.vue';
 import EnglishVocabChallengeLab from './EnglishVocabChallengeLab.vue';
+import EnglishRoleplayTheaterLab from './EnglishRoleplayTheaterLab.vue';
 
 export type LabMode = 'phonics' | 'grammar' | 'reading' | 'writing';
-export type PhonicsSubMode = 'groups' | 'spell' | 'speaking-sprint' | 'vocab-challenge';
+export type PhonicsSubMode =
+  | 'groups'
+  | 'spell'
+  | 'speaking-sprint'
+  | 'vocab-challenge'
+  | 'roleplay-theater';
 export type GrammarSubMode = 'context' | 'word-forms' | 'dialogue' | 'sentence-order';
 
 const EnglishReadingQuizLab = defineAsyncComponent(
@@ -691,6 +697,16 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
           <span>🧠 词汇选不同类 &amp; 选词（4A+4B）</span>
           <small>48 题</small>
         </button>
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: phonicsSubMode === 'roleplay-theater' }"
+          :aria-pressed="phonicsSubMode === 'roleplay-theater'"
+          @click="switchPhonicsSubMode('roleplay-theater')"
+        >
+          <span>🎭 分角色配音剧场（4A+4B）</span>
+          <small>12 幕</small>
+        </button>
       </div>
 
       <template v-if="phonicsSubMode === 'groups'">
@@ -869,6 +885,12 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
         @toggle-vocab="emit('toggle-vocab', $event)"
       />
       <EnglishVocabChallengeLab
+        v-else-if="phonicsSubMode === 'vocab-challenge'"
+        :child-id="childId"
+        :vocab-items="vocabItems"
+        @toggle-vocab="emit('toggle-vocab', $event)"
+      />
+      <EnglishRoleplayTheaterLab
         v-else
         :child-id="childId"
         :vocab-items="vocabItems"
@@ -2162,6 +2184,8 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
   gap: 8px;
   padding: 6px;
   align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
   border-radius: 18px;
   background: var(--en-card-glass, rgba(255, 255, 255, 0.94));
   border: 1.5px solid rgba(116, 174, 222, 0.26);
@@ -2172,6 +2196,8 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
   align-items: center;
   gap: 8px;
   min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 8px 14px;
   border-radius: 13px;
   border: 1px solid transparent;

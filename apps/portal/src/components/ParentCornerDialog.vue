@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  OVERLAY_BASE_Z_INDEX,
+  isTopOverlay,
+  popOverlay,
+  pushOverlay
+} from '../../../../packages/shared/src/overlayStack';
 import { BALANCE_CATALOG, GRADE_META, POTION_CATALOG } from '../data/levelsCatalog';
 import {
   WEEKLY_DAY_OPTIONS,
@@ -53,7 +59,6 @@ import {
   type FamilyInfo,
   type UnifiedChild
 } from '../utils/authClient';
-import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import {
   clearManualEyeCareOverride,
   readEyeCareSchedule,
@@ -104,7 +109,8 @@ const emit = defineEmits<{
   'import-backup': [detail: { payload: Partial<StarIslandState>; summary: string }];
 }>();
 
-const dialogRef = ref<HTMLDialogElement | null>(null);
+const panelRef = ref<HTMLElement | null>(null);
+const closeBtnRef = ref<HTMLButtonElement | null>(null);
 const childNameInput = ref(props.state.childName);
 const gradeInput = ref<GradeLevel>(props.state.currentGrade);
 const chineseUrl = ref(props.state.subjectLinks.chinese);
@@ -132,7 +138,10 @@ const inviteLink = ref('');
 const busy = ref(false);
 const statusNotice = ref('');
 const errorNotice = ref('');
-let cleanupFallback: (() => void) | null = null;
+const OVERLAY_ID = 'portal-parent-corner';
+const overlayZIndex = ref(OVERLAY_BASE_Z_INDEX);
+let isKeyListening = false;
+let previousFocusedEl: HTMLElement | null = null;
 
 function formatTimeHHMM(hour: number, minute: number): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -569,52 +578,95 @@ watch(
   { immediate: true }
 );
 
+function lockBodyScroll(): void {
+  overlayZIndex.value = pushOverlay(OVERLAY_ID);
+}
+
+function unlockBodyScroll(): void {
+  popOverlay(OVERLAY_ID);
+}
+
+function handleCloseClick(): void {
+  if (props.open) {
+    emit('close');
+  }
+}
+
+function handleKeyDown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && props.open && isTopOverlay(OVERLAY_ID)) {
+    event.preventDefault();
+    handleCloseClick();
+  }
+}
+
+function attachKeyListener(): void {
+  if (typeof window === 'undefined' || isKeyListening) return;
+  window.addEventListener('keydown', handleKeyDown);
+  isKeyListening = true;
+}
+
+function detachKeyListener(): void {
+  if (typeof window === 'undefined' || !isKeyListening) return;
+  window.removeEventListener('keydown', handleKeyDown);
+  isKeyListening = false;
+}
+
+function syncOpenOverlayState(): void {
+  statusNotice.value = '';
+  errorNotice.value = '';
+  confirmLeaveFamily.value = false;
+  pendingMemberAction.value = null;
+  deleteChildPassword.value = '';
+  deleteChildConfirm.value = '';
+  resetBackupImportDraft();
+  wechatCopyFeedback.value = '';
+  syncEyeCareScheduleFromStorage();
+  syncPlanDraftFromState(props.state);
+  syncScreenGuardDraftFromState(props.state);
+  syncSprintDraftFromState(props.state);
+  syncWishDraftFromState(props.state);
+  if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+    previousFocusedEl = document.activeElement;
+  }
+  lockBodyScroll();
+  attachKeyListener();
+  void nextTick(() => {
+    (closeBtnRef.value ?? panelRef.value)?.focus({ preventScroll: true });
+  });
+}
+
+function cleanupCloseOverlayState(): void {
+  detachKeyListener();
+  unlockBodyScroll();
+  if (previousFocusedEl && typeof previousFocusedEl.focus === 'function') {
+    previousFocusedEl.focus({ preventScroll: true });
+  }
+  previousFocusedEl = null;
+}
+
 watch(
   () => props.open,
   (isOpen) => {
-    const el = dialogRef.value;
-    if (!el) return;
-    if (isOpen && !el.open) {
-      statusNotice.value = '';
-      errorNotice.value = '';
-      confirmLeaveFamily.value = false;
-      pendingMemberAction.value = null;
-      deleteChildPassword.value = '';
-      deleteChildConfirm.value = '';
-      resetBackupImportDraft();
-      wechatCopyFeedback.value = '';
-      syncEyeCareScheduleFromStorage();
-      syncPlanDraftFromState(props.state);
-      syncScreenGuardDraftFromState(props.state);
-      syncSprintDraftFromState(props.state);
-      syncWishDraftFromState(props.state);
-      el.showModal();
-    } else if (!isOpen && el.open) {
-      el.close();
+    if (isOpen) {
+      syncOpenOverlayState();
+    } else {
+      cleanupCloseOverlayState();
     }
   }
 );
 
 onMounted(() => {
-  if (dialogRef.value) {
-    cleanupFallback = attachDialogLightDismissFallback(dialogRef.value);
-    if (props.open && !dialogRef.value.open) {
-      dialogRef.value.showModal();
-    }
+  if (props.open) {
+    syncOpenOverlayState();
   }
 });
 
 onBeforeUnmount(() => {
   clearParentWechatTimer();
-  cleanupFallback?.();
+  detachKeyListener();
+  unlockBodyScroll();
+  previousFocusedEl = null;
 });
-
-function handleNativeClose() {
-  if (dialogRef.value) {
-    dialogRef.value.returnValue = '';
-  }
-  emit('close');
-}
 
 async function runAction(work: () => Promise<void>) {
   if (busy.value) return;
@@ -930,19 +982,29 @@ const potionPercent = computed(() =>
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    closedby="any"
-    aria-labelledby="parent-corner-title"
-    @close="handleNativeClose"
-  >
-    <div class="dialog-panel">
-      <div class="dialog-head">
-        <h1 id="parent-corner-title">⚙️ 家庭与账号中心</h1>
-        <form method="dialog">
-          <button type="submit" class="btn btn-subtle" autofocus>关闭</button>
-        </form>
-      </div>
+  <Teleport to="body">
+    <div
+      v-if="props.open"
+      class="v18-overlay-backdrop v18-parent-backdrop"
+      :style="{ zIndex: overlayZIndex }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="parent-corner-title"
+      @click.self="handleCloseClick"
+    >
+      <div ref="panelRef" class="dialog-panel v18-overlay-sheet v18-parent-sheet" tabindex="-1">
+        <div class="dialog-head">
+          <h1 id="parent-corner-title">⚙️ 家庭与账号中心</h1>
+          <button
+            ref="closeBtnRef"
+            type="button"
+            class="btn btn-subtle"
+            aria-label="关闭家庭与账号中心"
+            @click="handleCloseClick"
+          >
+            ✕ 关闭
+          </button>
+        </div>
 
       <div class="dialog-body">
         <p v-if="errorNotice" class="auth-error" role="alert">{{ errorNotice }}</p>
@@ -2013,8 +2075,9 @@ const potionPercent = computed(() =>
           </div>
         </section>
       </div>
+      </div>
     </div>
-  </dialog>
+  </Teleport>
 </template>
 
 <style>
@@ -2274,6 +2337,106 @@ html.eye-care .v17-parent-diff-item strong {
 
   .v17-parent-diff-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ==================== v18 全屏/大画布平滑覆盖视图（家庭与账号中心） ==================== */
+.v18-parent-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  background: rgba(24, 44, 78, 0.44);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+body.eye-care .v18-parent-backdrop,
+html.eye-care .v18-parent-backdrop {
+  background: rgba(58, 44, 24, 0.48);
+}
+
+.v18-parent-sheet {
+  width: min(880px, 100%);
+  max-width: 880px;
+  max-height: 92dvh;
+  border-radius: 24px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+@media (max-width: 639px) {
+  .v18-parent-backdrop {
+    padding: 0;
+    align-items: stretch;
+    justify-content: stretch;
+    background: var(--pt-card-glass, #ffffff);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  body.eye-care .v18-parent-backdrop,
+  html.eye-care .v18-parent-backdrop {
+    background: #fbf5e6;
+  }
+
+  .v18-parent-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .v18-parent-sheet .dialog-head {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    flex-shrink: 0;
+    border-radius: 0;
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+    gap: 10px;
+    box-sizing: border-box;
+  }
+
+  body.eye-care .v18-parent-sheet .dialog-head,
+  html.eye-care .v18-parent-sheet .dialog-head {
+    background: linear-gradient(135deg, #f3e7ce 0%, #ece9d4 55%, #f6ebd4 100%);
+    border-bottom-color: rgba(122, 92, 50, 0.24);
+  }
+
+  .v18-parent-sheet .dialog-head h1 {
+    font-size: 1.08rem;
+    line-height: 1.3;
+  }
+
+  .v18-parent-sheet .dialog-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 14px calc(22px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+}
+
+@media print {
+  .v18-parent-backdrop {
+    display: none !important;
   }
 }
 </style>

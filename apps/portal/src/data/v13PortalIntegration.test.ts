@@ -484,7 +484,8 @@ describe('v13 Portal Integration: non-pollution of 76 core math levels & securit
       radio: 'chinese-radio',
       'mock-exam': 'chinese-mock-exam',
       'classic-books': 'chinese-classic-books',
-      'pinyin-sheet': 'chinese-pinyin-sheet'
+      'pinyin-sheet': 'chinese-pinyin-sheet',
+      'recite-dictation': 'chinese-recite-dictation'
     };
     for (const [tool, expectedRoute] of Object.entries(toolMap)) {
       expect(chineseToolToRouteName(tool as ChineseWorkshopTool)).toBe(expectedRoute);

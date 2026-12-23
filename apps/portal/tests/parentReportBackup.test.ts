@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  claimAlpacaBadgeReward,
   createDefaultState,
   importMergedBackupState,
   recordChineseStoryNote,
   recordCurriculumMistake,
   recordLevelCompletion,
-  recordMentalMathRound
+  recordMentalMathRound,
+  recordSpeedSprintResult
 } from '../src/store/progressStore';
 import type { StarIslandState } from '../src/types/game';
 import type { CrossSubjectOverview } from '../src/utils/grade4Heatmap';
@@ -371,6 +373,50 @@ describe('parentReportBackup: 全站 JSON 备份打包与安全校验恢复', ()
     expect(outcome.state.screenGuard?.bedtimeStart).toBe('21:30');
     expect(outcome.state.screenGuard?.unlockPin).toBe('8520');
   });
+
+  it('speedSprintStats 与 claimedBadgeIds 经导出 -> 校验 -> 合并恢复完整往返，且恢复后保持防重复领星幂等', () => {
+    let source = createRichTestState();
+    source = recordSpeedSprintResult(source, {
+      score: 95,
+      streak: 12,
+      correctCount: 19,
+      totalCount: 20,
+      weakCategoryIds: ['unit-convert', 'decimal-shift'],
+      starsEarned: 2,
+      dateStr: '2026-12-22'
+    }).state;
+    source = claimAlpacaBadgeReward(source, 'badge-streak-3', 3).state;
+    source = claimAlpacaBadgeReward(source, 'badge-math-calc', 4).state;
+
+    const backupJson = exportPortalBackupJson(source, '2026-12-23T08:00:00.000Z');
+    const current = createDefaultState();
+    current.childName = '小星星';
+
+    const validated = parseAndValidateBackupJson(backupJson, current);
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+
+    expect(validated.envelope.payload.speedSprintStats).toEqual(source.speedSprintStats);
+    expect(validated.envelope.payload.claimedBadgeIds).toEqual([
+      'badge-streak-3',
+      'badge-math-calc'
+    ]);
+    expect(validated.preview.mergedKeys).toEqual(
+      expect.arrayContaining(['speedSprintStats', 'claimedBadgeIds'])
+    );
+
+    const restored = importMergedBackupState(current, validated.envelope.payload);
+    expect(restored.state.speedSprintStats).toEqual(source.speedSprintStats);
+    expect(restored.state.claimedBadgeIds).toEqual(['badge-streak-3', 'badge-math-calc']);
+
+    // 恢复后再次领取已领过的勋章，必须严格幂等不重复加星
+    const starsBefore = restored.state.totalStars;
+    const dupClaim = claimAlpacaBadgeReward(restored.state, 'badge-streak-3', 3);
+    expect(dupClaim.claimed).toBe(false);
+    expect(dupClaim.alreadyClaimed).toBe(true);
+    expect(dupClaim.starsEarned).toBe(0);
+    expect(dupClaim.state.totalStars).toBe(starsBefore);
+  });
 });
 
 describe('parentReportBackup: 静态安全审计与护眼适配检查', () => {
@@ -397,10 +443,10 @@ describe('parentReportBackup: 静态安全审计与护眼适配检查', () => {
     }
   });
 
-  it('未新增多余 <dialog> 标签，且均具备 body.eye-care 护眼适配与 import-backup emit', () => {
-    // GrowthReportView 仅保留原有 1 个海报预览 <dialog>；ParentCornerDialog 仅保留原有 1 个根级 <dialog>
-    expect((growthViewSrc.match(/<dialog\b/g) ?? []).length).toBe(1);
-    expect((parentDialogSrc.match(/<dialog\b/g) ?? []).length).toBe(1);
+  it('主站全量 0 <dialog> 标签，且均具备 body.eye-care 护眼适配与 import-backup emit', () => {
+    // v18 Stage 2E：GrowthReportView 与 ParentCornerDialog 均已改造为全屏/大画布平滑覆盖视图（严格 0 <dialog>）
+    expect((growthViewSrc.match(/<dialog\b/g) ?? []).length).toBe(0);
+    expect((parentDialogSrc.match(/<dialog\b/g) ?? []).length).toBe(0);
 
     expect(growthViewSrc).toContain('body.eye-care');
     expect(parentDialogSrc).toContain('body.eye-care');
