@@ -128,6 +128,10 @@ const G4_MATH_UNIT_ID_SET = new Set<string>(
   G4_MATH_UNIT_RULES.map((rule) => rule.unitId),
 );
 
+const G4_MATH_UNIT_LABEL_MAP = new Map<string, string>(
+  G4_MATH_UNIT_RULES.map((rule) => [rule.unitId, rule.label]),
+);
+
 const CN_DIGIT_TO_NUM: Record<string, string> = {
   '1': '1',
   '2': '2',
@@ -157,6 +161,14 @@ const EXPLICIT_CN_UNIT_ORDINAL_RE =
 
 export function isValidG4MathUnitId(unitId: string): boolean {
   return G4_MATH_UNIT_ID_SET.has(unitId.trim().toLowerCase());
+}
+
+/**
+ * 将四年级数学单元 ID（g4u-u1..g4u-u8 / g4d-u1..g4d-u9）映射为会被 matchesG4MathUnit 100% 命中的标准中文标签。
+ */
+export function getG4MathUnitLabel(unitId: string): string | null {
+  if (typeof unitId !== 'string') return null;
+  return G4_MATH_UNIT_LABEL_MAP.get(unitId.trim().toLowerCase()) ?? null;
 }
 
 function matchExplicitG4UnitIds(tag: string): string[] {
@@ -301,6 +313,7 @@ export async function registerReviews(
                   knowledgePoints: true,
                   paperId: true,
                   paperIdRef: { select: { title: true } },
+                  pageIdRef: { select: { processingFilePath: true } },
                 },
               },
             },
@@ -369,25 +382,31 @@ export async function registerReviews(
       .map(([reason, count]) => ({ reason, count }));
 
     const mappedItems = items.map((s) => {
-      const knowledgePoints = s.mistakeIdRef.questionIdRef.knowledgePoints ?? [];
+      const q = s.mistakeIdRef.questionIdRef;
+      const knowledgePoints = q.knowledgePoints ?? [];
       const unitIds = extractG4MathUnitIds(knowledgePoints);
       for (const uid of unitIds) pendingUnitSet.add(uid);
+      const hasImage = Boolean(q.pageIdRef?.processingFilePath);
+      const cleanReady = q.printableStatus === 'ready';
+      const stemText = !hasImage
+        ? (q.cleanStemText ?? q.stemText ?? null)
+        : cleanReady
+          ? q.cleanStemText
+          : null;
       return {
         id: s.mistakeId,
         dueAt: s.dueAt,
         stage: s.stage,
         questionId: s.mistakeIdRef.questionId,
-        questionNo: s.mistakeIdRef.questionIdRef.questionNo,
-        paperId: s.mistakeIdRef.questionIdRef.paperId,
-        title: s.mistakeIdRef.questionIdRef.paperIdRef.title,
+        questionNo: q.questionNo,
+        paperId: q.paperId,
+        title: q.paperIdRef.title,
         errorReasons: s.mistakeIdRef.errorReasons ?? [],
         knowledgePoints,
         unitIds,
-        cleanReady: s.mistakeIdRef.questionIdRef.printableStatus === 'ready',
-        stemText:
-          s.mistakeIdRef.questionIdRef.printableStatus === 'ready'
-            ? s.mistakeIdRef.questionIdRef.cleanStemText
-            : null,
+        cleanReady,
+        hasImage,
+        stemText,
       };
     });
 
@@ -451,7 +470,11 @@ export async function registerReviews(
       ? await db.mistake.findFirst({
           where: { id: id(req), ...familyOwned(familyIds) },
           include: {
-            questionIdRef: true,
+            questionIdRef: {
+              include: {
+                pageIdRef: { select: { processingFilePath: true } },
+              },
+            },
             review_schedules_mistake_id: true,
             review_events_mistake_id: {
               orderBy: { performedAt: 'desc' },
@@ -462,10 +485,12 @@ export async function registerReviews(
       : null;
     if (!m) throw new AppError(404, '错题不存在');
     const q = m.questionIdRef;
+    const hasImage = Boolean(q.pageIdRef?.processingFilePath);
     return {
       id: m.id,
       errorReasons: m.errorReasons,
       masteryState: m.masteryState,
+      hasImage,
       question: {
         id: q.id,
         paperId: q.paperId,
@@ -476,6 +501,7 @@ export async function registerReviews(
           q.printableStatus === 'ready' ? q.cleanAnswerText : null,
         parentNotes: q.parentNotes,
         knowledgePoints: q.knowledgePoints,
+        hasImage,
       },
       schedule: m.review_schedules_mistake_id,
       events: m.review_events_mistake_id,

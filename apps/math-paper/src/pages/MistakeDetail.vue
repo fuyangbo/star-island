@@ -24,6 +24,7 @@ type Detail = {
   id: string;
   errorReasons: string[];
   masteryState: string;
+  hasImage?: boolean;
   question: {
     id: string;
     paperId: string;
@@ -33,6 +34,7 @@ type Detail = {
     cleanAnswerText: string | null;
     parentNotes: string | null;
     knowledgePoints: string[];
+    hasImage?: boolean;
   };
   schedule: { dueAt: string; stage: number } | null;
   events: {
@@ -55,6 +57,10 @@ const message = ref('');
 const showAllUnits = ref(false);
 const tagBusy = ref(false);
 const savingUnitId = ref('');
+
+const hasOriginalImage = computed<boolean>(
+  () => item.value?.hasImage !== false && item.value?.question.hasImage !== false,
+);
 
 const selectedUnitIds = computed<string[]>(() =>
   extractGrade4UnitIdsFromKnowledgePoints(item.value?.question.knowledgePoints),
@@ -251,15 +257,47 @@ async function schedule(paused = false) {
 
   <div v-else-if="item" class="work-columns">
     <section class="editor-panel">
-      <h2>第{{ item.question.questionNo }}题</h2>
-      <p class="clean-text">
+      <div class="mp-detail-title-row">
+        <h2>第{{ item.question.questionNo }}题</h2>
+        <span v-if="!hasOriginalImage" class="mp-manual-pill">
+          ✍️ 极速手录题面
+        </span>
+      </div>
+
+      <div v-if="!hasOriginalImage" class="mp-manual-stem-card">
+        <p class="clean-text mp-manual-stem-text">
+          {{ item.question.cleanStemText ?? item.question.stemText }}
+        </p>
+        <div class="mp-manual-tag-row">
+          <span
+            v-for="r in item.errorReasons"
+            :key="`manual-reason-${r}`"
+            class="mp-manual-reason-chip"
+          >
+            {{ r }}
+          </span>
+          <span v-if="!item.errorReasons.length" class="mp-manual-reason-chip">
+            待明确
+          </span>
+          <span
+            v-if="item.question.cleanAnswerText"
+            class="mp-manual-print-chip"
+          >
+            🖨️ 已配参考答案 · 可打 A4 卷
+          </span>
+        </div>
+      </div>
+      <p v-else class="clean-text">
         {{ item.question.cleanStemText ?? item.question.stemText }}
       </p>
+
       <p>错因：{{ item.errorReasons.join('、') || '待明确' }}</p>
       <p>
         知识点：{{ item.question.knowledgePoints.join('、') || '尚未标注' }}
       </p>
-      <p v-if="item.question.parentNotes">{{ item.question.parentNotes }}</p>
+      <p v-if="item.question.parentNotes">
+        家长备注：{{ item.question.parentNotes }}
+      </p>
 
       <!-- 四年级人教版 17 单元快捷打标面板 -->
       <section
@@ -384,7 +422,7 @@ async function schedule(paused = false) {
       </section>
 
       <div class="actions">
-        <button type="button" @click="showOld = !showOld">
+        <button v-if="hasOriginalImage" type="button" @click="showOld = !showOld">
           {{ showOld ? '隐藏旧解法' : '查看原卷旧解法' }}
         </button>
         <button
@@ -392,22 +430,30 @@ async function schedule(paused = false) {
           type="button"
           @click="showAnswer = !showAnswer"
         >
-          {{ showAnswer ? '隐藏家长答案' : '查看家长确认答案' }}
+          {{ showAnswer ? '隐藏参考答案' : '查看参考答案' }}
         </button>
       </div>
       <img
-        v-if="showOld"
+        v-if="hasOriginalImage && showOld"
         class="mistake-crop"
         :src="apiUrl(`/math/questions/${item.question.id}/image`)"
         alt="含旧解法的原卷裁图"
       />
+      <p
+        v-if="!hasOriginalImage && !item.question.cleanAnswerText"
+        class="small mp-manual-answer-hint"
+      >
+        这是一道文字手录错题（无拍照原图）。补充参考答案并确认清洁题面后，即可直接勾选打印 A4 重练卷。
+      </p>
       <p v-if="showAnswer" class="clean-text">
         {{ item.question.cleanAnswerText }}
       </p>
       <RouterLink
         class="secondary-link"
         :to="`/papers/${item.question.paperId}/questions/${item.question.id}`"
-        >重新核对 / 准备清洁题面</RouterLink
+        >{{
+          hasOriginalImage ? '重新核对 / 准备清洁题面' : '编辑题干 / 补充参考答案'
+        }}</RouterLink
       >
     </section>
 
@@ -441,6 +487,84 @@ async function schedule(paused = false) {
 </template>
 
 <style scoped>
+.mp-detail-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mp-manual-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-lavender-bg, #efeaff);
+  border: 1px solid var(--mp-pill-lavender-border, rgba(112, 68, 214, 0.26));
+  color: var(--mp-pill-lavender-ink, #5230a8);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.mp-manual-stem-card {
+  margin: 12px 0;
+  padding: 16px;
+  border-radius: var(--star-radius-md, 16px);
+  background: var(--mp-card-mint, linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%));
+  border: 1.5px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.24));
+  display: grid;
+  gap: 10px;
+}
+
+.mp-manual-stem-text {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.7;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+.mp-manual-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mp-manual-reason-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-apricot-bg, #ffefdc);
+  border: 1px solid var(--mp-pill-apricot-border, rgba(180, 83, 9, 0.28));
+  color: var(--mp-pill-apricot-ink, #92400e);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mp-manual-print-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border: 1px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.28));
+  color: var(--mp-pill-mint-ink, #065f46);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mp-manual-answer-hint {
+  margin: 8px 0 12px;
+}
+
+:global(body.eye-care) .mp-manual-stem-card {
+  background: var(--mp-card-mint, linear-gradient(135deg, #e6eedf 0%, #f7f3e6 100%));
+  border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.28));
+}
+
 .mp-unit-tag-panel {
   margin: 18px 0;
   padding: 16px;

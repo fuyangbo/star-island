@@ -103,6 +103,12 @@ export default defineConfig({
           if (normalized.endsWith('/src/data/angleCalcLevels.ts')) {
             return 'math-angle-calc-data';
           }
+          if (normalized.endsWith('/src/data/mulChartLevels.ts')) {
+            return 'math-mul-chart-data';
+          }
+          if (normalized.endsWith('/src/data/chineseClassicBooks.ts')) {
+            return 'chinese-classic-books-data';
+          }
           if (
             normalized.endsWith('/src/data/chineseMockExam.ts') ||
             normalized.endsWith('/src/data/chineseRadioPlaylist.ts')

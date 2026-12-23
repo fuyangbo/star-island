@@ -41,7 +41,6 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const dialogRef = ref<HTMLDialogElement | null>(null);
 const audioRef = ref<HTMLAudioElement | null>(null);
 
 const allTracks = buildRadioPlaylist();
@@ -59,7 +58,7 @@ const currentTime = ref(0);
 const duration = ref(0);
 const audioError = ref('');
 
-let closingFromProp = false;
+let previousBodyOverflow: string | null = null;
 let sleepInterval: ReturnType<typeof setInterval> | undefined;
 let sleepEndsAtMs = 0;
 let autoSkipTimer: ReturnType<typeof setTimeout> | undefined;
@@ -391,57 +390,56 @@ function applyInitialSelection() {
   }
 }
 
-function syncDialogState(isOpen: boolean) {
-  const el = dialogRef.value;
-  if (!el) return;
+function lockBodyScroll() {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (previousBodyOverflow === null) {
+    previousBodyOverflow = document.body.style.overflow;
+  }
+  document.body.style.overflow = 'hidden';
+}
+
+function unlockBodyScroll() {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (previousBodyOverflow !== null) {
+    document.body.style.overflow = previousBodyOverflow;
+    previousBodyOverflow = null;
+  }
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (!props.open) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    requestClose();
+  }
+}
+
+function syncOverlayState(isOpen: boolean) {
   if (isOpen) {
     sleepDoneNotice.value = '';
     audioError.value = '';
     applyInitialSelection();
-    if (!el.open && typeof el.showModal === 'function') {
-      el.showModal();
-    }
+    lockBodyScroll();
   } else {
     stopPlaybackAndTimers();
     screenOffMode.value = false;
-    if (el.open && typeof el.close === 'function') {
-      closingFromProp = true;
-      el.close();
-      closingFromProp = false;
-    }
+    unlockBodyScroll();
   }
 }
 
 function requestClose() {
   stopPlaybackAndTimers();
   screenOffMode.value = false;
-  const el = dialogRef.value;
-  if (el?.open && typeof el.close === 'function') {
-    el.close();
-  } else if (props.open) {
+  unlockBodyScroll();
+  if (props.open) {
     emit('close');
-  }
-}
-
-function handleNativeClose() {
-  stopPlaybackAndTimers();
-  screenOffMode.value = false;
-  if (!closingFromProp) {
-    emit('close');
-  }
-}
-
-function handleBackdropClick(event: MouseEvent) {
-  if (screenOffMode.value) return;
-  if (event.target === dialogRef.value) {
-    requestClose();
   }
 }
 
 watch(
   () => props.open,
   (nextOpen) => {
-    void nextTick(() => syncDialogState(nextOpen));
+    void nextTick(() => syncOverlayState(nextOpen));
   }
 );
 
@@ -457,30 +455,31 @@ watch(
 );
 
 onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleKeydown);
+  }
   if (props.open) {
-    syncDialogState(true);
+    syncOverlayState(true);
   }
 });
 
 onBeforeUnmount(() => {
   stopPlaybackAndTimers();
-  const el = dialogRef.value;
-  if (el?.open && typeof el.close === 'function') {
-    closingFromProp = true;
-    el.close();
-    closingFromProp = false;
+  unlockBodyScroll();
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleKeydown);
   }
 });
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="radio-dialog"
+  <div
+    v-if="open"
+    class="radio-fullscreen"
     :class="{ 'is-screen-off': screenOffMode }"
+    role="dialog"
+    aria-modal="true"
     aria-labelledby="radio-dialog-title"
-    @close="handleNativeClose"
-    @click="handleBackdropClick"
   >
     <audio
       ref="audioRef"
@@ -726,48 +725,37 @@ onBeforeUnmount(() => {
         </ol>
       </section>
     </div>
-  </dialog>
+  </div>
 </template>
 
 <style scoped>
-.radio-dialog {
-  width: min(760px, calc(100vw - 24px));
-  max-width: 760px;
-  max-height: min(88dvh, 840px);
-  margin: auto;
+.radio-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
   padding: 0;
-  border: 1.5px solid rgba(116, 174, 222, 0.34);
-  border-radius: 26px;
-  background: linear-gradient(160deg, #f2fbff 0%, #f4fdf9 55%, #fff9f2 100%);
+  background: linear-gradient(160deg, #effaff 0%, #f1fdf8 52%, #fff9f0 100%);
   color: var(--star-ink, #1e2d48);
-  box-shadow: 0 24px 56px rgba(30, 58, 95, 0.22);
-  overflow: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
-.radio-dialog::backdrop {
-  background: rgba(25, 42, 68, 0.42);
-  backdrop-filter: blur(4px);
-}
-
-.radio-dialog.is-screen-off {
-  width: min(520px, calc(100vw - 24px));
-  max-height: min(82dvh, 640px);
-  border-color: rgba(214, 192, 152, 0.24);
-  background: #1a1713;
+.radio-fullscreen.is-screen-off {
+  background: radial-gradient(circle at 50% 35%, #272119 0%, #171410 75%);
   color: #dfd0b4;
-}
-
-.radio-dialog.is-screen-off::backdrop {
-  background: rgba(16, 14, 11, 0.86);
 }
 
 .radio-shell {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-height: min(88dvh, 840px);
-  padding: 18px 20px 20px;
-  overflow-y: auto;
+  gap: 16px;
+  width: min(820px, 100%);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom));
 }
 
 .radio-head {
@@ -1079,7 +1067,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 240px;
+  max-height: 360px;
   overflow-y: auto;
 }
 
@@ -1146,10 +1134,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 28px;
-  min-height: 420px;
-  padding: 32px 24px;
+  min-height: 100dvh;
+  width: min(520px, 100%);
+  margin: 0 auto;
+  padding: max(40px, env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom));
   text-align: center;
-  background: radial-gradient(circle at 50% 35%, #272119 0%, #171410 75%);
   color: #dfd0b4;
 }
 
@@ -1229,9 +1218,8 @@ onBeforeUnmount(() => {
 }
 
 /* ==================== 暖纸护眼模式兼容 ==================== */
-:global(body.eye-care) .radio-dialog:not(.is-screen-off) {
+:global(body.eye-care) .radio-fullscreen:not(.is-screen-off) {
   background: linear-gradient(160deg, #faf3e2 0%, #f5ecda 100%);
-  border-color: rgba(122, 92, 50, 0.28);
   color: #34291d;
 }
 
@@ -1277,13 +1265,13 @@ onBeforeUnmount(() => {
 
 @media (max-width: 599px) {
   .radio-shell {
-    padding: 14px 14px 16px;
+    padding: max(14px, env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));
   }
   .radio-options-grid {
     grid-template-columns: 1fr;
   }
   .radio-playlist {
-    max-height: 200px;
+    max-height: 280px;
   }
 }
 </style>

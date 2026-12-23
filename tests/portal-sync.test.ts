@@ -6220,4 +6220,185 @@ describe('portal cloud state sync (/api/portal/*)', () => {
       expect(legacySummary.pendingUnitIds).toEqual([]);
     }
   });
+
+  it('v17: syncs classicBookStats via chinese_state JSONB with strict validation, lossless merge, and rowToPortalCloudState clamping', async () => {
+    const { user: dad, family } = await seedUserWithFamily(
+      'dad-v17-classic@test.local',
+      '爸爸',
+      '快乐读书吧之家',
+      ownerPassword,
+    );
+    const child = await env.db.child.create({
+      data: {
+        parentId: dad.id,
+        familyId: family.id,
+        nickname: '爱读书的小羊驼',
+        grade: 4,
+      },
+    });
+    const session = await loginAs('dad-v17-classic@test.local', ownerPassword);
+
+    // 1. PUT 写入 classicBookStats
+    const firstState: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      totalStars: 4,
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        classicBookStats: {
+          masteredIds: ['myth-pangu', 'myth-jingwei'],
+          totalAnswered: 6,
+          totalCorrect: 5,
+          roundsCompleted: 1,
+          updatedAt: '2026-12-21',
+        },
+      },
+    };
+    const put1 = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'PUT', `/api/portal/children/${child.id}/state`, {
+      baseRevision: 0,
+      state: firstState,
+    });
+    expect(put1.status).toBe(200);
+    expect(put1.data.revision).toBe(1);
+    expect(put1.data.state.chinese.classicBookStats).toEqual({
+      masteredIds: ['myth-pangu', 'myth-jingwei'],
+      totalAnswered: 6,
+      totalCorrect: 5,
+      roundsCompleted: 1,
+      updatedAt: '2026-12-21',
+    });
+
+    // 2. POST merge 合并另一台设备的 classicBookStats（去重并集、各计数取 max、updatedAt 取较晚）
+    const incomingState: PortalCloudState = {
+      ...createEmptyPortalState(4),
+      totalStars: 6,
+      chinese: {
+        ...createEmptyPortalState(4).chinese,
+        classicBookStats: {
+          masteredIds: ['myth-jingwei', 'why-ice-floats'],
+          totalAnswered: 10,
+          totalCorrect: 9,
+          roundsCompleted: 2,
+          updatedAt: '2026-12-22',
+        },
+      },
+    };
+    const mergeRes = await authedJson<{
+      state: PortalCloudState;
+      revision: number;
+    }>(session, 'POST', `/api/portal/children/${child.id}/merge`, {
+      state: incomingState,
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.data.revision).toBe(2);
+    expect(mergeRes.data.state.chinese.classicBookStats).toEqual({
+      masteredIds: ['myth-pangu', 'myth-jingwei', 'why-ice-floats'],
+      totalAnswered: 10,
+      totalCorrect: 9,
+      roundsCompleted: 2,
+      updatedAt: '2026-12-22',
+    });
+
+    // 3. GET 验证从 chinese_state JSONB 读取无损
+    const getRes = await authedJson<{ state: PortalCloudState }>(
+      session,
+      'GET',
+      `/api/portal/children/${child.id}/state`,
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.data.state.chinese.classicBookStats).toEqual({
+      masteredIds: ['myth-pangu', 'myth-jingwei', 'why-ice-floats'],
+      totalAnswered: 10,
+      totalCorrect: 9,
+      roundsCompleted: 2,
+      updatedAt: '2026-12-22',
+    });
+
+    // 4. Zod 校验：拒绝 totalCorrect > totalAnswered、masteredIds > 80、危险键
+    const badPayloads = [
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          classicBookStats: {
+            masteredIds: ['myth-pangu'],
+            totalAnswered: 4,
+            totalCorrect: 5,
+            roundsCompleted: 1,
+            updatedAt: '2026-12-22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          classicBookStats: {
+            masteredIds: Array.from({ length: 81 }, (_, i) => `cb-${i}`),
+            totalAnswered: 10,
+            totalCorrect: 10,
+            roundsCompleted: 1,
+            updatedAt: '2026-12-22',
+          },
+        },
+      },
+      {
+        ...createEmptyPortalState(4),
+        chinese: {
+          ...createEmptyPortalState(4).chinese,
+          classicBookStats: {
+            masteredIds: ['constructor'],
+            totalAnswered: 1,
+            totalCorrect: 1,
+            roundsCompleted: 1,
+            updatedAt: '2026-12-22',
+          },
+        },
+      },
+    ];
+    for (const badState of badPayloads) {
+      const badRes = await authedJson(
+        session,
+        'PUT',
+        `/api/portal/children/${child.id}/state`,
+        { baseRevision: 2, state: badState },
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // 5. rowToPortalCloudState 容错清洗：totalCorrect > totalAnswered 自动 clamp，超 80 截断
+    const dirtyParsed = rowToPortalCloudState(
+      {
+        currentGrade: 4,
+        totalStars: 6,
+        teacherRoundsCompleted: 0,
+        completedLevels: {},
+        chineseState: {
+          completedStoryIds: [],
+          storyNotes: {},
+          favoriteSentences: [],
+          readingDates: [],
+          classicBookStats: {
+            masteredIds: [
+              '__proto__',
+              ...Array.from({ length: 85 }, (_, i) => `k-${i}`),
+            ],
+            totalAnswered: 5,
+            totalCorrect: 12,
+            roundsCompleted: 1,
+            updatedAt: '2026-12-22',
+          },
+        },
+        dailyPlayDates: [],
+        preferences: { soundEnabled: true, eyeCareMode: false },
+        revision: 2,
+        updatedAt: new Date(),
+      },
+      4,
+    );
+    expect(dirtyParsed.chinese.classicBookStats?.masteredIds).toHaveLength(80);
+    expect(dirtyParsed.chinese.classicBookStats?.totalCorrect).toBe(5);
+  });
 });

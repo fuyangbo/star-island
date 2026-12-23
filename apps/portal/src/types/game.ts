@@ -434,6 +434,14 @@ export interface PortalGardenClozeStats {
   lastDate: string; // '' 或 YYYY-MM-DD
 }
 
+export interface PortalClassicBookStats {
+  masteredIds: string[];
+  totalAnswered: number;
+  totalCorrect: number;
+  roundsCompleted: number;
+  updatedAt: string;
+}
+
 export interface PortalReciteReviewEntry {
   stage: number;
   nextReviewDate: string;
@@ -482,6 +490,8 @@ export interface ChineseReadingState {
   charAnnotationStats?: PortalCharAnnotationStats;
   /** 语文园地/课文综合填空累计训练统计 */
   gardenClozeStats?: PortalGardenClozeStats;
+  /** 快乐读书吧（神话/十万个为什么等经典名著导读）闯关进度统计 */
+  classicBookStats?: PortalClassicBookStats;
   /** 四年级古诗与小古文抗遗忘背诵日历复习进度 */
   reciteReviewMap?: Record<string, PortalReciteReviewEntry>;
   /** 语文 20 分钟期末模拟卷历史记录（最多 20 条） */
@@ -681,6 +691,7 @@ declare module '../utils/authClient' {
   export interface PortalCloudChineseState {
     charAnnotationStats?: PortalCharAnnotationStats;
     gardenClozeStats?: PortalGardenClozeStats;
+    classicBookStats?: PortalClassicBookStats;
     mockExams?: PortalChineseMockExam[];
   }
 

@@ -13,6 +13,7 @@ import {
   type PortalAlpacaRoomEquipped,
   type PortalCharAnnotationStats,
   type PortalChineseMockExam,
+  type PortalClassicBookStats,
   type PortalCloudState,
   type PortalCurriculumMistakeEntry,
   type PortalCustomDictationList,
@@ -702,6 +703,43 @@ function parseRawGardenClozeStats(
   };
 }
 
+function parseRawClassicBookStats(
+  raw: unknown,
+): PortalClassicBookStats | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const totalAnswered = Math.min(
+    100_000,
+    toFiniteNonNegativeInt(raw.totalAnswered),
+  );
+  const totalCorrect = Math.min(
+    totalAnswered,
+    Math.min(100_000, toFiniteNonNegativeInt(raw.totalCorrect)),
+  );
+  const roundsCompleted = Math.min(
+    100_000,
+    toFiniteNonNegativeInt(raw.roundsCompleted),
+  );
+  const masteredIds = parseRawSafeShortCodeList(raw.masteredIds, 80, 64);
+  const updatedAt =
+    typeof raw.updatedAt === 'string' ? raw.updatedAt.trim().slice(0, 40) : '';
+  if (
+    roundsCompleted === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    masteredIds.length === 0 &&
+    !updatedAt
+  ) {
+    return undefined;
+  }
+  return {
+    masteredIds,
+    totalAnswered,
+    totalCorrect,
+    roundsCompleted,
+    updatedAt,
+  };
+}
+
 function parseRawGuidedSessionDates(raw: unknown): string[] {
   return parseRawMistakeClearDates(raw);
 }
@@ -960,6 +998,9 @@ export function rowToPortalCloudState(
   const gardenClozeStats = parseRawGardenClozeStats(
     rawChinese.gardenClozeStats,
   );
+  const classicBookStats = parseRawClassicBookStats(
+    rawChinese.classicBookStats,
+  );
   const reciteReviewMap = parseRawReciteReviewMap(rawChinese.reciteReviewMap);
   const chineseMockExams = parseRawChineseMockExams(rawChinese.mockExams);
 
@@ -1094,6 +1135,7 @@ export function rowToPortalCloudState(
       ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
+      ...(classicBookStats ? { classicBookStats } : {}),
       ...(Object.keys(reciteReviewMap).length > 0 ? { reciteReviewMap } : {}),
       ...(chineseMockExams.length > 0 ? { mockExams: chineseMockExams } : {}),
     },

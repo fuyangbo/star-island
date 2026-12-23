@@ -54,6 +54,7 @@ const emit = defineEmits<{
   openThinkingModels: [];
   openSpatialStrategy: [];
   openAngleCalc: [];
+  openMulChart: [];
   openMathMockExam: [];
   openCurriculumLevel: [levelId: string];
   openBalanceLevel: [levelId: string];
@@ -361,6 +362,7 @@ const NUMBER_DIVISION_TOTAL = 16;
 const THINKING_MODELS_TOTAL = 15;
 const SPATIAL_STRATEGY_TOTAL = 15;
 const ANGLE_CALC_TOTAL = 15;
+const MUL_CHART_TOTAL = 15;
 const tapeDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('tape-')).length
 );
@@ -393,6 +395,9 @@ const spatialStrategyDoneCount = computed(
 );
 const angleCalcDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('angcalc-')).length
+);
+const mulChartDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('mulchart-')).length
 );
 
 // 第三层：考前冲刺 & 五年级衔接拓展（四年级默认收起，五/六年级默认展开）
@@ -606,14 +611,33 @@ const SIDE_GRADES: Array<{ grade: GradeLevel; short: string; sub: string; icon: 
           </div>
         </section>
 
-        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 9 大高频专题） -->
+        <!-- 第二层 · 专题视觉实验室（清爽双列网格，聚焦四年级 10 大高频专题 · 17 单元教具 100% 覆盖） -->
         <section class="v13-math-tier" aria-label="第二层：专题视觉实验室">
           <div class="v13-tier-head">
-            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（9 项）</span>
-            <span class="v13-tier-sub">看得见的直观模型，专攻动态量角与括号运算、空间与策略、大数试商、思维模型、分小互化、图形空间、竖式对位、巧算与线段图</span>
+            <span class="v13-tier-pill is-mint">🧪 第二层 · 四年级专题视觉实验室（10 项 · 17 单元教具 100% 覆盖）</span>
+            <span class="v13-tier-sub">看得见的直观模型，四年级上下册 17 个同步单元互动教具全部补齐收官</span>
           </div>
 
           <div class="m10-hub-tools-grid v13-lab-duo-grid">
+            <article class="m10-hub-tool-card is-coral">
+              <div class="m10-hub-tool-main">
+                <div class="m10-hub-tool-head">
+                  <span class="m10-hub-tool-badge is-coral">🧮 三位数乘两位数 & 条形统计图（15 关 · 四年级全收官）</span>
+                  <span class="mm-hub-stat">{{ mulChartDoneCount }} / {{ MUL_CHART_TOTAL }} · 17 单元互动教具 100% 覆盖</span>
+                </div>
+                <h3 class="m10-hub-tool-title">三位数乘两位数分步竖式 · 积的规律促销排雷 · 复式条形统计图</h3>
+                <p class="m10-hub-tool-desc">
+                  15 关补齐四上 U4/U7 与四下 U8 最后两块拼图：手把手对位算部分积、破解买三送一陷阱、动手拉柱子画单/复式统计图。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="m10-hub-tool-cta is-coral"
+                @click="emit('openMulChart')"
+              >
+                进入乘法与统计图实验室 →
+              </button>
+            </article>
             <article class="m10-hub-tool-card is-sky">
               <div class="m10-hub-tool-main">
                 <div class="m10-hub-tool-head">

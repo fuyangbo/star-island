@@ -35,9 +35,10 @@ import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
 import EnglishSpellDialogueLab from './EnglishSpellDialogueLab.vue';
 import EnglishSentenceOrderLab from './EnglishSentenceOrderLab.vue';
 import EnglishSpeakingSprintLab from './EnglishSpeakingSprintLab.vue';
+import EnglishVocabChallengeLab from './EnglishVocabChallengeLab.vue';
 
 export type LabMode = 'phonics' | 'grammar' | 'reading' | 'writing';
-export type PhonicsSubMode = 'groups' | 'spell' | 'speaking-sprint';
+export type PhonicsSubMode = 'groups' | 'spell' | 'speaking-sprint' | 'vocab-challenge';
 export type GrammarSubMode = 'context' | 'word-forms' | 'dialogue' | 'sentence-order';
 
 const EnglishReadingQuizLab = defineAsyncComponent(
@@ -578,7 +579,7 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
       <span class="game-eyebrow">四五年级专项实验室 · 见词能读 · 句型稳固 · 考场阅读 · 情景写话</span>
       <h1 id="lab-title">自然拼读 · 语法 · 阅读 &amp; 写话工坊</h1>
       <p>
-        12 组高频字母组合拆音跟读 + 6 大核心语法 30 题情景微练 + 8 篇五年级考场阅读理解 + 8 大高频英语看图情景写话，边练边收进生词宝盒。
+        12 组高频字母组合拆音跟读 + 4A/4B 词汇选不同类与选词 48 题 + 6 大核心语法 30 题情景微练 + 12 篇考场阅读理解 + 8 大高频英语看图情景写话，边练边收进生词宝盒。
       </p>
     </div>
 
@@ -617,7 +618,7 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
       >
         <span aria-hidden="true">📖</span>
         <span>考场阅读</span>
-        <small>8 篇</small>
+        <small>12 篇</small>
       </button>
       <button
         type="button"
@@ -679,6 +680,16 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
         >
           <span>🎙️ 48 句跟读 &amp; 易混问句（4A+4B）</span>
           <small>48句+24题</small>
+        </button>
+        <button
+          type="button"
+          class="grammar-submode-btn"
+          :class="{ active: phonicsSubMode === 'vocab-challenge' }"
+          :aria-pressed="phonicsSubMode === 'vocab-challenge'"
+          @click="switchPhonicsSubMode('vocab-challenge')"
+        >
+          <span>🧠 词汇选不同类 &amp; 选词（4A+4B）</span>
+          <small>48 题</small>
         </button>
       </div>
 
@@ -852,6 +863,12 @@ function buildResolvedWordFormSentence(q: WordFormQuestion): string {
         initial-section="spell"
       />
       <EnglishSpeakingSprintLab
+        v-else-if="phonicsSubMode === 'speaking-sprint'"
+        :child-id="childId"
+        :vocab-items="vocabItems"
+        @toggle-vocab="emit('toggle-vocab', $event)"
+      />
+      <EnglishVocabChallengeLab
         v-else
         :child-id="childId"
         :vocab-items="vocabItems"

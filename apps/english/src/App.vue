@@ -188,6 +188,54 @@ const nav = [
   { id: 'games' as const, label: '游戏乐园', short: '游戏', icon: Gamepad2 }
 ];
 
+const CHILD_FOCUS_MODE_STORAGE_KEY = 'star-island:child-focus-mode';
+
+function readChildFocusMode(): boolean {
+  if (typeof window === 'undefined' || !('localStorage' in window)) return false;
+  try {
+    return window.localStorage.getItem(CHILD_FOCUS_MODE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeChildFocusMode(enabled: boolean) {
+  if (typeof window === 'undefined' || !('localStorage' in window)) return;
+  try {
+    window.localStorage.setItem(CHILD_FOCUS_MODE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // 忽略隐私模式或配额异常
+  }
+}
+
+const childFocusMode = ref(readChildFocusMode());
+
+const visibleNav = computed(() =>
+  childFocusMode.value
+    ? nav.filter((item) => item.id === 'today' || item.id === 'curriculum' || item.id === 'lab')
+    : nav
+);
+
+function toggleChildFocusMode() {
+  const next = !childFocusMode.value;
+  childFocusMode.value = next;
+  writeChildFocusMode(next);
+  if (next) {
+    starPopoverOpen.value = false;
+    if (
+      !['today', 'curriculum', 'lab', 'listening-mock'].includes(page.value) &&
+      !activeTask.value &&
+      !activeQuiz.value
+    ) {
+      navigate('today');
+    }
+  }
+  showToast(
+    next ? '已开启极简专注模式，并同步羊驼专注桌面' : '已退出专注模式，恢复完整导航',
+    next ? 'success' : ''
+  );
+}
+
 const {
   tasks,
   records,
@@ -965,6 +1013,17 @@ function scheduleCrossPageSync() {
   }, 60);
 }
 
+function enforceChildFocusPage() {
+  if (
+    childFocusMode.value &&
+    !['today', 'curriculum', 'lab', 'listening-mock'].includes(page.value) &&
+    !activeTask.value &&
+    !activeQuiz.value
+  ) {
+    navigate('today');
+  }
+}
+
 function handlePageShow(event: PageTransitionEvent) {
   if (event.persisted) {
     const latestEyeCare = readSharedEyeCare(EYE_CARE_FALLBACK_KEYS);
@@ -972,6 +1031,8 @@ function handlePageShow(event: PageTransitionEvent) {
       syncEyeCare(latestEyeCare, false);
     }
     syncReadSize(readSharedReadSize());
+    childFocusMode.value = readChildFocusMode();
+    enforceChildFocusPage();
     refreshScreenGuardState();
     scheduleCrossPageSync();
   }
@@ -979,7 +1040,14 @@ function handlePageShow(event: PageTransitionEvent) {
 
 function handleStorageChange(event: StorageEvent) {
   if (event.key === null) {
+    childFocusMode.value = readChildFocusMode();
+    enforceChildFocusPage();
     scheduleCrossPageSync();
+    return;
+  }
+  if (event.key === CHILD_FOCUS_MODE_STORAGE_KEY) {
+    childFocusMode.value = event.newValue === '1';
+    enforceChildFocusPage();
     return;
   }
   if (event.key === ACTIVE_CHILD_KEY) {
@@ -1076,7 +1144,8 @@ onBeforeUnmount(() => {
     :style="trailArtStyle"
     :class="{
       'home-view': page === 'today' && !activeTask,
-      'focus-view': !!activeTask || !!activeGame || !!activeQuiz || page === 'review' || page === 'listening-mock'
+      'focus-view': !!activeTask || !!activeGame || !!activeQuiz || page === 'review' || page === 'listening-mock',
+      'is-child-focus-mode': childFocusMode
     }"
   >
     <header class="app-header">
@@ -1097,7 +1166,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="os-header-right">
-        <div ref="starPopoverRef" class="os-star-wrap">
+        <div v-if="!childFocusMode" ref="starPopoverRef" class="os-star-wrap">
           <button
             type="button"
             class="os-star-btn"
@@ -1166,6 +1235,17 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
+          class="os-focus-btn"
+          :class="{ active: childFocusMode }"
+          :aria-pressed="childFocusMode"
+          aria-label="切换孩子极简专注模式"
+          @click="toggleChildFocusMode"
+        >
+          <span aria-hidden="true">🧸</span>
+          <span>专注</span>
+        </button>
+        <button
+          type="button"
           class="os-eye-btn"
           :class="{ active: eyeCare }"
           :aria-pressed="eyeCare"
@@ -1183,7 +1263,7 @@ onBeforeUnmount(() => {
     >
       <nav class="desktop-nav" aria-label="主导航">
         <button
-          v-for="item in nav"
+          v-for="item in visibleNav"
           :key="item.id"
           type="button"
           :class="{ active: page === item.id }"
@@ -1198,6 +1278,7 @@ onBeforeUnmount(() => {
         </button>
       </nav>
       <button
+        v-if="!childFocusMode"
         type="button"
         class="parent-button"
         :class="{ active: page === 'parent' }"
@@ -1210,7 +1291,16 @@ onBeforeUnmount(() => {
 
     <main>
       <div
-        v-if="account.authenticated.value && !activeTask && !activeGame && !activeQuiz && page !== 'review' && page !== 'listening-mock'"
+        v-if="childFocusMode"
+        class="child-focus-banner"
+        role="status"
+      >
+        <span>🧸 已同步羊驼专注桌面 · 聚焦今日学习、校内课本与语音练兵</span>
+        <button type="button" class="text-button" @click="toggleChildFocusMode">退出专注</button>
+      </div>
+
+      <div
+        v-if="account.authenticated.value && !childFocusMode && !activeTask && !activeGame && !activeQuiz && page !== 'review' && page !== 'listening-mock'"
         class="account-banner"
       >
         <span>
@@ -1444,7 +1534,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section
-          v-if="vocabSummary.dueToday > 0"
+          v-if="vocabSummary.dueToday > 0 && !childFocusMode"
           class="panel vocab-due-banner"
           aria-label="今日待巩固生词快捷入口"
         >
@@ -1539,7 +1629,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <div class="home-extend-grid">
+        <div v-if="!childFocusMode" class="home-extend-grid">
           <section class="home-games panel home-extend-card">
             <span class="home-game-icon" aria-hidden="true">🌱</span>
             <div>
@@ -1566,7 +1656,7 @@ onBeforeUnmount(() => {
             <span class="home-game-icon" aria-hidden="true">🔤</span>
             <div>
               <h2>拼读 · 词形 · 阅读 &amp; 写话</h2>
-              <p>12 组自然拼读 + 四年级词形变化 60 题 + 8 篇考场阅读 + 8 大高频英语写话。</p>
+              <p>12 组自然拼读 + 48 题词汇闯关 + 四年级词形变化 60 题 + 12 篇考场阅读 + 8 大高频英语写话。</p>
             </div>
             <div class="home-extend-actions is-quad">
               <button type="button" class="button secondary" @click="openLabTab('phonics')">
@@ -1754,12 +1844,12 @@ onBeforeUnmount(() => {
           </a>
         </div>
       </div>
-      <footer class="app-footer">家庭学习记录由服务器保存 · 与羊驼学习机全科同步</footer>
+      <footer v-if="!childFocusMode" class="app-footer">家庭学习记录由服务器保存 · 与羊驼学习机全科同步</footer>
     </main>
 
     <nav v-if="!activeTask && !activeGame && !activeQuiz && page !== 'review' && page !== 'listening-mock'" class="mobile-nav" aria-label="手机主导航">
       <button
-        v-for="item in nav"
+        v-for="item in visibleNav"
         :key="item.id"
         type="button"
         :class="{ active: page === item.id }"
@@ -1865,3 +1955,99 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style>
+.os-focus-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(116, 174, 222, 0.34);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--star-ink, #1e2d48);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.os-focus-btn.active {
+  background: linear-gradient(135deg, #e4fbf2 0%, #e4f4ff 100%);
+  border-color: #0d9488;
+  color: #065f46;
+}
+
+.child-focus-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #e4fbf2 0%, #edf7ff 100%);
+  border: 1.5px solid rgba(13, 148, 136, 0.28);
+  color: #065f46;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+body.eye-care .os-focus-btn {
+  background: #fcf7eb;
+  border-color: rgba(122, 92, 50, 0.26);
+  color: #34291d;
+}
+
+body.eye-care .os-focus-btn.active,
+body.eye-care .child-focus-banner {
+  background: #e7efde;
+  border-color: #3b5e3f;
+  color: #254129;
+}
+
+@media (max-width: 599px) {
+  .app-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    row-gap: 8px;
+    height: auto;
+    min-height: 54px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .os-header-left,
+  .os-header-center {
+    flex: 0 0 auto;
+  }
+
+  .os-header-center .brand {
+    white-space: nowrap;
+  }
+
+  .os-header-right {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .os-focus-btn {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 480px) {
+  .os-header-right {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+</style>

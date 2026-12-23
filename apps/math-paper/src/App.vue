@@ -1,4 +1,19 @@
 <script lang="ts">
+import type { InjectionKey, Ref } from 'vue';
+
+export const CHILD_FOCUS_MODE_KEY = 'star-island:child-focus-mode';
+export const CHILD_FOCUS_MODE_INJECT_KEY: InjectionKey<Readonly<Ref<boolean>>> =
+  Symbol('star-island:child-focus-mode');
+
+export function readChildFocusMode(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  try {
+    return window.localStorage.getItem(CHILD_FOCUS_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export interface GuardUnlockVerifyParams {
   unlockPin?: string;
   input: string;
@@ -26,8 +41,16 @@ export function verifyScreenGuardUnlock(
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  readonly,
+  ref,
+  watch,
+} from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import {
   applyEyeCareClass,
   markManualEyeCareOverride,
@@ -64,6 +87,7 @@ const EYE_CARE_FALLBACK_KEYS = [
 ];
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuth();
 const { unifiedStars, starsLoading, refreshUnifiedStars } = useUnifiedStars();
 
@@ -74,6 +98,42 @@ const isChildFocusMode = computed(
 
 const eyeCare = ref(readSharedEyeCare(EYE_CARE_FALLBACK_KEYS) === true);
 applyEyeCareClass(eyeCare.value);
+
+/* ==================== v17 孩子极简专注模式（跨端 localStorage 双向同步） ==================== */
+const simpleFocusMode = ref(readChildFocusMode());
+provide(CHILD_FOCUS_MODE_INJECT_KEY, readonly(simpleFocusMode));
+
+function redirectOutOfParentOnlyRoute() {
+  if (
+    simpleFocusMode.value &&
+    (route.path === '/print' || route.path === '/settings')
+  ) {
+    void router.replace('/');
+  }
+}
+
+function setSimpleFocusMode(next: boolean, persist = false) {
+  simpleFocusMode.value = next;
+  if (persist && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(CHILD_FOCUS_MODE_KEY, next ? '1' : '0');
+    } catch {
+      // 忽略隐私模式或存储配额异常
+    }
+  }
+  redirectOutOfParentOnlyRoute();
+}
+
+function toggleSimpleFocusMode() {
+  const next = !simpleFocusMode.value;
+  setSimpleFocusMode(next, true);
+  showToast(
+    next
+      ? '已开启孩子极简专注模式：聚焦首页、错题库与复习'
+      : '已关闭专注模式，恢复全部家长管理入口',
+    'success',
+  );
+}
 
 /* ==================== v12 三端共享护眼时长限额与睡前休眠锁 ==================== */
 function readStoredActiveChildId(): string {
@@ -343,6 +403,7 @@ function handlePageShow(event: PageTransitionEvent) {
   if (latestEyeCare !== null) {
     applyAndTrackEyeCare(latestEyeCare, false);
   }
+  setSimpleFocusMode(readChildFocusMode(), false);
   refreshScreenGuardState();
   if (event.persisted) {
     scheduleCrossPageSync();
@@ -355,7 +416,13 @@ function handleStorageChange(event: StorageEvent) {
     if (latestEyeCare !== null) {
       applyAndTrackEyeCare(latestEyeCare, false);
     }
+    setSimpleFocusMode(readChildFocusMode(), false);
     scheduleCrossPageSync();
+    return;
+  }
+
+  if (event.key === CHILD_FOCUS_MODE_KEY) {
+    setSimpleFocusMode(event.newValue === '1', false);
     return;
   }
 
@@ -508,6 +575,14 @@ const links = [
   { path: '/settings', label: '设置' },
 ];
 
+const SIMPLE_FOCUS_PATHS = new Set(['/', '/mistakes', '/reviews/today']);
+
+const visibleLinks = computed(() =>
+  simpleFocusMode.value
+    ? links.filter((link) => SIMPLE_FOCUS_PATHS.has(link.path))
+    : links,
+);
+
 async function logout() {
   await auth.logout();
 }
@@ -539,7 +614,11 @@ async function logout() {
         </span>
       </RouterLink>
       <nav aria-label="主要导航">
-        <RouterLink v-for="link in links" :key="link.path" :to="link.path">
+        <RouterLink
+          v-for="link in visibleLinks"
+          :key="link.path"
+          :to="link.path"
+        >
           {{ link.label }}
         </RouterLink>
       </nav>
@@ -653,6 +732,18 @@ async function logout() {
           </div>
           <FocusTimerWidget :child-id="auth.selectedId || ''" />
           <button
+            v-if="!isChildFocusMode"
+            type="button"
+            class="os-top-pill child-focus-toggle-btn"
+            :class="{ active: simpleFocusMode }"
+            :aria-pressed="simpleFocusMode"
+            aria-label="切换孩子极简专注模式"
+            @click="toggleSimpleFocusMode"
+          >
+            <span aria-hidden="true">🧸</span
+            ><span class="child-focus-toggle-label">专注</span>
+          </button>
+          <button
             type="button"
             class="os-top-pill eye-care-btn"
             :class="{ active: eyeCare }"
@@ -685,7 +776,11 @@ async function logout() {
       class="bottom-nav"
       aria-label="底部导航"
     >
-      <RouterLink v-for="link in links" :key="link.path" :to="link.path">
+      <RouterLink
+        v-for="link in visibleLinks"
+        :key="link.path"
+        :to="link.path"
+      >
         {{ link.label }}
       </RouterLink>
     </nav>
@@ -773,3 +868,62 @@ async function logout() {
     {{ toastState.message }}
   </div>
 </template>
+
+<style>
+.child-focus-toggle-btn.active {
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border-color: var(--mp-pill-mint-border, rgba(4, 120, 87, 0.36));
+  color: var(--mp-pill-mint-ink, #065f46);
+}
+
+body.eye-care .child-focus-toggle-btn.active {
+  background: var(--mp-pill-mint-bg, #dbe6d0);
+  border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.36));
+  color: var(--mp-pill-mint-ink, #1e4d2b);
+}
+
+@media (max-width: 599px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    height: auto;
+    min-height: 54px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .topbar-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .child-focus-toggle-btn {
+    padding: 0 8px;
+    font-size: 0.76rem;
+    min-width: 48px;
+  }
+}
+
+@media (max-width: 430px) {
+  .topbar-right {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .child-focus-toggle-btn {
+    padding: 0 7px;
+    gap: 2px;
+    font-size: 0.74rem;
+  }
+
+  .child-focus-toggle-label {
+    font-size: 0.74rem;
+  }
+}
+</style>

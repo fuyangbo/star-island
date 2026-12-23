@@ -12,10 +12,15 @@ import {
 import { triggerStarMoment } from '../../../../packages/shared/src/starMoment.ts';
 import { markCrossAppTaskDone } from '../../../../packages/shared/src/crossAppCheckin.ts';
 import {
+  READING_GRADE_FILTERS,
+  allEnglishReadingPassages,
   countPassageWords,
   englishReadingPassages,
+  filterReadingPassagesByGrade,
   splitParagraphByEvidence,
   type EnglishReadingPassage,
+  type ReadingGradeFilter,
+  type ReadingGradeLabel,
   type ReadingQuestion
 } from '../englishReadingPassages';
 import { hasVocabItem, type EnglishVocabItem } from '../vocabBox';
@@ -82,6 +87,7 @@ function writeProgressMap(childId: string | undefined, map: ProgressMap) {
 }
 
 const progressMap = ref<ProgressMap>(readProgressMap(props.childId));
+const activeGradeFilter = ref<ReadingGradeFilter>('all');
 const activePassageId = ref(englishReadingPassages[0]!.id);
 const showTranslations = ref(false);
 const draftAnswers = ref<Record<string, number>>({});
@@ -89,17 +95,38 @@ const submitted = ref(false);
 const lastScore = ref(0);
 const focusedEvidence = ref('');
 
+const filteredPassages = computed<EnglishReadingPassage[]>(() =>
+  filterReadingPassagesByGrade(activeGradeFilter.value)
+);
+
+const gradeCounts = computed<Record<ReadingGradeFilter, number>>(() => ({
+  all: allEnglishReadingPassages.length,
+  四上同步: filterReadingPassagesByGrade('四上同步').length,
+  四下冲刺: filterReadingPassagesByGrade('四下冲刺').length,
+  五上衔接: filterReadingPassagesByGrade('五上衔接').length
+}));
+
 const activePassage = computed<EnglishReadingPassage>(
   () =>
-    englishReadingPassages.find((p) => p.id === activePassageId.value) ??
+    filteredPassages.value.find((p) => p.id === activePassageId.value) ??
+    allEnglishReadingPassages.find((p) => p.id === activePassageId.value) ??
+    filteredPassages.value[0] ??
     englishReadingPassages[0]!
 );
 
 const activePassageIndex = computed(() =>
-  englishReadingPassages.findIndex((p) => p.id === activePassage.value.id)
+  filteredPassages.value.findIndex((p) => p.id === activePassage.value.id)
 );
 
 const activeWordCount = computed(() => countPassageWords(activePassage.value.paragraphs));
+
+const activeTfCount = computed(
+  () => activePassage.value.questions.filter((q) => q.type === 'tf').length
+);
+
+const activeChoiceCount = computed(
+  () => activePassage.value.questions.filter((q) => q.type === 'choice').length
+);
 
 const answeredCount = computed(() =>
   activePassage.value.questions.reduce(
@@ -113,19 +140,34 @@ const allQuestionsAnswered = computed(
 );
 
 const completedPassageCount = computed(
-  () => englishReadingPassages.filter((p) => Boolean(progressMap.value[p.id])).length
+  () => allEnglishReadingPassages.filter((p) => Boolean(progressMap.value[p.id])).length
 );
 
 const totalBestScore = computed(() =>
-  englishReadingPassages.reduce(
+  allEnglishReadingPassages.reduce(
     (sum, p) => sum + (progressMap.value[p.id]?.bestScore ?? 0),
     0
   )
 );
 
 const totalQuestionsAll = computed(() =>
-  englishReadingPassages.reduce((sum, p) => sum + p.questions.length, 0)
+  allEnglishReadingPassages.reduce((sum, p) => sum + p.questions.length, 0)
 );
+
+function gradeTagClass(label: ReadingGradeLabel): string {
+  if (label === '四上同步') return 'is-4a';
+  if (label === '五上衔接') return 'is-5a';
+  return 'is-4b';
+}
+
+function selectGradeFilter(grade: ReadingGradeFilter) {
+  if (activeGradeFilter.value === grade) return;
+  activeGradeFilter.value = grade;
+  const nextList = filterReadingPassagesByGrade(grade);
+  if (nextList.length && !nextList.some((p) => p.id === activePassageId.value)) {
+    selectPassage(nextList[0]!.id);
+  }
+}
 
 // ==================== 整篇英文朗读（Web Speech en-US） ====================
 const speechSupported = computed(
@@ -248,7 +290,7 @@ function submitPassage() {
 
   if (correct === passage.questions.length) {
     triggerStarMoment({ tier: 'tap', message: '满分通关！考场阅读定位超准！' });
-  } else if (correct >= 3) {
+  } else if (correct >= Math.max(2, passage.questions.length - 1)) {
     triggerStarMoment({ tier: 'tap', message: `答对 ${correct}/${passage.questions.length} 题，继续加油！` });
   }
 }
@@ -261,8 +303,11 @@ function retryPassage() {
 }
 
 function goNextPassage() {
-  const nextIdx = (activePassageIndex.value + 1) % englishReadingPassages.length;
-  const next = englishReadingPassages[nextIdx];
+  const list = filteredPassages.value;
+  if (!list.length) return;
+  const baseIdx = activePassageIndex.value >= 0 ? activePassageIndex.value : 0;
+  const nextIdx = (baseIdx + 1) % list.length;
+  const next = list[nextIdx];
   if (next) selectPassage(next.id);
 }
 
@@ -309,15 +354,30 @@ onBeforeUnmount(() => {
   <section class="reading-lab" aria-label="五年级考场风英语阅读理解微练">
     <div class="reading-overview-bar">
       <div class="reading-overview-copy">
-        <span class="reading-pill">四下冲刺 → 五上衔接 · 8 篇考场微练</span>
-        <strong>已完成 {{ completedPassageCount }}/{{ englishReadingPassages.length }} 篇 · 累计最佳 {{ totalBestScore }}/{{ totalQuestionsAll }} 题</strong>
+        <span class="reading-pill">四上同步 · 四下冲刺 · 五上衔接 · {{ allEnglishReadingPassages.length }} 篇考场微练</span>
+        <strong>已完成 {{ completedPassageCount }}/{{ allEnglishReadingPassages.length }} 篇 · 累计最佳 {{ totalBestScore }}/{{ totalQuestionsAll }} 题</strong>
       </div>
       <span class="reading-tip">先纯英阅读做题，提交后高亮原文定位依据</span>
     </div>
 
+    <div class="reading-grade-filter-bar" role="group" aria-label="按年级阶段筛选短文">
+      <button
+        v-for="tab in READING_GRADE_FILTERS"
+        :key="tab.id"
+        type="button"
+        class="reading-grade-filter-btn"
+        :class="{ active: activeGradeFilter === tab.id }"
+        :aria-pressed="activeGradeFilter === tab.id"
+        @click="selectGradeFilter(tab.id)"
+      >
+        <span>{{ tab.label }}</span>
+        <small>{{ gradeCounts[tab.id] }}</small>
+      </button>
+    </div>
+
     <div class="reading-selector-grid" role="tablist" aria-label="选择考场阅读短文">
       <button
-        v-for="(item, idx) in englishReadingPassages"
+        v-for="(item, idx) in filteredPassages"
         :key="item.id"
         type="button"
         role="tab"
@@ -330,7 +390,7 @@ onBeforeUnmount(() => {
         @click="selectPassage(item.id)"
       >
         <span class="reading-selector-top">
-          <span class="reading-grade-tag" :class="item.gradeLabel === '五上衔接' ? 'is-5a' : 'is-4b'">
+          <span class="reading-grade-tag" :class="gradeTagClass(item.gradeLabel)">
             {{ item.gradeLabel }}
           </span>
           <span v-if="progressMap[item.id]" class="reading-score-tag">
@@ -347,7 +407,7 @@ onBeforeUnmount(() => {
       <article class="panel reading-passage-card" aria-live="polite">
         <header class="reading-passage-head">
           <div>
-            <span class="reading-grade-tag" :class="activePassage.gradeLabel === '五上衔接' ? 'is-5a' : 'is-4b'">
+            <span class="reading-grade-tag" :class="gradeTagClass(activePassage.gradeLabel)">
               {{ activePassage.gradeLabel }} · 约 {{ activeWordCount }} 词
             </span>
             <h2>{{ activePassage.title }}</h2>
@@ -431,10 +491,10 @@ onBeforeUnmount(() => {
         </div>
       </article>
 
-      <section class="panel reading-quiz-card" aria-label="考场阅读理解 4 题作答区">
+      <section class="panel reading-quiz-card" :aria-label="`考场阅读理解 ${activePassage.questions.length} 题作答区`">
         <div class="reading-quiz-head">
           <div>
-            <h3>考场小测（2 判断 + 2 选择）</h3>
+            <h3>考场小测（{{ activeTfCount }} 判断 + {{ activeChoiceCount }} 选择）</h3>
             <p>已作答 {{ answeredCount }} / {{ activePassage.questions.length }} 题</p>
           </div>
           <span v-if="submitted" class="reading-result-badge">
@@ -640,6 +700,45 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 800;
+}
+
+.reading-grade-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reading-grade-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(116, 174, 222, 0.28);
+  background: var(--en-card-glass, rgba(255, 255, 255, 0.94));
+  color: var(--star-ink-muted, #4b5f82);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.reading-grade-filter-btn small {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(116, 174, 222, 0.16);
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-grade-filter-btn.active {
+  background: linear-gradient(135deg, #dff9ef 0%, #e1f4ff 100%);
+  border-color: #0d9488;
+  color: #065f46;
+}
+
+.reading-grade-tag.is-4a {
+  background: #dcfce7;
+  color: #065f46;
 }
 
 .reading-grade-tag.is-5a {
@@ -1036,10 +1135,22 @@ onBeforeUnmount(() => {
 }
 
 :global(body.eye-care) .reading-selector-card,
-:global(body.eye-care) .reading-question-item {
+:global(body.eye-care) .reading-question-item,
+:global(body.eye-care) .reading-grade-filter-btn {
   background: #fcf7eb;
   border-color: rgba(122, 92, 50, 0.22);
   color: #34291d;
+}
+
+:global(body.eye-care) .reading-grade-filter-btn.active {
+  background: #e1ebd4;
+  border-color: #3b5e3f;
+  color: #254129;
+}
+
+:global(body.eye-care) .reading-grade-tag.is-4a {
+  background: #dfead4;
+  color: #254129;
 }
 
 :global(body.eye-care) .reading-selector-card.active {

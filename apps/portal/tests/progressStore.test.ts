@@ -1,17 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import type { StarIslandState } from '../src/types/game';
 import {
   applyPortalCloudState,
+  CHILD_FOCUS_MODE_STORAGE_KEY,
   createDefaultState,
   deleteChineseEssayDraft,
   deleteCustomDictationList,
   equipAlpacaRoomItem,
   exportStateJson,
+  importMergedBackupState,
   importStateJson,
+  loadStateFromBrowser,
   markChineseReadingCoachCompleted,
   markPoetryMastered,
   markScienceCardMastered,
   normalizeAlpacaRoom,
   normalizeChineseEssayDrafts,
+  normalizeClassicBookStats,
   normalizeLanguageDrillStats,
   normalizeMathMockExams,
   normalizeReadingCoachIds,
@@ -22,6 +27,7 @@ import {
   recordChineseLanguageDrillSession,
   recordChineseReciteBlank,
   recordChineseStoryNote,
+  recordClassicBookResult,
   recordFocusDailySnapshot,
   recordLevelCompletion,
   recordMathMockExam,
@@ -30,6 +36,9 @@ import {
   sanitizeSubjectUrl,
   saveChineseEssayDraft,
   saveCustomDictationList,
+  saveStateToBrowser,
+  setChildFocusMode,
+  syncChildFocusModeBroadcast,
   toggleEyeCareMode,
   toggleFavoriteSentence,
   toggleSoundEnabled,
@@ -901,5 +910,239 @@ describe('progressStore', () => {
         }
       ])
     ).toBeUndefined();
+  });
+
+  it('v17: records classicBookStats, broadcasts childFocusMode to localStorage, and merges backups non-destructively', () => {
+    // 1. 快乐读书吧 recordClassicBookResult + normalizeClassicBookStats
+    const s0 = createDefaultState();
+    const r1 = recordClassicBookResult(
+      s0,
+      ['myth-pangu', 'myth-jingwei', 'myth-pangu', '__proto__'],
+      4,
+      5,
+      undefined,
+      '2026-12-22'
+    );
+    expect(r1.starsEarned).toBe(2); // 4/5 >= 80% -> +2 星
+    expect(r1.state.totalStars).toBe(2);
+    expect(r1.state.dailyPlayDates).toContain('2026-12-22');
+    expect(r1.state.chinese.readingDates).toContain('2026-12-22');
+    expect(r1.stats).toEqual({
+      masteredIds: ['myth-pangu', 'myth-jingwei'],
+      totalAnswered: 5,
+      totalCorrect: 4,
+      roundsCompleted: 1,
+      updatedAt: '2026-12-22'
+    });
+
+    // 第二轮显式传入 starsEarned=3，累加统计并去重 masteredIds
+    const r2 = recordClassicBookResult(
+      r1.state,
+      ['myth-jingwei', 'why-sky-blue'],
+      3,
+      5,
+      3,
+      '2026-12-23'
+    );
+    expect(r2.starsEarned).toBe(3);
+    expect(r2.state.totalStars).toBe(5);
+    expect(r2.stats).toEqual({
+      masteredIds: ['myth-pangu', 'myth-jingwei', 'why-sky-blue'],
+      totalAnswered: 10,
+      totalCorrect: 7,
+      roundsCompleted: 2,
+      updatedAt: '2026-12-23'
+    });
+
+    // 归一化上限 80、过滤危险键与 totalCorrect <= totalAnswered clamp
+    const normalized = normalizeClassicBookStats({
+      masteredIds: [
+        '__proto__',
+        'constructor',
+        ...Array.from({ length: 90 }, (_, i) => `cb-${i}`)
+      ],
+      totalAnswered: 10,
+      totalCorrect: 99,
+      roundsCompleted: 2,
+      updatedAt: '2026-12-23'
+    });
+    expect(normalized?.masteredIds).toHaveLength(80);
+    expect(normalized?.totalCorrect).toBe(10);
+
+    // 云端双向转换 + JSON 往返 + 切孩子清空
+    const cloud = toPortalCloudState(r2.state);
+    expect(cloud.chinese.classicBookStats).toEqual(r2.stats);
+    const restoredCloud = applyPortalCloudState(createDefaultState(), cloud, '小羊驼');
+    expect(restoredCloud.chinese.classicBookStats).toEqual(r2.stats);
+
+    const switchedChild = applyPortalCloudState(
+      restoredCloud,
+      toPortalCloudState(createDefaultState()),
+      '二宝'
+    );
+    expect(switchedChild.chinese.classicBookStats).toBeUndefined();
+
+    const jsonBack = importStateJson(exportStateJson(r2.state));
+    expect(jsonBack.ok).toBe(true);
+    if (jsonBack.ok) {
+      expect(jsonBack.state.chinese.classicBookStats).toEqual(r2.stats);
+    }
+
+    // 2. 跨端极简模式广播 CHILD_FOCUS_MODE_STORAGE_KEY
+    const mem = new Map<string, string>();
+    const prevWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: {
+        localStorage: {
+          getItem: (k: string) => mem.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            mem.set(k, v);
+          },
+          removeItem: (k: string) => {
+            mem.delete(k);
+          }
+        }
+      }
+    });
+    try {
+      syncChildFocusModeBroadcast(true);
+      expect(mem.get(CHILD_FOCUS_MODE_STORAGE_KEY)).toBe('1');
+      syncChildFocusModeBroadcast(false);
+      expect(mem.get(CHILD_FOCUS_MODE_STORAGE_KEY)).toBe('0');
+
+      const focused = setChildFocusMode(r2.state, true);
+      expect(focused.childFocusMode).toBe(true);
+      expect(mem.get(CHILD_FOCUS_MODE_STORAGE_KEY)).toBe('1');
+
+      saveStateToBrowser(focused);
+      expect(mem.get(CHILD_FOCUS_MODE_STORAGE_KEY)).toBe('1');
+
+      mem.set(CHILD_FOCUS_MODE_STORAGE_KEY, '0');
+      const loaded = loadStateFromBrowser();
+      expect(loaded.childFocusMode).toBe(true);
+      expect(mem.get(CHILD_FOCUS_MODE_STORAGE_KEY)).toBe('1');
+
+      // 切换孩子或云端拉取 false 时自动广播 '0'
+      const afterCloudOff = applyPortalCloudState(
+        focused,
+        toPortalCloudState(createDefaultState()),
+        '二宝'
+      );
+      expect(afterCloudOff.childFocusMode).toBe(false);
+      expect(mem.get(CHILD_FOCUS_MODE_STORAGE_KEY)).toBe('0');
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: prevWindow
+      });
+    }
+
+    // 3. 非破坏性备份合并 importMergedBackupState
+    const curState: StarIslandState = {
+      ...recordChineseStoryNote(
+        recordLevelCompletion(createDefaultState(), 'bal-g4-1', 2, '2026-12-20'),
+        'walking-tree',
+        '当前保留的笔记',
+        '2026-12-20'
+      ),
+      childName: '当前孩子',
+      currentGrade: 5,
+      eyeCareMode: true,
+      childFocusMode: true,
+      studyMinutesByDate: { '2026-12-20': 25, '2026-12-21': 15 }
+    };
+    const curWithClassic = recordClassicBookResult(
+      curState,
+      ['myth-pangu'],
+      3,
+      4,
+      1,
+      '2026-12-21'
+    ).state;
+
+    const incomingBackup: Partial<StarIslandState> = {
+      childName: '旧设备昵称',
+      currentGrade: 4,
+      eyeCareMode: false,
+      childFocusMode: false,
+      totalStars: 20,
+      completedLevels: {
+        'bal-g4-1': { completedAt: '2026-12-19', attempts: 3, starsEarned: 2 },
+        'pot-g4-1': { completedAt: '2026-12-21', attempts: 1, starsEarned: 3 }
+      },
+      dailyPlayDates: ['2026-12-19', '2026-12-22'],
+      studyMinutesByDate: { '2026-12-20': 10, '2026-12-21': 40, '2026-12-22': 30 },
+      chinese: {
+        completedStoryIds: ['walking-tree', 'story-new'],
+        storyNotes: {
+          'walking-tree': '备份里的旧笔记不应覆盖当前',
+          'story-new': '新增的备份笔记'
+        },
+        favoriteSentences: ['海上生明月'],
+        readingDates: ['2026-12-19', '2026-12-22'],
+        classicBookStats: {
+          masteredIds: ['myth-nuwa', 'myth-pangu'],
+          totalAnswered: 8,
+          totalCorrect: 7,
+          roundsCompleted: 2,
+          updatedAt: '2026-12-22'
+        }
+      }
+    };
+
+    const mergedRes = importMergedBackupState(curWithClassic, incomingBackup);
+    expect(mergedRes.addedLevels).toBe(1);
+    expect(mergedRes.addedStars).toBe(20 - curWithClassic.totalStars);
+    expect(mergedRes.mergedKeys).toEqual(
+      expect.arrayContaining([
+        'completedLevels',
+        'dailyPlayDates',
+        'chinese',
+        'totalStars',
+        'studyMinutesByDate'
+      ])
+    );
+
+    // 不破坏当前孩子设备设置与已有笔记
+    expect(mergedRes.state.childName).toBe('当前孩子');
+    expect(mergedRes.state.currentGrade).toBe(5);
+    expect(mergedRes.state.eyeCareMode).toBe(true);
+    expect(mergedRes.state.childFocusMode).toBe(true);
+    expect(mergedRes.state.totalStars).toBe(20);
+    expect(mergedRes.state.completedLevels['bal-g4-1']).toEqual({
+      completedAt: '2026-12-19',
+      attempts: 3,
+      starsEarned: 2
+    });
+    expect(mergedRes.state.completedLevels['pot-g4-1']).toEqual({
+      completedAt: '2026-12-21',
+      attempts: 1,
+      starsEarned: 3
+    });
+    expect(mergedRes.state.dailyPlayDates).toEqual([
+      '2026-12-19',
+      '2026-12-20',
+      '2026-12-21',
+      '2026-12-22'
+    ]);
+    expect(mergedRes.state.studyMinutesByDate).toEqual({
+      '2026-12-22': 30,
+      '2026-12-21': 40,
+      '2026-12-20': 25
+    });
+    expect(mergedRes.state.chinese.storyNotes).toEqual({
+      'walking-tree': '当前保留的笔记',
+      'story-new': '新增的备份笔记'
+    });
+    expect(mergedRes.state.chinese.classicBookStats).toEqual({
+      masteredIds: ['myth-pangu', 'myth-nuwa'],
+      totalAnswered: 8,
+      totalCorrect: 7,
+      roundsCompleted: 2,
+      updatedAt: '2026-12-22'
+    });
   });
 });

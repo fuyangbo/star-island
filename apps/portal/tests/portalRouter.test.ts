@@ -50,6 +50,10 @@ describe('portalRouter hash history sync', () => {
         hash: '#/math/angle-calc',
         expected: { route: { name: 'angle-calc' }, tab: 'math' }
       },
+      {
+        hash: '#/math/mul-chart',
+        expected: { route: { name: 'mul-chart' }, tab: 'math' }
+      },
       { hash: '#/math/mock-exam', expected: { route: { name: 'math-mock-exam' }, tab: 'math' } },
       { hash: '#/science', expected: { route: { name: 'science' }, tab: 'ai' } },
       { hash: '#/culture', expected: { route: { name: 'culture' }, tab: 'ai' } },
@@ -79,6 +83,14 @@ describe('portalRouter hash history sync', () => {
       {
         hash: '#/chinese/mock-exam',
         expected: { route: { name: 'chinese-mock-exam' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/classic-books',
+        expected: { route: { name: 'chinese-classic-books' }, tab: 'chinese' }
+      },
+      {
+        hash: '#/chinese/pinyin-sheet',
+        expected: { route: { name: 'chinese-pinyin-sheet' }, tab: 'chinese' }
       },
       {
         hash: '#/chinese/portfolio',
@@ -209,6 +221,8 @@ describe('portalRouter hash history sync', () => {
     expect(chineseToolToRouteName('poetry-quiz')).toBe('chinese-poetry-quiz');
     expect(chineseToolToRouteName('radio')).toBe('chinese-radio');
     expect(chineseToolToRouteName('mock-exam')).toBe('chinese-mock-exam');
+    expect(chineseToolToRouteName('classic-books')).toBe('chinese-classic-books');
+    expect(chineseToolToRouteName('pinyin-sheet')).toBe('chinese-pinyin-sheet');
     expect(
       isSamePortalLocation(
         { route: { name: 'chinese-portfolio' }, tab: 'chinese' },

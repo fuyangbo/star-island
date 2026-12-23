@@ -17,6 +17,10 @@ import {
   type Grade4UnitMeta,
 } from '../utils/grade4Units';
 import {
+  pickVariantForMistake,
+  type Grade4VariantQuestion,
+} from '../utils/grade4Variants';
+import {
   PRINT_SPACING_OPTIONS,
   printSpacingLabel,
 } from '../utils/printSpacing';
@@ -119,14 +123,122 @@ const peekingIds = ref<string[]>([]);
 // 标记「彻底掌握」后给出一句温和的四年级热力图同步提示
 const heatmapSyncNotice = ref('');
 
+// v17 同源变式举一反三检验状态（按错题 ID 独立维护，页内嵌入式展开）
+type VariantCheckState = {
+  open: boolean;
+  question: Grade4VariantQuestion;
+  selectedIndex: number | null;
+  showHint: boolean;
+  seenIds: string[];
+};
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+const variantStateByItem = ref<Record<string, VariantCheckState>>({});
+
+function pickItemVariant(
+  item: ReviewTodayItem,
+  excludeIds: string[] = [],
+): Grade4VariantQuestion {
+  const enriched = item as ReviewItemWithMeta;
+  return pickVariantForMistake({
+    unitIds: enriched.unitIds,
+    knowledgePoints: enriched.knowledgePoints,
+    stemText: item.stemText,
+    excludeIds,
+  });
+}
+
+function getVariantState(itemId: string): VariantCheckState | undefined {
+  return variantStateByItem.value[itemId];
+}
+
+function isVariantOpen(itemId: string): boolean {
+  return Boolean(variantStateByItem.value[itemId]?.open);
+}
+
+function isVariantPassed(itemId: string): boolean {
+  const st = variantStateByItem.value[itemId];
+  return Boolean(
+    st && st.selectedIndex !== null && st.selectedIndex === st.question.correctIndex,
+  );
+}
+
+function toggleVariantCheck(item: ReviewTodayItem): void {
+  const existing = variantStateByItem.value[item.id];
+  if (existing) {
+    variantStateByItem.value = {
+      ...variantStateByItem.value,
+      [item.id]: { ...existing, open: !existing.open },
+    };
+    return;
+  }
+  const question = pickItemVariant(item);
+  variantStateByItem.value = {
+    ...variantStateByItem.value,
+    [item.id]: {
+      open: true,
+      question,
+      selectedIndex: null,
+      showHint: false,
+      seenIds: [question.id],
+    },
+  };
+}
+
+function selectVariantOption(itemId: string, optionIndex: number): void {
+  const existing = variantStateByItem.value[itemId];
+  if (!existing) return;
+  variantStateByItem.value = {
+    ...variantStateByItem.value,
+    [itemId]: {
+      ...existing,
+      selectedIndex: optionIndex,
+    },
+  };
+}
+
+function toggleVariantHint(itemId: string): void {
+  const existing = variantStateByItem.value[itemId];
+  if (!existing) return;
+  variantStateByItem.value = {
+    ...variantStateByItem.value,
+    [itemId]: {
+      ...existing,
+      showHint: !existing.showHint,
+    },
+  };
+}
+
+function switchNextVariant(item: ReviewTodayItem): void {
+  const existing = variantStateByItem.value[item.id];
+  const seenIds = existing ? [...existing.seenIds] : [];
+  const nextQuestion = pickItemVariant(item, seenIds);
+  const nextSeen = seenIds.includes(nextQuestion.id)
+    ? [...seenIds.filter((id) => id !== nextQuestion.id), nextQuestion.id]
+    : [...seenIds, nextQuestion.id];
+  variantStateByItem.value = {
+    ...variantStateByItem.value,
+    [item.id]: {
+      open: true,
+      question: nextQuestion,
+      selectedIndex: null,
+      showHint: false,
+      seenIds: nextSeen,
+    },
+  };
+}
+
 function stopSpeaking(): void {
   speaker.stop();
   speakingItemId.value = null;
 }
 
 function buildSpeakableText(item: ReviewTodayItem): string {
-  if (item.cleanReady && item.stemText?.trim()) {
+  if (item.stemText?.trim()) {
     return `第${item.questionNo}题。${item.stemText.trim()}`;
+  }
+  if (item.hasImage === false) {
+    return `第${item.questionNo}题。这是一道极速手录题，请先核对题目内容并在草稿纸上独立重做一遍。`;
   }
   return `第${item.questionNo}题。请看纸质原卷题目，先在草稿纸上独立重做一遍。`;
 }
@@ -293,6 +405,7 @@ watch(
     stopSpeaking();
     peekingIds.value = [];
     heatmapSyncNotice.value = '';
+    variantStateByItem.value = {};
     if (!loading.value) {
       void load({ preserveSession: false });
     }
@@ -619,7 +732,7 @@ watch(
               </span>
             </div>
             <p
-              v-if="entry.item.cleanReady && entry.item.stemText"
+              v-if="entry.item.stemText"
               class="child-verify-stem"
             >
               {{ entry.item.stemText }}
@@ -725,9 +838,16 @@ watch(
             <h2>第{{ childCurrentItem.questionNo }}题</h2>
             <p class="small">{{ childCurrentItem.title }}</p>
           </div>
-          <span class="focus-stage-pill"
-            >第{{ childCurrentItem.stage + 1 }}次复习</span
-          >
+          <div class="mp-card-head-badges">
+            <span
+              v-if="childCurrentItem.hasImage === false"
+              class="mp-manual-review-pill"
+              >✍️ 极速手录题</span
+            >
+            <span class="focus-stage-pill"
+              >第{{ childCurrentItem.stage + 1 }}次复习</span
+            >
+          </div>
         </div>
 
         <div
@@ -746,7 +866,7 @@ watch(
           </span>
         </div>
 
-        <!-- 语音朗读与遮盖旧错重做工具栏 -->
+        <!-- 语音朗读、遮盖旧错重做与同源变式检验工具栏 -->
         <div class="mp-review-assist-bar">
           <button
             type="button"
@@ -772,6 +892,18 @@ watch(
                 : '👁 遮盖旧错重做：已关闭'
             }}
           </button>
+          <button
+            type="button"
+            class="mp-assist-btn is-variant"
+            :aria-expanded="isVariantOpen(childCurrentItem.id)"
+            @click="toggleVariantCheck(childCurrentItem)"
+          >
+            {{
+              isVariantOpen(childCurrentItem.id)
+                ? '收起变式检验'
+                : '🧪 变式题举一反三'
+            }}
+          </button>
         </div>
 
         <ol class="mp-redo-steps" aria-label="独立重做四步引导">
@@ -781,14 +913,122 @@ watch(
         </ol>
 
         <div
-          v-if="childCurrentItem.cleanReady"
+          v-if="childCurrentItem.stemText"
           class="focus-stem-box child-stem-box"
         >
           <p class="clean-text">{{ childCurrentItem.stemText }}</p>
         </div>
+        <div v-else-if="childCurrentItem.hasImage === false" class="quality-note">
+          这是一道极速手录题（暂未填参考答案），请先在草稿纸上独立重做，完成后点击下方按钮。
+        </div>
         <div v-else class="quality-note">
           这道题请先用纸质原卷（遮住旧答案）独立重做一遍，完成后点击下方按钮。
         </div>
+
+        <!-- 嵌入式同源变式举一反三检验卡片（页内嵌入式展开） -->
+        <section
+          v-if="
+            isVariantOpen(childCurrentItem.id) &&
+            getVariantState(childCurrentItem.id)
+          "
+          class="mp-variant-card"
+          aria-label="同源变式举一反三检验"
+        >
+          <div class="mp-variant-head">
+            <div>
+              <span class="mp-variant-eyebrow">🧪 检验是否真懂（换数同源变式）</span>
+              <h3>{{ getVariantState(childCurrentItem.id)!.question.title }}</h3>
+            </div>
+            <span class="mp-review-unit-chip">
+              📍 {{ getVariantState(childCurrentItem.id)!.question.unitLabel }}
+            </span>
+          </div>
+          <p class="mp-variant-question">
+            {{ getVariantState(childCurrentItem.id)!.question.question }}
+          </p>
+          <div class="mp-variant-options" role="group" aria-label="变式题选项">
+            <button
+              v-for="(opt, optIdx) in getVariantState(childCurrentItem.id)!
+                .question.options"
+              :key="`child-vopt-${optIdx}`"
+              type="button"
+              class="mp-variant-opt-btn"
+              :class="{
+                'is-picked':
+                  getVariantState(childCurrentItem.id)!.selectedIndex ===
+                  optIdx,
+                'is-correct':
+                  getVariantState(childCurrentItem.id)!.selectedIndex !==
+                    null &&
+                  optIdx ===
+                    getVariantState(childCurrentItem.id)!.question.correctIndex,
+                'is-wrong':
+                  getVariantState(childCurrentItem.id)!.selectedIndex ===
+                    optIdx &&
+                  optIdx !==
+                    getVariantState(childCurrentItem.id)!.question.correctIndex,
+              }"
+              @click="selectVariantOption(childCurrentItem.id, optIdx)"
+            >
+              <span class="mp-variant-letter">{{ OPTION_LETTERS[optIdx] }}</span>
+              <span>{{ opt }}</span>
+            </button>
+          </div>
+
+          <div class="mp-variant-toolbar">
+            <button
+              type="button"
+              class="mp-variant-sub-btn"
+              :aria-expanded="getVariantState(childCurrentItem.id)!.showHint"
+              @click="toggleVariantHint(childCurrentItem.id)"
+            >
+              {{
+                getVariantState(childCurrentItem.id)!.showHint
+                  ? '收起锦囊'
+                  : '💡 思路锦囊'
+              }}
+            </button>
+            <button
+              type="button"
+              class="mp-variant-sub-btn"
+              @click="switchNextVariant(childCurrentItem)"
+            >
+              🔄 再换一道变式
+            </button>
+          </div>
+
+          <p
+            v-if="getVariantState(childCurrentItem.id)!.showHint"
+            class="mp-variant-hint"
+          >
+            💡 {{ getVariantState(childCurrentItem.id)!.question.hint }}
+          </p>
+
+          <div
+            v-if="getVariantState(childCurrentItem.id)!.selectedIndex !== null"
+            class="mp-variant-feedback"
+            :class="isVariantPassed(childCurrentItem.id) ? 'is-pass' : 'is-retry'"
+            role="status"
+            aria-live="polite"
+          >
+            <strong v-if="isVariantPassed(childCurrentItem.id)">
+              🎉 举一反三通过，不是背答案！
+            </strong>
+            <strong v-else>
+              🌱 差一点点！再看看解析，换一道同源变式巩固一下吧
+            </strong>
+            <p>{{ getVariantState(childCurrentItem.id)!.question.explanation }}</p>
+            <button
+              v-if="isVariantPassed(childCurrentItem.id)"
+              type="button"
+              class="primary-link mp-variant-pass-btn"
+              :disabled="busy"
+              @click="handleChildChoice(childCurrentItem, 'mastered')"
+            >
+              ✅ 确认我会了，进下一题
+            </button>
+          </div>
+        </section>
 
         <!-- 遮盖旧错提醒区域：默认遮盖错因与旧错线索，独立重做后再一键掀开核对 -->
         <section
@@ -924,9 +1164,16 @@ watch(
           <h2>第{{ currentItem.questionNo }}题</h2>
           <p class="small">{{ currentItem.title }}</p>
         </div>
-        <span class="focus-stage-pill"
-          >第{{ currentItem.stage + 1 }}次复习</span
-        >
+        <div class="mp-card-head-badges">
+          <span
+            v-if="currentItem.hasImage === false"
+            class="mp-manual-review-pill"
+            >✍️ 极速手录题</span
+          >
+          <span class="focus-stage-pill"
+            >第{{ currentItem.stage + 1 }}次复习</span
+          >
+        </div>
       </div>
 
       <div
@@ -945,7 +1192,7 @@ watch(
         </span>
       </div>
 
-      <!-- 语音朗读与遮盖旧错重做工具栏 -->
+      <!-- 语音朗读、遮盖旧错重做与同源变式举一反三工具栏 -->
       <div class="mp-review-assist-bar">
         <button
           type="button"
@@ -969,6 +1216,18 @@ watch(
               : '👁 遮盖旧错重做：已关闭'
           }}
         </button>
+        <button
+          type="button"
+          class="mp-assist-btn is-variant"
+          :aria-expanded="isVariantOpen(currentItem.id)"
+          @click="toggleVariantCheck(currentItem)"
+        >
+          {{
+            isVariantOpen(currentItem.id)
+              ? '收起变式检验'
+              : '🧪 变式题举一反三'
+          }}
+        </button>
       </div>
 
       <ol class="mp-redo-steps" aria-label="独立重做四步引导">
@@ -977,8 +1236,11 @@ watch(
         </li>
       </ol>
 
-      <div v-if="currentItem.cleanReady" class="focus-stem-box">
+      <div v-if="currentItem.stemText" class="focus-stem-box">
         <p class="clean-text">{{ currentItem.stemText }}</p>
+      </div>
+      <div v-else-if="currentItem.hasImage === false" class="quality-note">
+        这是一道极速手录题（暂未填参考答案），请点下方「查看错题详情」核对完整题干或补充答案，独立重做后再标记掌握。
       </div>
       <template v-else>
         <p class="quality-note">
@@ -1000,6 +1262,105 @@ watch(
           alt="原题参考，可能含旧答案"
         />
       </template>
+
+      <!-- 嵌入式同源变式举一反三检验卡片（页内嵌入式展开） -->
+      <section
+        v-if="isVariantOpen(currentItem.id) && getVariantState(currentItem.id)"
+        class="mp-variant-card"
+        aria-label="同源变式举一反三检验"
+      >
+        <div class="mp-variant-head">
+          <div>
+            <span class="mp-variant-eyebrow">🧪 检验是否真懂（换数同源变式）</span>
+            <h3>{{ getVariantState(currentItem.id)!.question.title }}</h3>
+          </div>
+          <span class="mp-review-unit-chip">
+            📍 {{ getVariantState(currentItem.id)!.question.unitLabel }}
+          </span>
+        </div>
+        <p class="mp-variant-question">
+          {{ getVariantState(currentItem.id)!.question.question }}
+        </p>
+        <div class="mp-variant-options" role="group" aria-label="变式题选项">
+          <button
+            v-for="(opt, optIdx) in getVariantState(currentItem.id)!.question
+              .options"
+            :key="`focus-vopt-${optIdx}`"
+            type="button"
+            class="mp-variant-opt-btn"
+            :class="{
+              'is-picked':
+                getVariantState(currentItem.id)!.selectedIndex === optIdx,
+              'is-correct':
+                getVariantState(currentItem.id)!.selectedIndex !== null &&
+                optIdx ===
+                  getVariantState(currentItem.id)!.question.correctIndex,
+              'is-wrong':
+                getVariantState(currentItem.id)!.selectedIndex === optIdx &&
+                optIdx !==
+                  getVariantState(currentItem.id)!.question.correctIndex,
+            }"
+            @click="selectVariantOption(currentItem.id, optIdx)"
+          >
+            <span class="mp-variant-letter">{{ OPTION_LETTERS[optIdx] }}</span>
+            <span>{{ opt }}</span>
+          </button>
+        </div>
+
+        <div class="mp-variant-toolbar">
+          <button
+            type="button"
+            class="mp-variant-sub-btn"
+            :aria-expanded="getVariantState(currentItem.id)!.showHint"
+            @click="toggleVariantHint(currentItem.id)"
+          >
+            {{
+              getVariantState(currentItem.id)!.showHint
+                ? '收起锦囊'
+                : '💡 思路锦囊'
+            }}
+          </button>
+          <button
+            type="button"
+            class="mp-variant-sub-btn"
+            @click="switchNextVariant(currentItem)"
+          >
+            🔄 再换一道变式
+          </button>
+        </div>
+
+        <p
+          v-if="getVariantState(currentItem.id)!.showHint"
+          class="mp-variant-hint"
+        >
+          💡 {{ getVariantState(currentItem.id)!.question.hint }}
+        </p>
+
+        <div
+          v-if="getVariantState(currentItem.id)!.selectedIndex !== null"
+          class="mp-variant-feedback"
+          :class="isVariantPassed(currentItem.id) ? 'is-pass' : 'is-retry'"
+          role="status"
+          aria-live="polite"
+        >
+          <strong v-if="isVariantPassed(currentItem.id)">
+            🎉 举一反三通过，不是背答案！
+          </strong>
+          <strong v-else>
+            🌱 差一点点！先看解析理清思路，再换一道同源变式试试吧
+          </strong>
+          <p>{{ getVariantState(currentItem.id)!.question.explanation }}</p>
+          <button
+            v-if="isVariantPassed(currentItem.id)"
+            type="button"
+            class="primary-link mp-variant-pass-btn"
+            :disabled="busy"
+            @click="handleRecordOutcome(currentItem, 'independent_correct')"
+          >
+            ✅ 顺手记为独立掌握
+          </button>
+        </div>
+      </section>
 
       <!-- 遮盖旧错重做核对区：默认隐藏错因与旧解法，独立做完再一键掀开核对 -->
       <section
@@ -1116,17 +1477,32 @@ watch(
     <article v-for="item in items" :key="item.id" class="editor-panel">
       <div class="mp-list-card-head">
         <div>
-          <h2>第{{ item.questionNo }}题</h2>
+          <div class="mp-list-title-row">
+            <h2>第{{ item.questionNo }}题</h2>
+            <span v-if="item.hasImage === false" class="mp-manual-review-pill">
+              ✍️ 手录题
+            </span>
+          </div>
           <p class="small">{{ item.title }} · 第{{ item.stage + 1 }}次复习</p>
         </div>
-        <button
-          type="button"
-          class="mp-assist-btn is-audio is-compact"
-          :aria-pressed="speakingItemId === item.id"
-          @click="toggleSpeakItem(item)"
-        >
-          {{ speakingItemId === item.id ? '⏹ 停止' : '🔊 朗读题目' }}
-        </button>
+        <div class="mp-list-head-actions">
+          <button
+            type="button"
+            class="mp-assist-btn is-audio is-compact"
+            :aria-pressed="speakingItemId === item.id"
+            @click="toggleSpeakItem(item)"
+          >
+            {{ speakingItemId === item.id ? '⏹ 停止' : '🔊 朗读题目' }}
+          </button>
+          <button
+            type="button"
+            class="mp-assist-btn is-variant is-compact"
+            :aria-expanded="isVariantOpen(item.id)"
+            @click="toggleVariantCheck(item)"
+          >
+            {{ isVariantOpen(item.id) ? '收起变式' : '🧪 变式举一反三' }}
+          </button>
+        </div>
       </div>
       <div
         v-if="resolveReviewUnits(item).units.length"
@@ -1159,7 +1535,10 @@ watch(
           掀开
         </button>
       </div>
-      <p v-if="item.cleanReady" class="clean-text">{{ item.stemText }}</p>
+      <p v-if="item.stemText" class="clean-text">{{ item.stemText }}</p>
+      <p v-else-if="item.hasImage === false" class="quality-note">
+        这是一道极速手录题（暂未填参考答案），可点击下方「复习记录与题面」查看完整题干。
+      </p>
       <template v-else>
         <p class="quality-note">
           这题尚未确认清洁题面，请使用遮住旧答案的原试卷。也可以先到错题详情重建题面。
@@ -1176,6 +1555,91 @@ watch(
           alt="原题参考，可能含旧答案"
         />
       </template>
+
+      <!-- 列表视图嵌入式变式题检验卡片 -->
+      <section
+        v-if="isVariantOpen(item.id) && getVariantState(item.id)"
+        class="mp-variant-card"
+        aria-label="同源变式举一反三检验"
+      >
+        <div class="mp-variant-head">
+          <div>
+            <span class="mp-variant-eyebrow">🧪 检验是否真懂（换数同源变式）</span>
+            <h3>{{ getVariantState(item.id)!.question.title }}</h3>
+          </div>
+          <span class="mp-review-unit-chip">
+            📍 {{ getVariantState(item.id)!.question.unitLabel }}
+          </span>
+        </div>
+        <p class="mp-variant-question">
+          {{ getVariantState(item.id)!.question.question }}
+        </p>
+        <div class="mp-variant-options" role="group" aria-label="变式题选项">
+          <button
+            v-for="(opt, optIdx) in getVariantState(item.id)!.question.options"
+            :key="`list-vopt-${item.id}-${optIdx}`"
+            type="button"
+            class="mp-variant-opt-btn"
+            :class="{
+              'is-picked': getVariantState(item.id)!.selectedIndex === optIdx,
+              'is-correct':
+                getVariantState(item.id)!.selectedIndex !== null &&
+                optIdx === getVariantState(item.id)!.question.correctIndex,
+              'is-wrong':
+                getVariantState(item.id)!.selectedIndex === optIdx &&
+                optIdx !== getVariantState(item.id)!.question.correctIndex,
+            }"
+            @click="selectVariantOption(item.id, optIdx)"
+          >
+            <span class="mp-variant-letter">{{ OPTION_LETTERS[optIdx] }}</span>
+            <span>{{ opt }}</span>
+          </button>
+        </div>
+        <div class="mp-variant-toolbar">
+          <button
+            type="button"
+            class="mp-variant-sub-btn"
+            :aria-expanded="getVariantState(item.id)!.showHint"
+            @click="toggleVariantHint(item.id)"
+          >
+            {{ getVariantState(item.id)!.showHint ? '收起锦囊' : '💡 思路锦囊' }}
+          </button>
+          <button
+            type="button"
+            class="mp-variant-sub-btn"
+            @click="switchNextVariant(item)"
+          >
+            🔄 再换一道变式
+          </button>
+        </div>
+        <p v-if="getVariantState(item.id)!.showHint" class="mp-variant-hint">
+          💡 {{ getVariantState(item.id)!.question.hint }}
+        </p>
+        <div
+          v-if="getVariantState(item.id)!.selectedIndex !== null"
+          class="mp-variant-feedback"
+          :class="isVariantPassed(item.id) ? 'is-pass' : 'is-retry'"
+          role="status"
+          aria-live="polite"
+        >
+          <strong v-if="isVariantPassed(item.id)">
+            🎉 举一反三通过，不是背答案！
+          </strong>
+          <strong v-else>
+            🌱 差一点点！看看解析，再换一道巩固一下
+          </strong>
+          <p>{{ getVariantState(item.id)!.question.explanation }}</p>
+          <button
+            v-if="isVariantPassed(item.id)"
+            type="button"
+            class="primary-link mp-variant-pass-btn"
+            :disabled="busy"
+            @click="handleRecordOutcome(item, 'independent_correct')"
+          >
+            ✅ 顺手记为独立掌握
+          </button>
+        </div>
+      </section>
       <label :for="'note-' + item.id">本次备注</label>
       <textarea
         :id="'note-' + item.id"
@@ -1285,6 +1749,209 @@ watch(
   background: var(--mp-pill-lavender-bg, #efeaff);
   border: 1.5px solid var(--mp-pill-lavender-border, rgba(112, 68, 214, 0.26));
   color: var(--mp-pill-lavender-ink, #5230a8);
+}
+
+.editor-panel .mp-assist-btn.is-variant {
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border: 1.5px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.34));
+  color: var(--mp-pill-mint-ink, #065f46);
+}
+
+.mp-card-head-badges,
+.mp-list-title-row,
+.mp-list-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-manual-review-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-lavender-bg, #efeaff);
+  border: 1px solid var(--mp-pill-lavender-border, rgba(112, 68, 214, 0.26));
+  color: var(--mp-pill-lavender-ink, #5230a8);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* v17 嵌入式同源变式举一反三检验卡片（页内嵌入式展开） */
+.mp-variant-card {
+  margin: 14px 0;
+  padding: 16px;
+  border-radius: var(--star-radius-md, 16px);
+  background: var(--mp-card-mint, linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%));
+  border: 1.5px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.3));
+  display: grid;
+  gap: 12px;
+}
+
+.mp-variant-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mp-variant-eyebrow {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--mp-pill-mint-ink, #065f46);
+}
+
+.mp-variant-head h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  color: var(--star-ink, #1e2d48);
+}
+
+.mp-variant-question {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--star-radius-sm, 12px);
+  background: var(--mp-card-glass, rgba(255, 255, 255, 0.94));
+  border: 1px solid var(--star-border, rgba(58, 92, 168, 0.16));
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.65;
+  color: var(--star-ink, #1e2d48);
+}
+
+.mp-variant-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.editor-panel .mp-variant-opt-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: var(--star-radius-sm, 12px);
+  border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.2));
+  background: var(--mp-option-bg, rgba(255, 255, 255, 0.95));
+  color: var(--star-ink, #1e2d48);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.editor-panel .mp-variant-opt-btn.is-correct {
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border-color: var(--mp-pill-mint-border, rgba(4, 120, 87, 0.52));
+  color: var(--mp-pill-mint-ink, #065f46);
+}
+
+.editor-panel .mp-variant-opt-btn.is-wrong {
+  background: var(--mp-pill-apricot-bg, #ffefdc);
+  border-color: var(--mp-pill-apricot-border, rgba(180, 83, 9, 0.45));
+  color: var(--mp-pill-apricot-ink, #92400e);
+}
+
+.mp-variant-letter {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--mp-pill-sky-bg, #e4f4ff);
+  color: var(--mp-pill-sky-ink, #075985);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.mp-variant-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.editor-panel .mp-variant-sub-btn {
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-bg, rgba(255, 255, 255, 0.92));
+  border: 1px solid var(--star-border, rgba(58, 92, 168, 0.22));
+  color: var(--star-ink, #1e2d48);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mp-variant-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--star-radius-sm, 10px);
+  background: var(--mp-card-sky, linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%));
+  border: 1px solid var(--mp-pill-sky-border, rgba(2, 132, 199, 0.24));
+  color: var(--mp-pill-sky-ink, #075985);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.mp-variant-feedback {
+  padding: 12px 14px;
+  border-radius: var(--star-radius-sm, 12px);
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.mp-variant-feedback p {
+  margin: 0;
+}
+
+.mp-variant-feedback.is-pass {
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border: 1.5px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.4));
+  color: var(--mp-pill-mint-ink, #065f46);
+}
+
+.mp-variant-feedback.is-retry {
+  background: var(--mp-pill-apricot-bg, #ffefdc);
+  border: 1.5px solid var(--mp-pill-apricot-border, rgba(180, 83, 9, 0.34));
+  color: var(--mp-pill-apricot-ink, #92400e);
+}
+
+.mp-variant-pass-btn {
+  justify-self: start;
+}
+
+:global(body.eye-care) .mp-variant-card {
+  background: var(--mp-card-mint, linear-gradient(135deg, #e6eedf 0%, #f7f3e6 100%));
+  border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.3));
+}
+
+:global(body.eye-care) .mp-variant-eyebrow {
+  color: var(--mp-pill-mint-ink, #1e4d2b);
+}
+
+:global(body.eye-care) .mp-variant-question {
+  background: var(--star-surface, #fcf7eb);
+  border-color: rgba(122, 92, 50, 0.24);
+}
+
+:global(body.eye-care) .mp-variant-feedback.is-pass {
+  background: var(--mp-pill-mint-bg, #dbe6d0);
+  border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.34));
+  color: var(--mp-pill-mint-ink, #1e4d2b);
+}
+
+:global(body.eye-care) .mp-variant-feedback.is-retry {
+  background: var(--mp-pill-apricot-bg, #f3e2be);
+  border-color: var(--mp-pill-apricot-border, rgba(122, 83, 30, 0.34));
+  color: var(--mp-pill-apricot-ink, #5c3f14);
 }
 
 .editor-panel .mp-assist-btn.is-compact {
@@ -1436,6 +2103,14 @@ watch(
   }
 
   .editor-panel .mp-cover-peek-btn {
+    width: 100%;
+  }
+
+  .mp-variant-options {
+    grid-template-columns: 1fr;
+  }
+
+  .mp-variant-pass-btn {
     width: 100%;
   }
 }

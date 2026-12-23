@@ -251,6 +251,16 @@ const GRADE4_MATH_LABS: readonly MathLabSpec[] = [
     targetAction: 'route:angle-calc',
     focusDesc: '动态透明量角器防内外圈读反、四则括号手术台与小数点左右搬家换算',
     a4FocusPrompt: '用量角器辨清内外圈刻度读角，并先画运算顺序线计算 180 ÷ [(12 - 6) × 3] 与小数点移动换算。'
+  },
+  {
+    id: 'math-lab-mul-chart',
+    shortCode: '实验室·9',
+    label: '乘法竖式与统计图',
+    prefix: 'mulchart-',
+    total: 15,
+    targetAction: 'route:mul-chart',
+    focusDesc: '三位数乘两位数分步竖式对位、积的变化规律促销排雷与单/复式条形统计图互动画图',
+    a4FocusPrompt: '列竖式计算 245 × 36 与 280 × 30（注意十位对位与末尾补 0），并读 1 张复式条形统计图算总和与差值。'
   }
 ] as const;
 
@@ -324,7 +334,7 @@ export function buildGrade4Heatmap(
 ): Grade4HeatmapReport {
   const mistakes = state.curriculumMistakes ?? {};
 
-  /* ---- 1. 数学：17 同步单元 + 8 大四年级视觉实验室 = 25 格 ---- */
+  /* ---- 1. 数学：17 同步单元 + 9 大四年级视觉实验室 = 26 格 ---- */
   const mathNodes: HeatmapNode[] = [];
   const mathOverview = crossOverview?.math;
   const paperPendingUnitSet = new Set<string>(
@@ -438,7 +448,7 @@ export function buildGrade4Heatmap(
     });
   }
 
-  /* ---- 2. 语文：11 大四年级专项 ---- */
+  /* ---- 2. 语文：12 大四年级专项 ---- */
   const chineseNodes: HeatmapNode[] = [];
   const chinese = state.chinese;
 
@@ -770,6 +780,46 @@ export function buildGrade4Heatmap(
     a4FocusPrompt: '周末限时 20 分钟完成 1 套四上或四下语文综合模拟卷，并重点复盘错题解析。'
   });
 
+  // 2.12 v17 新增：四年级快乐读书吧必考名著闯关（24 卡 / 36 题）
+  const classicBookStats = chinese.classicBookStats;
+  const classicBookTotal = 36;
+  const classicBookMastered = Array.isArray(classicBookStats?.masteredIds)
+    ? new Set(classicBookStats.masteredIds.filter(Boolean)).size
+    : 0;
+  const classicBookRounds = toSafeInt(classicBookStats?.roundsCompleted);
+  const classicBookAnswered = toSafeInt(classicBookStats?.totalAnswered);
+  const classicBookCorrect = toSafeInt(classicBookStats?.totalCorrect);
+  const classicBookAcc =
+    classicBookAnswered > 0 ? Math.round((classicBookCorrect / classicBookAnswered) * 100) : 0;
+  const classicBookStatus: HeatmapNodeStatus =
+    classicBookMastered >= 22 || (classicBookRounds >= 3 && classicBookAcc >= 80)
+      ? 'mastered'
+      : classicBookMastered > 0 || classicBookRounds > 0
+        ? 'learning'
+        : 'weak';
+  chineseNodes.push({
+    id: 'cn-classic-books',
+    subject: 'chinese',
+    categoryLabel: '名著阅读',
+    label: '快乐读书吧名著',
+    shortCode: '名著阅读',
+    status: classicBookStatus,
+    progressText:
+      classicBookMastered > 0
+        ? `已攻克 ${Math.min(classicBookMastered, classicBookTotal)}/${classicBookTotal} 题`
+        : classicBookRounds > 0
+          ? `已练 ${classicBookRounds} 轮 · 正确率 ${classicBookAcc}%`
+          : `0/${classicBookTotal} 题 · 未开始`,
+    tip:
+      classicBookStatus === 'mastered'
+        ? `四年级快乐读书吧必考名著（中国/世界神话、十万个为什么等）掌握扎实（已攻克 ${Math.min(classicBookMastered, classicBookTotal)}/${classicBookTotal} 题）。`
+        : classicBookMastered > 0 || classicBookRounds > 0
+          ? `已攻克 ${Math.min(classicBookMastered, classicBookTotal)}/${classicBookTotal} 题，继续刷完剩余必考名著人物与核心情节题！`
+          : '精读 24 张名著速读导览卡并闯关 36 道考场高频必考题，轻松拿下整本书阅读分。',
+    targetAction: 'chinese:classic-books',
+    a4FocusPrompt: '抽问四上《山海经》神话故事与四下《十万个为什么》《灰尘的旅行》必考名著情节各 1 题。'
+  });
+
   /* ---- 3. 英语：6 大四年级同步与听说语法模块 ---- */
   const en = resolveEnglishOverview(crossOverview);
   const englishNodes: HeatmapNode[] = [];
@@ -1030,14 +1080,14 @@ export function buildGrade4Heatmap(
       'math',
       '数学 · 四年级全考点',
       '🧮',
-      '人教版四上 8 单元 + 四下 9 单元 + 8 大核心视觉实验室（共 25 格）',
+      '人教版四上 8 单元 + 四下 9 单元 + 9 大核心视觉实验室（共 26 格 · 17 单元教具 100% 覆盖）',
       mathNodes
     ),
     summarizeSubjectGroup(
       'chinese',
       '语文 · 四年级读写专项',
       '📖',
-      '课文精读、阅读支架、字词句式、小古文、背诵日历、拆字批注、园地填空与期末模考（共 11 格）',
+      '课文精读、阅读支架、字词句式、小古文、背诵日历、拆字批注、园地填空、期末模考与快乐读书吧名著（共 12 格）',
       chineseNodes
     ),
     summarizeSubjectGroup(

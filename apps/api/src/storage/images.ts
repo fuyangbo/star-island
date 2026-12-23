@@ -150,7 +150,9 @@ export class ImageStorage {
   }
   async remove(...keys: string[]) {
     await Promise.all(
-      keys.map((k) => unlink(resolve(this.root, k)).catch(() => {})),
+      keys
+        .filter((k) => Boolean(k) && !k.startsWith('quick://'))
+        .map((k) => unlink(resolve(this.root, k)).catch(() => {})),
     );
   }
   /**
@@ -160,6 +162,9 @@ export class ImageStorage {
     const base = resolve(this.root);
     await Promise.all(
       relativePaths.map((relativePath) => {
+        if (!relativePath || relativePath.startsWith('quick://')) {
+          return Promise.resolve();
+        }
         const target = resolve(base, relativePath);
         if (!target.startsWith(base + sep)) return Promise.resolve();
         return unlink(target).catch(() => {});

@@ -77,7 +77,8 @@ function createFullMasteredState(): {
     ['dec-', 10],
     ['calc-', 12],
     ['spatial-', 10],
-    ['angcalc-', 10]
+    ['angcalc-', 10],
+    ['mulchart-', 10]
   ] as const;
   for (const [prefix, count] of labSpecs) {
     for (let i = 1; i <= count; i += 1) {
@@ -148,6 +149,13 @@ function createFullMasteredState(): {
       completedAt: now
     }
   ];
+  state.chinese.classicBookStats = {
+    masteredIds: Array.from({ length: 24 }, (_, i) => `cbq-${i + 1}`),
+    totalAnswered: 24,
+    totalCorrect: 24,
+    roundsCompleted: 3,
+    updatedAt: '2026-12-22'
+  };
 
   const crossSubject: CrossSubjectOverview = {
     english: {

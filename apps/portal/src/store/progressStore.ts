@@ -21,6 +21,7 @@ import type {
   MentalMathStats,
   PortalCharAnnotationStats,
   PortalChineseMockExam,
+  PortalClassicBookStats,
   PortalExamSprint,
   PortalGardenClozeStats,
   PortalReciteReviewEntry,
@@ -45,6 +46,19 @@ import {
 } from '../../../../packages/shared/src/screenGuard';
 
 export const STORAGE_KEY = 'star-island:v1';
+export const CHILD_FOCUS_MODE_STORAGE_KEY = 'star-island:child-focus-mode';
+
+/**
+ * 将孩子极简专注模式开关广播至同源 localStorage，供英语端（apps/english）和数学错题本（apps/math-paper）读取。
+ */
+export function syncChildFocusModeBroadcast(enabled: boolean): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(CHILD_FOCUS_MODE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // 忽略隐私模式或配额异常
+  }
+}
 
 export const DEFAULT_SUBJECT_LINKS: SubjectLinks = {
   chinese: '/?tab=chinese',
@@ -121,6 +135,8 @@ export const MAX_CHAR_ANNOTATION_MASTERED_IDS = 120;
 export const MAX_MISTAKE_CLEAR_DATES = 60;
 export const MAX_GARDEN_CLOZE_MASTERED_IDS = 120;
 export const MAX_GARDEN_CLOZE_ID_LENGTH = 64;
+export const MAX_CLASSIC_BOOK_MASTERED_IDS = 80;
+export const MAX_CLASSIC_BOOK_ID_LENGTH = 64;
 export const MAX_GUIDED_SESSION_DATES = 60;
 export const MAX_CHINESE_MOCK_EXAMS = 20;
 
@@ -474,6 +490,49 @@ export function normalizeGardenClozeStats(
     sessions,
     masteredIds,
     lastDate
+  };
+}
+
+function normalizeClassicBookMasteredIds(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (out.length >= MAX_CLASSIC_BOOK_MASTERED_IDS) break;
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().slice(0, MAX_CLASSIC_BOOK_ID_LENGTH);
+    if (!cleaned || UNSAFE_IMITATION_KEYS.has(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+export function normalizeClassicBookStats(
+  raw: unknown
+): PortalClassicBookStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const totalAnswered = clampInt(obj.totalAnswered, 0, 100_000);
+  const totalCorrect = Math.min(totalAnswered, clampInt(obj.totalCorrect, 0, 100_000));
+  const roundsCompleted = clampInt(obj.roundsCompleted, 0, 100_000);
+  const masteredIds = normalizeClassicBookMasteredIds(obj.masteredIds);
+  const updatedAt = typeof obj.updatedAt === 'string' ? obj.updatedAt.trim().slice(0, 40) : '';
+  if (
+    roundsCompleted === 0 &&
+    totalAnswered === 0 &&
+    totalCorrect === 0 &&
+    masteredIds.length === 0 &&
+    !updatedAt
+  ) {
+    return undefined;
+  }
+  return {
+    masteredIds,
+    totalAnswered,
+    totalCorrect,
+    roundsCompleted,
+    updatedAt
   };
 }
 
@@ -1456,6 +1515,7 @@ export function setChildFocusMode(
   enabled: boolean
 ): StarIslandState {
   const nextEnabled = enabled === true;
+  syncChildFocusModeBroadcast(nextEnabled);
   if (state.childFocusMode === nextEnabled) {
     return state;
   }
@@ -3067,6 +3127,81 @@ export function recordGardenClozeSession(
 }
 
 /**
+ * 累加一次「快乐读书吧」名著导读闯关战绩：
+ * - 更新 chinese.classicBookStats（去重并集 masteredIds 上限 80、递增 roundsCompleted、totalAnswered、totalCorrect，保证 totalCorrect <= totalAnswered）；
+ * - 写入今日打卡（dailyPlayDates 与 chinese.readingDates 去重）并累加星星（默认按正确率自动计算：>= 80% 奖 2 星，>= 50% 奖 1 星，否则 0 星；若显式传入 starsEarned 则采用传入值）。
+ */
+export function recordClassicBookResult(
+  state: StarIslandState,
+  masteredIds: readonly string[],
+  correctCount: number,
+  totalCount: number,
+  starsEarned?: number,
+  dateStr?: string
+): { state: StarIslandState; starsEarned: number; stats: PortalClassicBookStats } {
+  const safeTotal = clampInt(totalCount, 0, 100_000);
+  const safeCorrect = clampInt(correctCount, 0, safeTotal);
+  const safeDate =
+    typeof dateStr === 'string' && DATE_RE.test(dateStr.trim())
+      ? dateStr.trim()
+      : getBeijingDateKey();
+
+  const prev = normalizeClassicBookStats(state.chinese.classicBookStats);
+  const nextMasteredIds = normalizeClassicBookMasteredIds([
+    ...(prev?.masteredIds ?? []),
+    ...(Array.isArray(masteredIds) ? masteredIds : [])
+  ]);
+  const nextTotalAnswered = clampInt((prev?.totalAnswered ?? 0) + safeTotal, 0, 100_000);
+  const nextTotalCorrect = Math.min(
+    nextTotalAnswered,
+    clampInt((prev?.totalCorrect ?? 0) + safeCorrect, 0, 100_000)
+  );
+  const nextRoundsCompleted = clampInt((prev?.roundsCompleted ?? 0) + 1, 0, 100_000);
+  const nextUpdatedAt = prev?.updatedAt && prev.updatedAt > safeDate ? prev.updatedAt : safeDate;
+
+  const nextStats: PortalClassicBookStats = {
+    masteredIds: nextMasteredIds,
+    totalAnswered: nextTotalAnswered,
+    totalCorrect: nextTotalCorrect,
+    roundsCompleted: nextRoundsCompleted,
+    updatedAt: nextUpdatedAt
+  };
+
+  const resolvedStars =
+    typeof starsEarned === 'number' && Number.isFinite(starsEarned)
+      ? clampInt(starsEarned, 0, 10)
+      : safeTotal > 0
+        ? safeCorrect / safeTotal >= 0.8
+          ? 2
+          : safeCorrect / safeTotal >= 0.5
+            ? 1
+            : 0
+        : 0;
+
+  const hasReadDate = state.chinese.readingDates.includes(safeDate);
+  const hasDailyDate = state.dailyPlayDates.includes(safeDate);
+
+  const nextState: StarIslandState = {
+    ...state,
+    totalStars: state.totalStars + resolvedStars,
+    dailyPlayDates: hasDailyDate ? state.dailyPlayDates : [...state.dailyPlayDates, safeDate],
+    chinese: {
+      ...state.chinese,
+      readingDates: hasReadDate
+        ? state.chinese.readingDates
+        : [...state.chinese.readingDates, safeDate],
+      classicBookStats: nextStats
+    }
+  };
+
+  return {
+    state: nextState,
+    starsEarned: resolvedStars,
+    stats: nextStats
+  };
+}
+
+/**
  * 记录一次每日 15 分钟领学伴读完成日期（当日幂等）：
  * - 默认使用当前北京时间 YYYY-MM-DD；
  * - 若当日不在 guidedSessionDates 中：加入日期（升序保留最近 60 天）、奖励 +3 星星、写入 dailyPlayDates（去重）；
@@ -3511,6 +3646,7 @@ function parseChineseState(raw: unknown): ChineseReadingState {
   const sentenceCraftStats = normalizeSentenceCraftStats(obj.sentenceCraftStats);
   const charAnnotationStats = normalizeCharAnnotationStats(obj.charAnnotationStats);
   const gardenClozeStats = normalizeGardenClozeStats(obj.gardenClozeStats);
+  const classicBookStats = normalizeClassicBookStats(obj.classicBookStats);
   const reciteReviewMap = normalizeReciteReviewMap(obj.reciteReviewMap);
   const mockExams = normalizeChineseMockExams(obj.mockExams);
   return {
@@ -3531,6 +3667,7 @@ function parseChineseState(raw: unknown): ChineseReadingState {
     ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
     ...(charAnnotationStats ? { charAnnotationStats } : {}),
     ...(gardenClozeStats ? { gardenClozeStats } : {}),
+    ...(classicBookStats ? { classicBookStats } : {}),
     ...(reciteReviewMap ? { reciteReviewMap } : {}),
     ...(mockExams ? { mockExams } : {})
   };
@@ -3647,6 +3784,733 @@ export function importStateJson(
   }
 }
 
+export interface ImportMergedBackupResult {
+  state: StarIslandState;
+  addedLevels: number;
+  addedStars: number;
+  mergedKeys: string[];
+}
+
+function mergeDateListUnion(
+  base: readonly string[],
+  incoming: readonly string[],
+  maxCount?: number
+): string[] {
+  const seen = new Set<string>();
+  for (const item of [...base, ...incoming]) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (DATE_RE.test(trimmed)) seen.add(trimmed);
+  }
+  const sorted = Array.from(seen).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return maxCount !== undefined ? sorted.slice(-maxCount) : sorted;
+}
+
+function mergeStatsPair<
+  T extends { totalCorrect: number; totalAnswered: number; sessions: number; lastDate: string }
+>(
+  base: T | undefined,
+  inc: T | undefined,
+  maxTotal: number
+): T | undefined {
+  if (!base && !inc) return undefined;
+  if (!base) return inc;
+  if (!inc) return base;
+  const totalAnswered = clampInt(Math.max(base.totalAnswered, inc.totalAnswered), 0, maxTotal);
+  const totalCorrect = Math.min(
+    totalAnswered,
+    clampInt(Math.max(base.totalCorrect, inc.totalCorrect), 0, maxTotal)
+  );
+  const lastDate = !base.lastDate
+    ? inc.lastDate
+    : !inc.lastDate
+      ? base.lastDate
+      : base.lastDate >= inc.lastDate
+        ? base.lastDate
+        : inc.lastDate;
+  return {
+    ...base,
+    totalAnswered,
+    totalCorrect,
+    sessions: clampInt(Math.max(base.sessions, inc.sessions), 0, 100_000),
+    lastDate
+  };
+}
+
+/**
+ * 以安全、非破坏性的并集合并方式将外部备份（局部或完整 StarIslandState）合入当前孩子状态：
+ * - completedLevels 取并集（同关取较早 completedAt、较大 attempts 与 starsEarned）；
+ * - totalStars 取当前、备份与合并后下限三者最大值，绝不回退星星；
+ * - dailyPlayDates、studyMinutesByDate、chinese 下各模块记录全部安全并集合并；
+ * - 保留当前孩子的偏好/名称/年级/极简模式，避免旧备份覆盖当前设备设置。
+ */
+export function importMergedBackupState(
+  current: StarIslandState,
+  incoming: Partial<StarIslandState> | null | undefined
+): ImportMergedBackupResult {
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+    return {
+      state: current,
+      addedLevels: 0,
+      addedStars: 0,
+      mergedKeys: []
+    };
+  }
+
+  const mergedKeys: string[] = [];
+  let addedLevels = 0;
+
+  // 1. completedLevels 并集
+  const mergedLevels: StarIslandState['completedLevels'] = {};
+  for (const [k, v] of Object.entries(current.completedLevels)) {
+    if (!UNSAFE_IMITATION_KEYS.has(k) && v) {
+      mergedLevels[k] = { ...v };
+    }
+  }
+  let levelsChanged = false;
+  if (
+    incoming.completedLevels &&
+    typeof incoming.completedLevels === 'object' &&
+    !Array.isArray(incoming.completedLevels)
+  ) {
+    for (const [rawId, rawRec] of Object.entries(incoming.completedLevels)) {
+      const levelId = cleanImitationKey(rawId);
+      if (!levelId || !rawRec || typeof rawRec !== 'object' || Array.isArray(rawRec)) continue;
+      const rec = rawRec as unknown as Record<string, unknown>;
+      const incCompletedAt =
+        typeof rec.completedAt === 'string' && rec.completedAt.trim()
+          ? rec.completedAt.trim().slice(0, 40)
+          : getLocalDateKey();
+      const incAttempts = clampInt(
+        typeof rec.attempts === 'number' ? rec.attempts : 1,
+        1,
+        100_000
+      );
+      const incStars = clampInt(typeof rec.starsEarned === 'number' ? rec.starsEarned : 0, 0, 10);
+      const existing = Object.hasOwn(mergedLevels, levelId) ? mergedLevels[levelId] : undefined;
+      if (!existing) {
+        mergedLevels[levelId] = {
+          completedAt: incCompletedAt,
+          attempts: incAttempts,
+          starsEarned: incStars
+        };
+        addedLevels += 1;
+        levelsChanged = true;
+      } else {
+        const nextCompletedAt =
+          existing.completedAt <= incCompletedAt ? existing.completedAt : incCompletedAt;
+        const nextAttempts = Math.max(existing.attempts, incAttempts);
+        const nextStars = Math.max(existing.starsEarned, incStars);
+        if (
+          nextCompletedAt !== existing.completedAt ||
+          nextAttempts !== existing.attempts ||
+          nextStars !== existing.starsEarned
+        ) {
+          mergedLevels[levelId] = {
+            completedAt: nextCompletedAt,
+            attempts: nextAttempts,
+            starsEarned: nextStars
+          };
+          levelsChanged = true;
+        }
+      }
+    }
+  }
+  if (levelsChanged) mergedKeys.push('completedLevels');
+
+  // 2. teacherRoundsCompleted 取较大值
+  const incomingTeacherRounds =
+    typeof incoming.teacherRoundsCompleted === 'number' &&
+    Number.isFinite(incoming.teacherRoundsCompleted)
+      ? clampInt(incoming.teacherRoundsCompleted, 0, 100_000)
+      : 0;
+  const mergedTeacherRounds = Math.max(current.teacherRoundsCompleted, incomingTeacherRounds);
+  if (mergedTeacherRounds > current.teacherRoundsCompleted) {
+    mergedKeys.push('teacherRoundsCompleted');
+  }
+
+  // 3. dailyPlayDates 并集
+  const incomingDailyDates = Array.isArray(incoming.dailyPlayDates)
+    ? incoming.dailyPlayDates.filter((d): d is string => typeof d === 'string')
+    : [];
+  const mergedDailyDates = mergeDateListUnion(current.dailyPlayDates, incomingDailyDates);
+  const currentDailySet = new Set(current.dailyPlayDates.map((d) => d.trim()));
+  if (mergedDailyDates.some((d) => !currentDailySet.has(d))) {
+    mergedKeys.push('dailyPlayDates');
+  }
+
+  // 4. chinese 全字段非破坏性合并
+  const curC = current.chinese;
+  const incC =
+    incoming.chinese && typeof incoming.chinese === 'object' && !Array.isArray(incoming.chinese)
+      ? parseChineseState(incoming.chinese)
+      : null;
+
+  let nextChinese: ChineseReadingState = { ...curC };
+  if (incC) {
+    const completedStoryIds = Array.from(
+      new Set([...curC.completedStoryIds, ...incC.completedStoryIds])
+    ).slice(0, 200);
+
+    const storyNotes: Record<string, string> = { ...curC.storyNotes };
+    for (const [sid, note] of Object.entries(incC.storyNotes)) {
+      if (!UNSAFE_IMITATION_KEYS.has(sid) && !Object.hasOwn(storyNotes, sid) && note.trim()) {
+        storyNotes[sid] = note.trim().slice(0, 800);
+      }
+    }
+
+    const favoriteSentences = Array.from(
+      new Set([...curC.favoriteSentences, ...incC.favoriteSentences])
+    ).slice(0, 200);
+
+    const readingDates = mergeDateListUnion(curC.readingDates, incC.readingDates);
+
+    // sentenceImitations（当前已有保留，缺失补入）
+    const mergedImitationsRaw: Record<string, string> = {
+      ...(curC.sentenceImitations ?? {})
+    };
+    for (const [k, v] of Object.entries(incC.sentenceImitations ?? {})) {
+      if (!Object.hasOwn(mergedImitationsRaw, k) && v.trim()) {
+        mergedImitationsRaw[k] = v;
+      }
+    }
+    const sentenceImitations = normalizeSentenceImitations(mergedImitationsRaw);
+
+    // reciteProgress 并集
+    const reciteRaw: Record<string, ChineseReciteProgress> = {};
+    const reciteKeys = new Set([
+      ...Object.keys(curC.reciteProgress ?? {}),
+      ...Object.keys(incC.reciteProgress ?? {})
+    ]);
+    for (const key of reciteKeys) {
+      if (UNSAFE_IMITATION_KEYS.has(key)) continue;
+      const a = curC.reciteProgress?.[key];
+      const b = incC.reciteProgress?.[key];
+      if (!a && !b) continue;
+      const total = Math.max(a?.total ?? 1, b?.total ?? 1);
+      const updatedAt =
+        a?.updatedAt && b?.updatedAt
+          ? a.updatedAt >= b.updatedAt
+            ? a.updatedAt
+            : b.updatedAt
+          : (a?.updatedAt ?? b?.updatedAt);
+      reciteRaw[key] = {
+        mastered: [...(a?.mastered ?? []), ...(b?.mastered ?? [])],
+        total,
+        ...(updatedAt ? { updatedAt } : {}),
+        ...(a?.rewarded || b?.rewarded ? { rewarded: true } : {})
+      };
+    }
+    const reciteProgress = normalizeReciteProgress(reciteRaw);
+
+    // dictationWrongWords 并集
+    const dictRaw: Record<string, string[]> = {};
+    const dictKeys = new Set([
+      ...Object.keys(curC.dictationWrongWords ?? {}),
+      ...Object.keys(incC.dictationWrongWords ?? {})
+    ]);
+    for (const key of dictKeys) {
+      if (UNSAFE_IMITATION_KEYS.has(key)) continue;
+      dictRaw[key] = [
+        ...(curC.dictationWrongWords?.[key] ?? []),
+        ...(incC.dictationWrongWords?.[key] ?? [])
+      ];
+    }
+    const dictationWrongWords = normalizeDictationWrongWords(dictRaw);
+
+    const customDictationLists = normalizeCustomDictationLists([
+      ...(curC.customDictationLists ?? []),
+      ...(incC.customDictationLists ?? [])
+    ]);
+    const poetryMasteredIds = normalizePoetryMasteredIds([
+      ...(curC.poetryMasteredIds ?? []),
+      ...(incC.poetryMasteredIds ?? [])
+    ]);
+    const readingCoachIds = normalizeReadingCoachIds([
+      ...(curC.readingCoachIds ?? []),
+      ...(incC.readingCoachIds ?? [])
+    ]);
+    const classicalIds = normalizeClassicalIds([
+      ...(curC.classicalIds ?? []),
+      ...(incC.classicalIds ?? [])
+    ]);
+
+    // languageDrillStats
+    const curLd = normalizeLanguageDrillStats(curC.languageDrillStats);
+    const incLd = normalizeLanguageDrillStats(incC.languageDrillStats);
+    const languageDrillStats: ChineseLanguageDrillStats | undefined =
+      curLd && incLd
+        ? (() => {
+            const totalQuestions = clampInt(
+              Math.max(curLd.totalQuestions, incLd.totalQuestions),
+              0,
+              1_000_000
+            );
+            return {
+              sessions: clampInt(Math.max(curLd.sessions, incLd.sessions), 0, 100_000),
+              totalQuestions,
+              correctQuestions: Math.min(
+                totalQuestions,
+                clampInt(Math.max(curLd.correctQuestions, incLd.correctQuestions), 0, 1_000_000)
+              ),
+              bestStreak: clampInt(Math.max(curLd.bestStreak, incLd.bestStreak), 0, 10_000),
+              lastDate:
+                curLd.lastDate >= incLd.lastDate ? curLd.lastDate : incLd.lastDate
+            };
+          })()
+        : (curLd ?? incLd);
+
+    const essayDrafts = normalizeChineseEssayDrafts([
+      ...(curC.essayDrafts ?? []),
+      ...(incC.essayDrafts ?? [])
+    ]);
+
+    const wordClinicStats = mergeStatsPair(
+      normalizeWordClinicStats(curC.wordClinicStats),
+      normalizeWordClinicStats(incC.wordClinicStats),
+      1_000_000
+    );
+    const sentenceCraftStats = mergeStatsPair(
+      normalizeSentenceCraftStats(curC.sentenceCraftStats),
+      normalizeSentenceCraftStats(incC.sentenceCraftStats),
+      100_000
+    );
+
+    const curChar = normalizeCharAnnotationStats(curC.charAnnotationStats);
+    const incChar = normalizeCharAnnotationStats(incC.charAnnotationStats);
+    const charAnnotationStatsBase = mergeStatsPair(curChar, incChar, 100_000);
+    const charAnnotationStats: PortalCharAnnotationStats | undefined = charAnnotationStatsBase
+      ? {
+          ...charAnnotationStatsBase,
+          masteredIds: normalizeCharAnnotationMasteredIds([
+            ...(curChar?.masteredIds ?? []),
+            ...(incChar?.masteredIds ?? [])
+          ])
+        }
+      : undefined;
+
+    const curGarden = normalizeGardenClozeStats(curC.gardenClozeStats);
+    const incGarden = normalizeGardenClozeStats(incC.gardenClozeStats);
+    const gardenClozeStatsBase = mergeStatsPair(curGarden, incGarden, 100_000);
+    const gardenClozeStats: PortalGardenClozeStats | undefined = gardenClozeStatsBase
+      ? {
+          ...gardenClozeStatsBase,
+          masteredIds: normalizeGardenClozeMasteredIds([
+            ...(curGarden?.masteredIds ?? []),
+            ...(incGarden?.masteredIds ?? [])
+          ])
+        }
+      : undefined;
+
+    const curClassic = normalizeClassicBookStats(curC.classicBookStats);
+    const incClassic = normalizeClassicBookStats(incC.classicBookStats);
+    const classicBookStats: PortalClassicBookStats | undefined =
+      curClassic && incClassic
+        ? (() => {
+            const totalAnswered = clampInt(
+              Math.max(curClassic.totalAnswered, incClassic.totalAnswered),
+              0,
+              100_000
+            );
+            return {
+              masteredIds: normalizeClassicBookMasteredIds([
+                ...curClassic.masteredIds,
+                ...incClassic.masteredIds
+              ]),
+              totalAnswered,
+              totalCorrect: Math.min(
+                totalAnswered,
+                clampInt(Math.max(curClassic.totalCorrect, incClassic.totalCorrect), 0, 100_000)
+              ),
+              roundsCompleted: clampInt(
+                Math.max(curClassic.roundsCompleted, incClassic.roundsCompleted),
+                0,
+                100_000
+              ),
+              updatedAt:
+                curClassic.updatedAt >= incClassic.updatedAt
+                  ? curClassic.updatedAt
+                  : incClassic.updatedAt
+            };
+          })()
+        : (curClassic ?? incClassic);
+
+    // reciteReviewMap
+    const reviewRaw: Record<string, PortalReciteReviewEntry> = {
+      ...(curC.reciteReviewMap ?? {})
+    };
+    for (const [k, v] of Object.entries(incC.reciteReviewMap ?? {})) {
+      const existing = Object.hasOwn(reviewRaw, k) ? reviewRaw[k] : undefined;
+      if (
+        !existing ||
+        v.reviewCount > existing.reviewCount ||
+        (v.reviewCount === existing.reviewCount && v.lastReviewedAt > existing.lastReviewedAt)
+      ) {
+        reviewRaw[k] = { ...v };
+      }
+    }
+    const reciteReviewMap = normalizeReciteReviewMap(reviewRaw);
+
+    const mockExams = normalizeChineseMockExams([
+      ...(curC.mockExams ?? []),
+      ...(incC.mockExams ?? [])
+    ]);
+
+    nextChinese = {
+      completedStoryIds,
+      storyNotes,
+      favoriteSentences,
+      readingDates,
+      ...(sentenceImitations ? { sentenceImitations } : {}),
+      ...(reciteProgress ? { reciteProgress } : {}),
+      ...(dictationWrongWords ? { dictationWrongWords } : {}),
+      ...(customDictationLists ? { customDictationLists } : {}),
+      ...(poetryMasteredIds ? { poetryMasteredIds } : {}),
+      ...(readingCoachIds ? { readingCoachIds } : {}),
+      ...(languageDrillStats ? { languageDrillStats } : {}),
+      ...(essayDrafts ? { essayDrafts } : {}),
+      ...(classicalIds ? { classicalIds } : {}),
+      ...(wordClinicStats ? { wordClinicStats } : {}),
+      ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
+      ...(charAnnotationStats ? { charAnnotationStats } : {}),
+      ...(gardenClozeStats ? { gardenClozeStats } : {}),
+      ...(classicBookStats ? { classicBookStats } : {}),
+      ...(reciteReviewMap ? { reciteReviewMap } : {}),
+      ...(mockExams ? { mockExams } : {})
+    };
+
+    if (JSON.stringify(nextChinese) !== JSON.stringify(curC)) {
+      mergedKeys.push('chinese');
+    }
+  }
+
+  // 5. totalStars 取较大值（绝不回退，且不低于合并后的关卡/小老师/故事星数下限）
+  const incomingStars =
+    typeof incoming.totalStars === 'number' && Number.isFinite(incoming.totalStars)
+      ? clampInt(incoming.totalStars, 0, 1_000_000)
+      : 0;
+  const levelStarsSum = Object.values(mergedLevels).reduce((sum, rec) => sum + rec.starsEarned, 0);
+  const recomputedFloorStars =
+    levelStarsSum + mergedTeacherRounds * 3 + nextChinese.completedStoryIds.length * 3;
+  const nextTotalStars = Math.max(current.totalStars, incomingStars, recomputedFloorStars);
+  const addedStars = Math.max(0, nextTotalStars - current.totalStars);
+  if (addedStars > 0) {
+    mergedKeys.push('totalStars');
+  }
+
+  // 6. studyMinutesByDate 按日取较大值
+  const mergedStudyState = mergeStudyMinutesByDate(
+    current,
+    incoming.studyMinutesByDate as Record<string, number> | undefined
+  );
+  const nextStudyMinutesByDate = mergedStudyState.studyMinutesByDate;
+  if (mergedStudyState !== current) {
+    mergedKeys.push('studyMinutesByDate');
+  }
+
+  // 7. 其余可合并模块（curriculumMistakes, mentalMath, focusStats, mathMockExams, scienceCardIds, cultureCardIds, mistakeClearDates, guidedSessionDates, alpacaRoom, weeklyPlan, examSprint, wishRewards, screenGuard）
+  const curMistakes = normalizeCurriculumMistakes(current.curriculumMistakes) ?? {};
+  const incMistakes = normalizeCurriculumMistakes(incoming.curriculumMistakes) ?? {};
+  const mergedMistakesRaw: Record<string, CurriculumMistakeEntry> = { ...curMistakes };
+  for (const [k, incEntry] of Object.entries(incMistakes)) {
+    const curEntry = Object.hasOwn(mergedMistakesRaw, k) ? mergedMistakesRaw[k] : undefined;
+    if (!curEntry) {
+      mergedMistakesRaw[k] = { ...incEntry };
+    } else {
+      const mastered =
+        incEntry.lastWrongAt > curEntry.lastWrongAt
+          ? incEntry.mastered === true
+          : curEntry.lastWrongAt > incEntry.lastWrongAt
+            ? curEntry.mastered === true
+            : curEntry.mastered === true || incEntry.mastered === true;
+      mergedMistakesRaw[k] = {
+        count: Math.max(curEntry.count, incEntry.count),
+        lastWrongAt: Math.max(curEntry.lastWrongAt, incEntry.lastWrongAt),
+        mastered
+      };
+    }
+  }
+  const nextCurriculumMistakes = normalizeCurriculumMistakes(mergedMistakesRaw);
+  if (JSON.stringify(nextCurriculumMistakes ?? null) !== JSON.stringify(current.curriculumMistakes ?? null)) {
+    mergedKeys.push('curriculumMistakes');
+  }
+
+  // mentalMath
+  const curMm = normalizeMentalMathStats(current.mentalMath);
+  const incMm = normalizeMentalMathStats(incoming.mentalMath);
+  const nextMentalMath: MentalMathStats | undefined =
+    curMm && incMm
+      ? (() => {
+          const allDates = Array.from(
+            new Set([...Object.keys(curMm.daily), ...Object.keys(incMm.daily)])
+          )
+            .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+            .slice(0, MAX_DAILY_STATS_DAYS);
+          const daily: Record<string, MentalMathDayStat> = {};
+          for (const d of allDates) {
+            const a = curMm.daily[d];
+            const b = incMm.daily[d];
+            if (a && b) {
+              daily[d] = {
+                rounds: Math.max(a.rounds, b.rounds),
+                bestAccuracy: Math.max(a.bestAccuracy, b.bestAccuracy),
+                bestStreak: Math.max(a.bestStreak, b.bestStreak),
+                totalCorrect: Math.max(a.totalCorrect, b.totalCorrect),
+                totalQuestions: Math.max(a.totalQuestions, b.totalQuestions)
+              };
+            } else if (a) {
+              daily[d] = { ...a };
+            } else if (b) {
+              daily[d] = { ...b };
+            }
+          }
+          const bestSeconds =
+            curMm.bestSeconds !== undefined && incMm.bestSeconds !== undefined
+              ? Math.min(curMm.bestSeconds, incMm.bestSeconds)
+              : (curMm.bestSeconds ?? incMm.bestSeconds);
+          return normalizeMentalMathStats({
+            totalRounds: Math.max(curMm.totalRounds, incMm.totalRounds),
+            bestAccuracy: Math.max(curMm.bestAccuracy, incMm.bestAccuracy),
+            bestStreak: Math.max(curMm.bestStreak, incMm.bestStreak),
+            ...(bestSeconds !== undefined ? { bestSeconds } : {}),
+            daily
+          });
+        })()
+      : (curMm ?? incMm);
+  if (JSON.stringify(nextMentalMath ?? null) !== JSON.stringify(current.mentalMath ?? null)) {
+    mergedKeys.push('mentalMath');
+  }
+
+  // focusStats
+  const curFocus = normalizeFocusStats(current.focusStats);
+  const incFocus = normalizeFocusStats(incoming.focusStats);
+  const nextFocusStats: FocusStats | undefined =
+    curFocus && incFocus
+      ? (() => {
+          const allDates = Array.from(
+            new Set([...Object.keys(curFocus.daily), ...Object.keys(incFocus.daily)])
+          )
+            .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+            .slice(0, MAX_DAILY_STATS_DAYS);
+          const daily: Record<string, FocusDayStat> = {};
+          for (const d of allDates) {
+            const a = curFocus.daily[d];
+            const b = incFocus.daily[d];
+            if (a && b) {
+              daily[d] = {
+                sessions: Math.max(a.sessions, b.sessions),
+                minutes: Math.max(a.minutes, b.minutes)
+              };
+            } else if (a) {
+              daily[d] = { ...a };
+            } else if (b) {
+              daily[d] = { ...b };
+            }
+          }
+          return normalizeFocusStats({
+            totalSessions: Math.max(curFocus.totalSessions, incFocus.totalSessions),
+            totalMinutes: Math.max(curFocus.totalMinutes, incFocus.totalMinutes),
+            daily
+          });
+        })()
+      : (curFocus ?? incFocus);
+  if (JSON.stringify(nextFocusStats ?? null) !== JSON.stringify(current.focusStats ?? null)) {
+    mergedKeys.push('focusStats');
+  }
+
+  const nextMathMockExams = normalizeMathMockExams([
+    ...(current.mathMockExams ?? []),
+    ...(Array.isArray(incoming.mathMockExams) ? incoming.mathMockExams : [])
+  ]);
+  if (JSON.stringify(nextMathMockExams ?? null) !== JSON.stringify(current.mathMockExams ?? null)) {
+    mergedKeys.push('mathMockExams');
+  }
+
+  const nextScienceCardIds = normalizeScienceCardIds([
+    ...(current.scienceCardIds ?? []),
+    ...(Array.isArray(incoming.scienceCardIds) ? incoming.scienceCardIds : [])
+  ]);
+  if (JSON.stringify(nextScienceCardIds ?? null) !== JSON.stringify(current.scienceCardIds ?? null)) {
+    mergedKeys.push('scienceCardIds');
+  }
+
+  const nextCultureCardIds = normalizeCultureCardIds([
+    ...(current.cultureCardIds ?? []),
+    ...(Array.isArray(incoming.cultureCardIds) ? incoming.cultureCardIds : [])
+  ]);
+  if (JSON.stringify(nextCultureCardIds ?? null) !== JSON.stringify(current.cultureCardIds ?? null)) {
+    mergedKeys.push('cultureCardIds');
+  }
+
+  const nextMistakeClearDates = normalizeMistakeClearDates([
+    ...(current.mistakeClearDates ?? []),
+    ...(Array.isArray(incoming.mistakeClearDates) ? incoming.mistakeClearDates : [])
+  ]);
+  if (
+    JSON.stringify(nextMistakeClearDates ?? null) !==
+    JSON.stringify(current.mistakeClearDates ?? null)
+  ) {
+    mergedKeys.push('mistakeClearDates');
+  }
+
+  const nextGuidedSessionDates =
+    normalizeGuidedSessionDates([
+      ...(current.guidedSessionDates ?? []),
+      ...(Array.isArray(incoming.guidedSessionDates) ? incoming.guidedSessionDates : [])
+    ]) ?? [];
+  if (
+    JSON.stringify(nextGuidedSessionDates) !==
+    JSON.stringify(current.guidedSessionDates ?? [])
+  ) {
+    mergedKeys.push('guidedSessionDates');
+  }
+
+  // alpacaRoom 并集
+  const curRoom = normalizeAlpacaRoom(current.alpacaRoom);
+  const incRoom = normalizeAlpacaRoom(incoming.alpacaRoom);
+  const nextAlpacaRoom: AlpacaRoomState | undefined =
+    curRoom && incRoom
+      ? {
+          unlockedIds: Array.from(
+            new Set([...curRoom.unlockedIds, ...incRoom.unlockedIds])
+          ).slice(0, MAX_ALPACA_ROOM_ITEMS),
+          equipped: { ...incRoom.equipped, ...curRoom.equipped },
+          spentStars: Math.max(curRoom.spentStars, incRoom.spentStars)
+        }
+      : (curRoom ?? incRoom);
+  if (JSON.stringify(nextAlpacaRoom ?? null) !== JSON.stringify(current.alpacaRoom ?? null)) {
+    mergedKeys.push('alpacaRoom');
+  }
+
+  // weeklyPlan（保留当前或更新的配置，completedByDate 按日并集）
+  const curPlan = normalizeWeeklyPlan(current.weeklyPlan);
+  const incPlan = normalizeWeeklyPlan(incoming.weeklyPlan);
+  let nextWeeklyPlan: WeeklyPlanConfig | undefined = curPlan;
+  if (curPlan && incPlan) {
+    const winner =
+      (incPlan.updatedAt ?? '') > (curPlan.updatedAt ?? '') ? incPlan : curPlan;
+    const completedByDate: Record<string, string[]> = {};
+    const allDates = Array.from(
+      new Set([
+        ...Object.keys(curPlan.completedByDate ?? {}),
+        ...Object.keys(incPlan.completedByDate ?? {})
+      ])
+    )
+      .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+      .slice(0, MAX_WEEKLY_PLAN_COMPLETED_DAYS);
+    for (const d of allDates) {
+      const union = Array.from(
+        new Set([
+          ...(curPlan.completedByDate?.[d] ?? []),
+          ...(incPlan.completedByDate?.[d] ?? [])
+        ])
+      ).slice(0, MAX_WEEKLY_PLAN_COMPLETED_PER_DAY);
+      if (union.length > 0) completedByDate[d] = union;
+    }
+    nextWeeklyPlan = normalizeWeeklyPlan({
+      ...winner,
+      completedByDate
+    });
+  } else if (!curPlan && incPlan) {
+    nextWeeklyPlan = incPlan;
+  }
+  if (JSON.stringify(nextWeeklyPlan ?? null) !== JSON.stringify(current.weeklyPlan ?? null)) {
+    mergedKeys.push('weeklyPlan');
+  }
+
+  // examSprint
+  const curSprint = normalizeExamSprint(current.examSprint);
+  const incSprint = normalizeExamSprint(incoming.examSprint);
+  let nextExamSprint: PortalExamSprint | undefined = curSprint;
+  if (curSprint && incSprint) {
+    const winner = incSprint.updatedAt > curSprint.updatedAt ? incSprint : curSprint;
+    const completedDays =
+      curSprint.examDate === incSprint.examDate
+        ? Array.from(new Set([...curSprint.completedDays, ...incSprint.completedDays])).sort(
+            (a, b) => a - b
+          )
+        : [...winner.completedDays];
+    nextExamSprint = { ...winner, completedDays };
+  } else if (!curSprint && incSprint) {
+    nextExamSprint = incSprint;
+  }
+  if (JSON.stringify(nextExamSprint ?? null) !== JSON.stringify(current.examSprint ?? null)) {
+    mergedKeys.push('examSprint');
+  }
+
+  // wishRewards
+  const curWish = normalizeWishRewards(current.wishRewards);
+  const incWish = normalizeWishRewards(incoming.wishRewards);
+  let nextWishRewards: PortalWishRewards | undefined = curWish;
+  if (curWish && incWish) {
+    const winner = incWish.updatedAt > curWish.updatedAt ? incWish : curWish;
+    nextWishRewards = normalizeWishRewards({
+      ...winner,
+      redemptions: [...curWish.redemptions, ...incWish.redemptions]
+    });
+  } else if (!curWish && incWish) {
+    nextWishRewards = incWish;
+  }
+  if (JSON.stringify(nextWishRewards ?? null) !== JSON.stringify(current.wishRewards ?? null)) {
+    mergedKeys.push('wishRewards');
+  }
+
+  // screenGuard（仅在当前缺失或备份更新时采纳；备份剥离了 unlockPin 时保留本机原口令）
+  const curGuard = normalizeScreenGuard(current.screenGuard);
+  const incGuard = normalizeScreenGuard(incoming.screenGuard);
+  let nextScreenGuard =
+    curGuard && incGuard
+      ? (incGuard.updatedAt ?? '') > (curGuard.updatedAt ?? '')
+        ? incGuard
+        : curGuard
+      : (curGuard ?? incGuard);
+  if (
+    nextScreenGuard &&
+    nextScreenGuard === incGuard &&
+    !incGuard.unlockPin &&
+    curGuard?.unlockPin
+  ) {
+    nextScreenGuard = {
+      ...incGuard,
+      unlockPin: curGuard.unlockPin
+    };
+  }
+  if (JSON.stringify(nextScreenGuard ?? null) !== JSON.stringify(current.screenGuard ?? null)) {
+    mergedKeys.push('screenGuard');
+  }
+
+  const nextState: StarIslandState = {
+    ...current,
+    totalStars: nextTotalStars,
+    teacherRoundsCompleted: mergedTeacherRounds,
+    completedLevels: mergedLevels,
+    dailyPlayDates: mergedDailyDates,
+    chinese: nextChinese,
+    guidedSessionDates: nextGuidedSessionDates
+  };
+
+  if (nextCurriculumMistakes) nextState.curriculumMistakes = nextCurriculumMistakes;
+  if (nextMentalMath) nextState.mentalMath = nextMentalMath;
+  if (nextFocusStats) nextState.focusStats = nextFocusStats;
+  if (nextMathMockExams) nextState.mathMockExams = nextMathMockExams;
+  if (nextScienceCardIds) nextState.scienceCardIds = nextScienceCardIds;
+  if (nextCultureCardIds) nextState.cultureCardIds = nextCultureCardIds;
+  if (nextMistakeClearDates) nextState.mistakeClearDates = nextMistakeClearDates;
+  if (nextStudyMinutesByDate) nextState.studyMinutesByDate = nextStudyMinutesByDate;
+  if (nextAlpacaRoom) nextState.alpacaRoom = nextAlpacaRoom;
+  if (nextWeeklyPlan) nextState.weeklyPlan = nextWeeklyPlan;
+  if (nextExamSprint) nextState.examSprint = nextExamSprint;
+  if (nextWishRewards) nextState.wishRewards = nextWishRewards;
+  if (nextScreenGuard) nextState.screenGuard = nextScreenGuard;
+
+  return {
+    state: nextState,
+    addedLevels,
+    addedStars,
+    mergedKeys
+  };
+}
+
 export function loadStateFromBrowser(childId?: string | null): StarIslandState {
   if (typeof window === 'undefined' || !window.localStorage) {
     return createDefaultState();
@@ -3668,6 +4532,7 @@ export function loadStateFromBrowser(childId?: string | null): StarIslandState {
     if (base.screenGuard) {
       syncScreenGuardToSharedStorage(base.screenGuard, childId);
     }
+    syncChildFocusModeBroadcast(base.childFocusMode === true);
 
     // 若存在同源旧语文收藏键，平滑并入
     if (base.chinese.favoriteSentences.length === 0) {
@@ -3697,6 +4562,7 @@ export function saveStateToBrowser(state: StarIslandState): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     writeSharedEyeCare(state.eyeCareMode);
+    syncChildFocusModeBroadcast(state.childFocusMode === true);
   } catch {
     // 忽略隐私模式或配额异常，不打断游戏体验
   }
@@ -3770,6 +4636,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
   const sentenceCraftStats = normalizeSentenceCraftStats(state.chinese.sentenceCraftStats);
   const charAnnotationStats = normalizeCharAnnotationStats(state.chinese.charAnnotationStats);
   const gardenClozeStats = normalizeGardenClozeStats(state.chinese.gardenClozeStats);
+  const classicBookStats = normalizeClassicBookStats(state.chinese.classicBookStats);
   const reciteReviewMap = normalizeReciteReviewMap(state.chinese.reciteReviewMap);
   const chineseMockExams = normalizeChineseMockExams(state.chinese.mockExams);
   const curriculumMistakes = normalizeCurriculumMistakes(state.curriculumMistakes);
@@ -3840,6 +4707,7 @@ export function toPortalCloudState(state: StarIslandState): PortalCloudState {
       ...(sentenceCraftStats ? { sentenceCraftStats } : {}),
       ...(charAnnotationStats ? { charAnnotationStats } : {}),
       ...(gardenClozeStats ? { gardenClozeStats } : {}),
+      ...(classicBookStats ? { classicBookStats } : {}),
       ...(reciteReviewMap ? { reciteReviewMap } : {}),
       ...(chineseMockExams ? { mockExams: chineseMockExams } : {})
     },
@@ -3871,6 +4739,7 @@ export function applyPortalCloudState(
   const cloudSentenceCraftStats = normalizeSentenceCraftStats(cloud.chinese.sentenceCraftStats);
   const cloudCharAnnotationStats = normalizeCharAnnotationStats(cloud.chinese.charAnnotationStats);
   const cloudGardenClozeStats = normalizeGardenClozeStats(cloud.chinese.gardenClozeStats);
+  const cloudClassicBookStats = normalizeClassicBookStats(cloud.chinese.classicBookStats);
   const cloudReciteReviewMap = normalizeReciteReviewMap(cloud.chinese.reciteReviewMap);
   const cloudChineseMockExams = normalizeChineseMockExams(cloud.chinese.mockExams);
   const cloudMistakes = normalizeCurriculumMistakes(cloud.curriculumMistakes);
@@ -3913,6 +4782,7 @@ export function applyPortalCloudState(
       ...(cloudSentenceCraftStats ? { sentenceCraftStats: cloudSentenceCraftStats } : {}),
       ...(cloudCharAnnotationStats ? { charAnnotationStats: cloudCharAnnotationStats } : {}),
       ...(cloudGardenClozeStats ? { gardenClozeStats: cloudGardenClozeStats } : {}),
+      ...(cloudClassicBookStats ? { classicBookStats: cloudClassicBookStats } : {}),
       ...(cloudReciteReviewMap ? { reciteReviewMap: cloudReciteReviewMap } : {}),
       ...(cloudChineseMockExams ? { mockExams: cloudChineseMockExams } : {})
     },
@@ -3994,5 +4864,6 @@ export function applyPortalCloudState(
   }
   nextState.guidedSessionDates = cloudGuidedSessionDates ?? [];
   syncScreenGuardToSharedStorage(cloudScreenGuard, childId);
+  syncChildFocusModeBroadcast(nextState.childFocusMode === true);
   return nextState;
 }

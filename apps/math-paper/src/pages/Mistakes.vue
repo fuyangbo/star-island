@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import type { MistakeView } from '@math/shared';
-import { apiUrl } from '../api/client';
+import { apiUrl, request } from '../api/client';
 import { getMistakes } from '../api/papers';
 import MistakeDiagnosisCard from '../components/MistakeDiagnosisCard.vue';
 import SkeletonBlock from '../components/SkeletonBlock.vue';
@@ -27,6 +27,7 @@ import {
 } from '../utils/printSelectionBridge';
 import { showToast } from '../utils/toast';
 
+const route = useRoute();
 const router = useRouter();
 const revealed = ref<string[]>([]);
 const stateLabels: Record<string, string> = {
@@ -38,7 +39,25 @@ const stateLabels: Record<string, string> = {
 
 type MistakeCardItem = MistakeView & {
   knowledgePoints?: string[];
+  hasImage?: boolean;
+  printableStatus?: string;
 };
+
+const QUICK_REASON_OPTIONS = [
+  '计算',
+  '审题',
+  '知识不牢',
+  '应用题关系',
+  '步骤遗漏',
+  '单位',
+] as const;
+
+const QUICK_STEM_TEMPLATES: ReadonlyArray<{ label: string; text: string }> = [
+  { label: '列竖式计算', text: '列竖式计算：' },
+  { label: '简便计算', text: '用简便方法计算：' },
+  { label: '应用题', text: '应用题：' },
+  { label: '单位换算', text: '单位换算：' },
+];
 
 const {
   auth,
@@ -55,6 +74,195 @@ const {
   load,
   init,
 } = useMistakesList();
+
+/* ==================== v17 30 秒极速录单题内联表单（页内展开，无弹窗） ==================== */
+const quickOpen = ref(route.query.quick === '1');
+const quickChildId = ref('');
+const quickStemText = ref('');
+const quickUnitId = ref('');
+const quickErrorReasons = ref<string[]>(['计算']);
+const quickAnswerText = ref('');
+const quickParentNotes = ref('');
+const quickQuestionNo = ref('');
+const quickSubmitting = ref(false);
+const quickError = ref('');
+const quickSuccess = ref('');
+const quickSubmittedCount = ref(0);
+
+const quickSuggestedUnits = computed<Grade4UnitMeta[]>(() => {
+  if (quickStemText.value.trim().length < 2) return [];
+  return suggestGrade4UnitsFromText(quickStemText.value, 2);
+});
+
+function syncQuickChildDefault(): void {
+  const validIds = new Set(auth.children.map((c) => c.id));
+  if (quickChildId.value && validIds.has(quickChildId.value)) {
+    return;
+  }
+  if (childFilter.value && validIds.has(childFilter.value)) {
+    quickChildId.value = childFilter.value;
+    return;
+  }
+  if (auth.selectedId && validIds.has(auth.selectedId)) {
+    quickChildId.value = auth.selectedId;
+    return;
+  }
+  quickChildId.value = auth.children[0]?.id ?? '';
+}
+
+function toggleQuickPanel(): void {
+  quickOpen.value = !quickOpen.value;
+  quickError.value = '';
+  if (quickOpen.value) {
+    syncQuickChildDefault();
+  }
+}
+
+function applyStemTemplate(templateText: string): void {
+  const current = quickStemText.value.trim();
+  if (!current) {
+    quickStemText.value = templateText;
+  } else if (!current.startsWith(templateText)) {
+    quickStemText.value = `${templateText}${current}`;
+  }
+}
+
+function toggleQuickReason(target: string): void {
+  quickError.value = '';
+  if (quickErrorReasons.value.includes(target)) {
+    if (quickErrorReasons.value.length <= 1) {
+      quickError.value = '请至少保留 1 项错因标签';
+      return;
+    }
+    quickErrorReasons.value = quickErrorReasons.value.filter(
+      (r) => r !== target,
+    );
+    return;
+  }
+  if (quickErrorReasons.value.length >= 5) {
+    quickError.value = '最多选择 5 项错因标签';
+    return;
+  }
+  quickErrorReasons.value = [...quickErrorReasons.value, target];
+}
+
+function selectSuggestedQuickUnit(unitId: string): void {
+  quickUnitId.value = quickUnitId.value === unitId ? '' : unitId;
+}
+
+async function submitQuickMistake(): Promise<void> {
+  if (quickSubmitting.value) return;
+  quickError.value = '';
+  quickSuccess.value = '';
+
+  syncQuickChildDefault();
+  const targetChildId = quickChildId.value.trim();
+  const stem = quickStemText.value.trim();
+  const reasons = quickErrorReasons.value
+    .map((r) => r.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+
+  if (!targetChildId) {
+    quickError.value = '请先在设置中建立或选择一位孩子档案';
+    return;
+  }
+  if (stem.length < 2) {
+    quickError.value = '请填写题目内容（至少 2 个字）';
+    return;
+  }
+  if (stem.length > 1800) {
+    quickError.value = '题目内容请控制在 1800 字以内';
+    return;
+  }
+  if (!reasons.length) {
+    quickError.value = '请至少选择 1 项错因标签';
+    return;
+  }
+
+  const payload: {
+    childId: string;
+    stemText: string;
+    unitId?: string;
+    errorReasons: string[];
+    answerText?: string;
+    parentNotes?: string;
+    questionNo?: string;
+  } = {
+    childId: targetChildId,
+    stemText: stem,
+    errorReasons: reasons,
+  };
+  if (quickUnitId.value.trim()) {
+    payload.unitId = quickUnitId.value.trim();
+  }
+  if (quickAnswerText.value.trim()) {
+    payload.answerText = quickAnswerText.value.trim();
+  }
+  if (quickParentNotes.value.trim()) {
+    payload.parentNotes = quickParentNotes.value.trim();
+  }
+  if (quickQuestionNo.value.trim()) {
+    payload.questionNo = quickQuestionNo.value.trim();
+  }
+
+  quickSubmitting.value = true;
+  try {
+    const res = await request<{
+      ok: boolean;
+      mistake?: { printableStatus?: string; questionNo?: string };
+    }>('/api/math/mistakes/quick', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+
+    quickSubmittedCount.value += 1;
+    const readyHint =
+      res.mistake?.printableStatus === 'ready'
+        ? '，并已可勾选打印 A4 重练卷'
+        : '';
+    const msg = `已入库并加入今日复习与热力图${readyHint}（可继续录入下一题）`;
+    quickSuccess.value = msg;
+    showToast(msg, 'success');
+
+    // 清空本道题表单内容，保留当前孩子与所选单元方便家长连续速录
+    quickStemText.value = '';
+    quickAnswerText.value = '';
+    quickParentNotes.value = '';
+    quickQuestionNo.value = '';
+    quickErrorReasons.value = ['计算'];
+
+    page.value = 1;
+    await loadMistakes();
+  } catch (e) {
+    const errMsg = e instanceof Error ? e.message : '快速录入失败，请稍后重试';
+    quickError.value = errMsg;
+    showToast(errMsg, 'error');
+  } finally {
+    quickSubmitting.value = false;
+  }
+}
+
+watch(
+  () => route.query.quick,
+  (val) => {
+    if (val === '1') {
+      quickOpen.value = true;
+      syncQuickChildDefault();
+    }
+  },
+);
+
+watch(
+  () => [auth.children.length, childFilter.value, auth.selectedId] as const,
+  () => {
+    if (childFilter.value) {
+      quickChildId.value = childFilter.value;
+    } else {
+      syncQuickChildDefault();
+    }
+  },
+);
 
 // 四年级人教版 17 单元筛选状态（透传 ?unit=... 并兼容客户端 knowledgePoints 二次兜底）
 const unit = ref('');
@@ -399,18 +607,223 @@ watch(childFilter, () => {
   }
 });
 
-onMounted(() => {
-  void init();
+onMounted(async () => {
+  await init();
+  syncQuickChildDefault();
 });
 </script>
 
 <template>
   <div :class="['mp-mistakes-page', { 'has-selection-bar': selectedCount > 0 }]">
-    <section class="page-heading">
+    <section class="page-heading mp-mistakes-heading">
       <div>
         <h1>错题库</h1>
-        <p>仅收录家长确认为错的题目。可勾选多题一键带入 A4 重练卷。</p>
+        <p>仅收录家长确认为错的题目。支持 30 秒极速手录单题，或勾选多题一键带入 A4 重练卷。</p>
       </div>
+      <div class="mp-heading-actions">
+        <button
+          type="button"
+          class="primary-link mp-quick-toggle-btn"
+          :aria-expanded="quickOpen"
+          aria-controls="mp-quick-entry-panel"
+          @click="toggleQuickPanel"
+        >
+          {{ quickOpen ? '收起极速录题' : '⚡ 30 秒极速录一题' }}
+        </button>
+      </div>
+    </section>
+
+    <!-- v17 内联「30 秒极速录单题」粉彩表单（页内展开，无弹窗） -->
+    <section
+      v-if="quickOpen"
+      id="mp-quick-entry-panel"
+      class="mp-quick-entry-card"
+      aria-label="30 秒极速录单题"
+    >
+      <div class="mp-quick-entry-head">
+        <div>
+          <h2>⚡ 30 秒极速录一题</h2>
+          <p class="small">
+            不用拍照传整卷，随手记下一道卡壳题，提交后立刻加入今日复习与四年级热力图。
+          </p>
+        </div>
+        <span v-if="quickSubmittedCount > 0" class="mp-status-pill is-mint">
+          本轮已录入 {{ quickSubmittedCount }} 题
+        </span>
+      </div>
+
+      <p v-if="quickSuccess" role="status" class="success-banner mp-quick-banner">
+        ✅ {{ quickSuccess }}
+      </p>
+      <p v-if="quickError" role="alert" class="mp-quick-error">
+        {{ quickError }}
+      </p>
+
+      <form class="mp-quick-form" @submit.prevent="submitQuickMistake">
+        <div class="mp-quick-row-two">
+          <div class="mp-quick-field">
+            <label for="quick-child">所属孩子（必填）</label>
+            <select
+              id="quick-child"
+              v-model="quickChildId"
+              :disabled="quickSubmitting || !auth.children.length"
+            >
+              <option v-if="!auth.children.length" value="">
+                暂无孩子档案，请先前往设置新建
+              </option>
+              <option v-for="c in auth.children" :key="c.id" :value="c.id">
+                {{ c.nickname }} · {{ c.grade }}年级
+              </option>
+            </select>
+          </div>
+
+          <div class="mp-quick-field">
+            <label for="quick-unit">四年级教材单元（可选）</label>
+            <select
+              id="quick-unit"
+              v-model="quickUnitId"
+              :disabled="quickSubmitting"
+            >
+              <option value="">暂不确定（不指定单元）</option>
+              <optgroup label="四年级上册（8单元）">
+                <option
+                  v-for="u in GRADE4_UPPER_UNITS"
+                  :key="`quick-${u.id}`"
+                  :value="u.id"
+                >
+                  {{ u.label }}
+                </option>
+              </optgroup>
+              <optgroup label="四年级下册（9单元）">
+                <option
+                  v-for="u in GRADE4_LOWER_UNITS"
+                  :key="`quick-${u.id}`"
+                  :value="u.id"
+                >
+                  {{ u.label }}
+                </option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        <div class="mp-quick-field">
+          <div class="mp-quick-label-bar">
+            <label for="quick-stem">题目内容（必填，2–1800 字）</label>
+            <div class="mp-quick-templates" aria-label="快捷题干模板">
+              <button
+                v-for="tpl in QUICK_STEM_TEMPLATES"
+                :key="tpl.label"
+                type="button"
+                class="mp-quick-tpl-btn"
+                :disabled="quickSubmitting"
+                @click="applyStemTemplate(tpl.text)"
+              >
+                + {{ tpl.label }}
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="quick-stem"
+            v-model="quickStemText"
+            rows="3"
+            maxlength="1800"
+            :disabled="quickSubmitting"
+            placeholder="例如：列竖式计算 468 ÷ 24 = ？ 或 应用题：一块长方形果园长 400 米、宽 250 米，占地面积是多少公顷？"
+          />
+          <div
+            v-if="quickSuggestedUnits.length"
+            class="mp-quick-suggest-row"
+            aria-label="智能推荐四年级单元"
+          >
+            <span class="small">✨ 猜是这单元：</span>
+            <button
+              v-for="u in quickSuggestedUnits"
+              :key="`quick-sug-${u.id}`"
+              type="button"
+              class="mp-quick-suggest-chip"
+              :class="{ 'is-active': quickUnitId === u.id }"
+              :disabled="quickSubmitting"
+              @click="selectSuggestedQuickUnit(u.id)"
+            >
+              {{ quickUnitId === u.id ? '✓ ' : '' }}{{ u.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="mp-quick-field">
+          <span class="mp-quick-group-label">错因标签（可多选 1–5 项，默认计算）</span>
+          <div class="mp-quick-reason-chips" role="group" aria-label="错因标签多选">
+            <button
+              v-for="tag in QUICK_REASON_OPTIONS"
+              :key="tag"
+              type="button"
+              class="mp-quick-reason-chip"
+              :class="{ 'is-selected': quickErrorReasons.includes(tag) }"
+              :aria-pressed="quickErrorReasons.includes(tag)"
+              :disabled="quickSubmitting"
+              @click="toggleQuickReason(tag)"
+            >
+              {{ quickErrorReasons.includes(tag) ? '✓ ' : '' }}{{ tag }}
+            </button>
+          </div>
+        </div>
+
+        <div class="mp-quick-row-two">
+          <div class="mp-quick-field">
+            <label for="quick-answer">参考答案（选填，≤800 字）</label>
+            <textarea
+              id="quick-answer"
+              v-model="quickAnswerText"
+              rows="2"
+              maxlength="800"
+              :disabled="quickSubmitting"
+              placeholder="例如：19……12（或完整解题步骤）"
+            />
+            <span class="small mp-quick-hint">
+              💡 填写参考答案后，本题可立即勾选打印 A4 重练卷（自动就绪清洁题面）。
+            </span>
+          </div>
+
+          <div class="mp-quick-field">
+            <label for="quick-notes">家长备注 / 题号（均选填）</label>
+            <input
+              id="quick-question-no"
+              v-model="quickQuestionNo"
+              type="text"
+              maxlength="20"
+              :disabled="quickSubmitting"
+              placeholder="可选题号，如 练习册P24第3题（留空自动编号）"
+            />
+            <textarea
+              id="quick-notes"
+              v-model="quickParentNotes"
+              rows="2"
+              maxlength="600"
+              :disabled="quickSubmitting"
+              placeholder="选填家长备注：例如 试商偏大没调商、忘写单位"
+            />
+          </div>
+        </div>
+
+        <div class="mp-quick-actions">
+          <button
+            type="submit"
+            class="primary-link"
+            :disabled="quickSubmitting"
+          >
+            {{ quickSubmitting ? '正在入库…' : '⚡ 一键入库并加入今日复习' }}
+          </button>
+          <button
+            type="button"
+            class="secondary-link"
+            :disabled="quickSubmitting"
+            @click="quickOpen = false"
+          >
+            先收起
+          </button>
+        </div>
+      </form>
     </section>
 
     <form
@@ -559,7 +972,20 @@ onMounted(() => {
         :class="{ 'is-selected': isSelected(item.id) }"
       >
         <div class="mp-mistake-card-head">
-          <h2>第{{ item.questionNo }}题</h2>
+          <div class="mp-mistake-title-wrap">
+            <h2>第{{ item.questionNo }}题</h2>
+            <span v-if="item.hasImage === false" class="mp-manual-badge">
+              ✍️ 手录题面
+            </span>
+            <span
+              v-if="
+                item.hasImage === false && item.printableStatus === 'ready'
+              "
+              class="mp-manual-ready-badge"
+            >
+              🖨️ 可打 A4 卷
+            </span>
+          </div>
           <label class="mp-mistake-select-label">
             <input
               type="checkbox"
@@ -595,6 +1021,7 @@ onMounted(() => {
         <div class="mp-mistake-card-links">
           <RouterLink :to="`/mistakes/${item.id}`">错题详情与复习记录</RouterLink>
           <button
+            v-if="item.hasImage !== false"
             type="button"
             @click="
               revealed.includes(item.id)
@@ -605,7 +1032,7 @@ onMounted(() => {
             {{ revealed.includes(item.id) ? '隐藏原卷题图' : '查看原卷题图' }}
           </button>
         </div>
-        <template v-if="revealed.includes(item.id)">
+        <template v-if="item.hasImage !== false && revealed.includes(item.id)">
           <img
             class="mistake-crop"
             :src="apiUrl(item.imageUrl)"
@@ -613,7 +1040,9 @@ onMounted(() => {
           />
           <p class="small">原卷可能含孩子旧答案，不能直接用于打印。</p>
         </template>
-        <p>{{ item.stemText }}</p>
+        <p :class="{ 'mp-manual-card-stem': item.hasImage === false }">
+          {{ item.stemText }}
+        </p>
         <p class="small">
           来源：{{ item.title }} · 原因：{{
             item.errorReasons.join('、') || '待明确'
@@ -623,9 +1052,16 @@ onMounted(() => {
           状态：{{ stateLabels[item.masteryState] ?? '待明确' }} / 按到期计划复习
         </p>
         <RouterLink
+          v-if="item.hasImage !== false"
           class="secondary-link"
           :to="`/papers/${item.paperId}/questions/${item.questionId}`"
           >查看原卷并重新核对</RouterLink
+        >
+        <RouterLink
+          v-else
+          class="secondary-link"
+          :to="`/mistakes/${item.id}`"
+          >查看手录详情与打标</RouterLink
         >
       </article>
     </div>
@@ -732,6 +1168,259 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.mp-mistakes-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mp-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.mp-quick-entry-card {
+  margin: 14px 0 18px;
+  padding: 20px;
+  border-radius: var(--star-radius-lg, 24px);
+  background: var(--mp-card-mint, linear-gradient(135deg, #e4fbf2 0%, #f6fefb 100%));
+  border: 1.5px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.26));
+  box-shadow: var(--mp-shadow-soft, 0 12px 26px rgba(74, 118, 176, 0.1));
+  display: grid;
+  gap: 14px;
+}
+
+.mp-quick-entry-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mp-quick-entry-head h2 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--star-ink, #1e2d48);
+}
+
+.mp-quick-entry-head .small {
+  margin: 4px 0 0;
+}
+
+.mp-quick-banner {
+  margin: 0;
+}
+
+.mp-quick-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--star-radius-sm, 10px);
+  background: #fef2f2;
+  border: 1px solid rgba(185, 28, 28, 0.28);
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mp-quick-form {
+  display: grid;
+  gap: 14px;
+}
+
+.mp-quick-row-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mp-quick-field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.mp-quick-field label,
+.mp-quick-group-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--star-ink, #1e2d48);
+}
+
+.mp-quick-label-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-quick-templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mp-quick-tpl-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--star-radius-pill, 999px);
+  border: 1px solid var(--mp-pill-sky-border, rgba(2, 132, 199, 0.28));
+  background: var(--mp-pill-bg, rgba(255, 255, 255, 0.92));
+  color: var(--mp-pill-sky-ink, #075985);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mp-quick-suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-quick-suggest-chip {
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: var(--star-radius-pill, 999px);
+  border: 1px dashed var(--mp-pill-apricot-border, rgba(180, 83, 9, 0.36));
+  background: var(--mp-pill-apricot-bg, #ffefdc);
+  color: var(--mp-pill-apricot-ink, #92400e);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mp-quick-suggest-chip.is-active {
+  border-style: solid;
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border-color: var(--mp-pill-mint-border, rgba(4, 120, 87, 0.42));
+  color: var(--mp-pill-mint-ink, #065f46);
+}
+
+.mp-quick-reason-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mp-quick-reason-chip {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: var(--star-radius-pill, 999px);
+  border: 1.5px solid var(--star-border, rgba(58, 92, 168, 0.22));
+  background: var(--mp-option-bg, rgba(255, 255, 255, 0.94));
+  color: var(--star-ink, #1e2d48);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mp-quick-reason-chip.is-selected {
+  background: var(--mp-pill-sky-bg, #e4f4ff);
+  border-color: var(--mp-option-active-border, #3f51cc);
+  color: var(--mp-option-active-ink, #2b42a0);
+}
+
+.mp-quick-hint {
+  color: var(--mp-pill-mint-ink, #065f46);
+  font-weight: 600;
+}
+
+.mp-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.mp-mistake-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-manual-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-lavender-bg, #efeaff);
+  border: 1px solid var(--mp-pill-lavender-border, rgba(112, 68, 214, 0.26));
+  color: var(--mp-pill-lavender-ink, #5230a8);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.mp-manual-ready-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--star-radius-pill, 999px);
+  background: var(--mp-pill-mint-bg, #dff7ec);
+  border: 1px solid var(--mp-pill-mint-border, rgba(4, 120, 87, 0.26));
+  color: var(--mp-pill-mint-ink, #065f46);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.mp-manual-card-stem {
+  padding: 12px 14px;
+  border-radius: var(--star-radius-sm, 12px);
+  background: var(--mp-card-sky, linear-gradient(135deg, #e7f6ff 0%, #f6fbff 100%));
+  border: 1px solid var(--mp-pill-sky-border, rgba(2, 132, 199, 0.2));
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+
+:global(body.eye-care) .mp-quick-entry-card {
+  background: var(--mp-card-mint, linear-gradient(135deg, #e6eedf 0%, #f7f3e6 100%));
+  border-color: var(--mp-pill-mint-border, rgba(30, 77, 43, 0.28));
+}
+
+:global(body.eye-care) .mp-quick-reason-chip.is-selected {
+  background: var(--mp-option-active-bg);
+  border-color: var(--mp-option-active-border);
+  color: var(--mp-option-active-ink);
+}
+
+:global(body.eye-care) .mp-manual-card-stem {
+  background: var(--mp-card-sky, linear-gradient(135deg, #e7ece9 0%, #f8f4e8 100%));
+  border-color: var(--mp-pill-sky-border, rgba(45, 86, 118, 0.24));
+}
+
+:global(body.eye-care) .mp-quick-hint {
+  color: var(--mp-pill-mint-ink, #1e4d2b);
+}
+
+@media (max-width: 767px) {
+  .mp-quick-row-two {
+    grid-template-columns: 1fr;
+  }
+
+  .mp-quick-entry-card {
+    padding: 14px 12px;
+  }
+
+  .mp-heading-actions,
+  .mp-quick-toggle-btn {
+    width: 100%;
+    text-align: center;
+  }
+
+  .mp-quick-actions button {
+    width: 100%;
+  }
+}
+
 .mp-unit-badge-row {
   display: flex;
   flex-wrap: wrap;

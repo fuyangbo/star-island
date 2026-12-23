@@ -121,16 +121,16 @@ describe('羊驼学习机 v16 全站集成护栏', () => {
     }
   });
 
-  it('grade4Heatmap 扩容至 42 格（数学 25 + 语文 11 + 英语 6）并验证 pendingUnitIds 纸质错题降黄与回绿闭环', () => {
+  it('grade4Heatmap 扩容至 44 格（数学 26 + 语文 12 + 英语 6）并验证 pendingUnitIds 纸质错题降黄与回绿闭环', () => {
     let state = createDefaultState();
     const emptyReport = buildGrade4Heatmap(state, null);
 
-    expect(emptyReport.summary.totalNodes).toBe(42);
+    expect(emptyReport.summary.totalNodes).toBe(44);
     const mathGroup = emptyReport.subjects.find((s) => s.id === 'math')!;
     const zhGroup = emptyReport.subjects.find((s) => s.id === 'chinese')!;
     const enGroup = emptyReport.subjects.find((s) => s.id === 'english')!;
-    expect(mathGroup.nodes).toHaveLength(25);
-    expect(zhGroup.nodes).toHaveLength(11);
+    expect(mathGroup.nodes).toHaveLength(26);
+    expect(zhGroup.nodes).toHaveLength(12);
     expect(enGroup.nodes).toHaveLength(6);
 
     const angleNode = mathGroup.nodes.find((n) => n.id === 'math-lab-angle-calc');
@@ -198,8 +198,8 @@ describe('羊驼学习机 v16 全站集成护栏', () => {
     expect(viteSrc).toContain('chineseRadioPlaylist');
 
     const swSrc = readPortalFile('public/sw.js');
-    expect(swSrc).toContain('star-island-pages-v16');
-    expect(swSrc).toContain('star-island-assets-v16');
+    expect(swSrc).toMatch(/star-island-pages-v1[67]/);
+    expect(swSrc).toMatch(/star-island-assets-v1[67]/);
     expect(swSrc).not.toContain('star-island-pages-v15');
     expect(swSrc).not.toContain('star-island-assets-v15');
 

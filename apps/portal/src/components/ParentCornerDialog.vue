@@ -11,9 +11,18 @@ import {
 } from '../data/weeklyPlanTemplates';
 import {
   DEFAULT_SUBJECT_LINKS,
-  DEFAULT_WISH_ITEMS,
-  exportStateJson
+  DEFAULT_WISH_ITEMS
 } from '../store/progressStore';
+import {
+  MAX_BACKUP_BYTES,
+  buildWechatWeeklyBrief,
+  copyTextToClipboard,
+  exportPortalBackupJson,
+  generateBackupFilename,
+  parseAndValidateBackupJson,
+  type ParseBackupValidationResult
+} from '../utils/parentReportBackup';
+import type { EnglishLiveSummary, MathLiveSummary } from '../utils/crossSubjectApi';
 import { computeExamSprintCountdown } from '../engine/examSprintEngine';
 import type {
   GradeLevel,
@@ -70,6 +79,8 @@ const props = defineProps<{
   syncBusy?: boolean;
   dirtySync?: boolean;
   syncError?: string;
+  englishSummary?: EnglishLiveSummary;
+  mathSummary?: MathLiveSummary;
   importBackup?: (raw: string) => Promise<{ ok: true; message: string } | { ok: false; error: string }>;
 }>();
 
@@ -90,6 +101,7 @@ const emit = defineEmits<{
   updateWishRewards: [rewards: PortalWishRewards];
   openExamSprint: [];
   openWishRewards: [];
+  'import-backup': [detail: { payload: Partial<StarIslandState>; summary: string }];
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
@@ -569,6 +581,8 @@ watch(
       pendingMemberAction.value = null;
       deleteChildPassword.value = '';
       deleteChildConfirm.value = '';
+      resetBackupImportDraft();
+      wechatCopyFeedback.value = '';
       syncEyeCareScheduleFromStorage();
       syncPlanDraftFromState(props.state);
       syncScreenGuardDraftFromState(props.state);
@@ -591,6 +605,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearParentWechatTimer();
   cleanupFallback?.();
 });
 
@@ -780,16 +795,66 @@ function resetDefaultLinks() {
   statusNotice.value = '已恢复学习机默认站内入口路径。';
 }
 
+/* ==================== v17 微信陪学简报 + 全站 JSON 安全备份恢复 ==================== */
+const parentWechatBriefText = computed(() =>
+  buildWechatWeeklyBrief({
+    state: props.state,
+    crossSubject: {
+      english: props.englishSummary ?? null,
+      math: props.mathSummary ?? null
+    }
+  })
+);
+const parentWechatPreviewOpen = ref(false);
+const wechatCopyFeedback = ref('');
+let parentWechatTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearParentWechatTimer() {
+  if (parentWechatTimer !== null) {
+    clearTimeout(parentWechatTimer);
+    parentWechatTimer = null;
+  }
+}
+
+async function handleCopyParentWechatBrief() {
+  const ok = await copyTextToClipboard(parentWechatBriefText.value);
+  clearParentWechatTimer();
+  if (ok) {
+    wechatCopyFeedback.value = '✅ 已复制本周微信陪学简报，可直接粘贴到微信群或备忘录！';
+    statusNotice.value = '已复制本周微信陪学简报到剪贴板。';
+    parentWechatTimer = setTimeout(() => {
+      wechatCopyFeedback.value = '';
+      parentWechatTimer = null;
+    }, 3500);
+  } else {
+    parentWechatPreviewOpen.value = true;
+    wechatCopyFeedback.value = 'ℹ️ 当前浏览器限制自动复制，已展开全文预览，请手动长按或全选复制。';
+  }
+}
+
+const backupPasteOpen = ref(false);
+const backupPasteText = ref('');
+const backupSourceLabel = ref('');
+const backupValidation = ref<ParseBackupValidationResult | null>(null);
+
+function resetBackupImportDraft() {
+  backupValidation.value = null;
+  backupSourceLabel.value = '';
+  backupPasteText.value = '';
+  backupPasteOpen.value = false;
+}
+
 function downloadBackup() {
-  const json = exportStateJson(props.state);
-  const blob = new Blob([json], { type: 'application/json' });
+  const json = exportPortalBackupJson(props.state);
+  const filename = generateBackupFilename(props.state.childName);
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `star-island-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-  statusNotice.value = '已导出本机进度备份 JSON 文件。';
+  statusNotice.value = `已导出全站学习进度备份：${filename}`;
 }
 
 function readFileAsText(file: File): Promise<string> {
@@ -809,22 +874,45 @@ function readFileAsText(file: File): Promise<string> {
   });
 }
 
+function validateBackupRawText(rawText: string, sourceLabel: string) {
+  errorNotice.value = '';
+  backupSourceLabel.value = sourceLabel;
+  backupValidation.value = parseAndValidateBackupJson(rawText, props.state);
+}
+
 async function onImportFileChange(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   if (!file) return;
   input.value = '';
+  if (file.size > MAX_BACKUP_BYTES) {
+    backupSourceLabel.value = file.name;
+    backupValidation.value = {
+      ok: false,
+      error: '所选备份文件超过 2MB 安全上限，已拒绝读取。'
+    };
+    return;
+  }
   await runAction(async () => {
     const raw = await readFileAsText(file);
-    if (!props.importBackup) {
-      throw new Error('当前环境暂不支持导入备份。');
-    }
-    const res = await props.importBackup(raw);
-    if (!res.ok) {
-      throw new Error(res.error);
-    }
-    statusNotice.value = res.message;
+    validateBackupRawText(raw, file.name);
   });
+}
+
+function handleValidatePastedBackup() {
+  validateBackupRawText(backupPasteText.value, '手动粘贴的备份 JSON');
+}
+
+function handleConfirmSafeBackupImport() {
+  const result = backupValidation.value;
+  if (!result || !result.ok) return;
+  const { envelope, preview } = result;
+  emit('import-backup', {
+    payload: envelope.payload,
+    summary: preview.summaryText
+  });
+  statusNotice.value = `已提交安全合并恢复：${preview.summaryText}`;
+  resetBackupImportDraft();
 }
 
 const balanceDoneCount = computed(
@@ -1720,24 +1808,78 @@ const potionPercent = computed(() =>
           </details>
         </section>
 
-        <!-- 6. 云端同步与无损备份恢复 -->
-        <section class="setting-group">
-          <h2>☁️ 云端同步与 JSON 备份恢复</h2>
-          <p style="margin: 0; color: var(--ink-muted); font-size: 0.9rem; line-height: 1.55;">
-            导入 JSON 备份时<strong>与云端记录无损合并，不会丢失已有通关和笔记</strong>；若需以云端为准，可使用「从云端重新同步」。
+        <!-- 6. 微信简报 & 全站 JSON 数据备份安全恢复 -->
+        <section
+          class="setting-group v17-parent-backup-section"
+          aria-labelledby="fc-wechat-backup-title"
+        >
+          <div class="fc-group-head">
+            <h2 id="fc-wechat-backup-title">📋 微信简报 &amp; 💾 数据备份恢复</h2>
+            <span class="pill-badge star">安全合并 · 防篡改校验</span>
+          </div>
+          <p class="v17-parent-backup-desc">
+            支持一键复制纯文本微信陪学简报、导出带校验码的全站学习进度 JSON 备份；导入备份时先自动校验完整性并预演差异，确认后<strong>仅安全并集合并，绝不清空现有学习记录</strong>。
           </p>
-          <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-            <button type="button" class="btn btn-soft" @click="downloadBackup">导出备份 JSON</button>
-            <label class="btn btn-soft" style="cursor: pointer;">
-              导入备份 JSON（无损合并）
+
+          <div class="v17-parent-action-row">
+            <button
+              type="button"
+              class="btn btn-sage"
+              :disabled="busy"
+              @click="handleCopyParentWechatBrief"
+            >
+              📋 一键复制本周微信简报
+            </button>
+            <button
+              type="button"
+              class="btn btn-subtle"
+              :aria-expanded="parentWechatPreviewOpen"
+              @click="parentWechatPreviewOpen = !parentWechatPreviewOpen"
+            >
+              {{ parentWechatPreviewOpen ? '收起简报预览' : '👀 预览简报' }}
+            </button>
+          </div>
+
+          <p
+            v-if="wechatCopyFeedback"
+            class="v17-parent-inline-toast"
+            role="status"
+            aria-live="polite"
+          >
+            {{ wechatCopyFeedback }}
+          </p>
+
+          <div
+            v-if="parentWechatPreviewOpen"
+            class="v17-parent-brief-box"
+            aria-label="本周微信陪学简报预览"
+          >
+            <pre class="v17-parent-brief-pre">{{ parentWechatBriefText }}</pre>
+          </div>
+
+          <div class="v17-parent-action-row">
+            <button type="button" class="btn btn-soft" :disabled="busy" @click="downloadBackup">
+              ⬇️ 导出全站 JSON 备份
+            </button>
+            <label class="btn btn-soft v17-parent-file-label">
+              ⬆️ 导入备份文件恢复（安全合并）
               <input
                 type="file"
-                accept="application/json"
+                accept=".json,application/json"
                 hidden
                 :disabled="busy || syncBusy"
                 @change="onImportFileChange"
               />
             </label>
+            <button
+              type="button"
+              class="btn btn-subtle"
+              :disabled="busy || syncBusy"
+              :aria-expanded="backupPasteOpen"
+              @click="backupPasteOpen = !backupPasteOpen"
+            >
+              {{ backupPasteOpen ? '收起粘贴框' : '📝 粘贴 JSON 恢复' }}
+            </button>
             <button
               v-if="!isOffline"
               type="button"
@@ -1745,8 +1887,116 @@ const potionPercent = computed(() =>
               :disabled="busy || syncBusy"
               @click="emit('resyncFromCloud'); statusNotice = '已从云端重新拉取当前孩子的最新记录。'"
             >
-              从云端重新同步
+              ☁️ 从云端重新同步
             </button>
+          </div>
+
+          <div v-if="backupPasteOpen" class="v17-parent-paste-box">
+            <label for="v17-backup-paste-input" class="v17-parent-paste-label">
+              粘贴羊驼学习机备份 JSON 文本（仅支持带校验码的标准 v1 备份）
+            </label>
+            <textarea
+              id="v17-backup-paste-input"
+              v-model="backupPasteText"
+              class="text-input v17-parent-paste-textarea"
+              rows="4"
+              placeholder='{"schema":"star-island-backup","version":1,...}'
+            ></textarea>
+            <div class="v17-parent-action-row">
+              <button
+                type="button"
+                class="btn btn-soft"
+                :disabled="busy || !backupPasteText.trim()"
+                @click="handleValidatePastedBackup"
+              >
+                🔍 校验并预览差异
+              </button>
+              <button
+                type="button"
+                class="btn btn-subtle"
+                @click="resetBackupImportDraft"
+              >
+                清空
+              </button>
+            </div>
+          </div>
+
+          <!-- 校验失败：红色拦截卡片 -->
+          <div
+            v-if="backupValidation && !backupValidation.ok"
+            class="v17-parent-validate-card is-error"
+            role="alert"
+          >
+            <strong>❌ 备份校验未通过（未执行任何写入）</strong>
+            <p class="v17-parent-validate-meta">来源：{{ backupSourceLabel }}</p>
+            <p class="v17-parent-validate-msg">{{ backupValidation.error }}</p>
+            <div>
+              <button
+                type="button"
+                class="btn btn-subtle"
+                @click="backupValidation = null"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+
+          <!-- 校验通过：绿色差异预览 + 页内二次确认卡片 -->
+          <div
+            v-else-if="backupValidation && backupValidation.ok"
+            class="v17-parent-validate-card is-ok"
+            role="region"
+            aria-label="备份安全合并差异预览"
+          >
+            <div class="v17-parent-validate-head">
+              <strong>✅ 校验通过 · 安全合并差异预览</strong>
+              <span class="v17-parent-validate-badge">FNV-1a 校验码一致</span>
+            </div>
+            <p class="v17-parent-validate-meta">
+              来源：{{ backupSourceLabel }} · 备份孩子：<strong>{{ backupValidation.preview.backupChildName }}</strong>（{{ backupValidation.preview.backupGrade }}年级） · 导出时间：{{ backupValidation.preview.exportedAt.slice(0, 19).replace('T', ' ') }}
+            </p>
+            <div class="v17-parent-diff-grid">
+              <div class="v17-parent-diff-item">
+                <span>星星变化</span>
+                <strong>
+                  {{ backupValidation.preview.currentStars }} → {{ backupValidation.preview.mergedStars }} ★
+                  <small v-if="backupValidation.preview.addedStars > 0">
+                    (+{{ backupValidation.preview.addedStars }})
+                  </small>
+                </strong>
+              </div>
+              <div class="v17-parent-diff-item">
+                <span>新增通关</span>
+                <strong>+{{ backupValidation.preview.addedLevels }} 关</strong>
+              </div>
+              <div class="v17-parent-diff-item">
+                <span>新增打卡</span>
+                <strong>+{{ backupValidation.preview.newDailyDatesCount }} 天</strong>
+              </div>
+              <div class="v17-parent-diff-item">
+                <span>涉及模块</span>
+                <strong>{{ backupValidation.preview.mergedKeys.length }} 项</strong>
+              </div>
+            </div>
+            <p class="v17-parent-validate-msg">{{ backupValidation.preview.summaryText }}</p>
+            <div class="v17-parent-action-row">
+              <button
+                type="button"
+                class="btn btn-sage"
+                :disabled="busy || syncBusy"
+                @click="handleConfirmSafeBackupImport"
+              >
+                ✅ 确认安全合并恢复
+              </button>
+              <button
+                type="button"
+                class="btn btn-subtle"
+                :disabled="busy"
+                @click="resetBackupImportDraft"
+              >
+                取消导入
+              </button>
+            </div>
           </div>
         </section>
 
@@ -1766,3 +2016,264 @@ const potionPercent = computed(() =>
     </div>
   </dialog>
 </template>
+
+<style>
+/* ==================== v17 家长角：微信简报 & 全站 JSON 安全备份恢复 ==================== */
+.v17-parent-backup-section {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.v17-parent-backup-desc {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+
+.v17-parent-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.v17-parent-file-label {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v17-parent-inline-toast {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #065f46;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+.v17-parent-brief-box {
+  padding: 10px;
+  border-radius: 14px;
+  background: #f7fdf9;
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.v17-parent-brief-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #1e293b;
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  font-size: 0.82rem;
+  line-height: 1.62;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.v17-parent-paste-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(248, 250, 252, 0.9);
+  border: 1px dashed rgba(100, 116, 139, 0.34);
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.v17-parent-paste-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-main, #1e293b);
+}
+
+.v17-parent-paste-textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.v17-parent-validate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.v17-parent-validate-card.is-error {
+  background: #fef2f2;
+  border: 1px solid rgba(220, 38, 38, 0.34);
+  color: #991b1b;
+}
+
+.v17-parent-validate-card.is-ok {
+  background: #ecfdf5;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  color: #065f46;
+}
+
+.v17-parent-validate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v17-parent-validate-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.v17-parent-validate-meta {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  opacity: 0.92;
+  word-break: break-word;
+}
+
+.v17-parent-validate-msg {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+.v17-parent-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.v17-parent-diff-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(16, 185, 129, 0.22);
+  min-width: 0;
+}
+
+.v17-parent-diff-item span {
+  font-size: 0.76rem;
+  color: #475569;
+  font-weight: 600;
+}
+
+.v17-parent-diff-item strong {
+  font-size: 0.94rem;
+  color: #065f46;
+  font-weight: 800;
+}
+
+/* 护眼暖纸模式（body.eye-care / html.eye-care） */
+body.eye-care .v17-parent-inline-toast,
+html.eye-care .v17-parent-inline-toast {
+  background: #e5efe0;
+  border-color: rgba(47, 107, 65, 0.34);
+  color: #1f4d2d;
+}
+
+body.eye-care .v17-parent-brief-box,
+html.eye-care .v17-parent-brief-box {
+  background: #f4eedc;
+  border-color: rgba(122, 92, 50, 0.26);
+}
+
+body.eye-care .v17-parent-brief-pre,
+html.eye-care .v17-parent-brief-pre {
+  background: #fbf6e9;
+  border-color: rgba(122, 92, 50, 0.22);
+  color: #3b2f1e;
+}
+
+body.eye-care .v17-parent-paste-box,
+html.eye-care .v17-parent-paste-box {
+  background: #f4eedc;
+  border-color: rgba(122, 92, 50, 0.34);
+}
+
+body.eye-care .v17-parent-validate-card.is-error,
+html.eye-care .v17-parent-validate-card.is-error {
+  background: #f3ddd8;
+  border-color: rgba(156, 56, 56, 0.36);
+  color: #722424;
+}
+
+body.eye-care .v17-parent-validate-card.is-ok,
+html.eye-care .v17-parent-validate-card.is-ok {
+  background: #e3eee0;
+  border-color: rgba(47, 107, 65, 0.38);
+  color: #1f4d2d;
+}
+
+body.eye-care .v17-parent-validate-badge,
+html.eye-care .v17-parent-validate-badge {
+  background: rgba(47, 107, 65, 0.16);
+  color: #1f4d2d;
+}
+
+body.eye-care .v17-parent-diff-item,
+html.eye-care .v17-parent-diff-item {
+  background: #faf5e7;
+  border-color: rgba(47, 107, 65, 0.24);
+}
+
+body.eye-care .v17-parent-diff-item span,
+html.eye-care .v17-parent-diff-item span {
+  color: #5c462b;
+}
+
+body.eye-care .v17-parent-diff-item strong,
+html.eye-care .v17-parent-diff-item strong {
+  color: #1f4d2d;
+}
+
+@media (max-width: 520px) {
+  .v17-parent-action-row > button,
+  .v17-parent-action-row > label {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .v17-parent-diff-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

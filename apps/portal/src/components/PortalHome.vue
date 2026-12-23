@@ -111,6 +111,7 @@ const emit = defineEmits<{
   openThinkingModels: [];
   openSpatialStrategy: [];
   openAngleCalc: [];
+  openMulChart: [];
   openMistakeSprint: [];
   openGuidedCompanion: [];
   openWeekendPack: [];
@@ -442,6 +443,7 @@ const NUMBER_DIVISION_TOTAL = 16;
 const THINKING_MODELS_TOTAL = 15;
 const SPATIAL_STRATEGY_TOTAL = 15;
 const ANGLE_CALC_TOTAL = 15;
+const MUL_CHART_TOTAL = 15;
 const SCIENCE_CARD_TOTAL = 24;
 const CULTURE_CARD_TOTAL = 24;
 
@@ -477,6 +479,9 @@ const spatialStrategyDoneCount = computed(
 );
 const angleCalcDoneCount = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('angcalc-')).length
+);
+const mulChartDoneCount = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('mulchart-')).length
 );
 const guidedSessionDaysCount = computed(() => props.state.guidedSessionDates?.length ?? 0);
 const guidedSessionDoneToday = computed(() =>
@@ -1093,7 +1098,7 @@ function getStarsLit(done: number, total: number): number {
           <div class="v15-companion-hero-head">
             <span class="v15-companion-badge">🚀 今日 15 分钟一键托管陪学</span>
             <span class="v15-companion-status" :class="{ 'is-done': guidedSessionDoneToday }">
-              {{ guidedSessionDoneToday ? '✓ 今日已完成' : '自动按 42 格热力图排关 · +3 星' }}
+              {{ guidedSessionDoneToday ? '✓ 今日已完成' : '自动按 44 格热力图排关 · +3 星' }}
             </span>
           </div>
           <p class="v15-companion-desc">
@@ -1637,6 +1642,17 @@ function getStarsLit(done: number, total: number): number {
 
         <!-- 数学专项实验室直达入口 -->
         <div class="os1-math-v10-grid" aria-label="数学专题实验室与模拟小测">
+          <button
+            type="button"
+            class="os1-math-v10-card is-coral"
+            @click="emit('openMulChart')"
+          >
+            <div class="os1-math-v10-head">
+              <strong><span aria-hidden="true">🧮</span> 三位数乘两位数 & 条形统计图（{{ MUL_CHART_TOTAL }} 关）</strong>
+              <span class="os1-live-pill">已过 {{ mulChartDoneCount }}/{{ MUL_CHART_TOTAL }}</span>
+            </div>
+            <p>17 单元教具 100% 收官：竖式对位、积的规律促销排雷与复式统计图 →</p>
+          </button>
           <button
             type="button"
             class="os1-math-v10-card is-sky"

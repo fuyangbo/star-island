@@ -1,4 +1,5 @@
-export type ReadingGradeLabel = '四下冲刺' | '五上衔接';
+export type ReadingGradeLabel = '四上同步' | '四下冲刺' | '五上衔接';
+export type ReadingGradeFilter = 'all' | ReadingGradeLabel;
 export type ReadingQuestionType = 'tf' | 'choice';
 
 export interface ReadingKeyWord {
@@ -580,6 +581,255 @@ export const englishReadingPassages: EnglishReadingPassage[] = [
     ]
   }
 ];
+
+/**
+ * v17 扩容：4 篇 PEP 四年级上册（4A）单元主题同步短文阅读。
+ * 独立导出并在 allEnglishReadingPassages 中汇总，保持原有 8 篇（englishReadingPassages）接口向后兼容。
+ */
+export const englishReadingPassages4A: EnglishReadingPassage[] = [
+  {
+    id: 'pep4a-my-new-classroom',
+    gradeLabel: '四上同步',
+    title: 'My New Classroom',
+    zhTitle: '我们的新教室',
+    paragraphs: [
+      'Hello! I am Sarah. We have a big new classroom this term. The wall is light blue and the floor is clean brown.',
+      "Look at the front of the room. There is a wide blackboard, a teacher's desk, and a new computer on the desk. Four bright lights and two fans hang above our desks.",
+      'My desk is near the sunny window. Every Friday afternoon, my classmates and I clean the windows and sweep the floor together.'
+    ],
+    translations: [
+      '你好！我是萨拉。这学期我们有了一间又大又新的教室。墙壁是浅蓝色的，地板是干净的棕色。',
+      '看教室前面。那里有一块宽宽的黑板、一张讲台，讲台上放着一台新电脑。四盏明亮的电灯和两台风扇挂在我们课桌上方。',
+      '我的课桌在阳光明媚的窗户旁边。每周五下午，我和同学们会一起擦窗户、扫地板。'
+    ],
+    keyWords: [
+      { en: 'classroom', zh: '教室' },
+      { en: 'blackboard', zh: '黑板' },
+      { en: "teacher's desk", zh: '讲台' },
+      { en: 'window', zh: '窗户' },
+      { en: 'clean', zh: '打扫；干净的' }
+    ],
+    questions: [
+      {
+        id: 'mnc-q1',
+        type: 'tf',
+        prompt: "Sarah's new classroom has a light blue wall and a clean brown floor.",
+        options: ['True (正确)', 'False (错误)'],
+        answerIndex: 0,
+        evidence: 'The wall is light blue and the floor is clean brown.',
+        explanation: '第 1 段明确提到墙壁是浅蓝色、地板是干净的棕色，与题干完全一致，选 True。'
+      },
+      {
+        id: 'mnc-q2',
+        type: 'choice',
+        prompt: "What is on the teacher's desk?",
+        options: ['A storybook', 'A new computer', 'Two fans', 'A yellow lamp'],
+        answerIndex: 1,
+        evidence: "There is a wide blackboard, a teacher's desk, and a new computer on the desk.",
+        explanation: '定位第 2 段可知，讲台上放着一台新电脑（a new computer），故选 B。'
+      },
+      {
+        id: 'mnc-q3',
+        type: 'choice',
+        prompt: "Where is Sarah's desk?",
+        options: [
+          'Behind the door',
+          'Under the blackboard',
+          'Near the sunny window',
+          'Beside the fan'
+        ],
+        answerIndex: 2,
+        evidence: 'My desk is near the sunny window.',
+        explanation: '第 3 段首句写明“My desk is near the sunny window.”，课桌在窗边，故选 C。'
+      }
+    ]
+  },
+  {
+    id: 'pep4a-whats-in-my-schoolbag',
+    gradeLabel: '四上同步',
+    title: "What's in My Schoolbag?",
+    zhTitle: '我的书包里有什么？',
+    paragraphs: [
+      'Look at my new schoolbag! It is black and white, and it looks like a cute panda. It is a little heavy today because I have many books inside.',
+      'Let me open it and show you. There is a Chinese book, an English book, a maths book, and two fun storybooks. I also keep a green notebook and a pencil box in the big pocket.',
+      'In the small side pocket, I have three blue keys and two sweet candies for my little sister.'
+    ],
+    translations: [
+      '快看我的新书包！它是黑白相间的，看起来像一只可爱的熊猫。今天它有点沉，因为里面装了好多书。',
+      '让我打开给你看一看。里面有一本语文书、一本英语书、一本数学书和两本有趣的故事书。我还在大口袋里放了一本绿色笔记本和一个铅笔盒。',
+      '在侧面的小口袋里，我装着三把蓝色钥匙，还有给妹妹准备的两颗甜糖果。'
+    ],
+    keyWords: [
+      { en: 'schoolbag', zh: '书包' },
+      { en: 'heavy', zh: '重的' },
+      { en: 'maths book', zh: '数学书' },
+      { en: 'notebook', zh: '笔记本' },
+      { en: 'key', zh: '钥匙' }
+    ],
+    questions: [
+      {
+        id: 'wms-q1',
+        type: 'tf',
+        prompt: 'The new schoolbag is red and yellow and looks like a tiger.',
+        options: ['True (正确)', 'False (错误)'],
+        answerIndex: 1,
+        evidence: 'It is black and white, and it looks like a cute panda.',
+        explanation: '原文第 1 段写书包是黑白相间的，像可爱的熊猫（cute panda），不是红黄老虎，选 False。'
+      },
+      {
+        id: 'wms-q2',
+        type: 'tf',
+        prompt: 'There are two fun storybooks inside the schoolbag.',
+        options: ['True (正确)', 'False (错误)'],
+        answerIndex: 0,
+        evidence: 'There is a Chinese book, an English book, a maths book, and two fun storybooks.',
+        explanation: '第 2 段列举书包里的书本，明确包含 two fun storybooks，与题干一致，选 True。'
+      },
+      {
+        id: 'wms-q3',
+        type: 'choice',
+        prompt: 'What is in the small side pocket?',
+        options: [
+          'A maths book and a ruler',
+          'An English book and a toy',
+          'A green notebook',
+          'Three blue keys and two sweet candies'
+        ],
+        answerIndex: 3,
+        evidence: 'In the small side pocket, I have three blue keys and two sweet candies for my little sister.',
+        explanation: '定位第 3 段可知侧面小口袋里有三把蓝色钥匙和两颗甜糖果，故选 D。'
+      }
+    ]
+  },
+  {
+    id: 'pep4a-my-best-friend',
+    gradeLabel: '四上同步',
+    title: 'My Best Friend',
+    zhTitle: '我最好的朋友',
+    paragraphs: [
+      'I have a good friend at school. His name is Zhang Peng. He is tall and strong, and he has short black hair and big bright eyes.',
+      'Zhang Peng is very friendly and helpful. He wears blue glasses and a pair of white sports shoes. When I forget my ruler or eraser, he always shares his with me.',
+      'After school, we often read English storybooks in the library or play basketball on the playground.'
+    ],
+    translations: [
+      '我在学校有一位好朋友，他的名字叫张鹏。他又高又壮，留着黑色短发，有一双明亮的大眼睛。',
+      '张鹏非常友好且乐于助人。他戴着蓝色眼镜，穿着一双白色运动鞋。当我忘带尺子或橡皮时，他总是把自己的借给我一起用。',
+      '放学后，我们经常在图书馆读英语故事书，或者去操场打篮球。'
+    ],
+    keyWords: [
+      { en: 'strong', zh: '强壮的' },
+      { en: 'friendly', zh: '友好的' },
+      { en: 'glasses', zh: '眼镜' },
+      { en: 'shoes', zh: '鞋子' },
+      { en: 'share', zh: '分享' }
+    ],
+    questions: [
+      {
+        id: 'mbf-q1',
+        type: 'tf',
+        prompt: 'Zhang Peng is tall and strong, and he has short black hair.',
+        options: ['True (正确)', 'False (错误)'],
+        answerIndex: 0,
+        evidence: 'He is tall and strong, and he has short black hair and big bright eyes.',
+        explanation: '第 1 段准确描述张鹏又高又壮、留黑色短发，与题干一致，选 True。'
+      },
+      {
+        id: 'mbf-q2',
+        type: 'choice',
+        prompt: "What colour are Zhang Peng's glasses?",
+        options: ['Blue', 'White', 'Black', 'Green'],
+        answerIndex: 0,
+        evidence: 'He wears blue glasses and a pair of white sports shoes.',
+        explanation: '定位第 2 段“He wears blue glasses”，可知他的眼镜是蓝色的，故选 A。'
+      },
+      {
+        id: 'mbf-q3',
+        type: 'choice',
+        prompt: 'What do the writer and Zhang Peng often do after school?',
+        options: [
+          'Cook dinner at home',
+          'Clean the kitchen',
+          'Read storybooks or play basketball',
+          'Go shopping together'
+        ],
+        answerIndex: 2,
+        evidence: 'After school, we often read English storybooks in the library or play basketball on the playground.',
+        explanation: '第 3 段指出放学后他们常去图书馆读故事书或去操场打篮球，故选 C。'
+      }
+    ]
+  },
+  {
+    id: 'pep4a-dinners-ready',
+    gradeLabel: '四上同步',
+    title: "Dinner's Ready",
+    zhTitle: '晚餐准备好啦',
+    paragraphs: [
+      "It is six o'clock in the evening, and dinner is ready! Mum is in the bright kitchen. Everything on the table smells so good.",
+      'Dad would like some beef, rice, and hot vegetable soup. He uses a spoon for the soup. I would like some chicken noodles and fresh green salad, and I can use chopsticks very well.',
+      'My little sister wants bread and warm milk. After dinner, Dad washes the bowls and I help clean the table.'
+    ],
+    translations: [
+      '傍晚六点了，晚餐准备好啦！妈妈在明亮的厨房里忙碌，餐桌上的每道菜闻起来都香喷喷的。',
+      '爸爸想要一些牛肉、米饭和热蔬菜汤，他用勺子喝汤。我想要鸡肉面和新鲜绿色沙拉，而且我用筷子用得特别好。',
+      '小妹妹想要面包和热牛奶。晚饭后，爸爸洗碗，我帮忙擦干净餐桌。'
+    ],
+    keyWords: [
+      { en: 'dinner', zh: '晚餐' },
+      { en: 'beef', zh: '牛肉' },
+      { en: 'soup', zh: '汤' },
+      { en: 'chopsticks', zh: '筷子' },
+      { en: 'bowl', zh: '碗' }
+    ],
+    questions: [
+      {
+        id: 'dr-q1',
+        type: 'tf',
+        prompt: 'Dad would like bread and warm milk for dinner.',
+        options: ['True (正确)', 'False (错误)'],
+        answerIndex: 1,
+        evidence: 'Dad would like some beef, rice, and hot vegetable soup.',
+        explanation: '第 2 段写明爸爸想吃牛肉、米饭和热蔬菜汤；想要面包和热牛奶的是小妹妹，选 False。'
+      },
+      {
+        id: 'dr-q2',
+        type: 'choice',
+        prompt: 'What can the writer use very well to eat noodles?',
+        options: ['A fork', 'Chopsticks', 'A knife', 'A spoon'],
+        answerIndex: 1,
+        evidence: 'I would like some chicken noodles and fresh green salad, and I can use chopsticks very well.',
+        explanation: '定位第 2 段末尾“I can use chopsticks very well.”，可知“我”很会用筷子，故选 B。'
+      },
+      {
+        id: 'dr-q3',
+        type: 'tf',
+        prompt: 'After dinner, Dad washes the bowls and the writer helps clean the table.',
+        options: ['True (正确)', 'False (错误)'],
+        answerIndex: 0,
+        evidence: 'After dinner, Dad washes the bowls and I help clean the table.',
+        explanation: '第 3 段结尾明确写明晚饭后爸爸洗碗、“我”帮忙收拾擦桌子，选 True。'
+      }
+    ]
+  }
+];
+
+export const allEnglishReadingPassages: EnglishReadingPassage[] = [
+  ...englishReadingPassages,
+  ...englishReadingPassages4A
+];
+
+export const READING_GRADE_FILTERS: readonly { id: ReadingGradeFilter; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: '四上同步', label: '四上同步' },
+  { id: '四下冲刺', label: '四下冲刺' },
+  { id: '五上衔接', label: '五上衔接' }
+];
+
+export function filterReadingPassagesByGrade(
+  grade: ReadingGradeFilter = 'all'
+): EnglishReadingPassage[] {
+  if (grade === 'all') return allEnglishReadingPassages;
+  return allEnglishReadingPassages.filter((p) => p.gradeLabel === grade);
+}
 
 /**
  * 统计短文英文词数（按空白拆分非空词项）。

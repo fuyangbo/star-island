@@ -29,7 +29,10 @@ export type ReviewTodayItem = {
   paperId: string;
   title: string;
   errorReasons: string[];
+  knowledgePoints?: string[];
+  unitIds?: string[];
   cleanReady: boolean;
+  hasImage?: boolean;
   stemText: string | null;
 };
 

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import multipart from '@fastify/multipart';
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { compute } from '../storage/heavy.js';
 import { z } from 'zod';
@@ -22,7 +23,40 @@ import {
 } from './context.js';
 import { AppError } from './errors.js';
 import { ImageStorage } from '../storage/images.js';
-import { isValidG4MathUnitId, matchesG4MathUnit } from './reviews.js';
+import {
+  getG4MathUnitLabel,
+  isValidG4MathUnitId,
+  matchesG4MathUnit,
+} from './reviews.js';
+
+const QUICK_MISTAKE_PAPER_TITLE = '快速手录错题本';
+const QUICK_MISTAKE_PAPER_CLIENT_KEY = '00000000-0000-4000-8000-000000000017';
+const QUICK_MISTAKE_VIRTUAL_PATH = 'quick://manual';
+const QUICK_MISTAKE_CHECKSUM = '0'.repeat(64);
+
+export const quickMistakeSchema = z
+  .object({
+    childId: z.uuid(),
+    stemText: z.string().trim().min(2).max(1800),
+    unitId: z
+      .string()
+      .trim()
+      .max(32)
+      .optional()
+      .refine(
+        (val) => !val || isValidG4MathUnitId(val),
+        '无效的四年级单元标识',
+      ),
+    errorReasons: z
+      .array(z.string().trim().min(1).max(30))
+      .min(1)
+      .max(5)
+      .default(['计算']),
+    answerText: z.string().trim().max(800).optional(),
+    parentNotes: z.string().trim().max(600).optional(),
+    questionNo: z.string().trim().max(20).optional(),
+  })
+  .strict();
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const p = schema.safeParse(value);
@@ -663,6 +697,154 @@ export async function registerPaperRoutes(
     });
   });
 
+  app.post('/api/math/mistakes/quick', async (req) => {
+    const userId = await actor(req);
+    const input = parse(quickMistakeSchema, req.body);
+    await requireChildAccess(db, userId, input.childId);
+
+    const unitLabel = input.unitId ? getG4MathUnitLabel(input.unitId) : null;
+    if (input.unitId && !unitLabel) {
+      throw new AppError(400, '无效的四年级单元标识');
+    }
+
+    const knowledgePoints = unitLabel ? [unitLabel] : [];
+    const errorReasons = [...new Set(input.errorReasons)];
+    const cleanAns = input.answerText?.trim() || '';
+    const printableStatus = cleanAns ? 'ready' : 'blocked';
+    const cleanStemText = cleanAns ? input.stemText : null;
+    const cleanAnswerText = cleanAns ? cleanAns : null;
+    const parentNotes = input.parentNotes?.trim() || null;
+
+    return db.$transaction(async (tx) => {
+      await requireChildAccess(tx, userId, input.childId);
+      // 串行化同一孩子的极速手录操作，保证虚拟卷/虚拟页幂等且手录题号连续不撞车
+      await tx.$queryRaw`SELECT id FROM children WHERE id = ${input.childId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT set_config('app.parent_id', ${userId}, true)`;
+
+      const paper = await tx.paper.upsert({
+        where: {
+          childId_clientKey: {
+            childId: input.childId,
+            clientKey: QUICK_MISTAKE_PAPER_CLIENT_KEY,
+          },
+        },
+        create: {
+          childId: input.childId,
+          clientKey: QUICK_MISTAKE_PAPER_CLIENT_KEY,
+          title: QUICK_MISTAKE_PAPER_TITLE,
+          correctionMode: 'unmarked',
+          status: 'completed',
+        },
+        update: {},
+      });
+
+      const page = await tx.paperPage.upsert({
+        where: {
+          paperId_pageNo: {
+            paperId: paper.id,
+            pageNo: 1,
+          },
+        },
+        create: {
+          paperId: paper.id,
+          pageNo: 1,
+          originalFilePath: QUICK_MISTAKE_VIRTUAL_PATH,
+          processingFilePath: null,
+          checksumSha256: QUICK_MISTAKE_CHECKSUM,
+          qualityStatus: 'pass',
+        },
+        update: {},
+      });
+
+      let questionNo = input.questionNo?.trim();
+      if (!questionNo) {
+        const existingQuestions = await tx.question.findMany({
+          where: { paperId: paper.id },
+          select: { questionNo: true },
+        });
+        let maxSeq = 0;
+        for (const row of existingQuestions) {
+          const match = /^手录#(\d+)$/.exec(row.questionNo.trim());
+          if (match) {
+            const num = Number.parseInt(match[1]!, 10);
+            if (Number.isFinite(num) && num > maxSeq) {
+              maxSeq = num;
+            }
+          }
+        }
+        questionNo = `手录#${maxSeq + 1}`;
+      }
+      const now = new Date();
+
+      const question = await tx.question.create({
+        data: {
+          paperId: paper.id,
+          pageId: page.id,
+          questionNo,
+          questionKey: randomUUID(),
+          boundingBox: { x1: 0, y1: 0, x2: 1, y2: 1 },
+          stemText: input.stemText,
+          aiJudgment: 'incorrect',
+          judgmentSource: 'manual',
+          reviewDecision: 'confirmed_wrong',
+          parentNotes,
+          printableStatus,
+          cleanStemText,
+          cleanAnswerText,
+          knowledgePoints,
+          manuallyCreated: true,
+          confirmedBy: userId,
+          confirmedAt: now,
+        },
+      });
+
+      const mistake = await tx.mistake.create({
+        data: {
+          questionId: question.id,
+          errorReasons,
+        },
+      });
+
+      await tx.reviewSchedule.create({
+        data: {
+          mistakeId: mistake.id,
+          dueAt: now,
+        },
+      });
+
+      await tx.reviewAudit.create({
+        data: {
+          questionId: question.id,
+          actorUserId: userId,
+          oldDecision: 'pending',
+          newDecision: 'confirmed_wrong',
+          eventType: 'quick_manual_entry',
+          notes: parentNotes,
+        },
+      });
+
+      return {
+        ok: true,
+        mistake: {
+          id: mistake.id,
+          questionId: question.id,
+          paperId: paper.id,
+          pageId: page.id,
+          childId: input.childId,
+          title: paper.title,
+          questionNo: question.questionNo,
+          stemText: question.stemText,
+          knowledgePoints: question.knowledgePoints,
+          errorReasons: mistake.errorReasons,
+          masteryState: mistake.masteryState,
+          printableStatus: question.printableStatus,
+          hasImage: false,
+          imageUrl: `/api/math/questions/${question.id}/image`,
+        },
+      };
+    });
+  });
+
   app.get('/api/math/mistakes', async (req) => {
     const userId = await actor(req);
     const q = parse(
@@ -706,6 +888,7 @@ export async function registerPaperRoutes(
           knowledgePoints: true,
           printableStatus: true,
           paperIdRef: { select: { title: true, childId: true } },
+          pageIdRef: { select: { processingFilePath: true } },
         },
       },
     } as const;
@@ -758,6 +941,7 @@ export async function registerPaperRoutes(
         errorReasons: m.errorReasons,
         masteryState: m.masteryState,
         confirmedAt: m.confirmedAt,
+        hasImage: Boolean(m.questionIdRef.pageIdRef?.processingFilePath),
         imageUrl: `/api/math/questions/${m.questionId}/image`,
         printableStatus: m.questionIdRef.printableStatus,
       })),

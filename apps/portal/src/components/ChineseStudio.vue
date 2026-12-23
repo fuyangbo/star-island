@@ -101,6 +101,7 @@ const WORD_CLINIC_TOTAL = 48;
 const SENTENCE_CRAFT_TOTAL = 40;
 const RECITE_CALENDAR_TOTAL = 16;
 const GARDEN_CLOZE_TOTAL = 48;
+const CLASSIC_BOOKS_TOTAL = 36;
 const extraChineseToolsOpen = ref<boolean>(props.grade >= 5);
 
 watch(
@@ -136,6 +137,9 @@ const resolvedGardenClozeStats = computed(
 );
 const gardenClozeMasteredCount = computed(
   () => resolvedGardenClozeStats.value?.masteredIds?.length ?? 0
+);
+const classicBooksMasteredCount = computed(
+  () => props.chineseState.classicBookStats?.masteredIds?.length ?? 0
 );
 const customDictationListCount = computed(
   () => props.chineseState.customDictationLists?.length ?? 0
@@ -284,6 +288,16 @@ function openRadioPage() {
 function openMockExamPage() {
   playTapSound();
   emit('openChineseTool', 'mock-exam');
+}
+
+function openClassicBooksPage() {
+  playTapSound();
+  emit('openChineseTool', 'classic-books');
+}
+
+function openPinyinSheetPage() {
+  playTapSound();
+  emit('openChineseTool', 'pinyin-sheet');
 }
 
 const sentenceScope = ref<'grade' | 'all'>('grade');
@@ -1772,13 +1786,45 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 第二层 · 四年级提分专项：磨耳朵电台 + 20 分钟期末模拟小测 + 16 单元日积月累 + 易错字部件批注 + 修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
+    <!-- 第二层 · 四年级提分专项：快乐读书吧名著闯关 + 分单元看拼音写词语田字格 + 磨耳朵电台 + 20 分钟期末模拟小测 + 16 单元日积月累 + 易错字部件批注 + 修辞句式工坊 + 多音形近字诊所 + 阅读理解 6 大支架 + 同步作文构思工坊 -->
     <section class="v13-cn-tier" aria-label="第二层：语文提分专项">
       <div class="v13-tier-head">
-        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（8 项）</span>
-        <span class="v13-tier-sub">直击考试扣分高频区：免看屏磨耳朵电台、20 分钟期末模拟卷、16 单元日积月累填空、易错字部件批注、修辞句式、字词辨析、阅读支架与同步作文</span>
+        <span class="v13-tier-pill is-mint">🎯 第二层 · {{ GRADE_META[grade].label }}提分专项（10 项）</span>
+        <span class="v13-tier-sub">直击考试扣分高频区：快乐读书吧必考名著、16 单元看拼音写词语田字格、免看屏磨耳朵电台、20 分钟期末模拟卷、日积月累填空、易错字部件批注、修辞句式、字词辨析、阅读支架与同步作文</span>
       </div>
       <div class="v13-cn-boost-grid">
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-violet"
+          @click="openClassicBooksPage"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">📚</span> 快乐读书吧 · 必考名著闯关（24 卡 / 36 题）</strong>
+              <span class="v12-cn-lab-badge">
+                已攻克 {{ classicBooksMasteredCount }}/{{ CLASSIC_BOOKS_TOTAL }} 题
+              </span>
+            </div>
+            <p>四上中/外神话传说 + 四下《十万个为什么》《灰尘的旅行》24 张速读导览卡与 36 题闯关</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去闯关 ›</span>
+        </button>
+
+        <button
+          type="button"
+          class="v12-cn-lab-card v13-cn-card is-mint"
+          @click="openPinyinSheetPage"
+        >
+          <div class="v12-cn-lab-copy">
+            <div class="v12-cn-lab-head">
+              <strong><span aria-hidden="true">✍️</span> 分单元看拼音写词语 + A4 田字格（16 单元 128 词）</strong>
+              <span class="v12-cn-lab-badge">四上/四下 16 单元 · 可打印</span>
+            </div>
+            <p>屏幕零键盘看拼音选词热身 + 一键生成清洁 A4 田字格看拼音写词语卷（附家长标答页）</p>
+          </div>
+          <span class="v12-cn-lab-arrow">去打印 ›</span>
+        </button>
+
         <button
           type="button"
           class="v12-cn-lab-card v13-cn-card is-sky"

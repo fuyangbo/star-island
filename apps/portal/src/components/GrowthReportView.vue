@@ -41,6 +41,10 @@ import {
   renderGrowthCardDataUrl,
   type GrowthCardPosterPayload
 } from '../utils/growthCardCanvas';
+import {
+  buildWechatWeeklyBrief,
+  copyTextToClipboard
+} from '../utils/parentReportBackup';
 import { attachDialogLightDismissFallback } from '../utils/dialogFallback';
 import { formatMentalMathDuration } from '../engine/mentalMathEngine';
 import Grade4HeatmapSection from './Grade4HeatmapSection.vue';
@@ -73,7 +77,7 @@ const emit = defineEmits<{
 const totalLevels = TOTAL_LEVEL_COUNT + CURRICULUM_LEVEL_COUNT;
 const totalChineseStories = CHINESE_STORY_CATALOG.length;
 
-/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（严格排除 tape-*、dec-*、area-*、eq-*、calc-*、frac-*、gsp-*、numdiv-*、think-*、spatial-*、angcalc-* 与口算等独立拓展关） */
+/** 与分母 totalLevels / 分年级进度条保持 100% 同一口径（严格排除 tape-*、dec-*、area-*、eq-*、calc-*、frac-*、gsp-*、numdiv-*、think-*、spatial-*、angcalc-*、mulchart-* 与口算等独立拓展关） */
 const CORE_MATH_LEVEL_ID_SET = new Set<string>(
   ([4, 5, 6] as const).flatMap((g) => [
     ...getCurriculumCatalogForGrade(g).map((l) => l.id),
@@ -99,6 +103,7 @@ const totalDone = computed(
         !id.startsWith('think-') &&
         !id.startsWith('spatial-') &&
         !id.startsWith('angcalc-') &&
+        !id.startsWith('mulchart-') &&
         CORE_MATH_LEVEL_ID_SET.has(id)
     ).length
 );
@@ -113,7 +118,9 @@ const NUMBER_DIVISION_TOTAL = 16;
 const THINKING_MODELS_TOTAL = 15;
 const SPATIAL_STRATEGY_TOTAL = 15;
 const ANGLE_CALC_TOTAL = 15;
+const MUL_CHART_TOTAL = 15;
 const GARDEN_CLOZE_TOTAL = 48;
+const CLASSIC_BOOKS_TOTAL = 36;
 const CLASSICAL_TEXT_TOTAL = 10;
 const RECITE_CALENDAR_TOTAL = 16;
 const CULTURE_CARD_TOTAL = 24;
@@ -147,6 +154,9 @@ const spatialDone = computed(
 const angcalcDone = computed(
   () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('angcalc-')).length
 );
+const mulChartDone = computed(
+  () => Object.keys(props.state.completedLevels).filter((id) => id.startsWith('mulchart-')).length
+);
 const chineseMockExams = computed(() => props.state.chinese.mockExams ?? []);
 const chineseMockExamCount = computed(() => chineseMockExams.value.length);
 const chineseMockExamBestScore = computed<number | null>(() => {
@@ -159,6 +169,9 @@ const chineseMockExamBestScore = computed<number | null>(() => {
 });
 const gardenClozeMasteredCount = computed(
   () => props.state.chinese.gardenClozeStats?.masteredIds?.length ?? 0
+);
+const classicBooksMasteredCount = computed(
+  () => props.state.chinese.classicBookStats?.masteredIds?.length ?? 0
 );
 const guidedSessionDaysCount = computed(
   () => props.state.guidedSessionDates?.length ?? 0
@@ -607,6 +620,39 @@ const parentReportPrinting = ref(false);
 let isUnmounted = false;
 let cleanupParentPrintListeners: (() => void) | null = null;
 
+/* ==================== v17 微信陪学周报一键复制与内联预览 ==================== */
+const wechatBriefText = computed(() =>
+  buildWechatWeeklyBrief({
+    state: props.state,
+    crossSubject: crossOverview.value
+  })
+);
+const wechatBriefPreviewOpen = ref(false);
+const wechatCopyStatus = ref<'idle' | 'copied' | 'fallback'>('idle');
+let wechatCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearWechatCopyTimer() {
+  if (wechatCopyTimer !== null) {
+    clearTimeout(wechatCopyTimer);
+    wechatCopyTimer = null;
+  }
+}
+
+async function handleCopyWechatBrief() {
+  const ok = await copyTextToClipboard(wechatBriefText.value);
+  clearWechatCopyTimer();
+  if (ok) {
+    wechatCopyStatus.value = 'copied';
+    wechatCopyTimer = setTimeout(() => {
+      wechatCopyStatus.value = 'idle';
+      wechatCopyTimer = null;
+    }, 3500);
+  } else {
+    wechatCopyStatus.value = 'fallback';
+    wechatBriefPreviewOpen.value = true;
+  }
+}
+
 function cleanupParentReportPrintMode() {
   if (cleanupParentPrintListeners) {
     cleanupParentPrintListeners();
@@ -669,6 +715,7 @@ function printKeepsake() {
 
 onBeforeUnmount(() => {
   isUnmounted = true;
+  clearWechatCopyTimer();
   cleanupParentReportPrintMode();
   cleanupGrowthCardDialog?.();
   cleanupGrowthCardDialog = null;
@@ -753,6 +800,14 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <div class="os1-inline-actions">
+          <button
+            type="button"
+            class="os2-parent-mini-link v17-wechat-inline-btn"
+            @click="handleCopyWechatBrief"
+          >
+            <span aria-hidden="true">{{ wechatCopyStatus === 'copied' ? '✅' : '📋' }}</span>
+            {{ wechatCopyStatus === 'copied' ? '已复制微信周报' : '复制微信周报' }}
+          </button>
           <a
             class="os2-parent-mini-link"
             :href="state.subjectLinks.mathMistakes"
@@ -799,6 +854,24 @@ onBeforeUnmount(() => {
           <div class="v13-report-head-actions">
             <button
               type="button"
+              class="v17-wechat-copy-btn"
+              :class="{ 'is-copied': wechatCopyStatus === 'copied' }"
+              @click="handleCopyWechatBrief"
+            >
+              <span aria-hidden="true">{{ wechatCopyStatus === 'copied' ? '✅' : '📋' }}</span>
+              {{ wechatCopyStatus === 'copied' ? '已复制，可直接去微信粘贴' : '复制微信周报' }}
+            </button>
+            <button
+              type="button"
+              class="v17-wechat-toggle-btn"
+              :aria-expanded="wechatBriefPreviewOpen"
+              @click="wechatBriefPreviewOpen = !wechatBriefPreviewOpen"
+            >
+              <span aria-hidden="true">👀</span>
+              {{ wechatBriefPreviewOpen ? '收起简报预览' : '预览微信简报' }}
+            </button>
+            <button
+              type="button"
               class="v13-poster-btn"
               :disabled="growthCardGenerating"
               @click="openGrowthCardPreview"
@@ -814,6 +887,41 @@ onBeforeUnmount(() => {
               <span aria-hidden="true">🖨️</span> 一键打印 A4 家长周报
             </button>
           </div>
+        </div>
+
+        <p
+          v-if="wechatCopyStatus === 'copied'"
+          class="v17-wechat-toast is-ok"
+          role="status"
+          aria-live="polite"
+        >
+          ✅ 已复制本周微信陪学简报，直接去微信家庭群或备忘录粘贴即可！
+        </p>
+        <p
+          v-else-if="wechatCopyStatus === 'fallback'"
+          class="v17-wechat-toast is-warn"
+          role="status"
+          aria-live="polite"
+        >
+          ℹ️ 当前浏览器限制自动写入剪贴板，已为您展开纯文本预览，可直接选中复制。
+        </p>
+
+        <div
+          v-if="wechatBriefPreviewOpen"
+          class="v17-wechat-preview-box"
+          aria-label="本周微信陪学简报全文预览"
+        >
+          <div class="v17-wechat-preview-head">
+            <strong>📋 本周微信陪学简报（纯文本，无 Markdown 乱码）</strong>
+            <button
+              type="button"
+              class="v17-wechat-mini-copy"
+              @click="handleCopyWechatBrief"
+            >
+              {{ wechatCopyStatus === 'copied' ? '✅ 已复制' : '📋 再复制一次' }}
+            </button>
+          </div>
+          <pre class="v17-wechat-brief-pre">{{ wechatBriefText }}</pre>
         </div>
 
         <div class="v11-rx-grid" role="list" aria-label="跨科薄弱点优先处方">
@@ -864,7 +972,7 @@ onBeforeUnmount(() => {
         <div class="v15-report-companion-copy">
           <strong>🚀 四年级家长省心陪学工具箱</strong>
           <span>
-            已累计托管陪学 {{ guidedSessionDaysCount }} 天 · 自动按 42 格考点热力图串场排关或一键出周末三科 A4 卷
+            已累计托管陪学 {{ guidedSessionDaysCount }} 天 · 自动按 44 格考点热力图串场排关或一键出周末三科 A4 卷
           </span>
         </div>
         <div class="v15-report-companion-actions">
@@ -1047,6 +1155,7 @@ onBeforeUnmount(() => {
               <span>思维模型统计 <b>{{ thinkingModelsDoneCount }}/{{ THINKING_MODELS_TOTAL }}</b> 关</span>
               <span>空间与策略实验 <b>{{ spatialDone }}/{{ SPATIAL_STRATEGY_TOTAL }}</b> 关</span>
               <span>量角与括号手术台 <b>{{ angcalcDone }}/{{ ANGLE_CALC_TOTAL }}</b> 关</span>
+              <span>乘法竖式与统计图 <b>{{ mulChartDone }}/{{ MUL_CHART_TOTAL }}</b> 关</span>
               <span>分小桥梁实验 <b>{{ fractionDecimalDoneCount }}/{{ FRACTION_DECIMAL_TOTAL }}</b> 关</span>
               <span>图形空间观察 <b>{{ geometrySpaceDoneCount }}/{{ GEOMETRY_SPACE_TOTAL }}</b> 关</span>
               <span>小数竖式教练 <b>{{ decimalDoneCount }}/{{ DECIMAL_VERTICAL_TOTAL }}</b> 关</span>
@@ -1067,6 +1176,7 @@ onBeforeUnmount(() => {
               <span>阅读理解 6 大支架 <b>{{ v10Summary.readingCoachMasteredCount }}/{{ v10Summary.readingCoachTotal }}</b> 篇</span>
               <span>古诗背诵日历 <b>{{ reciteCalendarSummary.started }}/{{ RECITE_CALENDAR_TOTAL }}</b> 篇（已熟 {{ reciteCalendarSummary.mastered }}）</span>
               <span>园地日积月累 <b>{{ gardenClozeMasteredCount }}/{{ GARDEN_CLOZE_TOTAL }}</b> 题</span>
+              <span>快乐读书吧名著 <b>{{ classicBooksMasteredCount }}/{{ CLASSIC_BOOKS_TOTAL }}</b> 题</span>
               <span>语文期末模拟卷 <b>{{ chineseMockExamCount }}</b> 次<template v-if="chineseMockExamBestScore !== null">（最高 <b>{{ chineseMockExamBestScore }}</b> 分）</template></span>
               <span>小古文精读与断句 <b>{{ classicalDoneCount }}/{{ CLASSICAL_TEXT_TOTAL }}</b> 篇</span>
               <span>同步作文草稿 <b>{{ essayDraftCount }}</b> 篇</span>
@@ -1555,3 +1665,192 @@ onBeforeUnmount(() => {
     </dialog>
   </div>
 </template>
+
+<style>
+/* ==================== v17 微信陪学周报一键复制与内联预览 ==================== */
+.v17-wechat-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(5, 150, 105, 0.22);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.v17-wechat-copy-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+}
+
+.v17-wechat-copy-btn.is-copied {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+}
+
+.v17-wechat-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 118, 110, 0.24);
+  background: #f0fdf4;
+  color: #065f46;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.v17-wechat-toggle-btn:hover {
+  background: #dcfce7;
+}
+
+.v17-wechat-toast {
+  margin: 10px 0 0;
+  padding: 9px 13px;
+  border-radius: 12px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.v17-wechat-toast.is-ok {
+  background: #ecfdf5;
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  color: #065f46;
+}
+
+.v17-wechat-toast.is-warn {
+  background: #fffbeb;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  color: #92400e;
+}
+
+.v17-wechat-preview-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  background: #f7fdf9;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.v17-wechat-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.86rem;
+  color: #065f46;
+}
+
+.v17-wechat-mini-copy {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(5, 150, 105, 0.3);
+  background: #ffffff;
+  color: #047857;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v17-wechat-brief-pre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #1e293b;
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  font-size: 0.84rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  max-height: 320px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+/* 护眼模式适配（body.eye-care / html.eye-care） */
+body.eye-care .v17-wechat-copy-btn,
+html.eye-care .v17-wechat-copy-btn {
+  background: linear-gradient(135deg, #2f6b41 0%, #245332 100%);
+  border-color: rgba(47, 107, 65, 0.45);
+  box-shadow: 0 6px 14px rgba(47, 107, 65, 0.22);
+}
+
+body.eye-care .v17-wechat-toggle-btn,
+html.eye-care .v17-wechat-toggle-btn {
+  background: #f3ecd9;
+  border-color: rgba(122, 92, 50, 0.28);
+  color: #3a4f2d;
+}
+
+body.eye-care .v17-wechat-toast.is-ok,
+html.eye-care .v17-wechat-toast.is-ok {
+  background: #e5efe0;
+  border-color: rgba(47, 107, 65, 0.32);
+  color: #1f4d2d;
+}
+
+body.eye-care .v17-wechat-toast.is-warn,
+html.eye-care .v17-wechat-toast.is-warn {
+  background: #f5ebd1;
+  border-color: rgba(148, 99, 28, 0.34);
+  color: #6b420b;
+}
+
+body.eye-care .v17-wechat-preview-box,
+html.eye-care .v17-wechat-preview-box {
+  background: #f4eedc;
+  border-color: rgba(122, 92, 50, 0.26);
+}
+
+body.eye-care .v17-wechat-preview-head,
+html.eye-care .v17-wechat-preview-head {
+  color: #2c4a2b;
+}
+
+body.eye-care .v17-wechat-mini-copy,
+html.eye-care .v17-wechat-mini-copy {
+  background: #fbf6e8;
+  border-color: rgba(122, 92, 50, 0.3);
+  color: #2f5b37;
+}
+
+body.eye-care .v17-wechat-brief-pre,
+html.eye-care .v17-wechat-brief-pre {
+  background: #fbf6e9;
+  border-color: rgba(122, 92, 50, 0.22);
+  color: #3b2f1e;
+}
+
+@media (max-width: 640px) {
+  .v17-wechat-copy-btn,
+  .v17-wechat-toggle-btn {
+    width: 100%;
+  }
+}
+</style>

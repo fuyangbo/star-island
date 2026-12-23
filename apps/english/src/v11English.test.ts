@@ -213,8 +213,10 @@ describe('v11 Security, Logout Cache Cleanup & SSR Rendering', () => {
     }
 
     const radioSrc = readFileSync(resolve(srcDir, 'components/ListeningRadioModal.vue'), 'utf8');
-    expect(radioSrc).toContain('<dialog');
-    expect(radioSrc).toContain('@close="handleNativeClose"');
+    expect(radioSrc).not.toContain('<dialog');
+    expect(radioSrc).toContain('aria-modal="true"');
+    expect(radioSrc).toContain('position: fixed');
+    expect(radioSrc).toContain('Escape');
     expect(radioSrc).toContain('onBeforeUnmount');
     expect(radioSrc).toContain('clearInterval(sleepInterval)');
     expect(radioSrc).toContain('clearTimeout(autoSkipTimer)');
